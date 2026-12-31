@@ -50,6 +50,9 @@ export function createFitChecks(
   parts: FitCheckParts,
 ): FitChecks {
   const readImage = (ask: FitAsk) =>
+    withRefusal(() => parts.stored.images.resolveCallerImage(ask.image ?? undefined));
+
+  const readImageWithFiles = (ask: FitAsk) =>
     withRefusal(async () => {
       const image = await parts.stored.images.resolveCallerImage(ask.image ?? undefined);
 
@@ -67,7 +70,7 @@ export function createFitChecks(
 
   return {
     images: async (ask) => {
-      const image = await readImage(ask);
+      const image = await readImageWithFiles(ask);
 
       return isRefused(image) ? image : null;
     },
@@ -86,7 +89,7 @@ export function createFitChecks(
           parts.egress.requirePolicy(ask.policy);
         }
       }),
-      makeImageCheck(readImage, async (image, ask) => {
+      makeImageCheck(readImageWithFiles, async (image, ask) => {
         await resolveDiskBytes(
           { defaultDiskBytes: config.defaultDiskBytes, readImageDiskBytes },
           { diskMib: ask.diskMib ?? undefined },

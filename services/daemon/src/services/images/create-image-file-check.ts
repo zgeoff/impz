@@ -7,17 +7,18 @@ import type { ImageFileCheck, ImagesDeps } from './types';
 export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): ImageFileCheck {
   const found: { missing: ReadonlyMap<string, readonly string[]> } = { missing: new Map() };
 
-  const probeMissing = async (image: Readonly<ImageRecord>): Promise<boolean> => {
+  const probeImageFiles = async (image: Readonly<ImageRecord>): Promise<boolean> => {
     const state = await deps.storage.readPartState(image.storageKey, 'disk');
 
-    return state === 'missing';
+    return state !== 'missing';
   };
 
   return {
+    probeImageFiles,
     requireImageFiles: async (image) => {
-      const isMissing = await probeMissing(image);
+      const hasFiles = await probeImageFiles(image);
 
-      if (isMissing) {
+      if (!hasFiles) {
         throw new ImpdError('FILES_MISSING', {
           message: `the files of image ${image.name} are missing from this host; make the image again under this name`,
         });
@@ -27,10 +28,10 @@ export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): 
       const listed = await listImages(deps.db);
 
       const probes = await Promise.all(
-        listed.map(async (image) => ({ image, isMissing: await probeMissing(image) })),
+        listed.map(async (image) => ({ image, hasFiles: await probeImageFiles(image) })),
       );
 
-      const suspects = probes.filter((probe) => probe.isMissing).map((probe) => probe.image);
+      const suspects = probes.filter((probe) => !probe.hasFiles).map((probe) => probe.image);
 
       // An image that is removed loses its name before its files, so a second read tells an image
       // that went during the probes from one whose files are gone.
@@ -60,7 +61,7 @@ export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): 
       return [
         {
           code: 'FILES_MISSING',
-          message: `FILES_MISSING: the files of ${subject} are missing; \`impz info\` names each image to make again or remove`,
+          message: `FILES_MISSING: the files of ${subject} are missing; \`impz info\` shows which to make again or remove`,
         },
       ];
     },

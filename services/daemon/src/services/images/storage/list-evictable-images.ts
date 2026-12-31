@@ -1,8 +1,21 @@
 import type { ImpQueries } from '../../../platform/db/open-database';
 import type { EvictableImage } from '../types';
 
-export async function listEvictableImages(db: ImpQueries): Promise<EvictableImage[]> {
-  const rows = await selectEvictable(db).execute();
+// With `unused`, it lists that image alone, and only while nobody used it after `lastUsedAt`.
+export async function listEvictableImages(
+  db: ImpQueries,
+  unused?: Readonly<Pick<EvictableImage, 'id' | 'lastUsedAt'>>,
+): Promise<EvictableImage[]> {
+  const evictable = selectEvictable(db);
+
+  const query =
+    unused === undefined
+      ? evictable
+      : evictable
+          .where('artifacts.id', '=', unused.id)
+          .where('artifacts.last_used_at', '=', unused.lastUsedAt);
+
+  const rows = await query.execute();
 
   return Promise.all(
     rows.map(async (row) => ({
@@ -73,25 +86,4 @@ async function readNames(db: ImpQueries, id: string): Promise<string[]> {
     .execute();
 
   return rows.map((row) => row.name);
-}
-
-// the image as it is now, when it is still evictable and unused since `lastUsedAt`
-export async function readEvictableImage(
-  db: ImpQueries,
-  id: string,
-  lastUsedAt: number,
-): Promise<EvictableImage | undefined> {
-  const row = await selectEvictable(db)
-    .where('artifacts.id', '=', id)
-    .where('artifacts.last_used_at', '=', lastUsedAt)
-    .executeTakeFirst();
-
-  return row === undefined
-    ? undefined
-    : {
-        id: row.id,
-        names: await readNames(db, row.id),
-        sizeBytes: row.size_bytes,
-        lastUsedAt: row.last_used_at,
-      };
 }

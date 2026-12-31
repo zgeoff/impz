@@ -2,7 +2,7 @@ import { formatBytes, getErrorMessage } from '@impz/shared';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
-import { listEvictableImages, readEvictableImage } from '../storage/list-evictable-images';
+import { listEvictableImages } from '../storage/list-evictable-images';
 import { updateHeldImageUse } from '../storage/update-held-image-use';
 import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
@@ -52,7 +52,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
   // The tag view deletes the corresponding labelled hold in the same transaction.
   const dropNames = (image: Readonly<EvictableImage>): Promise<boolean> =>
     withImpTransaction(deps.db, async (trx) => {
-      const current = await readEvictableImage(trx, image.id, image.lastUsedAt);
+      const [current] = await listEvictableImages(trx, image);
 
       if (current === undefined || current.names.some((name) => keptNames.has(name))) {
         return false;

@@ -66,8 +66,9 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
   });
 
   const requireNewName = images.requireNewName;
+  const probeImageFiles = images.probeImageFiles;
   const builds = createImageBuilds({ ...deps, clock, requireNewName }, writer);
-  const adds = createImageAdds({ ...deps, clock, requireNewName }, writer);
+  const adds = createImageAdds({ ...deps, clock, requireNewName, probeImageFiles }, writer);
 
   const withEviction = async (write: () => Promise<ImageRecord>): Promise<ImageRecord> => {
     try {

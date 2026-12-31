@@ -56,6 +56,7 @@ interface ImageAddsDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly requireNewName: Images['requireNewName'];
+  readonly probeImageFiles: Images['probeImageFiles'];
 
   readonly readBuilders: () => Builders | null;
 
@@ -202,7 +203,11 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const image = await readImageByName(deps.db, BUILDER_IMAGE);
 
     if (image?.ref === ref) {
-      return;
+      const hasFiles = await deps.probeImageFiles(image);
+
+      if (hasFiles) {
+        return;
+      }
     }
 
     await waitForPull(

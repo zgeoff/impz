@@ -36,6 +36,7 @@ export interface ImageHolds<Holder extends string> {
 }
 
 export interface ImageFileCheck {
+  readonly probeImageFiles: (image: Readonly<ImageRecord>) => Promise<boolean>;
   readonly requireImageFiles: (image: Readonly<ImageRecord>) => Promise<void>;
   readonly runFileCheck: () => Promise<void>;
 

@@ -258,5 +258,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it records no use of an image for a create that its own commit refuses` in
       `imps/images/image-service.test.ts`
 - [ ] "it gives a known digest a second name, and writes no files"
-- [x] An imp whose image has gone starts: `it starts an imp whose image has gone` in
-      `imps/images/image-service.test.ts`
+- [x] An imp whose image has gone starts: `it starts an imp whose image has gone` and
+      `it starts an imp after its image's files are gone` in `imps/images/image-service.test.ts`

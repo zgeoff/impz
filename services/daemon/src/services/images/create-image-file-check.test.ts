@@ -64,7 +64,7 @@ test('#listWarnings counts each image whose files are gone once, and names none'
     {
       code: 'FILES_MISSING',
       message:
-        'FILES_MISSING: the files of 2 images are missing; `impz info` names each image to make again or remove',
+        'FILES_MISSING: the files of 2 images are missing; `impz info` shows which to make again or remove',
     },
   ]);
 });

@@ -41,11 +41,12 @@ imp, so a refused create records no use.
 
 impd looks for each image's disk at the start and then every minute. It keeps the answer in memory,
 because the health warnings must answer at once. Anyone can read the host's health, so the warning
-gives only the number of images. `impz info` names them. Someone can remove an image during the
-check. Its name goes before its files, so impd reads the names again before it reports a loss.
+gives only the number of images. `impz info` shows which ones. Someone can remove an image during
+the check. Its name goes before its files, so impd reads the names again before it reports a loss.
 
 A create and a fit check look at the disk themselves. They answer `FILES_MISSING` in place of an
-error from the clone.
+error from the clone. Before a builder boots, impd looks at the disk of `imp-builder` too. It
+fetches that image again when the disk is gone, because no image can be added or built without it.
 
 ## Done when
 

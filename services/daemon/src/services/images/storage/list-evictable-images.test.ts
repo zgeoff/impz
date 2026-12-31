@@ -5,11 +5,11 @@ import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
-import { listEvictableImages, readEvictableImage } from './list-evictable-images';
+import { listEvictableImages } from './list-evictable-images';
 import { updateImageAlias } from './update-image-alias';
 import { updateImagePin } from './update-image-pin';
 
-test('#listEvictableImages lists an image that nothing holds, with every name it has', async () => {
+test('it lists an image that nothing holds, with every name it has', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(
@@ -27,7 +27,7 @@ test('#listEvictableImages lists an image that nothing holds, with every name it
   ]);
 });
 
-test('#listEvictableImages leaves out a pinned image', async () => {
+test('it leaves out a pinned image', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1111' }));
@@ -46,7 +46,7 @@ test.each([
   { holder: 'set:move/ticket-1' },
   { holder: 'set:move-receive/ticket-1' },
   { holder: 'files-open:reader-1' },
-])('#listEvictableImages leaves out an image that has a name and the hold %p', async (hold) => {
+])('it leaves out an image that has a name and the hold %p', async (hold) => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
@@ -57,7 +57,7 @@ test.each([
   expect(images).toStrictEqual([]);
 });
 
-test('#listEvictableImages keeps a legacy tag outside the image scope eligible for eviction', async () => {
+test('it keeps a legacy tag outside the image scope eligible for eviction', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
@@ -70,7 +70,7 @@ test('#listEvictableImages keeps a legacy tag outside the image scope eligible f
   expect(images.map((candidate) => candidate.id)).toStrictEqual([image.id]);
 });
 
-test('#listEvictableImages leaves out an image that an alias points at', async () => {
+test('it leaves out an image that an alias points at', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1111' }));
@@ -81,7 +81,7 @@ test('#listEvictableImages leaves out an image that an alias points at', async (
   expect(images).toStrictEqual([]);
 });
 
-test('#listEvictableImages leaves out a template', async () => {
+test('it leaves out a template', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(
@@ -94,7 +94,7 @@ test('#listEvictableImages leaves out a template', async () => {
   expect(images).toStrictEqual([]);
 });
 
-test('#listEvictableImages leaves out an image that an imp holds', async () => {
+test('it leaves out an image that an imp holds', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
@@ -108,29 +108,27 @@ test('#listEvictableImages leaves out an image that an imp holds', async () => {
   expect(images).toStrictEqual([]);
 });
 
-test('#readEvictableImage reads the image when it is unused since the time it was picked', async () => {
+test('it lists one image alone when it is unused since the time it was picked', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
+  await createImage(ctx.db, buildMockNewImage({ name: 'other', digest: 'sha256:2222' }));
   await seedImageLastUsed(ctx, { atMs: 1000 });
 
-  const read = await readEvictableImage(ctx.db, image.id, 1000);
+  const images = await listEvictableImages(ctx.db, { id: image.id, lastUsedAt: 1000 });
 
-  expect(read).toStrictEqual({
-    id: image.id,
-    names: ['web'],
-    sizeBytes: image.sizeBytes,
-    lastUsedAt: 1000,
-  });
+  expect(images).toStrictEqual([
+    { id: image.id, names: ['web'], sizeBytes: image.sizeBytes, lastUsedAt: 1000 },
+  ]);
 });
 
-test('#readEvictableImage reads nothing for an image used since the time it was picked', async () => {
+test('it lists nothing for an image used since the time it was picked', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
   await seedImageLastUsed(ctx, { atMs: 2000 });
 
-  const read = await readEvictableImage(ctx.db, image.id, 1000);
+  const images = await listEvictableImages(ctx.db, { id: image.id, lastUsedAt: 1000 });
 
-  expect(read).toBeUndefined();
+  expect(images).toStrictEqual([]);
 });

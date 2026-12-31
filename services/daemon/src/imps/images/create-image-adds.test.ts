@@ -11,6 +11,7 @@ import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest'
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { createClaims } from '../../core/claims/create-claims';
 import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
@@ -31,6 +32,7 @@ import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-use
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createBuilders } from './builders/create-builders';
 import { createImageService as createImages } from './image-service';
@@ -1379,6 +1381,56 @@ test('it boots its builder from an idle builder image that an eviction reaches b
   const remaining = await listImages(ctx.db);
 
   expect(remaining.map((image) => image.name).toSorted()).toStrictEqual(['box', BUILDER_IMAGE]);
+});
+
+test('#ensureBuilderImage fetches the builder image again when its files are gone', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  const lost = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
+
+  await rm(buildImagePaths(ctx.dataDir, lost.digest).rootfs);
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const images = ctx.createImages({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.ensureBuilderImage();
+
+  const fetched = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  invariant(fetched);
+
+  const disk = await ctx.storage.readPartState(fetched.storageKey, 'disk');
+
+  expect({ isNew: fetched.id !== lost.id, disk }).toStrictEqual({ isNew: true, disk: 'present' });
 });
 
 test('it keeps the image of a builder that has run for longer than an hour', async () => {

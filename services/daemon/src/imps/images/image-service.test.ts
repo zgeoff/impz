@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
@@ -3401,6 +3402,7 @@ test('it records the use of an image in the commit of the create', async () => {
 
   await seedImageLastUsed(saved.host, { atMs: 1000 });
 
+  const log = buildStatementLog(saved.host.db);
   const before = Date.now();
 
   await saved.host.client.imps.create({ name: 'dev', image: 'web' });
@@ -3408,6 +3410,10 @@ test('it records the use of an image in the commit of the create', async () => {
   const artifact = await readImageArtifact(saved.host.db, web.id);
 
   expect(artifact?.lastUsedAt.getTime()).toBeWithin(before, Date.now() + 1);
+
+  expect(log.readWriteTransaction('imps')).toContainEqual(
+    expect.stringMatching(/^update "artifacts" set "last_used_at" = /u),
+  );
 });
 
 test('it records no use of an image for a create that its own commit refuses', async () => {
@@ -3431,6 +3437,23 @@ test('it records no use of an image for a create that its own commit refuses', a
   const artifact = await readImageArtifact(saved.host.db, web.id);
 
   expect(artifact?.lastUsedAt).toStrictEqual(new Date(1000));
+});
+
+test("it starts an imp after its image's files are gone", async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.createTestImage('web');
+
+  await createReadyImp(saved.host.client, { name: 'dev', image: 'web' });
+
+  await saved.host.client.imps.stop({ name: 'dev' });
+
+  await rm(join(saved.host.dataDir, 'images', 'web', 'rootfs.ext4'));
+
+  const started = await saved.host.client.imps.start({ name: 'dev' });
+
+  expect(started.state).toBe('running');
 });
 
 test('it starts an imp whose image has gone', async () => {
