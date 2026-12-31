@@ -45,6 +45,10 @@ interface ReadChanges {
   readonly followImps?: GuestDeps['followImps'];
   readonly logs?: ServiceCalls['logs'];
 
+  // runs before each open of the guest, and after each list that it gives
+  readonly beforeOpen?: () => Promise<void>;
+  readonly afterList?: () => void;
+
   // aborts once the caller's token is gone
   readonly credential?: AbortSignal;
 }
@@ -131,7 +135,22 @@ async function setupTest(
 
     const reads = createServiceReads({
       ...wired,
-      guest: { ...wired.guest, logs: changes.logs ?? wired.guest.logs },
+      openGuest: async (...args) => {
+        await changes.beforeOpen?.();
+
+        return wired.openGuest(...args);
+      },
+      guest: {
+        ...wired.guest,
+        logs: changes.logs ?? wired.guest.logs,
+        list: async (...args) => {
+          const listed = await wired.guest.list(...args);
+
+          changes.afterList?.();
+
+          return listed;
+        },
+      },
       followImps: changes.followImps ?? wired.followImps,
       readSavedServices: () => Promise.resolve(undefined),
     });
@@ -1059,6 +1078,26 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
   });
 });
 
+test('it refuses a list of a sleeping imp that stops before its guest is tried', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const listed = await ctx
+    .createReads(imp.id, createFakeClock(), {
+      beforeOpen: async () => {
+        await ctx.client.imps.stop({ name: 'dev' });
+      },
+    })
+    .listServices();
+
+  expect(listed).toMatchObject({ code: 'INVALID_STATE', data: { state: 'stopped' } });
+});
+
 test('it refuses a list of an imp that a failed wake left parked as PARKED', async () => {
   const ctx = await setupTest();
 
@@ -1824,6 +1863,27 @@ test('it opens no further log once the token is gone, and closes those it opened
   expect(opened).toMatchObject({ code: 'UNAUTHORIZED' });
   expect(logs).toHaveBeenCalledOnce();
   expect(ctx.closedLogs).toStrictEqual(['api']);
+});
+
+test('it refuses the logs of an imp without services when the token goes during the list', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const token = new AbortController();
+
+  const opened = await ctx
+    .createReads(imp.id, createFakeClock(), {
+      credential: token.signal,
+      afterList: () => {
+        token.abort();
+      },
+    })
+    .openLogs(undefined);
+
+  expect(opened).toMatchObject({ code: 'UNAUTHORIZED' });
 });
 
 test('it ends a follow with restarting when impd restarts', async () => {

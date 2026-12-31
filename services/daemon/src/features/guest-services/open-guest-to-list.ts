@@ -30,8 +30,15 @@ export async function openGuestToList(
       return { kind: 'open', opened: tried };
     }
 
-    if (tried.code !== 'BUSY') {
-      return tried.code === 'INVALID_STATE' ? toListed(found) : tried;
+    if (tried.code !== 'BUSY' && tried.code !== 'INVALID_STATE') {
+      return tried;
+    }
+
+    // its state may have changed before the guest was tried
+    const current = await readAskedImp(deps, from.ask);
+
+    if (isRefused(current) || current.state !== 'running') {
+      return toListed(current);
     }
   }
 
