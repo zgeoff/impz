@@ -37,7 +37,8 @@ Nor does a VM whose counters impd can't read in that pass.
 The API's totals of an imp, its throttled time and its traffic, count from when its guest answered
 after the last boot or wake. The record of the VM's processes on disk holds what the host's counters
 read then, so the totals go on after a restart of impd. What the VM used while impd was down is in
-them, and in no metric. When a counter starts again while impd is down, its total does too.
+them, and in no metric. When a counter starts again while impd is down, its total loses what it held
+before.
 
 Take every label from a closed set. The name or ID of an imp is never one, because each new value
 starts another series in the collector.

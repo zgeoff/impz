@@ -7,7 +7,9 @@ export type UsageStart = NonNullable<GroupRecord['usageStart']>;
 
 export interface UsageStarts {
   readonly read: (vmID: string) => UsageStart | null;
-  readonly write: (impID: string, vmID: string, start: UsageStart) => void;
+
+  // false when the VM has no record that impd can read now
+  readonly write: (impID: string, vmID: string, start: UsageStart) => boolean;
 }
 
 interface UsageStartDeps {
@@ -23,9 +25,13 @@ export function createUsageStarts(deps: UsageStartDeps): UsageStarts {
     write: (impID, vmID, start) => {
       const record = deps.groups.readCurrent(vmID);
 
-      if (record?.impId === impID) {
-        deps.groups.write(buildImpVmPaths(deps.findPaths(impID)), { ...record, usageStart: start });
+      if (record?.impId !== impID) {
+        return false;
       }
+
+      deps.groups.write(buildImpVmPaths(deps.findPaths(impID)), { ...record, usageStart: start });
+
+      return true;
     },
   };
 }

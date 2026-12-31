@@ -20,6 +20,9 @@ function setupTest() {
     memoryReads: number;
     holdNextMemoryRead: Promise<void> | null;
     threads: number[] | null;
+
+    // whether the VM has a record to keep its start in
+    hasRecord: boolean;
   } = {
     now: 0,
     cpu: { usageUsec: 0, throttledUsec: 0 },
@@ -29,6 +32,7 @@ function setupTest() {
     memoryReads: 0,
     holdNextMemoryRead: null,
     threads: [],
+    hasRecord: true,
   };
 
   const folder = mkdtempSync(join(tmpdir(), 'imp-sampler-'));
@@ -64,7 +68,13 @@ function setupTest() {
           : null;
       },
       write: (_, vmID, start) => {
+        if (!state.hasRecord) {
+          return false;
+        }
+
         writeFileSync(join(folder, vmID), JSON.stringify(start));
+
+        return true;
       },
     },
   });
@@ -370,6 +380,25 @@ test('#readSample keeps the totals over a restart when the first store of their 
 
   mkdirSync(ctx.folder);
 
+  ctx.state.net = { rxBytes: 1040, txBytes: 104 };
+
+  await ctx.sampler.readVmUsage(vm);
+
+  const sample = await ctx.restart().readSample(vm);
+
+  expect([sample.netRxBytes, sample.netTxBytes]).toStrictEqual([40, 4]);
+});
+
+test('#readSample keeps the totals over a restart when the VM had no record at the first look', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 100 };
+  ctx.state.hasRecord = false;
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.hasRecord = true;
   ctx.state.net = { rxBytes: 1040, txBytes: 104 };
 
   await ctx.sampler.readVmUsage(vm);

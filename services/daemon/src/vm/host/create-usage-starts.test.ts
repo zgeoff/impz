@@ -83,12 +83,16 @@ test('#write keeps the rest of the record of the VM', () => {
   });
 });
 
-test('#write leaves the record of a later VM of the imp alone', () => {
+test('#write stores nothing, and says so, when a later VM of the imp has the record', () => {
   const ctx = setupTest();
 
   ctx.launch('v_one');
   ctx.launch('v_two');
-  ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, rxBytes: 9, txBytes: 4 });
 
-  expect(ctx.starts.read('v_two')).toBeNull();
+  const isStored = ctx.starts.write('imp1', 'v_one', { throttledUsec: 50, rxBytes: 9, txBytes: 4 });
+
+  expect({ isStored, later: ctx.starts.read('v_two') }).toStrictEqual({
+    isStored: false,
+    later: null,
+  });
 });

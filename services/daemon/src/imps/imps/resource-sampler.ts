@@ -134,9 +134,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     }
 
     try {
-      readers.starts.write(vm.impId, vm.handle.vmId, start);
-
-      return start;
+      return readers.starts.write(vm.impId, vm.handle.vmId, start) ? start : stored;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: vm.impId })
