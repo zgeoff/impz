@@ -76,8 +76,8 @@ export type MovedFiles = Pick<
   'id' | 'kind' | 'origin' | 'wasPending' | 'diskBytes' | 'createdAtMs' | 'digest' | 'memory'
 > & {
   // Every disk goes as the blocks that differ from the file set before it, on XFS and on ZFS. The
-  // source signs a blob's digest before its first byte, and a cut read goes on at a byte, which a
-  // `zfs send` allows neither of.
+  // source signs a blob's digest before it sends the first byte, and a cut read goes on at the byte
+  // it reached. A `zfs send` allows neither.
   readonly blobs: readonly { readonly digest: string; readonly bytes: number }[];
 };
 

@@ -279,22 +279,19 @@ const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, sign
 ```
 
 - Files that are here are found by ID and digest, so a fetch goes on with the first one missing.
-  After a dropped connection, a read goes on at the byte that it reached. After a restart of impd,
-  the file that it was fetching starts again.
-- The source works each blob out while it sends it, and the target writes it into the file as it
-  arrives. So neither host needs disk space for a second copy.
+  After a dropped connection, a read goes on at the byte that it reached. The file starts again
+  after a restart of impd, or once the source has sent nothing for some minutes.
 - The files of the copy cross oldest first, each as the blocks that differ from the one before, and
   keep their IDs. The disk comes last. Its [checkpoints](./checkpoints.md#how-checkpoints-travel)
   are in the copy, so this feature sends files and knows no checkpoint.
 - `createFiles` gets `origin`, `wasPending`, `createdAtMs` and `digest` as the index has them, and
-  holds the files for the ticket. The memory of a sleeping imp comes last, under the same hold.
+  holds the files for the ticket. The memory of a sleeping imp comes after the disk, under the same
+  hold.
 - Memory needs the system drive that its guest has open. When this host lacks it, the target fetches
   it as one more file.
 - A dropped connection doesn't count as a failure, and the next pass goes on. A refusal, such as
-  `DISK_FULL`, turns the phase to `dropping`, with the refusal as `why`. So do bytes that don't
-  match their digest: the source works a blob out from the same files each time, so it would send
-  them again. So does a ticket that is still in `fetching` after 24 hours and 10 minutes, when the
-  source has given up too.
+  `DISK_FULL`, turns the phase to `dropping`, with the refusal as `why`. So does a ticket that is
+  still in `fetching` after 24 hours and 10 minutes, when the source has given up too.
 - In `dropping` the loop removes the imp if it is there, lets the files go, and calls `drop` until
   the source has heard it or 24 hours have passed. Then it stores `dropped`. After an `aborted`
   answer it calls nobody.
