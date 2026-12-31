@@ -7,6 +7,7 @@ import { getErrorMessage } from '@impz/shared';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult, toTagged } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import { run } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import type { ReceiveLimits } from '../../../core/drivers/disk/types';
@@ -480,10 +481,16 @@ test.skipIf(readZfsTestPool() === null).each([
   });
 });
 
+// A stream takes the `@base` snapshot of its source, and keeps the dataset it staged in. A rename
+// that the kill cut lands without impd, which shows that it had begun.
 test.skipIf(readZfsTestPool() === null).each([
-  { cut: 'before-rename', saved: 1 },
-  { cut: 'after-rename', saved: 2 },
-])('it reclaims a native arrival killed at $cut and keeps the source', async (row) => {
+  { form: 'stream', cut: 'before-rename', left: { staged: 1, saved: 1 }, snapshots: ['@base'] },
+  { form: 'stream', cut: 'in-rename', left: { staged: 1, saved: 2 }, snapshots: ['@base'] },
+  { form: 'stream', cut: 'after-rename', left: { staged: 1, saved: 2 }, snapshots: ['@base'] },
+  { form: 'write', cut: 'before-rename', left: { staged: 1, saved: 1 }, snapshots: [] },
+  { form: 'write', cut: 'in-rename', left: { staged: 0, saved: 2 }, snapshots: [] },
+  { form: 'write', cut: 'after-rename', left: { staged: 0, saved: 2 }, snapshots: [] },
+])('it reclaims the files of a $form killed at $cut and keeps the source', async (row) => {
   const fixture = await createDiskResource('zfs');
 
   const dataDir = fixture.resource.dataDir;
@@ -502,18 +509,18 @@ test.skipIf(readZfsTestPool() === null).each([
       dataDir,
       row.cut,
       root,
+      row.form,
     ],
     { timeoutMs: 6000 },
   );
 
   expect(child.exitCode, child.stderr).toBe(137);
 
-  const staged = await backend.readArtifactKeys('new-');
-  const saved = await backend.readArtifactKeys('saved-');
+  await waitFor(async () => {
+    const staged = await backend.readArtifactKeys('new-');
+    const saved = await backend.readArtifactKeys('saved-');
 
-  expect({ staged: staged.length, saved: saved.length }).toStrictEqual({
-    staged: 1,
-    saved: row.saved,
+    expect({ staged: staged.length, saved: saved.length }).toStrictEqual(row.left);
   });
 
   const host = await startTestImpd(fixture.stack, {
@@ -554,7 +561,11 @@ test.skipIf(readZfsTestPool() === null).each([
     bytes: 'disk',
     liveKeys: new Set([source.storage_key]),
     target: undefined,
-    datasets: [artifacts, sourceDataset, `${sourceDataset}@base`].toSorted(),
+    datasets: [
+      artifacts,
+      sourceDataset,
+      ...row.snapshots.map((snapshot) => `${sourceDataset}${snapshot}`),
+    ],
   });
 });
 

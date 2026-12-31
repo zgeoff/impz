@@ -325,15 +325,27 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/uses/open-guest.test.ts`
 - [x] A wait for a second imp inside a turn throws, though that imp is free:
       `#tryWithImp refuses a wait during a successful try` in `core/turns/create-turns.test.ts`
-- [ ] "it lets two boots make room by sleeping each other's imps" passes.
+- [x] "it lets two boots make room by sleeping each other's imps" passes:
+      `it lets a $kind and a wake make room by sleeping each other's imps`,
+      `it answers two wakes that need each other’s memory at once, and lets neither wait for the other`
+      and
+      `it admits two competing boots without waiting on a held victim or returning a sleep operation`
+      in `core/host-memory/create-memory-queue.test.ts`
 - [x] A policy change is refused once the imp is claimed, and writes no row:
       `#setPolicy refuses when a move marks the imp after target lookup` in
       `services/network-policy/egress-service.test.ts` and
       `it refuses a policy change once the imp is claimed, and writes no row` in
       `core/write-imp/create-imp-writer.test.ts`
-- [ ] The type check rejects a stored row or filter with `impID`, `imp_id` or another unknown key, a
-      table in both groups and `revokeFor` on a `'part'` or `'stays'` table.
-- [ ] A copied proof, another transaction and reuse after commit or rollback each throw before SQL.
+- [x] The type check rejects a stored row or filter with `impID`, `imp_id` or another unknown key, a
+      table in both groups and `revokeFor` on a `'part'` or `'stays'` table:
+      `it reserves the imp identifier even for stored variables and unions`,
+      `it separates own tables, rights and retained rows` and
+      `it rejects core tables and conflicting ownership and requires retained rows to be marked` in
+      `core/tables/tables.test.ts`
+- [x] A copied proof, another transaction and reuse after commit or rollback each throw before SQL:
+      `it rejects a copied proof and a changed ID before SQL` and
+      `it rejects the proof of a transaction that $end before SQL, in it and in another transaction`
+      in `core/tables/open-table-core.test.ts`
 - [x] After the handover writes the removal claim, `putFor` and `writeImp` throw with the old proof
       and with the returned imp, before the transaction ends:
       `it expires both proofs after handing an imp over, before any further SQL` in

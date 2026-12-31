@@ -2087,6 +2087,31 @@ test('#restoreBackup keeps each checkpoint’s capture identity when a different
   ]);
 });
 
+test('#restoreBackup brings a checkpoint from before the first boot, and a rollback to it asks for a new identity', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'orchard', start: false, isIdentityResetPending: true });
+  await ctx.client.checkpoints.create({ name: 'orchard', label: 'inherited' });
+  await backups.runBackup();
+  await ctx.client.imps.remove({ name: 'orchard' });
+  await backups.restoreBackup({ name: 'orchard' });
+  await ctx.client.imps.start({ name: 'orchard' });
+  await ctx.client.imps.stop({ name: 'orchard' });
+
+  const before = ctx.fake.boots.length;
+
+  await ctx.client.checkpoints.restore({ name: 'orchard', checkpoint: 'inherited' });
+  await ctx.client.imps.start({ name: 'orchard' });
+
+  expect(ctx.fake.boots.slice(before).map((boot) => boot.isIdentityReset)).toStrictEqual([true]);
+});
+
 test('#restoreBackup keeps the pending identity after a restore and recapture before boot', async () => {
   const ctx = await setupTest();
 

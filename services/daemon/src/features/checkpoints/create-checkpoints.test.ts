@@ -1887,22 +1887,27 @@ test('it uses a migrated checkpoint’s physical key and treats its identity as 
   expect(readFileSync(disk, 'utf8')).toBe('rootfs');
 });
 
-test('it requests a new identity when an imported checkpoint belongs to this imp but came from another', async () => {
+test.each([
+  { from: 'copse', wasPending: false, detail: 'came from another' },
+  { from: 'ridge', wasPending: true, detail: 'is from before its first boot' },
+])('it requests a new identity when an imported checkpoint of this imp $detail', async (row) => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await ctx.createTestImage('cedar');
 
   const target = { kind: 'name', name: 'ridge' } as const;
 
-  const original = await ctx.imps.createImp({ name: 'copse', image: 'cedar', start: false });
+  await ctx.imps.createImp({ name: 'copse', image: 'cedar', start: false });
+
   const copy = await ctx.imps.createImp({ name: target.name, image: 'cedar', start: false });
+  const original = await ctx.client.imps.get({ name: row.from });
 
   const imported = await ctx.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: copy.id },
     source: { kind: 'imp-disk', impId: original.id },
     holder: 'set:import',
-    meta: { diskBytes: 6, identity: { origin: original.id, wasPending: false } },
+    meta: { diskBytes: 6, identity: { origin: original.id, wasPending: row.wasPending } },
   });
 
   invariant(imported.kind === 'created');

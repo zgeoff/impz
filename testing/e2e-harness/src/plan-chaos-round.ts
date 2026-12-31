@@ -209,16 +209,24 @@ while :; do
   while read -r pid rest; do
     case " $KNOWN " in
       *" $pid "*) ;;
-      *) kill -9 "$IMPD"; echo "$pid $rest"; exit 0 ;;
+      *) kill -9 "$IMPD" || exit 1; date +%s%3N; echo "$pid $rest"; exit 0 ;;
     esac
   done < /tmp/chaos-vms
 done
 `;
 
+interface ImpdKill {
+  // the Firecracker processes that the kill loop saw, by imp ID
+  readonly vms: ReadonlyMap<string, readonly number[]>;
+
+  // on the clock that dates impd's events
+  readonly killedAtMs: number;
+}
+
 export async function runImpdKillOnNewVm(
   impdPid: string,
   known: ReadonlyMap<string, readonly number[]>,
-): Promise<Map<string, number[]>> {
+): Promise<ImpdKill> {
   const knownPids = [...known.values()].flat().join(' ');
 
   const result = await runInContainer([
@@ -233,10 +241,14 @@ export async function runImpdKillOnNewVm(
   ]);
 
   if (result.exitCode !== 0) {
-    throw new Error(`no new Firecracker started in 40 s: exit ${String(result.exitCode)}`);
+    throw new Error(
+      `no new Firecracker started in 40 s, or impd was not there to kill: exit ${String(result.exitCode)}`,
+    );
   }
 
-  return parseFirecrackerVms(result.stdout);
+  const [killedAt = ''] = result.stdout.split('\n');
+
+  return { vms: parseFirecrackerVms(result.stdout), killedAtMs: Number(killedAt) };
 }
 
 export function readContainerProcesses(containerId: string): number[] {

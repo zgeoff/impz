@@ -355,7 +355,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An imp field with no rule for a path does not compile:
       `it doesn't compile when an imp field has no rule for a path` in
       `core/definition/field-rules.test.ts`
-- [ ] "it doesn't compile when a column of the imp row has no place" passes.
+- [x] "it doesn't compile when a column of the imp row has no place" passes, in
+      `core/write-imp/imp.test.ts`
 - [x] An imp whose image has gone is forked, and keeps its main port:
       `it forks an imp whose image has gone, and keeps its main port` in
       `features/forks/create-forks.test.ts`

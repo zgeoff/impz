@@ -6,6 +6,8 @@ import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -26,6 +28,7 @@ import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stre
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { startStubStalledSocketApp } from '../../test-utils/network/start-stub-stalled-socket-app';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
+import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -37,16 +40,55 @@ import { PEER_HEADER, createForwardedPeers, redeemPeerAddress } from './forwarde
 async function setupTest(
   env: Readonly<Record<string, string>> = {},
   boundaries: Pick<ImpdBoundaries, 'proxyPorts' | 'startParts'> = {},
+  wrapDatabase: NonNullable<TestImpdOptions['wrapDatabase']> = (db) => db,
 ) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { env, boundaries });
+  const harness = await startTestImpd(stack, { env, boundaries, wrapDatabase });
 
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
 }
+
+test('it catches up after a kill between the change of an imp and its follower', async () => {
+  const points = buildKillPoints((point) => point.kind === 'commit' && point.moment === 'after');
+  const next = { wrap: points.wrapDatabase };
+
+  const ctx = await setupTest({}, {}, (db) => next.wrap(db));
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard' });
+
+  const readLabels = () => ({
+    before: ctx.impd.proxy.findKnownLabel('orchard')?.id,
+    after: ctx.impd.proxy.findKnownLabel('orchard--shop')?.id,
+  });
+
+  points.arm();
+
+  ignoreRejection(
+    ctx.client.imps.update({ name: 'orchard', project: 'shop' }),
+    'the kill leaves the call with no answer',
+  );
+
+  await points.stopped;
+
+  const cut = readLabels();
+
+  next.wrap = (db) => db;
+
+  await ctx.restartImpd();
+
+  const caughtUp = readLabels();
+
+  expect({ cut, caughtUp }).toStrictEqual({
+    cut: { before: imp.id, after: undefined },
+    caughtUp: { before: undefined, after: imp.id },
+  });
+});
 
 test('it finds an imp by its whole host label, and not by its bare name', async () => {
   const ctx = await setupTest();

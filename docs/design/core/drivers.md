@@ -261,8 +261,27 @@ import check enforces both rules, and a test plants a forbidden import.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `scripts/`.
 
+- [x] One suite runs against the network driver and its stand-in, and one against the host driver
+      and its stand-in, with every call twice and every call after a kill, but for those that the
+      open line below names:
+      `it restores isolation and keeps the replacement after a kill %s each device change` in
+      `drivers/network/create-linux-network-driver.test.ts`,
+      `it restores isolation and keeps the replacement after a kill before each Linux device change`,
+      and the same after it, in `drivers/network/create-linux-network-driver.host.test.ts`, and
+      `it restores limits and rejects a reused PID after a kill before the stub write`, and the same
+      after it and on Linux, in `drivers/host/create-linux-host-driver.test.ts` and
+      `drivers/host/create-linux-host-driver.host.test.ts`
+- [x] The suite of the VM driver covers `survived`:
+      `it retries stop against a surviving process before allowing new disk access` in
+      `drivers/vm/create-vm-driver.test.ts`
 - [ ] One suite of driver tests runs against each driver and its stand-in: every call twice, every
-      call after a kill, `survived`, and each row of the ZFS table.
+      call after a kill, and each row of the ZFS table. The suites leave out:
+  - for the network, a kill around `buildLease`;
+  - for the host, `readHeadroomMib` and `readFlag`;
+  - for the disk, `removeDisk`, `openStage`, `openFiles`, `measureUse`, `streams`, `start` and
+    `sweep`;
+  - for the VM, `templates.build` and the steps of a boot, a wake and a sleep, which the tests of
+    those operations kill at their own commits.
 - [x] Nothing boots on the disk of a VM that survived its stop:
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts` and
@@ -289,12 +308,21 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `scripts/src/test-utils/read-import-zone-failures.test.ts`
 - [x] The disk and VM drivers can't import them either: `it refuses an import of $target from $file`
       in `scripts/src/test-utils/read-import-zone-failures.test.ts`
-- [ ] On a host with KVM: Firecracker passes the VM suite.
-- [ ] On a host with KVM: impd is killed after a real process starts and before the commit that
-      records it. After the restart, each imp has at most one VM, a VM that resumed from its saved
-      memory has no sleep tag left, and a VM that no row names is stopped, or kept with its record
-      when it won't die.
-- [ ] On a host with a pool, ZFS passes the disk suite.
+- [x] On a host with KVM: Firecracker passes the VM suite:
+      `it recovers Firecracker processes when the VM driver dies before or after each call` in
+      `services/daemon/e2e/runtime-vm-driver.test.ts`
+- [x] On a host with KVM: impd is killed after a real process starts and before the commit that
+      records it. After the restart, each imp has at most one VM, and a VM that resumed from its
+      saved memory has no sleep tag left:
+      `it stops the VM of a create that impd died in, and boots the imp again in one new VM` and
+      `it ends a wake that impd died in with one VM, the memory kept and no sleep tag` in
+      `services/daemon/e2e/recover-chaos.test.ts`, which runs when a dispatch of the Main workflow
+      names `e2e-chaos`
+- [ ] On a host with KVM: after such a kill, a VM that no row names is stopped, or kept with its
+      record when it won't die.
+- [x] On a host with a pool, ZFS passes the disk suite: each test whose name ends in `on ZFS` in
+      `vm/storage/zfs/zfs-backend.test.ts`, such as
+      `it keeps the first disk clone across a kill without sharing later writes on ZFS`
 - [x] On a host with a pool, ZFS keeps the old disk when the first rename of a swap fails, and
       renames a disk file that came under another name:
       `it remounts the old disk after the first rename fails on ZFS` and

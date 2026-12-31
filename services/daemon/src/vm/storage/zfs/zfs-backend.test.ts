@@ -1995,6 +1995,8 @@ test('#removeImpDisk retires a fork source and its checkpoint while the fork liv
   ).toStrictEqual([]);
 
   expect(ctx.fake.listDatasets()).toContain('tank/imp/disks/b');
+  expect(ctx.fake.readOrigin('tank/imp/disks/b')).toBe('tank/imp/images/9f2c@base');
+  expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBeNull();
 });
 

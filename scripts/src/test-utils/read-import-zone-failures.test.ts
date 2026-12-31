@@ -1,7 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { readImportZoneFailures } from './read-import-zone-failures';
 
 // a checkout that holds the repo's lint config, one file in the backend, and the files a test adds
@@ -36,8 +45,74 @@ function setupTest() {
 
   writeSource('services/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
 
+  const listFolders = (path: string): string[] => {
+    const entries = readdirSync(join(repoRoot, 'services/daemon/src', path), {
+      withFileTypes: true,
+    });
+
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  };
+
+  const writeImports = (imports: readonly { from: string; target: string }[]): string[] =>
+    imports.map((entry) => {
+      const file = `probe-${entry.target.replaceAll('/', '-')}.ts`;
+      const path = `services/daemon/src/${entry.from}/${file}`;
+      const specifier = relative(entry.from, entry.target);
+
+      writeSource(`services/daemon/src/${entry.target}.ts`, 'export const start = 2;\n');
+      writeSource(path, `import { start } from '${specifier}';\nexport const probe = start;\n`);
+
+      return path;
+    });
+
   return {
     writeSource,
+    writeFeatureImports: () => {
+      const features = listFolders('features');
+
+      return writeImports(
+        features.flatMap((from) =>
+          features
+            .filter((feature) => feature !== from)
+            .map((feature) => ({
+              from: `features/${from}`,
+              target: `features/${feature}/start`,
+            })),
+        ),
+      );
+    },
+
+    // from each folder but the core, the drivers and the composition root that builds them
+    writeImportsOutsideCore: (target: string) => {
+      const outside = listFolders('.').filter(
+        (folder) => !['core', 'drivers', 'impd', 'test-utils'].includes(folder),
+      );
+
+      return writeImports(
+        outside.flatMap((folder) => {
+          const inner = listFolders(folder).map((name) => `${folder}/${name}`);
+
+          return [folder, ...inner].map((from) => ({ from, target }));
+        }),
+      );
+    },
+    collectAllowedImports: (imports: readonly string[], failures: readonly string[]) =>
+      imports.filter((path) => !failures.some((failure) => failure.startsWith(`${path}: `))),
+    loosenZones: (names: readonly string[]) => {
+      const config = join(checkout, '.oxlintrc.json');
+      const text = readFileSync(config, 'utf8');
+
+      const loosened = names.reduce(
+        (current, name) =>
+          current.replace(
+            new RegExp(String.raw`("name": "${name}",.*?"ignore": \[)`, 'su'),
+            '$1"services/daemon/src/features/**",',
+          ),
+        text,
+      );
+
+      writeFileSync(config, loosened);
+    },
     readFailures: () => readImportZoneFailures(checkout, repoRoot),
     readAllFailures: () => readImportZoneFailures(checkout, repoRoot, true),
   };
@@ -531,6 +606,41 @@ test('it allows local imports, shared contracts and both kinds of part in the bu
   const failures = await ctx.readAllFailures();
 
   expect(failures).toStrictEqual([]);
+});
+
+test('it refuses an import of each feature from every other feature', async () => {
+  const ctx = setupTest();
+  const imports = ctx.writeFeatureImports();
+
+  const failures = await ctx.readFailures();
+
+  expect(ctx.collectAllowedImports(imports, failures)).toStrictEqual([]);
+});
+
+// a few features stay behind a zone of their own
+test('it lets features import each other once the zones of the parts are loosened', async () => {
+  const ctx = setupTest();
+
+  ctx.loosenZones(['daemon-part-dependencies', 'daemon-part-imports']);
+
+  const imports = ctx.writeFeatureImports();
+
+  const failures = await ctx.readFailures();
+
+  expect(ctx.collectAllowedImports(imports, failures)).not.toBeEmpty();
+});
+
+test.each([
+  'drivers/disk/create-disk-driver',
+  'core/files/create-files',
+  'core/files/create-saved-files',
+])('it refuses an import of %s from every folder outside the core', async (target) => {
+  const ctx = setupTest();
+  const imports = ctx.writeImportsOutsideCore(target);
+
+  const failures = await ctx.readFailures();
+
+  expect(ctx.collectAllowedImports(imports, failures)).toStrictEqual([]);
 });
 
 test('it still rejects relative imports into the daemon package', async () => {

@@ -23,26 +23,35 @@ import {
   runImpdKillOnNewVm,
   waitForImpd,
 } from '@impz/e2e-harness/plan-chaos-round';
+import { buildSleepKeyScript } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
   createInstanceClient,
   listImps,
+  requireImp,
   runImp,
   runInImp,
   runShellInImp,
   startImp,
 } from '@impz/e2e-harness/run-imp';
+import { runImpdScript } from '@impz/e2e-harness/run-impd-script';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
 
 interface BootKill {
+  // the imp whose Firecracker the kill loop saw
+  readonly impID: string;
+
   // the Firecracker processes of the boot that ran when impd died
   readonly pids: readonly number[];
 
   // why the imp's row became `running`, once per commit
   readonly reasons: readonly string[];
+
+  // those of them that impd had committed when it died
+  readonly reasonsBefore: readonly string[];
   readonly vmsAfter: readonly number[];
   readonly settledState: string | undefined;
 }
@@ -54,12 +63,10 @@ async function setupTest() {
 
   const client = await createInstanceClient();
 
-  // Creates an imp, kills impd once the imp's Firecracker runs, and reads the imp and its VMs once
-  // the restarted impd has settled it. The event log holds every commit of the imp's row, those
-  // before the kill included.
-  const killImpdDuringBoot = async (name: string): Promise<BootKill> => {
-    registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
-
+  // Runs the impz command that starts the imp's VM, kills impd once its Firecracker runs, and reads
+  // the imp and its VMs once the restarted impd has settled it. The event log holds every commit of
+  // the imp's row, those before the kill included.
+  const killImpdDuring = async (name: string, args: readonly string[]): Promise<BootKill> => {
     const snapshot = await client.events.snapshot();
 
     const start = snapshot.position;
@@ -72,25 +79,19 @@ async function setupTest() {
 
     const killing = runImpdKillOnNewVm(impdPid, known);
 
-    const booting = await startImp([
-      'create',
-      name,
-      '--image',
-      resolveImageName('e2e-bare'),
-      '--human',
-    ]);
+    const booting = await startImp(args);
 
     onTestFinished(() => {
       booting.kill();
     });
 
-    const newVms = await killing;
+    const kill = await killing;
 
-    const [id] = newVms.keys();
+    const [id] = kill.vms.keys();
 
     invariant(id !== undefined, 'the kill reported no Firecracker');
 
-    const started = { id, pids: newVms.get(id) ?? [] };
+    const started = { id, pids: kill.vms.get(id) ?? [] };
 
     // A Firecracker that the kill loop saw and that still runs after the kill ran at the kill. One
     // that exited before the kill drops out, and a process that a restarted impd launched has a pid
@@ -104,7 +105,7 @@ async function setupTest() {
     const settled = await readSettledImps([name]);
     const vms = await listContainerVms();
 
-    const reasons: string[] = [];
+    const commits: { reason: string; isBeforeKill: boolean }[] = [];
     let cursor = { after: start.after, logId: start.logId };
 
     for (;;) {
@@ -112,7 +113,10 @@ async function setupTest() {
 
       for (const event of page.events) {
         if (event.ev === 'ImpChanged' && event.imp.name === name && event.imp.state === 'running') {
-          reasons.push(event.reason);
+          commits.push({
+            reason: event.reason,
+            isBeforeKill: event.at.getTime() <= kill.killedAtMs,
+          });
         }
       }
 
@@ -124,14 +128,43 @@ async function setupTest() {
     }
 
     return {
+      impID: started.id,
       pids: liveAtKill,
-      reasons,
+      reasons: commits.map((commit) => commit.reason),
+      reasonsBefore: commits.filter((commit) => commit.isBeforeKill).map((commit) => commit.reason),
       vmsAfter: vms.get(started.id) ?? [],
       settledState: settled.find((row) => row.name === name)?.state,
     };
   };
 
-  return { prefix: getSuitePrefix('chaos'), stack, client, killImpdDuringBoot };
+  const killImpdDuringWake = async (name: string, rounds: number): Promise<BootKill> => {
+    await runImp('sleep', name, '--human');
+
+    const kill = await killImpdDuring(name, ['wake', name, '--human']);
+
+    // A wake can commit in the gap between the poll that sees its Firecracker and the kill.
+    return kill.reasonsBefore.length > 0 && rounds > 1
+      ? killImpdDuringWake(name, rounds - 1)
+      : kill;
+  };
+
+  return {
+    prefix: getSuitePrefix('chaos'),
+    stack,
+    client,
+    killImpdDuringBoot: (name: string): Promise<BootKill> => {
+      registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
+
+      return killImpdDuring(name, [
+        'create',
+        name,
+        '--image',
+        resolveImageName('e2e-bare'),
+        '--human',
+      ]);
+    },
+    killImpdDuringWake: (name: string): Promise<BootKill> => killImpdDuringWake(name, 2),
+  };
 }
 
 test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
@@ -289,6 +322,46 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
     expect(processes).not.toBeEmpty();
   },
 );
+
+test('it ends a wake that impd died in with one VM, the memory kept and no sleep tag', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}wake`;
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await runImp('create', name, '--image', resolveImageName('e2e-bare'), '--human');
+  await waitForExec(name);
+
+  // Only the test sleeps the imp.
+  await holdImp(name);
+
+  const proof = await startMemoryProof(name);
+  const kill = await ctx.killImpdDuringWake(name);
+  const imp = await requireImp(name);
+  const sleepKey = await runImpdScript(buildSleepKeyScript(imp.id));
+  const isMemoryKept = await checkMemoryKept(proof);
+
+  expect({
+    impID: kill.impID,
+    isProcessSeen: kill.pids.length > 0,
+    reasonsBefore: kill.reasonsBefore,
+    isRecordedAfter: kill.reasons.length > kill.reasonsBefore.length,
+    vmCount: kill.vmsAfter.length,
+    settledState: kill.settledState,
+    sleepKey: sleepKey.trim(),
+    isMemoryKept,
+  }).toStrictEqual({
+    impID: imp.id,
+    isProcessSeen: true,
+    reasonsBefore: [],
+    isRecordedAfter: true,
+    vmCount: 1,
+    settledState: 'running',
+    sleepKey: '',
+    isMemoryKept: true,
+  });
+});
 
 test('it stops the VM of a create that impd died in, and boots the imp again in one new VM', async () => {
   const ctx = await setupTest();
