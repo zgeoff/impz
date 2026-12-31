@@ -157,7 +157,9 @@ test('it leaves the gauge out', async () => {
   const readings = [600];
   const meter = metrics.getMeter('impd');
 
-  meter.createCounter('imp.counted').add(1);
+  const counter = meter.createCounter('imp.counted');
+
+  counter.add(1);
   meter.createObservableGauge('imp.gauged').addCallback((result) => {
     const reading = readings.shift();
 
@@ -168,6 +170,7 @@ test('it leaves the gauge out', async () => {
 
   invariant(started);
   await metrics.getMeterProvider().forceFlush();
+  counter.add(1);
   await started.stop();
   await collector.stop(true);
 

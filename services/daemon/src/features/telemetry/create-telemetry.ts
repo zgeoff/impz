@@ -49,11 +49,11 @@ export function createTelemetry(deps: TelemetryDeps) {
     return end;
   };
 
-  const startExport = async (flushSpans: () => Promise<void>) =>
+  const startExport = (flushSpans: () => Promise<void>, from: EventPosition) =>
     followEvents({
       events: deps.events,
       flushSpans,
-      from: await readPosition(),
+      from,
       writePosition,
       record: createEventRecorder(),
       logFailure: deps.logFailure,
@@ -71,9 +71,12 @@ export function createTelemetry(deps: TelemetryDeps) {
       }
     },
     open: async () => {
-      // first, so a metric given twice leaves no reader of the log behind
+      const flushSpans = deps.flushSpans;
+
+      // what can fail comes before what stays behind: the read, then the metrics, then the follower
+      const from = flushSpans === null ? null : await readPosition();
       const stopMetrics = startMetrics(deps);
-      const stopExport = deps.flushSpans === null ? null : await startExport(deps.flushSpans);
+      const stopExport = flushSpans && from && startExport(flushSpans, from);
 
       return async () => {
         stopMetrics();
