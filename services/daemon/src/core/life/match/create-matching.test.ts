@@ -7,45 +7,70 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
-import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
-import { readImpByName } from '../../platform/db/list-imps';
-import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
-import { runMigrations } from '../../platform/db/run-migrations';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
-import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
-import { seedNoOperations } from '../../test-utils/platform/seed-no-operations';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { seedRestoredSleep } from '../../test-utils/vm/seed-restored-sleep';
-import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
-import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
-import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
-import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
-import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
-import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
-import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
+import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
+import { readImpByName } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
+import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
+import { runMigrations } from '../../../platform/db/run-migrations';
+import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
+import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
+import { seedNoOperations } from '../../../test-utils/platform/seed-no-operations';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { seedPidReleaseImp } from '../../../test-utils/platform/seed-pid-release-imp';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { seedRestoredSleep } from '../../../test-utils/vm/seed-restored-sleep';
+import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
+import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
+import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { readLegacyVmPids } from '../../../vm/runtime/read-legacy-vm-pids';
+import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
+import { WAKE_KIND } from '../../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { createSleepMemory } from '../../../vm/sleep/create-sleep-memory';
+import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
+import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const ctx = await startTestImpd(stack, options);
+  const next = { wrap: (db: ImpDatabase) => db };
+
+  const ctx = await startTestImpd(stack, { wrapDatabase: (db) => next.wrap(db), ...options });
+
+  // Restarts impd, which dies in the counted write of its start, and starts the next one. The dead
+  // start never ends, so nothing can stop it, and the next one takes another port for its DNS.
+  const restartTwice = async (cut: RestartCut) => {
+    const killer = buildOperationKiller({
+      stopAt: cut.stop,
+      moment: cut.moment,
+      everyTable: true,
+    });
+
+    next.wrap = killer.wrap;
+
+    ignoreRejection(ctx.restartImpd(), 'impd dies in this start');
+
+    await killer.stopped;
+
+    await ctx.restartImpd(undefined, {
+      env: { IMP_EGRESS_DNS_PORT: String(claimFreePorts(1).take()) },
+    });
+  };
 
   const interruptSleep = async () => {
     await ctx.createTestImage('ubuntu');
@@ -77,7 +102,12 @@ async function setupTest(options: TestImpdOptions = {}) {
     return { running, pid };
   };
 
-  return Object.assign(ctx, { interruptSleep });
+  return Object.assign(ctx, { interruptSleep, restartTwice });
+}
+
+interface RestartCut {
+  readonly stop: number;
+  readonly moment: 'before-commit' | 'after-commit';
 }
 
 test('it keeps the snapshot of a sleeping imp whose group record a cut sleep left behind', async () => {
@@ -676,7 +706,7 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
 
   ctx.fake.spawnOrphan({ paths });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'build-a');
 
@@ -1788,7 +1818,7 @@ test('it stops a VM whose ID no imp row and no open operation holds', async () =
     vmId: 'v_unheld',
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
@@ -1811,7 +1841,7 @@ test.each(['queued', 'undoing'] as const)(
       nowMs: ctx.now(),
     });
 
-    await ctx.imps.reconcileImps();
+    await ctx.imps.matchImps();
 
     expect(ctx.fake.alive.has(pid)).toBeTrue();
   },
@@ -1833,7 +1863,7 @@ test('it stops a VM whose operation has ended', async () => {
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
@@ -1860,7 +1890,7 @@ test('it keeps a VM that an undoing operation holds, though its imp row names no
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeTrue();
 });
@@ -1886,7 +1916,7 @@ test('it sends a sleeping imp to error, with the VM of a wake that recovery coul
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -1929,7 +1959,7 @@ test('it sends a sleeping imp to error, with the VM of a wake from an earlier im
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -1976,7 +2006,7 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2023,7 +2053,7 @@ test('it keeps a running imp running, with its VM, when a capture of its memory 
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2089,7 +2119,7 @@ test.each(['queued', 'undoing'] as const)(
       nowMs: ctx.now(),
     });
 
-    await ctx.imps.reconcileImps();
+    await ctx.imps.matchImps();
 
     expect(ctx.fake.alive.has(pid)).toBeTrue();
   },
@@ -2327,7 +2357,7 @@ test('it reconciles a spent snapshot without releasing a different VM grant for 
     memoryMib: 512,
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const [imp, usage] = await Promise.all([readImpByName(ctx.db, 'dev'), ctx.governor.readUsage()]);
 
@@ -2448,6 +2478,175 @@ test.each([
     const broken = await readBrokenInvariants(ctx, true);
 
     expect(broken).toBeEmpty();
+  },
+);
+
+// Every write that a restart makes for an imp whose guest still runs. The next impd starts from
+// what the dead one left.
+test.each([
+  { moment: 'before-commit', stop: 1 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'after-commit', stop: 3 },
+] as const)(
+  'it keeps a running guest when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    const before = await readImpByName(ctx.db, 'dev');
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      vmId: after?.vmId,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'running', vmId: before?.vmId, broken: [] });
+  },
+);
+
+// Every write that a restart makes for a sleeping imp, with what a cut wake left beside it
+test.each([
+  { left: 'Running', moment: 'before-commit', stop: 1 },
+  { left: 'Running', moment: 'after-commit', stop: 1 },
+  { left: 'Running', moment: 'before-commit', stop: 2 },
+  { left: 'Running', moment: 'after-commit', stop: 2 },
+  { left: 'Running', moment: 'before-commit', stop: 3 },
+  { left: 'Running', moment: 'after-commit', stop: 3 },
+  { left: 'Running', moment: 'before-commit', stop: 4 },
+  { left: 'Running', moment: 'after-commit', stop: 4 },
+  { left: 'Running', moment: 'before-commit', stop: 5 },
+  { left: 'Running', moment: 'after-commit', stop: 5 },
+  { left: 'Running', moment: 'before-commit', stop: 6 },
+  { left: 'Running', moment: 'after-commit', stop: 6 },
+  { left: 'Running', moment: 'before-commit', stop: 7 },
+  { left: 'Running', moment: 'after-commit', stop: 7 },
+  { left: 'Running', moment: 'before-commit', stop: 8 },
+  { left: 'Running', moment: 'after-commit', stop: 8 },
+  { left: 'Paused', moment: 'before-commit', stop: 1 },
+  { left: 'Paused', moment: 'after-commit', stop: 1 },
+  { left: 'Paused', moment: 'before-commit', stop: 2 },
+  { left: 'Paused', moment: 'after-commit', stop: 2 },
+  { left: 'Paused', moment: 'before-commit', stop: 3 },
+  { left: 'Paused', moment: 'after-commit', stop: 3 },
+  { left: 'Paused', moment: 'before-commit', stop: 4 },
+  { left: 'Paused', moment: 'after-commit', stop: 4 },
+  { left: 'Paused', moment: 'before-commit', stop: 5 },
+  { left: 'Paused', moment: 'after-commit', stop: 5 },
+  { left: 'Paused', moment: 'before-commit', stop: 6 },
+  { left: 'Paused', moment: 'after-commit', stop: 6 },
+  { left: 'Paused', moment: 'before-commit', stop: 7 },
+  { left: 'Paused', moment: 'after-commit', stop: 7 },
+  { left: 'Paused', moment: 'before-commit', stop: 8 },
+  { left: 'Paused', moment: 'after-commit', stop: 8 },
+] as const)(
+  'it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
+
+    invariant(lease);
+
+    const pid = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, created.id),
+      vmId: 'v_wake',
+      attachment: pickGuestNic(lease),
+      state: row.left,
+    });
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      pid: getStubPid(ctx.fake, after ?? { vmId: null }),
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'running', pid, broken: [] });
+  },
+);
+
+test.each([
+  { moment: 'before-commit', stop: 1 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'after-commit', stop: 3 },
+] as const)(
+  'it stops the VM of a cut wake that never loaded, and keeps the memory, when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, created.id),
+      state: 'Not started',
+    });
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'sleeping', vms: 0, broken: [] });
+  },
+);
+
+test.each([
+  { moment: 'before-commit', stop: 1 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'after-commit', stop: 3 },
+  { moment: 'before-commit', stop: 4 },
+  { moment: 'after-commit', stop: 4 },
+] as const)(
+  'it leaves an imp whose guest ran from its memory and died to boot cold when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    await seedSpentSleepMemory(ctx, created.id);
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      isMemoryOnDisk: (await readSleepFiles(ctx, created.id)) !== null,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'stopped', isMemoryOnDisk: false, broken: [] });
   },
 );
 
@@ -2886,7 +3085,7 @@ test('it records a disk change when startup stops a boot VM before the row saw i
 
   ctx.advance(500);
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const row = await readImpByName(ctx.db, 'grove');
 

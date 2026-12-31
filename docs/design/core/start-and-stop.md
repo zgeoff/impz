@@ -228,7 +228,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [ ] "it runs the steps in order" compares the steps of a start and of a stop with the two tables.
-- [ ] "it recovers from a kill at each step of a start" starts twice, and every imp matches its row.
+- [ ] "it recovers from a kill at each step of a start" passes for each step but the match: impd
+      starts twice, and every imp matches its row.
+- [x] An imp matches its row after a kill just before and just after each transaction of the match
+      commits: `it keeps a running guest when impd dies in write $stop $moment of its restart`,
+      `it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart`,
+      `it stops the VM of a cut wake that never loaded, and keeps the memory, when impd dies in write $stop $moment of its restart`
+      and
+      `it leaves an imp whose guest ran from its memory and died to boot cold when impd dies in write $stop $moment of its restart`
+      in `core/life/match/create-matching.test.ts`
 - [ ] "it writes the size of a disk that differs from its row" passes with a database from before a
       growth and from before a restore.
 - [ ] "it opens while a restore goes on": the API answers, and a call on that imp waits.

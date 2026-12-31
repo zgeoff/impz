@@ -40,10 +40,8 @@ import type {
   ImpVms,
 } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
-import { makeReconcileImps } from './make-reconcile-imps';
 import { openBuilderExecStream } from './open-builder-exec-stream';
 import { readNotAwakeError } from './read-not-awake-error';
-import { restoreNetworkEarly } from './resume-slot-leases';
 
 interface GuestOptions {
   readonly mode: 'wake' | 'wait' | 'now';
@@ -111,13 +109,6 @@ export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForSh
   // under way must finish first, or its Firecracker has no record.
   readonly waitForLifecycle: () => Promise<void>;
 
-  // with namespaces on, gives every imp its lease and every lease its devices, before any
-  // operation resumes; with them off, only checks that no lease holds a namespace
-  readonly restoreNetwork: () => Promise<void>;
-
-  readonly retryPausedVms: () => Promise<void>;
-  readonly reconcileImps: () => Promise<void>;
-
   readonly isImpBusy: (id: string) => boolean;
 
   // the refusal that parked work gives everyone who wants the imp
@@ -148,6 +139,9 @@ interface ImpRuntimeParts {
     Pick<ImpDisk, 'sleepMemory'>;
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
+
+  // the imp's guest stays paused until its RAM is free
+  readonly isWaitingForRAM: (id: string) => boolean;
 }
 
 interface OpenStreamOptions<T extends { readonly close: () => void }> {
@@ -164,7 +158,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const context = parts.context;
   const turns = parts.turns;
   const ops = parts.ops;
-  const recovery = makeReconcileImps(parts);
   const listeners = createGuestListeners();
 
   const acquire = async (
@@ -452,14 +445,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       });
     },
 
-    restoreNetwork: () => restoreNetworkEarly(context),
-
-    reconcileImps: recovery.reconcileImps,
-    retryPausedVms: recovery.retryPausedVms,
-
     waitForLifecycle: () => turns.waitForAll(),
     isImpBusy: (id) =>
-      recovery.isWaitingForRam(id) ||
+      parts.isWaitingForRAM(id) ||
       turns.isTaken(id) ||
       context.listParked().some((entry) => entry.impIds.includes(id)),
     readParked: (id) => {

@@ -1,11 +1,6 @@
-import { pickStepLease } from '../../core/life/leases/pick-step-lease';
-import type { SlotLease } from '../../platform/db/slot-lease';
-
-interface OpenWake {
-  readonly impId: string;
-  readonly slot: number;
-  readonly leaseId: string | null;
-}
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import { pickStepLease } from './pick-step-lease';
+import type { OpenWake } from './types';
 
 // The open leases that the open wakes attach their VMs to. A wake whose lease is gone, retiring or
 // another imp's is left out: its step fails on the lease by itself.

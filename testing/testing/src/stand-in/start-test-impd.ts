@@ -367,7 +367,8 @@ export async function startTestImpd(
   const flushedPairs: string[] = [];
   const memoryLimits: { impId: string; guestMib: number }[] = [];
 
-  const kernelOops =
+  // one for each impd, as it keeps the boot ID and the fault that its process has read
+  const buildKernelOopsWatch = () =>
     options.kernelFiles === undefined
       ? NO_KERNEL_OOPS
       : createKernelOopsWatch(
@@ -694,7 +695,7 @@ export async function startTestImpd(
 
           return options.growFilesystem?.(disk) ?? Promise.resolve(true);
         },
-        kernelOops,
+        kernelOops: buildKernelOopsWatch(),
 
         // a poll of impd's, such as the wait for a guest to unplug memory, reads its deadline from
         // the clock its sleeps move, so it ends after its whole wait with no real time passing

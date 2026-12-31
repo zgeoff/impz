@@ -2,7 +2,10 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
+import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
+import { createMatching } from '../../core/life/match/create-matching';
+import type { Matching } from '../../core/life/match/types';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,
@@ -21,6 +24,7 @@ import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { writeWatchdogSnapshot } from '../../vm/runtime/write-watchdog-snapshot';
 import { readBootStatus } from './boot-status';
@@ -133,7 +137,11 @@ export type ImpService = ImpCommands &
 
 export type Imps = ImpService &
   ImpRuntime &
+  Matching &
   ImpCheckpointHooks & {
+    // with namespaces on, gives every imp its lease and every lease its devices, before any
+    // operation resumes; with them off, only checks that no lease holds a namespace
+    readonly restoreNetwork: () => Promise<void>;
     readonly probeAgent: ImpVms['vms']['probeAgent'];
     readonly startRestart: ImpCreates['startRestart'];
     readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
@@ -195,16 +203,21 @@ export function createImpService(
     remove: removals.remove,
   });
 
+  const matching = createMatching({ ...context, ...turns, ...ops.matchCalls });
+
   const runtime = createImpRuntime({
     context,
     turns,
     ops,
     createPrograms: deps.createPrograms,
+    isWaitingForRAM: matching.isWaitingForRAM,
   });
 
   return {
     ...commands,
     ...runtime,
+    ...matching,
+    restoreNetwork: () => restoreNetwork({ ...context, readOpenWakes }),
     readSleptServices: async (imp) => {
       const meta = await context.sleepMemory.readMeta(imp.id);
 

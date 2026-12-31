@@ -2,6 +2,7 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
+import type { MatchDependencies } from '../../core/life/match/types';
 import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
 import type { PausedGuests } from '../../core/life/sleep/create-paused-guests';
 import { createSleeps } from '../../core/life/sleep/create-sleeps';
@@ -23,7 +24,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { readSeenSessions } from '../../vm/agent-client/read-seen-sessions';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { checkMergeFlag } from './check-merge-flag';
+import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { holdSurvivorPool } from './hold-survivor-pool';
@@ -43,6 +44,12 @@ export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopO
     change: Readonly<ObservedImpFact>,
     writeAlso?: WriteWithFact,
   ) => Promise<HeldRecord>;
+
+  // what the match of the imps after a restart asks of them
+  readonly matchCalls: Pick<
+    MatchDependencies,
+    'checkAdoptedMerge' | 'dropMemory' | 'holdSurvivor' | 'startCounting' | 'updateState'
+  >;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
@@ -248,6 +255,15 @@ export function createImpVmOps(
     finishChildBoot: starts.finishChildBoot,
     holdSurvivor: (source) => {
       holdSurvivorPool(context, source, findImpHandle(source));
+    },
+    matchCalls: {
+      dropMemory: startCalls.dropMemory,
+      holdSurvivor: (imp, vmID) => {
+        holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }));
+      },
+      startCounting: (imp, handle) => startCounting(context, imp, handle),
+      checkAdoptedMerge: (imp, handle) => checkAdoptedMergeFlag(context, imp, handle),
+      updateState,
     },
     updateState,
     startNewImp: starts.startNewImp,

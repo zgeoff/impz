@@ -14,7 +14,7 @@ import type { ImpdServices } from './create-impd-services';
 export interface ImpdTickerParts {
   readonly idle: { readonly runCheck: () => Promise<void> };
   readonly governor: Pick<RamGovernor, 'enforce'>;
-  readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVms'>;
+  readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVMs'>;
   readonly memory: Pick<MemoryController, 'runTick'>;
   readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
@@ -42,7 +42,7 @@ export function startImpdTickers(
 
   start('governor', ENFORCE_INTERVAL_MS, async () => {
     await parts.governor.enforce();
-    await parts.imps.retryPausedVms();
+    await parts.imps.retryPausedVMs();
   });
 
   start('resources', 5000, parts.imps.sampleResources);

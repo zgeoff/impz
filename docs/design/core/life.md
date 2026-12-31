@@ -442,8 +442,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       Today that sleep doesn't wait.
 - [x] A start is refused after the host's kernel had a fault, for a VM that died while impd was
       down: `it refuses a start until the host reboots when a VM disappeared while impd was down` in
-      `imps/imps/check-liveness.test.ts`
-- [ ] That imp starts again once the host has rebooted.
+      `core/life/match/check-liveness.test.ts`
+- [x] That imp starts again once the host has rebooted:
+      `it starts an imp whose VM a kernel fault took while impd was down once the host has rebooted`
+      in `core/life/match/check-liveness.test.ts`
 - [x] A removal that was cut is finished, for a kill at each step:
       `it interrupts removal at $name $state $moment and restarts without another request` in
       `core/life/remove/create-parked-removals.test.ts`

@@ -1955,7 +1955,7 @@ test('it re-adopts live VMs on reconcile, even with a silent agent', async () =>
   ctx.fake.alive.delete(1002);
   ctx.fake.queue('agentReady', 'fail');
 
-  await ctx.impd.imps.reconcileImps();
+  await ctx.impd.imps.matchImps();
 
   const imps = await ctx.client.imps.list();
 
