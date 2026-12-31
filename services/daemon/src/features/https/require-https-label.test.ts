@@ -1,126 +1,86 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { createImp } from '../../platform/db/list-imps';
-import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
-import { readServiceByLabel } from '../../platform/db/read-service-by-label';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { runSql } from '../../test-utils/platform/run-sql';
-import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { expect, mock, test } from 'bun:test';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { requireHttpsLabel } from './require-https-label';
 
-async function setupTest() {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const ctx = await startTestImpd(stack);
-
-  const https = { domain: 'imp.example.com', apiHost: 'dash.imp.example.com' };
-
-  return {
-    ...ctx,
-    https,
-    requireLabel: (config: typeof https) =>
-      requireHttpsLabel(config, {
-        readImps: (label) => readImpsByLabel(ctx.db, label),
-        readService: (label) => readServiceByLabel(ctx.db, label),
-      }),
-  };
-}
-
 test('it refuses to start when an imp already has the name of the API host', async () => {
-  const ctx = await setupTest();
+  const dash = buildMockCoreImp({ name: 'dash', project: null });
 
-  await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dash' });
+  const outcome = requireHttpsLabel({ apiHost: 'dash.imp.example.com', label: 'dash' }, () =>
+    Promise.resolve([dash]),
+  );
 
-  const failure = await ctx.requireLabel(ctx.https).catch((error: unknown) => error);
+  await expect(outcome).rejects.toThrowWithMessage(
+    Error,
+    'IMP_API_HOST dash.imp.example.com is the hostname of the imp dash; destroy that imp, or choose another host',
+  );
+});
 
-  expect(failure).toStrictEqual(
-    new Error(
-      'IMP_API_HOST dash.imp.example.com is the hostname of the imp dash; destroy that imp, or choose another host',
-    ),
+test('it refuses to start when an imp in a project has the label of the API host', async () => {
+  const dash = buildMockCoreImp({ name: 'dash', project: 'shop' });
+
+  const outcome = requireHttpsLabel(
+    { apiHost: 'dash--shop.imp.example.com', label: 'dash--shop' },
+    () => Promise.resolve([dash]),
+  );
+
+  await expect(outcome).rejects.toThrowWithMessage(
+    Error,
+    'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp shop/dash; destroy that imp, or choose another host',
+  );
+});
+
+test('it refuses to start when a service has the label of the API host', async () => {
+  const shop = buildMockCoreImp({ name: 'shop', project: null, servicePorts: { web: 3000 } });
+
+  const outcome = requireHttpsLabel(
+    { apiHost: 'web--shop.imp.example.com', label: 'web--shop' },
+    () => Promise.resolve([shop]),
+  );
+
+  await expect(outcome).rejects.toThrowWithMessage(
+    Error,
+    'IMP_API_HOST web--shop.imp.example.com is the hostname of service web of imp shop; remove that service, or choose another host',
   );
 });
 
 test('it starts when no imp has the name of the API host', async () => {
-  const ctx = await setupTest();
+  const dev = buildMockCoreImp({ name: 'dev', project: null, servicePorts: { dash: 3000 } });
 
-  await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
-
-  const outcome = await ctx.requireLabel(ctx.https).then(() => 'started');
-
-  expect(outcome).toBe('started');
-});
-
-test('it starts when only an abandoned incoming move holds the name of the API host', async () => {
-  const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'dash',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      moveState: 'receiving',
-    }),
+  const outcome = requireHttpsLabel({ apiHost: 'dash.imp.example.com', label: 'dash' }, () =>
+    Promise.resolve([dev]),
   );
 
-  const outcome = await ctx.requireLabel(ctx.https).then(() => 'started');
-
-  expect(outcome).toBe('started');
+  await expect(outcome).resolves.toBeUndefined();
 });
 
-test('it refuses to start when an imp in a project has the label of the API host', async () => {
-  const ctx = await setupTest();
+test('it starts when an imp in a project has the label of the API host as its bare name', async () => {
+  const dash = buildMockCoreImp({ name: 'dash', project: 'shop' });
 
-  await seedProjectImp(ctx, { name: 'dash', project: 'shop' });
+  const outcome = requireHttpsLabel({ apiHost: 'dash.imp.example.com', label: 'dash' }, () =>
+    Promise.resolve([dash]),
+  );
 
-  const failure = await ctx
-    .requireLabel({
-      ...ctx.https,
-      apiHost: 'dash--shop.imp.example.com',
-    })
-    .catch((error: unknown) => error);
+  await expect(outcome).resolves.toBeUndefined();
+});
 
-  expect(failure).toStrictEqual(
-    new Error(
-      'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp shop/dash; destroy that imp, or choose another host',
-    ),
+test('it refuses to start when an imp with a doubled hyphen in its name has the label of the API host', async () => {
+  const dash = buildMockCoreImp({ name: 'dash--shop', project: null });
+
+  const outcome = requireHttpsLabel(
+    { apiHost: 'dash--shop.imp.example.com', label: 'dash--shop' },
+    () => Promise.resolve([dash]),
+  );
+
+  await expect(outcome).rejects.toThrowWithMessage(
+    Error,
+    'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp dash--shop; destroy that imp, or choose another host',
   );
 });
 
-test('it refuses to start when a live imp shares the API host label with an abandoned incoming move listed first', async () => {
-  const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
+test('it reads no imp when the API is on the domain itself', async () => {
+  const listImps = mock(() => Promise.resolve([]));
 
-  const abandoned = await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'abandoned',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      moveState: 'receiving',
-    }),
-  );
+  await requireHttpsLabel({ apiHost: 'imp.example.com', label: null }, listImps);
 
-  await seedProjectImp(ctx, { name: 'dash', project: 'shop' });
-
-  // a row from before impd refused a shared label
-  await runSql(ctx.db, "UPDATE imps SET name = 'dash--shop' WHERE id = ?", [abandoned.id]);
-
-  const failure = await ctx
-    .requireLabel({
-      ...ctx.https,
-      apiHost: 'dash--shop.imp.example.com',
-    })
-    .catch((error: unknown) => error);
-
-  expect(failure).toStrictEqual(
-    new Error(
-      'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp shop/dash; destroy that imp, or choose another host',
-    ),
-  );
+  expect(listImps).not.toHaveBeenCalled();
 });

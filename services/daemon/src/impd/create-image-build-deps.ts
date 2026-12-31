@@ -5,7 +5,6 @@ import type { Refused } from '../core/tables/refused';
 import type { Principal } from '../platform/caller/types';
 import type { ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
-import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
@@ -13,6 +12,7 @@ import { requireAllowed } from '../services/access/principal/require-allowed';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import { buildImageRules } from './build-image-rules';
+import { buildImpdLog } from './build-impd-log';
 import { createImageHelpers } from './create-image-helpers';
 import type { ImageHelperDeps } from './create-image-helpers';
 import { createImageOpStreamer } from './create-image-op-streamer';
@@ -80,26 +80,10 @@ export function createImageBuildDeps(
     startTimer:
       boundaries.buildUploadTimer ??
       ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true })),
-    log: buildLog(),
+    log: buildImpdLog('image'),
   };
 }
 
 function toImpdError(refused: Refused): ImpdError {
   return new ImpdError(refused.code, { message: refused.message, data: refused.data });
-}
-
-function buildLog(): ImageBuildDeps['log'] {
-  const logger = getImpdLogger('image');
-
-  return {
-    info: (message, fields) => {
-      logger.info(message, fields ?? {});
-    },
-    warn: (message, fields) => {
-      logger.warning(message, fields ?? {});
-    },
-    error: (message, fields) => {
-      logger.error(message, fields ?? {});
-    },
-  };
 }

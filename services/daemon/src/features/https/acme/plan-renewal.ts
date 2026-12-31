@@ -1,4 +1,3 @@
-import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
 import type { AttemptState } from './cert-store';
 
 export interface CertificateInfo {
@@ -18,7 +17,7 @@ const FIRST_BACKOFF_MS = 15 * 60_000;
 const MAX_BACKOFF_MS = 24 * 3_600_000;
 
 export function readBackoffMs(failures: number): number {
-  return buildBackoffMs(failures, { baseMs: FIRST_BACKOFF_MS, capMs: MAX_BACKOFF_MS });
+  return failures === 0 ? 0 : Math.min(MAX_BACKOFF_MS, FIRST_BACKOFF_MS * 2 ** (failures - 1));
 }
 
 export function listCertificateNames(domain: string): readonly string[] {

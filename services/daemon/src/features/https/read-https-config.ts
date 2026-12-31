@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
+import { BlockList } from 'node:net';
 import * as z from 'zod';
-import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
-import type { DnsTokenSource, HttpsConfig } from '../../platform/http/proxy/https-config';
 
 const LETS_ENCRYPT_DIRECTORY = 'https://acme-v02.api.letsencrypt.org/directory';
 const DomainSchema = buildDomainSchema('IMP_DOMAIN', 'imp.example.com');
@@ -27,6 +26,34 @@ export const HttpsEnvSchema = z.object({
   IMP_PUBLIC_HTTPS_PORT: PortSchema.default(7443),
   IMP_PUBLIC_HTTP_PORT: PortSchema.default(7480),
 });
+
+export type DnsTokenSource =
+  | { readonly kind: 'value'; readonly value: string }
+  | { readonly kind: 'file'; readonly path: string };
+
+export interface DnsConfig {
+  readonly provider: (typeof DNS_PROVIDERS)[number];
+  readonly token: DnsTokenSource | null;
+  readonly apiUrl: string | null;
+}
+
+interface PublicConfig {
+  readonly ip: string;
+  readonly httpsPort: number;
+  readonly httpPort: number;
+}
+
+export interface HttpsConfig {
+  readonly domain: string;
+  readonly apiHost: string;
+  readonly httpsPort: number;
+  readonly httpPort: number;
+  readonly dns: DnsConfig;
+  readonly acmeDirectory: string;
+  readonly acmeEmail: string | null;
+  readonly acmeCaFile: string | null;
+  readonly public: PublicConfig | null;
+}
 
 export function readHttpsConfig(
   env: z.infer<typeof HttpsEnvSchema>,
@@ -126,14 +153,20 @@ function isOneLabelBelow(host: string, domain: string): boolean {
   return host.endsWith(`.${domain}`) && !host.slice(0, -(domain.length + 1)).includes('.');
 }
 
-const isUnreachable = buildRangeMatcher([
-  '10.0.0.0/8',
-  '100.64.0.0/10',
-  '127.0.0.0/8',
-  '169.254.0.0/16',
-  '172.16.0.0/12',
-  '192.168.0.0/16',
-]);
+const UNREACHABLE = buildUnreachable();
+
+function buildUnreachable(): BlockList {
+  const ranges = new BlockList();
+
+  ranges.addSubnet('10.0.0.0', 8);
+  ranges.addSubnet('100.64.0.0', 10);
+  ranges.addSubnet('127.0.0.0', 8);
+  ranges.addSubnet('169.254.0.0', 16);
+  ranges.addSubnet('172.16.0.0', 12);
+  ranges.addSubnet('192.168.0.0', 16);
+
+  return ranges;
+}
 
 export function listHttpsWarnings(env: z.infer<typeof HttpsEnvSchema>): string[] {
   const warnings: string[] = [];
@@ -144,7 +177,7 @@ export function listHttpsWarnings(env: z.infer<typeof HttpsEnvSchema>): string[]
     );
   }
 
-  if (env.IMP_PUBLIC_IP !== undefined && isUnreachable(env.IMP_PUBLIC_IP)) {
+  if (env.IMP_PUBLIC_IP !== undefined && UNREACHABLE.check(env.IMP_PUBLIC_IP)) {
     warnings.push(
       `IMP_PUBLIC_IP ${env.IMP_PUBLIC_IP} is not an internet address; public imps' records point at it, so the internet cannot reach them`,
     );

@@ -8,6 +8,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
+import { buildHttpsTools } from '../../impd/build-https-tools';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { wireHttpsService } from './wire-https-service';
 
@@ -17,7 +18,10 @@ async function setupTest() {
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const deps = {
+    ...buildHttpsTools(),
     dataDir: directory,
+    reservedLabel: null,
+    imps: { listImps: () => Promise.resolve([]) },
     clock: createFakeClock(),
     fetch,
     proxy: {
@@ -26,7 +30,7 @@ async function setupTest() {
       },
       findLabel: () => Promise.resolve(null),
     },
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
   };
 

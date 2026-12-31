@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
-import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import type { ProxyIngress, ProxyRoute } from '../../services/wake-proxy/types';
 import type { Certificate } from './acme/cert-store';
 import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';
+import type { BuildErrorPage } from './types';
 
 export interface HttpsListeners {
   readonly setCertificate: (certificate: Certificate) => void;
@@ -38,6 +38,8 @@ interface HttpsListenersOptions {
   readonly httpPort: number;
 
   readonly routing?: ListenerRouting;
+  readonly buildErrorPage: BuildErrorPage;
+  readonly log: Log;
 }
 
 interface AddressListeners {
@@ -47,6 +49,8 @@ interface AddressListeners {
 
 export function createHttpsListeners(options: HttpsListenersOptions): HttpsListeners {
   const domain = options.domain;
+  const buildErrorPage = options.buildErrorPage;
+  const log = options.log;
   const names = { domain, apiHost: options.apiHost };
   const ports = { https: options.httpsPort, http: options.httpPort };
 
@@ -82,18 +86,14 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       ports[kind] = server.port ?? ports[kind];
 
       if (failed.delete(key)) {
-        getImpdLogger('https').info('listening on {key}', { key });
+        log.info('listening on {key}', { key });
       }
 
       return server;
     } catch (error) {
       if (!failed.has(key)) {
         failed.add(key);
-
-        getImpdLogger('https').warning('cannot listen on {key}: {error}', {
-          key,
-          error: getErrorMessage(error),
-        });
+        log.warn('cannot listen on {key}: {error}', { key, error: getErrorMessage(error) });
       }
 
       return null;
@@ -149,7 +149,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     draining.set(listener, address);
 
     try {
-      await stopListener(listener, false);
+      await stopListener(listener, false, log);
     } finally {
       draining.delete(listener);
     }
@@ -193,11 +193,14 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       for (const [address, listeners] of byAddress) {
         if (!addresses.includes(address)) {
           ignoreRejection(
-            stopListener(listeners.tls?.listener ?? null, true),
+            stopListener(listeners.tls?.listener ?? null, true, log),
             'stopListener logs the failure',
           );
 
-          ignoreRejection(stopListener(listeners.redirect, true), 'stopListener logs the failure');
+          ignoreRejection(
+            stopListener(listeners.redirect, true, log),
+            'stopListener logs the failure',
+          );
 
           byAddress.delete(address);
         }
@@ -205,7 +208,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 
       for (const [listener, address] of draining) {
         if (!addresses.includes(address)) {
-          ignoreRejection(stopListener(listener, true), 'stopListener logs the failure');
+          ignoreRejection(stopListener(listener, true, log), 'stopListener logs the failure');
         }
       }
 
@@ -290,12 +293,14 @@ function buildHostname(route: DomainRoute, names: DomainNames): string {
   return route.kind === 'api' ? names.apiHost : `${route.label}.${names.domain}`;
 }
 
-async function stopListener(listener: Listener | null, closesActive: boolean): Promise<void> {
+async function stopListener(
+  listener: Listener | null,
+  closesActive: boolean,
+  log: Log,
+): Promise<void> {
   try {
     await listener?.stop(closesActive);
   } catch (error) {
-    getImpdLogger('https').warning('cannot stop a listener: {error}', {
-      error: getErrorMessage(error),
-    });
+    log.warn('cannot stop a listener: {error}', { error: getErrorMessage(error) });
   }
 }

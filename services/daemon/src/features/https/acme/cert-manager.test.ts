@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildHttpsTools } from '../../../impd/build-https-tools';
 import { createMockCertificate } from '../../../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createDnsToken } from '../dns/dns-token';
@@ -14,13 +15,14 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  return { directoryPath: directory, store: createCertStore(directory) };
+  return { directoryPath: directory, store: createCertStore(directory, buildHttpsTools()) };
 }
 
 test('it loads no certificate before one is issued', async () => {
   const ctx = await setupTest();
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: mock(),
@@ -35,6 +37,7 @@ test('it issues and stores a certificate when there is none', async () => {
   const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: (_domain, persist) => {
@@ -66,6 +69,7 @@ test('it returns the stored certificate even if resetting the attempt record fai
   const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: {
       ...ctx.store,
@@ -97,6 +101,7 @@ test('it logs what it asks the CA for and why', async () => {
   const logs = captureImpdLogs();
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: (_domain, persist) => {
@@ -127,6 +132,7 @@ test('it logs the new certificate’s expiry and how long the CA took', async ()
   });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => {
@@ -158,6 +164,7 @@ test('it asks the CA nothing while the stored certificate is fresh', async () =>
   ctx.store.writeCertificate(fresh);
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue,
@@ -176,6 +183,7 @@ test('it records a failed attempt and logs when it tries next', async () => {
   const logs = captureImpdLogs();
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => Promise.reject(new Error('Cloudflare POST /zones/z1/dns_records: 403 bad token')),
@@ -205,6 +213,7 @@ test('it counts an attempt as failed while it runs, so a crash still backs off',
   const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => {
@@ -227,6 +236,7 @@ test('it keeps a restarted manager to the backoff a failure stored', async () =>
   const issue = mock(() => Promise.reject(new Error('still failing')));
 
   await createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
@@ -234,6 +244,7 @@ test('it keeps a restarted manager to the backoff a failure stored', async () =>
   }).renew();
 
   const restarted = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue,
@@ -255,6 +266,7 @@ test('it asks again once the stored backoff has passed', async () => {
   const issue = mock(() => Promise.reject(new Error('still failing')));
 
   await createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
@@ -262,6 +274,7 @@ test('it asks again once the stored backoff has passed', async () => {
   }).renew();
 
   const restarted = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue,
@@ -293,6 +306,7 @@ test('it logs a wait for the backoff once, not at every try', async () => {
   });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: mock(),
@@ -315,6 +329,7 @@ test('it asks the CA once for two renewals at once', async () => {
   const issue = mock(() => answer.promise);
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue,
@@ -346,6 +361,7 @@ test('it loads an expired certificate on disk, with a warning', async () => {
   ctx.store.writeCertificate(expired);
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: mock(),
@@ -373,6 +389,7 @@ test('it keeps serving an expired certificate after a renewal fails', async () =
   ctx.store.writeCertificate(expired);
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
@@ -404,6 +421,7 @@ test('it replaces a certificate for another domain', async () => {
   ctx.store.writeCertificate(other);
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: (_domain, persist) => {
@@ -438,6 +456,7 @@ test('it loads no certificate it cannot read, and logs why', async () => {
   );
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: mock(),
@@ -466,6 +485,7 @@ test('it asks for a new certificate when the stored one cannot be read', async (
   );
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: (_domain, persist) => {
@@ -492,6 +512,7 @@ test('it logs a renewal that fails outside the CA call, and answers no certifica
   await mkdir(join(ctx.directoryPath, 'tls', 'attempts.json.new'), { recursive: true });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue,
@@ -514,6 +535,7 @@ test('it runs a new renewal after one that failed outside the CA call', async ()
   await mkdir(blocker, { recursive: true });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: (_domain, persist) => {
@@ -543,6 +565,7 @@ test('it backs off when the DNS token file holds no token', async () => {
   await writeFile(tokenPath, '');
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: async () => {
@@ -575,6 +598,7 @@ test('it uses a token put in place once the backoff has passed, and never logs i
   const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
   const manager = createCertManager({
+    ...buildHttpsTools(),
     domain: 'imp.test',
     store: ctx.store,
     issue: async () => {

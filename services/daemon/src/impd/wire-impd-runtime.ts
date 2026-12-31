@@ -1,7 +1,7 @@
 import type { Config } from '../config';
+import { findHttpsLabel } from '../core/create/find-https-label';
 import type { Files } from '../core/files/types';
 import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
-import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';

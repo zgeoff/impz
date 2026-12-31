@@ -7,6 +7,7 @@ import {
   listHttpsWarnings,
   readHttpsConfig,
 } from './features/https/read-https-config';
+import type { HttpsConfig } from './features/https/read-https-config';
 import {
   IdleSleepEnvSchema,
   readIdleSleepConfig,
@@ -227,6 +228,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
 export interface Config
   extends SurfaceConfig, IdleSleepSettings, WatchdogSettings, ReturnType<typeof readSshConfig> {
   readonly brokerTestUpstreams: string | null;
+  readonly https: HttpsConfig | null;
   readonly warnings: readonly string[];
 }
 

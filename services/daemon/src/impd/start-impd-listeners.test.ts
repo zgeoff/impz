@@ -30,7 +30,8 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
-import { readImpByName } from '../platform/db/list-imps';
+import { createImp, readImpByName } from '../platform/db/list-imps';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createMockCertificate } from '../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
@@ -312,6 +313,40 @@ test.each([
   ).rejects.toThrow(`IMP_API_HOST ${row.label}.imp.test is the hostname of ${row.holder}`);
 
   expect(startup.at(-1)).toBe('afterImps');
+});
+
+test('it starts when only an abandoned incoming move has the API label', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack);
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'dash',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      moveState: 'receiving',
+    }),
+  );
+
+  await ctx.restartImpd(undefined, {
+    env: {
+      IMP_DOMAIN: 'imp.test',
+      IMP_API_HOST: 'dash.imp.test',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_E2E: '1',
+    },
+  });
+
+  const info = await ctx.client.system.info();
+
+  expect(info.https?.apiHost).toBe('dash.imp.test');
 });
 
 test.each([

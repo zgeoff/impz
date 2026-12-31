@@ -1,6 +1,5 @@
 import { faker } from '@faker-js/faker';
 import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
-import type { Certificate } from '../../features/https/acme/cert-store';
 
 interface MockCertificateOptions {
   readonly names: readonly string[];
@@ -10,7 +9,7 @@ interface MockCertificateOptions {
 
 export async function createMockCertificate(
   overrides: Partial<MockCertificateOptions> = {},
-): Promise<Certificate> {
+): Promise<{ readonly keyPem: string; readonly chainPem: string }> {
   const notBefore = overrides.notBefore ?? new Date(Date.now() - 60_000);
 
   const certificates = await createTestCertificates({

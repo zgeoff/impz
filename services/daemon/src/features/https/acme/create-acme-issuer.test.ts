@@ -6,6 +6,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import { buildHttpsTools } from '../../../impd/build-https-tools';
 import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
 import { createMockCertificate } from '../../../test-utils/network/create-mock-certificate';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
@@ -37,11 +38,12 @@ test('it rejects an order whose authorization offers no dns-01 challenge', async
   });
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: acmeServer.directoryUrl,
     email: null,
     caPem: null,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
 
     dns: createChalltestsrvProvider('http://127.0.0.1:9', fetch),
   });
@@ -74,12 +76,14 @@ test('it logs a TXT record it could not remove after an order fails', async () =
   await api.zones.create({ id: 'test-zone', name: 'imp.test' });
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: acmeServer.directoryUrl,
     email: null,
     caPem: null,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createCloudflareProvider({
+      ...buildHttpsTools(),
       fetch,
       readToken: () => Promise.resolve('synthetic-token'),
       clock: createFakeClock(),
@@ -109,12 +113,13 @@ test('it removes a later-page TXT value of an order that was cut before DNS retu
   await api.zones.create({ id: 'test-zone', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    ...buildHttpsTools(),
     fetch,
     readToken: () => Promise.resolve('synthetic-token'),
     clock: createFakeClock(),
   });
 
-  const oldStore = createCertStore(ctx.directoryPath);
+  const oldStore = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   oldStore.writePendingTxt([
     { fqdn, value: 'cut-order' },
@@ -124,9 +129,10 @@ test('it removes a later-page TXT value of an order that was cut before DNS retu
   await dns.addTxt(fqdn, 'unrelated');
   await dns.addTxt(fqdn, 'cut-order');
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: 'https://acme.test/directory',
     email: null,
@@ -159,17 +165,19 @@ test('it reaches the CA for a new domain after the DNS token loses the old zone'
   await api.zones.create({ id: 'old-zone', name: 'old.test' });
   await api.zones.create({ id: 'new-zone', name: 'new.test' });
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   store.writePendingTxt([{ fqdn: '_acme-challenge.old.test', value: 'cut-order' }]);
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: 'https://acme.test/directory',
     email: null,
     caPem: null,
     store,
     dns: createCloudflareProvider({
+      ...buildHttpsTools(),
       fetch,
       readToken: () => Promise.resolve('new-token'),
       clock: createFakeClock(),
@@ -203,6 +211,7 @@ test('it reaches the CA when a different DNS account serves the same domain', as
   await api.zones.create({ id: 'new-zone', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    ...buildHttpsTools(),
     fetch,
     readToken: () => Promise.resolve(token.value),
     clock: createFakeClock(),
@@ -212,7 +221,7 @@ test('it reaches the CA when a different DNS account serves the same domain', as
 
   invariant(scope !== undefined);
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   const record = await dns.addTxt(fqdn, 'cut-order');
 
@@ -221,6 +230,7 @@ test('it reaches the CA when a different DNS account serves the same domain', as
   token.value = 'new-token';
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: 'https://acme.test/directory',
     email: null,
@@ -246,7 +256,7 @@ test('it saves the issued certificate before cleanup and keeps it when clearing 
     certificatePem: certificate.chainPem,
   });
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
   const chainAtCleanup: (string | undefined)[] = [];
   const idsAtCleanup: (string | undefined)[] = [];
 
@@ -263,6 +273,7 @@ test('it saves the issued certificate before cleanup and keeps it when clearing 
   };
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ca.directoryUrl,
     email: null,
@@ -298,7 +309,10 @@ test('it retains both planned TXT values when killed during the first DNS write'
     process.execPath,
     '--eval',
     `
-      const [directoryUrl, dataDir, issuerPath, storePath, dnsPath] = process.argv.slice(1);
+      const [directoryUrl, dataDir, issuerPath, storePath, dnsPath, toolsPath] =
+        process.argv.slice(1);
+      const { buildHttpsTools } = await import(toolsPath);
+      const tools = buildHttpsTools();
       const { createAcmeIssuer } = await import(issuerPath);
       const { createCertStore } = await import(storePath);
       const { createChalltestsrvProvider } = await import(dnsPath);
@@ -311,7 +325,8 @@ test('it retains both planned TXT values when killed during the first DNS write'
         },
       };
       const issue = createAcmeIssuer({
-        directoryUrl, email: null, caPem: null, store: createCertStore(dataDir), dns, fetch,
+        ...tools, store: createCertStore(dataDir, tools),
+        directoryUrl, email: null, caPem: null, dns, fetch,
       });
       await issue('imp.test');
     `,
@@ -321,6 +336,7 @@ test('it retains both planned TXT values when killed during the first DNS write'
     join(import.meta.dir, 'create-acme-issuer.ts'),
     join(import.meta.dir, 'cert-store.ts'),
     join(import.meta.dir, '../dns/create-challtestsrv-provider.ts'),
+    join(import.meta.dir, '../../../impd/build-https-tools.ts'),
   ]);
 
   ctx.stack.defer(async () => {
@@ -331,7 +347,7 @@ test('it retains both planned TXT values when killed during the first DNS write'
 
   await child.exited;
 
-  const pending = createCertStore(ctx.directoryPath).readPendingTxt();
+  const pending = createCertStore(ctx.directoryPath, buildHttpsTools()).readPendingTxt();
 
   expect({ signal: child.signalCode, pending }).toStrictEqual({
     signal: 'SIGKILL',
@@ -351,11 +367,12 @@ test('it fails an order when the ACME server takes a request and never answers i
   });
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: acmeServer.directoryUrl,
     email: null,
     caPem: null,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider('http://127.0.0.1:9', fetch),
     requestTimeoutMs: 200,
   });
@@ -376,11 +393,12 @@ test('it asks the ACME directory through the fetch it is given', async () => {
   const send = buildStubFetch(() => new Response(null, { status: 503 }));
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch: send,
     directoryUrl: 'https://acme.test/directory',
     email: null,
     caPem: null,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider('http://challtestsrv.test', send),
   });
 

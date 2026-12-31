@@ -2,10 +2,7 @@ import { readFileSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
-import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import type { HttpsConfig } from '../../platform/http/proxy/https-config';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { TickerTimer } from '../../platform/process/ticker';
+import type { Log } from '../../core/tables/types';
 import type { ProxyIngress } from '../../services/wake-proxy/types';
 import { createCertStore } from './acme/cert-store';
 import { createAcmeIssuer } from './acme/create-acme-issuer';
@@ -15,16 +12,25 @@ import { createDnsToken } from './dns/dns-token';
 import type { DnsToken } from './dns/dns-token';
 import { createHttpsService } from './https-service';
 import type { HttpsService } from './https-service';
+import type { HttpsConfig } from './read-https-config';
+import { requireHttpsLabel } from './require-https-label';
+import type { ReservedHost } from './require-https-label';
+import type { BuildErrorPage, ReadTailnet, StartLoop, WriteFile } from './types';
 
 interface BuildHttpsOptions {
   readonly config: HttpsConfig;
   readonly dataDir: string;
+  readonly reservedLabel: ReservedHost['label'];
+  readonly imps: { readonly listImps: Parameters<typeof requireHttpsLabel>[1] };
   readonly proxy: ProxyIngress;
-  readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
+  readonly readTailnet: ReadTailnet | null;
   readonly readServePorts: () => Promise<readonly number[]>;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly fetch: typeof fetch;
-  readonly timer?: TickerTimer;
+  readonly startLoop: StartLoop;
+  readonly writeFile: WriteFile;
+  readonly buildErrorPage: BuildErrorPage;
+  readonly log: Log;
 }
 
 interface HttpsFeature extends HttpsService {
@@ -32,6 +38,7 @@ interface HttpsFeature extends HttpsService {
 
   // the address records of the domain, for another feature that keeps names on it
   readonly dns: Pick<DnsProvider, 'setA' | 'listA' | 'removeA'>;
+  readonly afterImps: () => Promise<void>;
   readonly readHostInfo: () => Promise<{
     readonly domain: string;
     readonly apiHost: string;
@@ -45,12 +52,13 @@ interface HttpsFeature extends HttpsService {
 
 export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
   const config = options.config;
-  const store = createCertStore(options.dataDir);
+  const log = options.log;
+  const store = createCertStore(options.dataDir, options);
 
   const token =
     config.dns.token === null ? null : createDnsToken(config.dns.token, options.clock.now);
 
-  const dns = createDnsProvider(config.dns, token, options.clock, options.fetch);
+  const dns = createDnsProvider(config.dns, token, options);
 
   const issue = createAcmeIssuer({
     directoryUrl: config.acmeDirectory,
@@ -59,6 +67,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
     store,
     dns,
     fetch: options.fetch,
+    log,
   });
 
   const service = createHttpsService({
@@ -67,16 +76,23 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
     issue,
     dns,
     proxy: options.proxy,
-    readTailscale: options.readTailscale,
+    readTailnet: options.readTailnet,
     readServePorts: options.readServePorts,
     now: options.clock.now,
-    ...(options.timer !== undefined && { timer: options.timer }),
+    startLoop: options.startLoop,
+    buildErrorPage: options.buildErrorPage,
+    log,
   });
 
   return {
     ...service,
     name: 'https',
     dns,
+    afterImps: () =>
+      requireHttpsLabel(
+        { apiHost: config.apiHost, label: options.reservedLabel },
+        options.imps.listImps,
+      ),
     readHostInfo: async () => {
       const status = await token?.check?.();
 
@@ -91,7 +107,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
     },
     start: () => {
       if (token !== null) {
-        ignoreRejection(checkDnsToken(token), 'checkDnsToken logs the failure');
+        ignoreRejection(checkDnsToken(token, log), 'checkDnsToken logs the failure');
       }
 
       service.start();
@@ -99,13 +115,12 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
   };
 }
 
-async function checkDnsToken(token: DnsToken): Promise<void> {
+async function checkDnsToken(token: DnsToken, log: Log): Promise<void> {
   try {
     await token.read();
   } catch (error) {
-    getImpdLogger('https').warning(
-      '{error}; DNS records and certificates wait until it holds a token',
-      { error: getErrorMessage(error) },
-    );
+    log.warn('{error}; DNS records and certificates wait until it holds a token', {
+      error: getErrorMessage(error),
+    });
   }
 }

@@ -12,6 +12,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
+import { buildHttpsTools } from '../../impd/build-https-tools';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
@@ -45,7 +46,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
-  createCertStore(dataDir).writeCertificate(certificate);
+  createCertStore(dataDir, buildHttpsTools()).writeCertificate(certificate);
 
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
 

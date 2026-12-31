@@ -1,6 +1,6 @@
 import type { Clock } from '@zgeoff/std';
 import * as z from 'zod';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { DnsProvider } from './dns-provider';
 import { waitForTxt } from './wait-for-txt';
 import type { WaitForTxtOptions } from './wait-for-txt';
@@ -47,10 +47,6 @@ const RecordListSchema = z.array(RecordSchema);
 
 type Zone = z.infer<typeof ZoneSchema>;
 
-export type CloudflareZone = z.input<typeof ZoneSchema>;
-
-export type CloudflareRecord = z.input<typeof RecordSchema>;
-
 type CloudflareFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 interface CloudflareOptions {
@@ -61,6 +57,7 @@ interface CloudflareOptions {
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly propagation?: Omit<WaitForTxtOptions, 'now' | 'wait'>;
   readonly fetch: CloudflareFetch;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 export function createCloudflareProvider(options: CloudflareOptions): DnsProvider {
@@ -280,10 +277,10 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
       }
 
       if (existing.length > 1) {
-        getImpdLogger('https').warning(
-          '{fqdn} has {length} A records impd made; it updates only the first',
-          { fqdn, length: String(existing.length) },
-        );
+        options.log.warn('{fqdn} has {length} A records impd made; it updates only the first', {
+          fqdn,
+          length: String(existing.length),
+        });
       }
 
       const record = {
