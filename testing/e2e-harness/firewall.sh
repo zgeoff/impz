@@ -46,12 +46,14 @@ run_sql() {
   docker exec "$host" sqlite3 -cmd '.timeout 5000' /var/lib/imp/db/imp.sqlite "$1"
 }
 
-# Every table of the container: the one that impd writes, and those of its start script.
+# Every table of the container: the one that impd writes, and those of its start script. The DOCKER_
+# chains are Docker's own DNS, which gets a new port each time the container starts.
 read_rules() {
   docker exec "$host" nft --json list ruleset > "$root/ruleset.json"
-  bun testing/e2e-harness/src/upgrade/format-ruleset.ts < "$root/ruleset.json"
-  docker exec "$host" sh -c 'iptables-save && ip6tables-save' |
-    sed -E '/^#/d; s/ *\[[0-9]+:[0-9]+\]//'
+  {
+    bun testing/e2e-harness/src/upgrade/format-ruleset.ts < "$root/ruleset.json"
+    docker exec "$host" sh -c 'iptables-save && ip6tables-save'
+  } | sed -E '/^#/d; /DOCKER_(OUTPUT|POSTROUTING)/d; s/ *\[[0-9]+:[0-9]+\]//'
 }
 
 read_rights() {
