@@ -1296,7 +1296,7 @@
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
-              "services/daemon/src/imps/images/{image-service,image-service.test}.ts",
+              "services/daemon/src/imps/images/image-service.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",

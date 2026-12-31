@@ -8,8 +8,6 @@ import type { RequireImagePin } from '../types';
 interface PinWrite {
   readonly isPinned: boolean;
   readonly subject: string;
-
-  // checks the caller in the transaction that writes the pin; without it, `refPrefix` limits the pin
   readonly caller?: { readonly guard: LiveGuard; readonly requirePin: RequireImagePin };
 }
 

@@ -7,8 +7,7 @@ import {
   readEvictableImage,
   updateHeldImageUse,
 } from '../storage/list-evictable-images';
-import type { EvictableImage } from '../storage/list-evictable-images';
-import type { DiskRoom, EvictionMarks, ImagesDeps } from '../types';
+import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';
 import { pickEvictedImage } from './pick-evicted-image';

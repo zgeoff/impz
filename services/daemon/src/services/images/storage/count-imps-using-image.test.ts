@@ -26,7 +26,8 @@ test('it counts the imps made from the image of that name', async () => {
     buildMockNewImp({ imageName: other.name, imageArtifactId: other.id, slot: 2, ip: '10.66.0.4' }),
   );
 
-  const count = await countImpsUsingImage(ctx.db, 'base');
+  const base = await countImpsUsingImage(ctx.db, 'base');
+  const single = await countImpsUsingImage(ctx.db, 'other');
 
-  expect(count).toBe(2);
+  expect({ base, single }).toStrictEqual({ base: 2, single: 1 });
 });

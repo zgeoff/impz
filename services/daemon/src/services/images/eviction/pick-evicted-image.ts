@@ -1,4 +1,4 @@
-import type { EvictableImage } from '../storage/list-evictable-images';
+import type { EvictableImage } from '../types';
 
 interface EvictionState {
   readonly images: readonly EvictableImage[];

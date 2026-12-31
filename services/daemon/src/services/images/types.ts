@@ -81,6 +81,14 @@ export interface EvictionMarks {
   readonly lowPercent: number;
 }
 
+// An image with only legacy tags and no aliases. Eviction drops its image names.
+export interface EvictableImage {
+  readonly id: string;
+  readonly names: readonly string[];
+  readonly sizeBytes: number;
+  readonly lastUsedAt: number;
+}
+
 export interface DiskRoom {
   readonly usedBytes: number;
   readonly availableBytes: number;
