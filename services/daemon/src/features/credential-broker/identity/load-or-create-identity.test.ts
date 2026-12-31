@@ -563,7 +563,7 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
 
   const options = { issuers: [documentA, documentB], audience, nowSeconds };
   const tokenA = identityA.mintToken({ id: onA.id, project: null, name: 'dev' }, audience);
-  const tokenB = identityB.mintToken({ id: onB.id, project: null, name: 'dev' }, audience);
+  const tokenB = identityB.mintToken(onB, audience);
 
   const callerA = await verifyImpIdentity(tokenA, options);
   const callerB = await verifyImpIdentity(tokenB, options);

@@ -124,14 +124,31 @@ test('#audit.refused names an imp in a project with its project', async () => {
       impId: imps.shop.id,
       impName: 'web',
       secretName: null,
+      method: 'CONNECT',
+      host: 'exfil.test',
+      path: null,
+      status: 403,
+      durationMs: 2,
       reason: 'egress-policy',
     }),
     { project: 'acme', owner: null, labels: {} },
   );
 
-  const refused = await ctx.client.audit.refused({});
+  const refused: unknown = await ctx.client.audit.refused({});
 
-  expect(refused.map((row) => row.imp)).toStrictEqual(['acme/web']);
+  expect(refused).toStrictEqual([
+    {
+      at: expect.toBeValidDate(),
+      imp: 'acme/web',
+      method: 'CONNECT',
+      host: 'exfil.test',
+      path: null,
+      status: 403,
+      durationMs: 2,
+      reason: 'egress-policy',
+      detail: null,
+    },
+  ]);
 });
 
 test('#audit.list answers the newest 100 rows when the caller gives no limit', async () => {

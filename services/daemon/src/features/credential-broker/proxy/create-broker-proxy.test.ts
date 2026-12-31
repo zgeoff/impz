@@ -4133,11 +4133,33 @@ test('it names the new project of the imp in the next token and audit row', asyn
   ]);
 
   await waitFor(async () => {
-    const rows = await ctx.client.audit.list({});
+    const rows: readonly unknown[] = await ctx.client.audit.list({});
 
-    expect(rows.map((row) => [row.path, row.imp])).toIncludeSameMembers([
-      ['/earlier', 'dev'],
-      ['/later', 'garden/dev'],
+    expect(rows).toIncludeSameMembers([
+      {
+        at: expect.toBeValidDate(),
+        imp: 'dev',
+        secret: 'tasks',
+        method: 'GET',
+        host: 'tasks.imp.internal',
+        path: '/earlier',
+        status: 200,
+        requestBytes: 0,
+        responseBytes: 5,
+        durationMs: expect.any(Number),
+      },
+      {
+        at: expect.toBeValidDate(),
+        imp: 'garden/dev',
+        secret: 'tasks',
+        method: 'GET',
+        host: 'tasks.imp.internal',
+        path: '/later',
+        status: 200,
+        requestBytes: 0,
+        responseBytes: 5,
+        durationMs: expect.any(Number),
+      },
     ]);
   });
 });
