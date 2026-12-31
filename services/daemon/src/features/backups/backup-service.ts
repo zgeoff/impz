@@ -9,8 +9,6 @@ import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
-import { listImages } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
@@ -21,14 +19,11 @@ import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import type { TokenStore } from '../../services/access/auth/token-store';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
-import { collectBackupImages } from './collect-backup-images';
 import {
   createBackupState,
   readBackupDiskRevision,
@@ -37,17 +32,20 @@ import {
 } from './create-backup-state';
 import { createTreeFiles } from './create-tree-files';
 import { holdSources } from './hold-sources';
-import { readAccessParts } from './read-access-parts';
 import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
+import { readHostParts } from './read-host-parts';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
   BackupCheckpoints,
   BackupGrants,
+  BackupHostParts,
   BackupImps,
+  HeldHostParts,
+  RestoreDeps,
   RestoreInput,
   RestoredImpDeps,
 } from './types';
@@ -75,7 +73,7 @@ interface DiskCopy extends CapturedDisk {
 interface HeldImp extends ArchivedImp {
   readonly disk: DiskCopy;
 
-  // the files of its checkpoints and its image that the run holds
+  // the files of its checkpoints that the run holds
   readonly held: ReadonlySet<string>;
 }
 
@@ -102,10 +100,10 @@ export interface BackupServiceDeps {
   readonly runCreate: RestoredImpDeps['runCreate'];
   readonly grants: BackupGrants;
   readonly checkpoints: BackupCheckpoints;
-  readonly tokens: Pick<TokenStore, 'createRestored'>;
+  readonly hostParts: BackupHostParts;
+  readonly readCopiedParts: RestoreDeps['readCopiedParts'];
   readonly networks: RestoredImpDeps['networks'];
   readonly storage: StorageBackend;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
@@ -267,17 +265,21 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     };
   };
 
-  const readHeldImages = async (): Promise<ImageRecord[]> => {
-    const images = await deps.transactions.transact(async (trx) => {
-      const listed = await listImages(deps.transactions.read(trx));
-      const held = await holdSources(deps, trx, listed);
+  // The parts come from the same moment as the list of imps, and before any imp's own grants, so no
+  // old grant goes in beside a secret that is bound anew during the run.
+  const readHost = async (): Promise<{ parts: HeldHostParts; imps: ImpRecord[] }> => {
+    const host = await deps.transactions.transact(async (trx) => {
+      const db = deps.transactions.read(trx);
 
-      return listed.filter((image) => held.has(image.id));
+      return {
+        parts: await readHostParts(deps, { trx, db }, deps.backup.database),
+        imps: await listImps(db),
+      };
     });
 
-    invariant(!isRefused(images));
+    invariant(!isRefused(host));
 
-    return images;
+    return host;
   };
 
   const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
@@ -289,9 +291,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         checkpoints: await deps.checkpoints.readCopied('kept', queries, imp.id),
       });
 
-      const files = [...saved.checkpoints, ...(saved.image === undefined ? [] : [saved.image])];
-
-      return { imp: saved, held: await holdSources(deps, trx, files) };
+      return { imp: saved, held: await holdSources(deps, trx, saved.checkpoints) };
     });
 
     invariant(!isRefused(known));
@@ -324,14 +324,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     // A lock a crashed prune left would block the run.
     await restic.unlock();
 
-    // before any imp, so no old grant goes in beside a secret that is bound anew during the run
-    const access = deps.backup.database ? await readAccessParts(deps.db) : null;
+    const host = await readHost();
 
-    const listed = await listImps(deps.db);
-
-    const shown = listed.filter((imp) => imp.claim?.isHidden !== true);
-
-    const named = await readHeldImages();
+    const shown = host.imps.filter((imp) => imp.claim?.isHidden !== true);
 
     const archived = new Map<string, HeldImp>();
 
@@ -384,8 +379,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
     }
 
-    const images = collectBackupImages(named, [...archived.values()]);
-
     const tree = await storage.openBackupTree({
       imps: [...archived].map(([id, saved]) => ({
         impId: id,
@@ -394,7 +387,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           .filter((checkpoint) => saved.held.has(checkpoint.id))
           .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
       })),
-      images: images.map((image) => ({ digest: image.digest, key: image.storageKey })),
+      images: Object.values(host.parts.parts).flatMap((part) =>
+        part.files.map((file) => ({ digest: file.digest, key: file.storageKey })),
+      ),
     });
 
     const upload = async () => {
@@ -411,10 +406,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           tree,
           treePath: paths.tree,
           archived,
-          images,
+          host: host.parts,
           excluded,
           skipped,
-          access,
           database: deps.backup.database ? await treeFiles.writeDatabase() : null,
         });
 

@@ -10,12 +10,15 @@ import { createNetworkService } from '../network/networks/network-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import type { TokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
+import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
+import { createBackupParts } from './create-backup-parts';
 import type { createGrantCopies } from './create-grant-copies';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdStorage } from './create-impd-storage';
@@ -41,7 +44,12 @@ export function createImpdServices(
   parts: Readonly<{
     storage: Pick<
       ImpdStorage,
-      'publishingKeys' | 'diskBudget' | 'images' | 'readRetention' | 'templateImages'
+      | 'publishingKeys'
+      | 'diskBudget'
+      | 'images'
+      | 'imagePublishing'
+      | 'readRetention'
+      | 'templateImages'
     >;
     imps: Imps;
     artifacts: ArtifactService;
@@ -50,6 +58,9 @@ export function createImpdServices(
     grantCopies: ReturnType<typeof createGrantCopies>;
     audit: ApiAudit;
     holdServicePorts: ForkDeps['holdServicePorts'];
+    secretTables: SecretTables;
+    accessTables: AccessTables;
+    tokens: TokenStore;
   }>,
 ) {
   const db = deps.db;
@@ -118,6 +129,16 @@ export function createImpdServices(
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
   const backupWork = {
+    ...createBackupParts({
+      db,
+      guestArch: config.guestArch,
+      transactions,
+      files: saved.files,
+      images: parts.storage.imagePublishing,
+      secretTables: parts.secretTables,
+      accessTables: parts.accessTables,
+      tokens: parts.tokens,
+    }),
     grants: parts.grantCopies,
     checkpoints: checkpointCopies,
     captureDisk: capture.captureDisk,

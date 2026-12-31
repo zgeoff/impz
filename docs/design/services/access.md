@@ -68,7 +68,7 @@ contract:
 | `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), one for each listener                                                                                                                                                                           |
 | `endCredential`                                   | the end of what a credential opened                                                                         | [revocations](../../../services/daemon/src/services/access/auth/revocations.ts)                                                                                                                                                                                                            |
 | `tokens`                                          | a token's principal, for sign-in                                                                            | [the token store](../../../services/daemon/src/services/access/auth/token-store.ts)                                                                                                                                                                                                        |
-| `hostPart`                                        | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)                   | nothing                                                                                                                                                                                                                                                                                    |
+| `hostPart`                                        | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)                   | [the host part](../../../services/daemon/src/services/access/create-access-host-part.ts)                                                                                                                                                                                                   |
 
 `dropGrants` and its two neighbours are the only way this service reaches a grant. It also answers
 `tokens.*` and `audit.calls`: create, list, update and remove a token, and bind and unbind a key.
@@ -239,8 +239,6 @@ commit that stored it.
   routes of the imps API.
 - Judge the source of a fork again after its capture. A source that was relabelled in between
   answers `CONFLICT`.
-- Make `hostPart` for step 17.7. A restore now reads tokens from the copy of the database and puts
-  them back with `createRestored` of the token store.
 - Give the `Access` object the calls of the contract, as each feature moves from a principal to a
   `Caller` and a `Check`. Commands, SSH, tunnels and guest services still get single functions of
   this service from the composition root. The public MCP route still makes its own caller lookup,
@@ -259,9 +257,9 @@ commit that stored it.
   transaction. Step 15.2 owns the [grant table](./secrets-and-grants.md) and supplies the
   `revokeFor` adapter for claimed imps. Step 16.4 covers withdrawal on a receiving host. Step 17.6
   covers [copying grants with the fork](../features/forks.md) before it starts.
-- Step 13.7 reads token hashes and rights from the current tables. Access owns that data and the
-  [contract for its host part](../contract/services/access.ts). Step 17.7
-  [assembles the services' host parts](../features/backups.md) and removes the readers from 13.7.
+- Step 17.7 replaced the readers of token hashes and rights from 13.7 with
+  [this service's host part](../../../services/daemon/src/services/access/create-access-host-part.ts).
+  [Backups](../features/backups.md) assembles the host parts of the services.
 
 ## Done when
 

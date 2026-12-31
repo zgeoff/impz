@@ -11,7 +11,7 @@ const TokenSchema = z.strictObject({
   imps: z.array(z.string()).nullable(),
 
   // null for a token from before grants
-  grants: z.array(AccessGrantInputSchema).nullable(),
+  grants: z.array(AccessGrantInputSchema).min(1).nullable(),
   grantable: z.array(GrantableSchema),
   imageRefPrefix: z.string().nullable(),
   createdAtMs: z.int(),

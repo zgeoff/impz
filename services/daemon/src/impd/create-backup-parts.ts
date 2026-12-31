@@ -1,0 +1,73 @@
+import type { GuestArch } from '@impz/api';
+import invariant from 'tiny-invariant';
+import type { HostPart } from '../core/definition/host-part';
+import type { Files } from '../core/files/types';
+import type { Transactions } from '../core/tables/create-transactions';
+import { isRefused } from '../core/tables/refused';
+import type { Json } from '../core/tables/types';
+import type { ImpDatabase } from '../platform/db/open-database';
+import type { TokenStore } from '../services/access/auth/token-store';
+import { createAccessHostPart } from '../services/access/create-access-host-part';
+import { resolveAccessTables } from '../services/access/storage/resolve-access-tables';
+import type { AccessTables } from '../services/access/storage/types';
+import { createImagesHostPart } from '../services/images/create-images-host-part';
+import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
+import { resolveSecretTables } from '../services/secrets-and-grants/storage/resolve-secret-tables';
+import type { SecretTables } from '../services/secrets-and-grants/storage/types';
+import type { ImpdStorage } from './create-impd-storage';
+
+interface BackupPartsDeps {
+  readonly db: ImpDatabase;
+  readonly guestArch: GuestArch;
+  readonly transactions: Pick<Transactions, 'read'>;
+  readonly files: Pick<Files, 'createFiles'>;
+  readonly images: ImpdStorage['imagePublishing'];
+  readonly secretTables: SecretTables;
+  readonly accessTables: AccessTables;
+  readonly tokens: Pick<TokenStore, 'createRestored'>;
+}
+
+// What the services give a backup of the host. A restore brings the images back first, and then
+// `others` in order: a secret comes before the tokens that may name it.
+export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
+  return {
+    hostParts: {
+      images: createImagesHostPart({
+        db: deps.db,
+        readQueries: deps.transactions.read,
+        files: deps.files,
+        images: deps.images,
+        guestArch: deps.guestArch,
+      }),
+      others: [
+        createSecretsHostPart(deps.secretTables),
+        createAccessHostPart(deps.accessTables, deps.tokens),
+      ],
+    },
+
+    // A backup of version 1 keeps its secrets and tokens only in its copy of the database.
+    readCopiedParts: async (copy: ImpDatabase): Promise<Readonly<Record<string, Json>>> => {
+      const secretTables = await resolveSecretTables(copy);
+      const accessTables = await resolveAccessTables(copy);
+
+      const secrets = createSecretsHostPart(secretTables);
+      const access = createAccessHostPart(accessTables, deps.tokens);
+
+      return {
+        [secrets.name]: await readPartValue(secretTables, secrets),
+        [access.name]: await readPartValue(accessTables, access),
+      };
+    },
+  };
+}
+
+async function readPartValue(
+  storage: Pick<AccessTables | SecretTables, 'transact'>,
+  part: HostPart,
+): Promise<Json> {
+  const read = await storage.transact((trx) => part.read(trx));
+
+  invariant(!isRefused(read));
+
+  return read.value;
+}

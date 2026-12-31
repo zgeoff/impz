@@ -1,49 +1,33 @@
-import { dirname } from 'node:path';
 import { NameSchema, ProjectNameSchema, isProjectImpName } from '@impz/api';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type * as z from 'zod';
 import type { ImpCopy } from '../../core/definition/export-imp';
+import type { HostPart, SavedHostPart } from '../../core/definition/host-part';
 import { parseCopy } from '../../core/definition/parse-copy';
 import { isRefused } from '../../core/tables/refused';
+import type { Json } from '../../core/tables/types';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { BackupManifestSchema, SavedImagesSchema } from './backup-manifest';
-import type { BackupManifest, HostPart, SavedImage } from './backup-manifest';
+import { BackupManifestSchema } from './backup-manifest';
+import type { BackupManifest } from './backup-manifest';
 import { ABSENT_IMAGE } from './constants';
 import { LegacyManifestSchema } from './legacy-manifest';
 import { toBackupManifest } from './to-backup-manifest';
 import type {
+  BackupHostParts,
   LeftOutImp,
   RestorableDisk,
-  RestorableImage,
   RestorableImp,
+  RestoreManifest,
   SavedImageRef,
+  SavedImages,
 } from './types';
 
 const VERSION = 2;
 
-const HOST_PARTS: ReadonlySet<string> = new Set(['access', 'images', 'secrets']);
-
-export interface RestoreManifest {
-  readonly imps: readonly RestorableImp[];
-  readonly images: readonly RestorableImage[];
-
-  // left out for good, because each was made with backup off
-  readonly excluded: readonly LeftOutImp[];
-
-  // left out of this backup alone
-  readonly skipped: BackupManifest['skipped'];
-
-  // null when the backup holds no tokens and no definitions of secrets
-  readonly access: { readonly secrets: HostPart; readonly tokens: HostPart } | null;
-
-  // the copy of the database of a version 1 backup, the one place where it keeps tokens and secrets
-  readonly legacyDatabase: { readonly path: string; readonly sizeBytes: number } | null;
-}
-
 // Reads the manifest of a backup of any version. A copy that this host can't read refuses the whole
 // backup, because one impd wrote all of it.
-export function parseBackupManifest(stored: unknown): RestoreManifest {
+export function parseBackupManifest(stored: unknown, hostParts: BackupHostParts): RestoreManifest {
   const version = isRecord(stored) ? stored['version'] : undefined;
 
   if (typeof version === 'number' && version > VERSION) {
@@ -54,7 +38,10 @@ export function parseBackupManifest(stored: unknown): RestoreManifest {
 
   if (version === VERSION) {
     const manifest = requireValid(BackupManifestSchema.safeParse(stored));
-    const unknown = Object.keys(manifest.hostParts).filter((name) => !HOST_PARTS.has(name));
+
+    const known = new Set([hostParts.images, ...hostParts.others].map((part) => part.name));
+
+    const unknown = Object.keys(manifest.hostParts).filter((name) => !known.has(name));
 
     if (unknown.length > 0) {
       throw new ImpdError('PRECONDITION_FAILED', {
@@ -62,19 +49,28 @@ export function parseBackupManifest(stored: unknown): RestoreManifest {
       });
     }
 
-    const secrets = manifest.hostParts['secrets'];
-    const tokens = manifest.hostParts['access'];
-
-    return {
-      ...collectImps(manifest),
-      access: secrets === undefined || tokens === undefined ? null : { secrets, tokens },
-      legacyDatabase: null,
-    };
+    return { ...collectImps(manifest, hostParts), legacyDatabase: null };
   }
 
   const manifest = toBackupManifest(requireValid(LegacyManifestSchema.safeParse(stored)));
 
-  return { ...collectImps(manifest), access: null, legacyDatabase: manifest.database };
+  return { ...collectImps(manifest, hostParts), legacyDatabase: manifest.database };
+}
+
+// Every part is read before a restore changes anything.
+export function requireReadablePart<Saved extends SavedHostPart>(
+  part: HostPart<Saved>,
+  value: Json,
+): Saved {
+  const saved = part.parse(value);
+
+  if (saved === null) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `the part ${part.name} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
+    });
+  }
+
+  return saved;
 }
 
 function requireValid<Output>(result: z.ZodSafeParseResult<Output>): Output {
@@ -103,47 +99,32 @@ interface SavedImps {
   readonly excluded: readonly LeftOutImp[];
   readonly skipped: BackupManifest['skipped'];
   readonly hostParts: Readonly<
-    Record<string, { readonly value: unknown; readonly files: readonly RestorableDisk[] }>
+    Record<string, { readonly value: Json; readonly files: readonly RestorableDisk[] }>
   >;
 }
 
 function collectImps(
   manifest: SavedImps,
-): Pick<RestoreManifest, 'imps' | 'images' | 'excluded' | 'skipped'> {
-  const images = collectImages(manifest.hostParts['images']);
+  hostParts: BackupHostParts,
+): Omit<RestoreManifest, 'legacyDatabase'> {
+  const saved = manifest.hostParts[hostParts.images.name] ?? { value: [], files: [] };
+  const images = requireReadablePart(hostParts.images, saved.value);
 
   return {
     images,
+    imageFiles: saved.files,
+    partValues: Object.fromEntries(
+      Object.entries(manifest.hostParts)
+        .filter(([name]) => name !== hostParts.images.name)
+        .map(([name, part]) => [name, part.value]),
+    ),
     imps: manifest.imps.map((imp) => toRestorableImp(imp, images)),
     excluded: manifest.excluded,
     skipped: manifest.skipped,
   };
 }
 
-function collectImages(part: SavedImps['hostParts'][string] | undefined): RestorableImage[] {
-  if (part === undefined) {
-    return [];
-  }
-
-  return requireValid(SavedImagesSchema.safeParse(part.value)).map((image) => {
-    const disk = part.files.find((file) => file.id === image.filesID);
-
-    if (disk === undefined) {
-      throw buildInvalidError(`image ${image.name} has no disk`);
-    }
-
-    return toRestorableImage(image, disk);
-  });
-}
-
-function toRestorableImage(image: SavedImage, disk: RestorableDisk): RestorableImage {
-  return { ...image, directory: dirname(disk.path) };
-}
-
-function toRestorableImp(
-  saved: SavedImps['imps'][number],
-  images: readonly RestorableImage[],
-): RestorableImp {
+function toRestorableImp(saved: SavedImps['imps'][number], images: SavedImages): RestorableImp {
   const copy = parseCopy('kept', { json: saved.copy });
 
   if (isRefused(copy)) {
@@ -190,12 +171,12 @@ function toRestorableImp(
   };
 }
 
-function pickImageRef(copy: ImpCopy<'kept'>, images: readonly RestorableImage[]): SavedImageRef {
+function pickImageRef(copy: ImpCopy<'kept'>, images: SavedImages): SavedImageRef {
   if (copy.left.some((left) => left.what === ABSENT_IMAGE.what)) {
     return { kind: 'absent' };
   }
 
-  const saved = images.find((image) => image.name === copy.definition.imageName);
+  const image = images.images.find((each) => each.name === copy.definition.imageName);
 
-  return saved === undefined ? { kind: 'missing' } : { kind: 'saved', digest: saved.digest };
+  return image === undefined ? { kind: 'missing' } : { kind: 'saved', image };
 }

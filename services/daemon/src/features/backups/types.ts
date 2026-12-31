@@ -1,9 +1,11 @@
-import type { BackupRestore, Imp } from '@impz/api';
+import type { BackupRestore, GuestArch, Imp } from '@impz/api';
 import type { RunCreateRequest } from '../../core/create/types';
 import type { ImpCopy } from '../../core/definition/export-imp';
+import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/host-part';
+import type { Left } from '../../core/definition/types';
 import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
-import type { ImpID, Trx } from '../../core/tables/types';
+import type { ImpID, Json, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -11,11 +13,9 @@ import type { ImpDatabase, ImpQueries, OpenImpDatabase } from '../../platform/db
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { TryResult } from '../../platform/process/keyed-mutex';
-import type { TokenStore } from '../../services/access/auth/token-store';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { SavedDisk, SavedImage } from './backup-manifest';
+import type { BackupManifest, SavedDisk } from './backup-manifest';
 import type { buildRestoredInput } from './build-restored-input';
 import type { BackupStateFile } from './create-backup-state';
 import type { Restic } from './restic';
@@ -25,15 +25,76 @@ export interface RestorableDisk extends Omit<SavedDisk, 'usedBytes'> {
   readonly usedBytes: number | null;
 }
 
-export interface RestorableImage extends SavedImage {
-  // the folder of its files in the backup
-  readonly directory: string;
+// what the part of images says about one image, under one of its names
+export interface SavedImage {
+  readonly filesID: string;
+  readonly name: string;
+  readonly digest: string;
+  readonly arch: GuestArch;
 }
 
-// The image an imp was made from. A missing one was on the host and isn't in the backup; an absent
-// one wasn't on the host either.
+export interface SavedImages extends SavedHostPart {
+  readonly images: readonly SavedImage[];
+
+  // Brings back one image for one imp, and answers what it could not bring.
+  readonly restoreImage: (image: SavedImage, fetch: FetchFiles) => Promise<readonly Left[]>;
+}
+
+export interface BackupHostParts {
+  readonly images: HostPart<SavedImages>;
+
+  // the parts with no files, in the order that a restore brings them back
+  readonly others: readonly HostPart[];
+}
+
+// saved files that a part names, which the run holds until its upload has ended
+export interface HeldPartFile {
+  readonly id: string;
+
+  // names their folder in the backup
+  readonly digest: string;
+  readonly storageKey: string;
+  readonly origin: string | null;
+  readonly createdAtMs: number;
+}
+
+export interface HeldPart {
+  readonly value: Json;
+  readonly files: readonly HeldPartFile[];
+}
+
+export interface HeldHostParts {
+  readonly images: readonly SavedImage[];
+  readonly parts: Readonly<Record<string, HeldPart>>;
+}
+
+export interface SavedPart {
+  readonly name: string;
+  readonly saved: SavedHostPart;
+}
+
+export interface RestoreManifest {
+  readonly imps: readonly RestorableImp[];
+  readonly images: SavedImages;
+  readonly imageFiles: readonly RestorableDisk[];
+
+  // what the other parts of the host saved, by name
+  readonly partValues: Readonly<Record<string, Json>>;
+
+  // left out for good, because each was made with backup off
+  readonly excluded: readonly LeftOutImp[];
+
+  // left out of this backup alone
+  readonly skipped: BackupManifest['skipped'];
+
+  // the copy of the database of a version 1 backup, the one place where it keeps tokens and secrets
+  readonly legacyDatabase: { readonly path: string; readonly sizeBytes: number } | null;
+}
+
+// The image an imp was made from. A missing one was on the host, and the backup says nothing about
+// it; an absent one wasn't on the host either.
 export type SavedImageRef =
-  | { readonly kind: 'saved'; readonly digest: string }
+  | { readonly kind: 'saved'; readonly image: SavedImage }
   | { readonly kind: 'missing' }
   | { readonly kind: 'absent' };
 
@@ -145,7 +206,16 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
   };
 
   // the image here that has the digest, whatever its name is by now
-  readonly readImage: (digest: string) => Promise<ImageRecord | undefined>;
+  readonly readImage: (
+    image: Pick<SavedImage, 'digest' | 'name'>,
+  ) => Promise<ImageRecord | undefined>;
+}
+
+export interface RestoredImage {
+  // the image that is here; undefined for one that isn't, as the imp's disk is whole without it
+  readonly saved: SavedImage | undefined;
+  readonly name: string;
+  readonly arch: GuestArch;
 }
 
 export interface RestoreInput {
@@ -174,8 +244,10 @@ export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
       servicePorts: ServicePorts,
     ) => void;
   };
-  readonly tokens: Pick<TokenStore, 'createRestored'>;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly hostParts: BackupHostParts;
+
+  // the parts without files that a copy of the database holds, by name
+  readonly readCopiedParts: (copy: ImpDatabase) => Promise<Readonly<Record<string, Json>>>;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
   readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;

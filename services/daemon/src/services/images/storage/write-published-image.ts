@@ -31,9 +31,8 @@ export async function writePublishedImage(
   context: Readonly<PublishContext>,
 ): Promise<ImageRecord> {
   const id = files.id;
-  const sourceImpID = image.sourceImpID ?? null;
-  const kind = sourceImpID === null ? 'image' : 'template';
-  const source = sourceImpID === null ? 'oci' : 'imp';
+  const kind = image.sourceImpID === undefined ? 'image' : 'template';
+  const source = image.sourceImpID === undefined ? 'oci' : 'imp';
 
   if (
     !NameSchema.safeParse(image.name).success ||
@@ -89,7 +88,7 @@ export async function writePublishedImage(
       arch: image.arch,
       digest: image.digest,
       received_digest: null,
-      source_imp_id: sourceImpID,
+      source_imp_id: image.sourceImpID ?? null,
       last_used_at: context.atMs,
     }),
   );

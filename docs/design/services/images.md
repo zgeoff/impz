@@ -273,7 +273,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it records the use of an image in the commit of the create` and
       `it records no use of an image for a create that its own commit refuses` in
       `impd/create-image-service.test.ts`
-- [ ] "it gives a known digest a second name, and writes no files"
+- [x] A restore gives a known digest a second name, and writes no files:
+      `it gives a known digest a second name, and writes no files` in
+      `services/images/create-images-host-part.test.ts`
 - [x] An imp keeps the files of its image only while its disk needs them:
       `#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes`
       and

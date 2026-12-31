@@ -1,3 +1,4 @@
+import type { HostPart } from '@impz/daemon/host/core/host-part';
 import type { WritableImp } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { OpenTables } from '@impz/daemon/host/core/tables';
@@ -7,7 +8,6 @@ import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
 import type { Files, Hold } from '../core/files';
 import type { OpenGuest } from '../core/held';
-import type { HostPart } from '../core/host-part';
 import type { Imps } from '../core/imps';
 import type { PartValue } from '../core/part';
 import type { Image, ImageCheck } from './types';

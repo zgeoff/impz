@@ -1,10 +1,15 @@
 import type { GuestArch } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
+import type * as z from 'zod';
 import type { FilesID } from '../../core/tables/types';
 import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { SavedImagesSchema } from './saved-images-schema';
+
+// what a backup keeps of an image, under one of its names
+export type SavedImage = z.infer<typeof SavedImagesSchema>[number];
 
 interface ImageHold<Holder extends string> {
   readonly holder: Holder;
@@ -14,8 +19,8 @@ export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 
   readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
   readonly isBuilder?: boolean;
 
-  // the imp whose disk the files are, for a template
-  readonly sourceImpID?: string;
+  // the imp whose disk the files are, for a template; null for one whose source nobody recorded
+  readonly sourceImpID?: string | null;
 }
 
 export interface ImageHoldsDeps<Holder extends string> {

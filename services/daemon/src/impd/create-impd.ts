@@ -369,6 +369,15 @@ async function startImpdParts(
 
   const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
 
+  const access = await loadImpdAccess(config, deps, {
+    hostId: self.id,
+    trust,
+    accessTables: parts.access,
+    revocations: parts.revocations,
+  });
+
+  plan.oauth = access.oauth.admin;
+
   const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
@@ -378,18 +387,12 @@ async function startImpdParts(
     grantCopies,
     audit: parts.audit,
     holdServicePorts: parts.holdServicePorts,
+    secretTables: core.secretTables,
+    accessTables: parts.access,
+    tokens: access.tokens,
   });
 
   const state = { ready: false };
-
-  const access = await loadImpdAccess(config, deps, {
-    hostId: self.id,
-    trust,
-    accessTables: parts.access,
-    revocations: parts.revocations,
-  });
-
-  plan.oauth = access.oauth.admin;
 
   const backups =
     config.backup === null
@@ -401,8 +404,6 @@ async function startImpdParts(
           db,
           openDatabase: deps.openDatabase,
           imps,
-          artifacts: governed.artifacts,
-          tokens: access.tokens,
           networks: services.networks,
           runCommand: deps.runCommand,
         });

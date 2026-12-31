@@ -52,9 +52,12 @@ export interface TokenSshKeyRecord {
   readonly createdAt: Date;
 }
 
-export async function listTokenRecords(source: AccessTableSource): Promise<TokenRecord[]> {
+export async function listTokenRecords(
+  source: AccessTableSource,
+  trx?: Trx,
+): Promise<TokenRecord[]> {
   const storage = await resolveAccessTables(source);
-  const rows = await storage.tables.select().from('tokens').orderBy('name', 'asc').list();
+  const rows = await storage.tables.select(trx).from('tokens').orderBy('name', 'asc').list();
 
   return rows.flatMap((row) => {
     const record = readTokenRecord(row);
@@ -65,11 +68,12 @@ export async function listTokenRecords(source: AccessTableSource): Promise<Token
 
 export async function listTokenSshKeyRecords(
   source: AccessTableSource,
+  trx?: Trx,
 ): Promise<TokenSshKeyRecord[]> {
   const storage = await resolveAccessTables(source);
 
   const rows = await storage.tables
-    .select()
+    .select(trx)
     .from('token_ssh_keys')
     .orderBy('created_at', 'asc')
     .list();
