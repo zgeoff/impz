@@ -29,6 +29,17 @@ test.each([
     lines: ['{"rule":{"family":"ip","table":"t","expr":[{"counter":{}},{"drop":null}]}}'],
   },
   {
+    part: 'a named counter and the rule that names it',
+    entries: [
+      { counter: { family: 'ip', table: 't', name: 'web', packets: 5, bytes: 6 } },
+      { rule: { family: 'ip', table: 't', expr: [{ counter: 'web' }] } },
+    ],
+    lines: [
+      '{"counter":{"family":"ip","table":"t","name":"web"}}',
+      '{"rule":{"family":"ip","table":"t","expr":[{"counter":"web"}]}}',
+    ],
+  },
+  {
     part: 'a quota with its limit',
     entries: [
       { rule: { family: 'ip', table: 't', expr: [{ quota: { val: 1, val_unit: 'mbytes' } }] } },

@@ -51,8 +51,10 @@ function toStable(value: unknown): unknown {
 }
 
 function toStableEntry(key: string, item: unknown): unknown {
-  if (key === 'counter') {
-    return {};
+  if (key === 'counter' && isRecord(item)) {
+    const { packets: _packets, bytes: _bytes, ...counter } = item;
+
+    return toStable(counter);
   }
 
   return UNORDERED_KEYS.has(key) && Array.isArray(item)

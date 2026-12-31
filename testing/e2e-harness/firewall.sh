@@ -58,17 +58,17 @@ read_rules() {
     bun testing/e2e-harness/src/upgrade/format-ruleset.ts < "$root/ruleset.json"
     docker exec "$host" sh -c 'iptables-save && ip6tables-save'
   } | sed -E -e '/^#/d; s/ *\[[0-9]+:[0-9]+\]//' \
-    -e 's/^(-A DOCKER_OUTPUT -d 127\.0\.0\.11\/32 .* --to-destination 127\.0\.0\.11:)[0-9]+$/\1port/' \
-    -e 's/^(-A DOCKER_POSTROUTING -s 127\.0\.0\.11\/32 .* --sport )[0-9]+ /\1port /' \
-    -e '/"chain":"DOCKER_POSTROUTING"/ s/("field":"sport"\}\},"right":)[0-9]+/\1"port"/'
+    -e 's/^(-A DOCKER_OUTPUT -d 127\.0\.0\.11\/32 -p (tcp|udp) .* --to-destination 127\.0\.0\.11:)[0-9]+$/\1port/' \
+    -e 's/^(-A DOCKER_POSTROUTING -s 127\.0\.0\.11\/32 .* --sport )[0-9]+ -j SNAT --to-source :53$/\1port -j SNAT --to-source :53/' \
+    -e '/"chain":"DOCKER_POSTROUTING".*"right":"127\.0\.0\.11".*"name":"SNAT"/ s/("field":"sport"\}\},"right":)[0-9]+/\1"port"/'
 }
 
 read_rights() {
   local name
-  impz networks list | jq -S 'map({name, imps})'
+  impz networks list | jq -eS 'map({name, imps})'
   for name in "${imps[@]}"; do
-    impz policy "$name" | jq -cS --arg name "$name" '{name: $name, policy: .}'
-    impz grants list "$name" | jq -cS --arg name "$name" '{name: $name, grants: .}'
+    impz policy "$name" | jq -ecS --arg name "$name" '{name: $name, policy: .}'
+    impz grants list "$name" | jq -ecS --arg name "$name" '{name: $name, grants: .}'
   done
   run_sql "SELECT name, slot, ip, exposure, public_auth, public_user FROM imps ORDER BY slot"
   # A digest, so a difference never prints a credential.
@@ -97,7 +97,7 @@ create open-web --net lab --public --auth none
 create box-db --net lab,ops --policy box \
   --allow '*.example.com,refused.invalid,203.0.113.0/24,198.51.100.7,10.20.0.0/16,2001:db8:5::/48'
 create box-empty --policy box
-create public-app --net ops --policy public
+create public-app --net ops --policy public --public --auth basic --user guest
 create public-alone --policy public --public --auth token
 create shut-alone --policy none
 create shut-lab --net lab --policy none
