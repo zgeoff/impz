@@ -34,6 +34,11 @@ A pass counts what each VM used since impd last read its counters. The first pas
 sets where to count from, so that VM adds nothing to the CPU, awake time and network metrics yet.
 Nor does a VM whose counters impd can't read in that pass.
 
+The API's totals of an imp, its throttled time and its traffic, count from the start of its VM. The
+record of the VM's processes on disk holds what the host's counters read at that start, so the
+totals go on after a restart of impd. What the VM used while impd was down is in them, and in no
+metric.
+
 Take every label from a closed set. The name or ID of an imp is never one, because each new value
 starts another series in the collector.
 
@@ -80,7 +85,9 @@ line in quotes is the title of a test to write, from the
 
 - [x] "it exports the sleeps of the last stop": `it exports the sleeps of the last stop` in
       `src/features/telemetry/create-telemetry.test.ts`
-- [ ] "it keeps an imp's totals over a restart of impd", and exports no jump
+- [x] "it keeps an imp's totals over a restart of impd", and exports no jump:
+      `it keeps an imp's totals over a restart of impd` in
+      `src/features/telemetry/create-telemetry.test.ts`
 - [x] "it writes a span for each kind of life change, with a child for each step", which runs each
       kind on the test daemon:
       `it writes a span for each kind of life change, with a child for each step` in

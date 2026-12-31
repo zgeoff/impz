@@ -8,7 +8,6 @@ test('#formatCpuUse shows the last sample', () => {
     resources: {
       sample: {
         measuredAt: new Date(0),
-        since: new Date(0),
         cpuPercent: 2,
         cpuThrottledMs: 0,
         netRxBytes: 0,
@@ -26,7 +25,6 @@ test('#formatCpuUse shows the last sample over the limit', () => {
     resources: {
       sample: {
         measuredAt: new Date(0),
-        since: new Date(0),
         cpuPercent: 2,
         cpuThrottledMs: 0,
         netRxBytes: 0,

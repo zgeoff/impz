@@ -158,6 +158,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
       kernelOops,
       readNetBytes: () => null,
+      usageStarts: { read: () => null, write: () => {} },
       runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
     });
   };

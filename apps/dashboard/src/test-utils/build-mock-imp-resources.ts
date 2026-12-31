@@ -10,14 +10,11 @@ interface ImpResourcesOverrides extends Partial<Omit<ImpResources, 'sample'>> {
 }
 
 export function buildMockImpResources(overrides: ImpResourcesOverrides = {}): ImpResources {
-  const since = faker.date.recent();
-
   return {
     wakeCount: overrides.wakeCount ?? faker.number.int({ min: 0, max: 100 }),
     awakeMs: overrides.awakeMs ?? faker.number.int({ min: 0, max: 86_400_000 }),
     sample: {
-      measuredAt: faker.date.soon({ refDate: since }),
-      since,
+      measuredAt: faker.date.recent(),
       cpuPercent: faker.number.float({ min: 0, max: 200, fractionDigits: 1 }),
       cpuThrottledMs: faker.number.int({ min: 0, max: 60_000 }),
       netRxBytes: faker.number.int({ min: 0, max: 1024 * 1024 }),

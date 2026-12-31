@@ -34,7 +34,6 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
       awakeMs: 90_000,
       sample: {
         measuredAt: new Date(0),
-        since: new Date(0),
         cpuPercent: 2,
         cpuThrottledMs: 0,
         netRxBytes: 2048,
@@ -55,7 +54,6 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
       awakeMs: 7_200_000,
       sample: {
         measuredAt: new Date(0),
-        since: new Date(0),
         cpuPercent: 50,
         cpuThrottledMs: 4000,
         netRxBytes: 2048,

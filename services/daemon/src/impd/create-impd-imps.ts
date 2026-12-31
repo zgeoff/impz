@@ -30,6 +30,7 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
+import { createUsageStarts } from '../vm/host/create-usage-starts';
 import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
@@ -382,6 +383,10 @@ export function createImpdImps(
 
       return record?.impId === impID ? record.launchedAtMs : undefined;
     },
+    usageStarts: createUsageStarts({
+      groups,
+      findPaths: (impID) => deps.storage.resolveImpPaths(impID),
+    }),
     operations: findRunner(),
     featureKinds: [moveStart.definition.kind, capture.legacy.kind],
     config,

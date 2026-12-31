@@ -1262,10 +1262,6 @@
                     "type": "string",
                     "format": "date-time"
                   },
-                  "since": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
                   "cpuPercent": {
                     "type": "number",
                     "minimum": 0
@@ -1288,7 +1284,6 @@
                 },
                 "required": [
                   "measuredAt",
-                  "since",
                   "cpuThrottledMs",
                   "netRxBytes",
                   "netTxBytes"
@@ -1834,10 +1829,6 @@
                       "type": "string",
                       "format": "date-time"
                     },
-                    "since": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
                     "cpuPercent": {
                       "type": "number",
                       "minimum": 0
@@ -1860,7 +1851,6 @@
                   },
                   "required": [
                     "measuredAt",
-                    "since",
                     "cpuThrottledMs",
                     "netRxBytes",
                     "netTxBytes"

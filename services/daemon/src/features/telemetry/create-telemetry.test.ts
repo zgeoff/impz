@@ -15,9 +15,13 @@ async function setupTest() {
 
   const recorded = startInMemoryMetrics();
 
+  // what the host's counters of an imp's tap hold
+  const traffic = { rxBytes: 0, txBytes: 0 };
+
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
+    boundaries: { imps: { readNetBytes: () => ({ ...traffic }) } },
   });
 
   await harness.createTestImage('ubuntu');
@@ -57,7 +61,7 @@ async function setupTest() {
     );
   };
 
-  return { ...harness, ...recorded, addUnreadableEvent, runWholeLife, readTransitions };
+  return { ...harness, ...recorded, traffic, addUnreadableEvent, runWholeLife, readTransitions };
 }
 
 test('it keeps every metric of impd under its name', async () => {
@@ -233,6 +237,45 @@ test('it exports the sleeps of the last stop', async () => {
   });
 });
 
+test("it keeps an imp's totals over a restart of impd", async () => {
+  startStubCollector();
+
+  const ctx = await setupTest();
+
+  // what an earlier VM on the same tap received
+  ctx.traffic.rxBytes = 9000;
+
+  await createReadyImp(ctx.client, { name: 'cedar' });
+
+  ctx.advance(5000);
+
+  ctx.traffic.rxBytes = 9100;
+
+  await ctx.tickers.fire('resources');
+
+  // the imp goes on while impd is down
+  ctx.traffic.rxBytes = 9700;
+
+  await ctx.restartImpd();
+
+  ctx.advance(5000);
+
+  ctx.traffic.rxBytes = 9750;
+
+  await ctx.tickers.fire('resources');
+
+  const imp = await ctx.client.imps.get({ name: 'cedar' });
+  const exported = await ctx.readPoints('imp.network.io');
+
+  expect({ total: imp.resources?.sample?.netRxBytes, exported }).toStrictEqual({
+    total: 750,
+    exported: [
+      { attributes: { direction: 'rx' }, value: 150 },
+      { attributes: { direction: 'tx' }, value: 0 },
+    ],
+  });
+});
+
 test("it goes on after an event that it can't read", async () => {
   startStubCollector();
 
@@ -328,7 +371,6 @@ test('it shows what an imp uses while no endpoint is set', async () => {
     awakeMs: 5000,
     sample: {
       measuredAt: new Date(ctx.now()),
-      since: new Date(ctx.now() - 5000),
       cpuPercent: 0,
       cpuThrottledMs: 0,
       netRxBytes: 0,

@@ -27,7 +27,6 @@ const ImpResourcesSchema = z.object({
   sample: z
     .object({
       measuredAt: z.date(),
-      since: z.date(),
 
       cpuPercent: z.number().nonnegative().optional(),
 
