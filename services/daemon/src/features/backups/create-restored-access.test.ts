@@ -1,29 +1,22 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
+import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../../platform/db/create-checked-grant';
-import { runMigrationsTo } from '../../platform/db/run-migrations';
-import { writeConsistentCopy } from '../../platform/db/write-database-copy';
 import { loadTokenStore } from '../../services/access/auth/token-store';
-import { writeTokenRecord } from '../../services/access/storage/list-token-records';
+import {
+  listTokenSshKeyRecords,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
-import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { createRestoredAccess } from './create-restored-access';
+import { parseAccessParts } from './parse-access-parts';
+import { readAccessParts } from './read-access-parts';
 
 async function setupTest() {
-  const directory = mkdtempSync(join(tmpdir(), 'impd-restored-access-'));
-
-  onTestFinished(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-
   const host = await createTestDatabase();
+  const source = await createTestDatabase();
 
   const tokens = await loadTokenStore({
     hostId: 'test',
@@ -35,14 +28,13 @@ async function setupTest() {
     isFileKey: () => false,
   });
 
-  return { db: host.db, tokens, copyPath: join(directory, 'copy.sqlite') };
+  return { db: host.db, tokens, source };
 }
 
-test('it writes the copy’s secrets and tokens, each secret with its generation and value file', async () => {
+test('it writes the backup’s secrets and tokens, each secret with its generation and value file', async () => {
   const ctx = await setupTest();
-  const source = await createTestDatabase();
 
-  const secret = await seedSecret(source, {
+  const secret = await seedSecret(ctx.source, {
     name: 'gh',
     kind: 'static',
     rules: [],
@@ -52,7 +44,7 @@ test('it writes the copy’s secrets and tokens, each secret with its generation
   invariant(secret);
 
   await writeTokenRecord(
-    source.db,
+    ctx.source.db,
     buildMockTokenRecord({
       name: 'agent',
       scope: 'manage',
@@ -62,20 +54,18 @@ test('it writes the copy’s secrets and tokens, each secret with its generation
     [],
   );
 
-  await writeConsistentCopy(source.db, ctx.copyPath);
-
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
+  const parts = await readAccessParts(ctx.source.db);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const restored = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
   expect(restored).toStrictEqual(secret);
 });
 
-test('it keeps this host’s own secret under a name the copy has', async () => {
+test('it keeps this host’s own secret under a name the backup has', async () => {
   const ctx = await setupTest();
-  const source = await createTestDatabase();
 
-  await seedSecret(source, {
+  await seedSecret(ctx.source, {
     name: 'gh',
     kind: 'static',
     rules: [],
@@ -83,92 +73,29 @@ test('it keeps this host’s own secret under a name the copy has', async () => 
   });
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
-  await writeConsistentCopy(source.db, ctx.copyPath);
 
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
+  const parts = await readAccessParts(ctx.source.db);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const kept = await readSecret(ctx.db, 'gh');
 
   expect(result.secrets).toStrictEqual([]);
   expect(kept?.valueFile).toBe('gh.here');
 });
 
-test('it migrates a copy from an older impd forward before it reads the copy', async () => {
-  const ctx = await setupTest();
-
-  const source = createUnmigratedDatabase();
-
-  await runMigrationsTo(source, '019_add_imp_max_memory');
-
-  await runSql(
-    source,
-    `INSERT INTO secrets (name, kind, rules, created_at)
-    VALUES ('gh', 'github', '[]', 1790000000000)`,
-  );
-
-  await runSql(
-    source,
-    `INSERT INTO tokens (id, name, secret_hash, scope, imps, created_at)
-    VALUES ('tok0123456789abc', 'agent', ?, 'exec', NULL, 1790000000000)`,
-    ['ab'.repeat(32)],
-  );
-
-  await writeConsistentCopy(source, ctx.copyPath);
-
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
-  const restored = await readSecret(ctx.db, 'gh');
-
-  expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
-  expect(restored?.generation).toMatch(/^[0-9a-f]{32}$/v);
-
-  expect(ctx.tokens.findById('tok0123456789abc')?.grants).toStrictEqual([
-    { scope: 'exec', on: 'all' },
-  ]);
-});
-
-test('it refuses a copy from a newer impd and writes nothing', async () => {
-  const ctx = await setupTest();
-  const source = await createTestDatabase();
-
-  await seedSecret(source, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-
-  await runSql(
-    source.db,
-    `INSERT INTO kysely_migration (name, timestamp)
-    VALUES ('999_from_a_newer_impd', '2030-01-01T00:00:00.000Z')`,
-  );
-
-  await writeConsistentCopy(source.db, ctx.copyPath);
-
-  const tokens = { createRestored: mock() };
-
-  await expect(
-    createRestoredAccess(ctx.db, tokens, openDatabaseFile, ctx.copyPath),
-  ).rejects.toThrow(
-    /the database is at migration 999_from_a_newer_impd, newer than this impd's last/v,
-  );
-
-  const found = await readSecret(ctx.db, 'gh');
-
-  expect(found).toBeUndefined();
-  expect(tokens.createRestored).not.toHaveBeenCalled();
-});
-
 test('it leaves out a secret whose value file names a path outside the secrets directory', async () => {
   const ctx = await setupTest();
-  const source = await createTestDatabase();
 
-  await seedSecret(source, { name: 'gh', kind: 'static', rules: [], valueFile: '../token' });
+  await seedSecret(ctx.source, { name: 'gh', kind: 'static', rules: [], valueFile: '../token' });
 
-  await seedSecret(source, {
+  await seedSecret(ctx.source, {
     name: 'npm',
     kind: 'static',
     rules: [],
     valueFile: 'npm.0123456789abcdef',
   });
 
-  await writeConsistentCopy(source.db, ctx.copyPath);
-
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
+  const parts = await readAccessParts(ctx.source.db);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
   const found = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({
@@ -180,12 +107,11 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   expect(found).toBeUndefined();
 });
 
-test('it restores a token with its grants from a copy that has them', async () => {
+test('it restores a token with its grants', async () => {
   const ctx = await setupTest();
-  const source = await createTestDatabase();
 
   await writeTokenRecord(
-    source.db,
+    ctx.source.db,
     buildMockTokenRecord({
       name: 'agent',
       scope: 'exec',
@@ -195,10 +121,40 @@ test('it restores a token with its grants from a copy that has them', async () =
     [],
   );
 
-  await writeConsistentCopy(source.db, ctx.copyPath);
-  await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
+  const parts = await readAccessParts(ctx.source.db);
+
+  await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
 
   expect(ctx.tokens.list().map((token) => token.grants)).toStrictEqual([
     [{ scope: 'exec', on: { projects: ['shop'] } }],
   ]);
+});
+
+test('it gives a token from before grants the grants of its scope', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord({ scope: 'exec', imps: null, grants: null });
+
+  await writeTokenRecord(ctx.source.db, token, []);
+
+  const parts = await readAccessParts(ctx.source.db);
+
+  await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
+
+  expect(ctx.tokens.findById(token.id)?.grants).toStrictEqual([{ scope: 'exec', on: 'all' }]);
+});
+
+test('it restores a token with its SSH key', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+  const key = buildMockTokenSshKeyRecord({ tokenId: token.id });
+
+  await writeTokenRecord(ctx.source.db, token, [key]);
+
+  const parts = await readAccessParts(ctx.source.db);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, parseAccessParts(parts));
+  const restored = await listTokenSshKeyRecords(ctx.db);
+
+  expect({ skipped: result.skipped, restored }).toStrictEqual({ skipped: [], restored: [key] });
 });

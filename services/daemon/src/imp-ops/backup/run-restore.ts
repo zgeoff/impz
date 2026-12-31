@@ -5,32 +5,33 @@ import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import { BackupManifestSchema } from '../../features/backups/backup-manifest';
-import type { BackupManifest } from '../../features/backups/backup-manifest';
 import { createRestoredAccess } from '../../features/backups/create-restored-access';
 import type { RestoredAccess } from '../../features/backups/create-restored-access';
 import { createRestoredImages } from '../../features/backups/create-restored-images';
 import type { RestoredImagesDeps } from '../../features/backups/create-restored-images';
 import { createRestoredImp } from '../../features/backups/create-restored-imp';
+import { parseAccessParts } from '../../features/backups/parse-access-parts';
+import type { SavedAccess } from '../../features/backups/parse-access-parts';
+import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
+import type { RestoreManifest } from '../../features/backups/parse-backup-manifest';
 import { pickRestoreStep } from '../../features/backups/pick-restore-step';
-import type {
-  ManifestExcluded,
-  RestoreStep,
-  SnapshotView,
-} from '../../features/backups/pick-restore-step';
+import type { RestoreStep, SnapshotView } from '../../features/backups/pick-restore-step';
 import { pickRestoreWork } from '../../features/backups/pick-restore-work';
 import type { FailedImp } from '../../features/backups/pick-restore-work';
 import { pickRestoredImage } from '../../features/backups/pick-restored-image';
+import type { AccessParts } from '../../features/backups/read-access-parts';
+import { readCopiedAccess } from '../../features/backups/read-copied-access';
 import { removeRestoreFiles } from '../../features/backups/remove-restore-files';
 import { requireRestorableName } from '../../features/backups/require-restorable-name';
 import type { ResticSnapshot } from '../../features/backups/restic';
-import type { LoweredCpuLimit, SkippedGrant } from '../../features/backups/types';
+import type { LeftOutImp, LoweredCpuLimit, SkippedGrant } from '../../features/backups/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
+import { exposureCopyPart } from '../../platform/db/pick-copy-exposure';
 import {
+  NOT_BACKED_UP_REASON,
   buildNotBackedUpError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
@@ -107,10 +108,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     })
     .exhaustive();
 
-  const notRestorable =
-    found.step === null
-      ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
-      : [];
+  const notRestorable = found.step === null ? collectNotRestorable(manifest) : [];
 
   removeRestoreFiles(deps.dataDir);
 
@@ -147,20 +145,16 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const failed: FailedImp[] = [...work.failed];
   const readImage = (digest: string) => readImageInUse(deps.db, [digest], deps.now().getTime());
 
-  if (all === true) {
-    deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
-  }
-
   try {
-    const database =
-      all === true
-        ? await createRestoredDatabase(deps, {
-            point,
-            base,
-            database: manifest.database,
-            workDir,
-          })
-        : undefined;
+    // read before the restore is open, because an open one stops impd from forgetting old backups
+    const access =
+      all === true ? await readSavedAccess(deps, { point, base, manifest, workDir }) : null;
+
+    if (all === true) {
+      deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
+    }
+
+    const database = all === true ? await runAccessRestore(deps, point, access) : undefined;
 
     const images = await createRestoredImages(buildImageCalls(deps), {
       point,
@@ -210,13 +204,17 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         loweredCpuLimits.push(created.value.loweredCpuLimit);
       }
 
-      if (pickCopyExposure('kept', imp.isPublic).kind === 'drop') {
-        wasPublic.push(formatImpRef({ project: imp.project, name: target.name }));
+      const log = getImpdLogger('backup').with({ imp: target.name });
+
+      for (const left of imp.copy.left) {
+        if (left.what === exposureCopyPart.name) {
+          wasPublic.push(formatImpRef({ project: imp.project, name: target.name }));
+        } else {
+          log.warning('came back without its {what}: {why}', { what: left.what, why: left.why });
+        }
       }
 
-      getImpdLogger('backup')
-        .with({ imp: target.name })
-        .info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
+      log.info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
     }
 
     if (all === true && failed.length === 0) {
@@ -270,7 +268,7 @@ interface PointQuery {
 
 interface FoundPoint {
   readonly point: ResticSnapshot;
-  readonly manifest: BackupManifest;
+  readonly manifest: RestoreManifest;
 
   // what the point says about the imp a restore names; none for a restore of every imp
   readonly step: RestoreStep | null;
@@ -316,27 +314,17 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
   throw buildNotFoundError('backup', `${query.label} at ${query.at.toISOString()}`);
 }
 
-async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<BackupManifest> {
+async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<RestoreManifest> {
   const base = point.paths[0] ?? deps.paths.tree;
 
   const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
 
-  const manifest = BackupManifestSchema.safeParse(JSON.parse(manifestText));
-
-  if (!manifest.success) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `the backup's manifest is not valid: ${manifest.error.issues
-        .map((issue) => `${issue.path.join('.')} ${issue.message}`)
-        .join('; ')}`,
-    });
-  }
-
-  return manifest.data;
+  return parseBackupManifest(JSON.parse(manifestText));
 }
 
 interface StepQuery {
   readonly point: ResticSnapshot;
-  readonly manifest: BackupManifest;
+  readonly manifest: RestoreManifest;
   readonly ref: Readonly<ImpRef>;
 }
 
@@ -345,7 +333,7 @@ async function readRestoreStep(
   deps: RestoreDeps,
   query: Readonly<StepQuery>,
 ): Promise<RestoreStep> {
-  const database = query.manifest.database;
+  const database = query.manifest.legacyDatabase;
 
   const view: SnapshotView = {
     ref: query.ref,
@@ -363,25 +351,19 @@ async function readRestoreStep(
   return pickRestoreStep({ ...view, copy: await readCopiedImps(deps, query.point, database) });
 }
 
+type LegacyDatabase = NonNullable<RestoreManifest['legacyDatabase']>;
+
 async function readCopiedImps(
   deps: RestoreDeps,
   point: ResticSnapshot,
-  database: NonNullable<BackupManifest['database']>,
+  database: LegacyDatabase,
 ): Promise<ImpRecord[]> {
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
   const base = point.paths[0] ?? deps.paths.tree;
-  const file = requireTreeDatabase(database.file);
 
   try {
-    return await deps.diskBudget.withRoom(database.sizeBytes, async () => {
-      await deps.restic.restore(
-        point.id,
-        join(base, dirname(file)),
-        join(workDir, dirname(file)),
-        [],
-      );
-
-      const copy = await deps.openDatabase(join(workDir, file), () => deps.now().getTime());
+    return await withLegacyDatabase(deps, { point, base, database, workDir }, async (path) => {
+      const copy = await deps.openDatabase(path, () => deps.now().getTime());
 
       try {
         return await listImps(copy);
@@ -394,22 +376,33 @@ async function readCopiedImps(
   }
 }
 
-// An altered manifest could name another path, which would restore a file
-// outside the restore's directory.
-function requireTreeDatabase(database: string): string {
-  if (database !== BACKUP_TREE.database) {
-    throw new Error(
-      `the backup names its database copy at ${database}, not ${BACKUP_TREE.database}`,
-    );
-  }
+interface LegacyDatabaseOptions {
+  readonly point: ResticSnapshot;
+  readonly base: string;
+  readonly database: LegacyDatabase;
+  readonly workDir: string;
+}
 
-  return database;
+// Downloads the copy of the database of a version 1 backup, and keeps its room while work reads it.
+function withLegacyDatabase<T>(
+  deps: RestoreDeps,
+  options: LegacyDatabaseOptions,
+  work: (path: string) => Promise<T>,
+): Promise<T> {
+  const file = options.database.path;
+  const directory = join(options.workDir, dirname(file));
+
+  return deps.diskBudget.withRoom(options.database.sizeBytes, async () => {
+    await deps.restic.restore(options.point.id, join(options.base, dirname(file)), directory, []);
+
+    return work(join(options.workDir, file));
+  });
 }
 
 function buildLeftOutError(
   label: string,
   point: ResticSnapshot,
-  excluded: readonly ManifestExcluded[],
+  excluded: readonly LeftOutImp[],
 ): ImpdError {
   const backup = `backup ${point.id} (${point.time.toISOString()})`;
   const unknown = excluded.find((imp) => imp.id === null);
@@ -419,27 +412,63 @@ function buildLeftOutError(
   }
 
   return new ImpdError('PRECONDITION_FAILED', {
-    message: `${backup} leaves out an imp named ${unknown.name} (${unknown.reason}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
+    message: `${backup} leaves out an imp named ${unknown.name} (${NOT_BACKED_UP_REASON}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
   });
 }
 
-interface CreateRestoredDatabaseOptions {
+// The imps that the backup names and has no files of
+function collectNotRestorable(
+  manifest: RestoreManifest,
+): NonNullable<BackupRestore['notRestorable']>[number][] {
+  return [
+    ...manifest.excluded.map((imp) => ({ imp: formatImpRef(imp), reason: NOT_BACKED_UP_REASON })),
+    ...manifest.skipped.map((imp) => ({
+      imp: formatImpRef(imp),
+      reason: `the run skipped it (${imp.why}); restore it by name to use an older backup that has it`,
+    })),
+  ];
+}
+
+interface AccessRestoreOptions {
   readonly point: ResticSnapshot;
   readonly base: string;
-  readonly database: BackupManifest['database'];
+  readonly manifest: RestoreManifest;
   readonly workDir: string;
 }
 
-async function createRestoredDatabase(
+// null when the backup holds none
+async function readSavedAccess(
   deps: RestoreDeps,
-  options: CreateRestoredDatabaseOptions,
-): Promise<RestoredAccess> {
-  const point = options.point;
-  const base = options.base;
-  const database = options.database;
-  const workDir = options.workDir;
+  options: AccessRestoreOptions,
+): Promise<SavedAccess | null> {
+  const legacy = await readLegacyAccess(deps, options);
+
+  const parts = options.manifest.access ?? legacy;
+
+  return parts === null ? null : parseAccessParts(parts);
+}
+
+function readLegacyAccess(
+  deps: RestoreDeps,
+  options: AccessRestoreOptions,
+): Promise<AccessParts | null> {
+  const database = options.manifest.legacyDatabase;
 
   if (database === null) {
+    return Promise.resolve(null);
+  }
+
+  return withLegacyDatabase(deps, { ...options, database }, (path) =>
+    readCopiedAccess(deps.openDatabase, path, deps.db.log.now),
+  );
+}
+
+async function runAccessRestore(
+  deps: RestoreDeps,
+  point: ResticSnapshot,
+  saved: SavedAccess | null,
+): Promise<RestoredAccess> {
+  if (saved === null) {
     return {
       tokens: [],
       secrets: [],
@@ -447,20 +476,13 @@ async function createRestoredDatabase(
         {
           name: 'tokens and secrets',
           reason:
-            'the backup has no copy of the database, which is where they are; make each one again',
+            'the backup holds none, because its host had IMP_BACKUP_DATABASE off; make each one again',
         },
       ],
     };
   }
 
-  const file = requireTreeDatabase(database.file);
-  const directory = join(workDir, dirname(file));
-
-  const access = await deps.diskBudget.withRoom(database.sizeBytes, async () => {
-    await deps.restic.restore(point.id, join(base, dirname(file)), directory, []);
-
-    return createRestoredAccess(deps.db, deps.tokens, deps.openDatabase, join(workDir, file));
-  });
+  const access = await createRestoredAccess(deps.db, deps.tokens, saved);
 
   getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {
     tokens: String(access.tokens.length),

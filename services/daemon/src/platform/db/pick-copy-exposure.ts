@@ -1,7 +1,7 @@
 import { defineCopyPart } from '../../core/definition/define-copy-part';
 import type { CopyPath } from '../../core/definition/define-copy-part';
 
-const exposureCopyPart = defineCopyPart('exposure', {
+export const exposureCopyPart = defineCopyPart('exposure', {
   twin: 'drop',
   same: 'refuse',
   kept: 'drop',

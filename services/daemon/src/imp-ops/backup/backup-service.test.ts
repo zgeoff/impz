@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +13,7 @@ import {
 import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
 import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
@@ -22,6 +24,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
+import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
 import { ResticError } from '../../features/backups/restic';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
@@ -42,6 +45,7 @@ import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backu
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
+import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -53,6 +57,7 @@ import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
@@ -201,10 +206,10 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
   expect(run.imps).toStrictEqual(['dev', 'idle', 'napping']);
   expect(run.skipped).toStrictEqual([]);
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.state, imp.synced])).toStrictEqual([
-    ['dev', 'running', true],
-    ['idle', 'stopped', true],
-    ['napping', 'sleeping', false],
+  expect(manifest.imps.map((imp) => [imp.state, imp.isSynced])).toStrictEqual([
+    ['running', true],
+    ['stopped', true],
+    ['sleeping', false],
   ]);
 });
 
@@ -228,10 +233,10 @@ test('#runBackup records the time of impd’s clock in its manifest and its last
 
   const status = await backups.readStatus();
 
-  expect({ createdAt: manifest.createdAt, lastRunAt: status.lastRunAt }).toStrictEqual({
-    createdAt: new Date(at),
-    lastRunAt: new Date(at),
-  });
+  expect({
+    copiedAtMs: manifest.imps.map((imp) => imp.disk.createdAtMs),
+    lastRunAt: status.lastRunAt,
+  }).toStrictEqual({ copiedAtMs: [at], lastRunAt: new Date(at) });
 });
 
 test('#runBackup copies a running imp unsynced when its freeze fails, and logs the freeze', async () => {
@@ -254,7 +259,7 @@ test('#runBackup copies a running imp unsynced when its freeze fails, and logs t
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.synced])).toStrictEqual([['dev', false]]);
+  expect(manifest.imps.map((imp) => [imp.state, imp.isSynced])).toStrictEqual([['running', false]]);
 
   expect(lines).toContain(
     'WARNING impd.backup imp=dev no freeze, copied unsynced: the agent did not answer',
@@ -281,7 +286,7 @@ test('#runBackup keeps an unsynced copy when the thaw reply is lost', async () =
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.synced])).toStrictEqual([['dev', false]]);
+  expect(manifest.imps.map((imp) => [imp.state, imp.isSynced])).toStrictEqual([['running', false]]);
 
   expect(lines).toContain(
     'WARNING impd.backup imp=dev thaw failed (the agent thaws on its own): the agent did not answer',
@@ -854,29 +859,75 @@ test('#runBackup drops the run hold once when the success transaction commits', 
   expect(drops).toBe(1);
 });
 
-test.each([false, true])(
-  '#runBackup reserves room before the database copy with inclusion %s',
-  async (database) => {
-    const ctx = await setupTest();
+test('#runBackup reserves room before the database copy, and leaves no copy when there is none', async () => {
+  const ctx = await setupTest();
 
-    const paths = buildBackupPaths(ctx.dataDir);
+  const paths = buildBackupPaths(ctx.dataDir);
 
-    const backups = createBackupService({
-      ...ctx.deps,
-      backup: buildMockBackupConfig({ database }),
-      diskBudget: createDiskBudget({
-        storage: buildStubStoragePressure({ usedBytes: 1_000_000, availableBytes: 1 }),
-        reserveBytes: 0,
-      }),
-    });
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+    diskBudget: createDiskBudget({
+      storage: buildStubStoragePressure({ usedBytes: 1_000_000, availableBytes: 1 }),
+      reserveBytes: 0,
+    }),
+  });
 
-    await expect(backups.runBackup()).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(backups.runBackup()).rejects.toMatchObject({ code: 'DISK_FULL' });
 
-    const copied = await Bun.file(join(paths.directoryPath, 'db.sqlite')).exists();
+  expect(existsSync(join(paths.tree, 'database'))).toBeFalse();
+});
 
-    expect(copied).toBeFalse();
-  },
-);
+test('#runBackup needs no room for the database with its setting off', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: false }),
+    diskBudget: createDiskBudget({
+      storage: buildStubStoragePressure({ usedBytes: 1_000_000, availableBytes: 1 }),
+      reserveBytes: 0,
+    }),
+  });
+
+  const run = await backups.runBackup();
+
+  expect(run).toMatchObject({ imps: [], skipped: [] });
+});
+
+test('#runBackup leaves no copy of the database on the host once it is in the snapshot', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+  });
+
+  const run = await backups.runBackup();
+
+  const paths = buildBackupPaths(ctx.dataDir);
+
+  expect({
+    isInSnapshot: existsSync(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.database)),
+    isOnHost: existsSync(join(paths.tree, 'database')),
+  }).toStrictEqual({ isInSnapshot: true, isOnHost: false });
+});
+
+test('#createBackupService removes the database copies that a cut-off run and an older release left', async () => {
+  const ctx = await setupTest();
+
+  const paths = buildBackupPaths(ctx.dataDir);
+
+  await Bun.write(join(paths.tree, 'database', 'impd.sqlite.partial'), 'half a copy');
+  await Bun.write(join(paths.directoryPath, 'db.sqlite'), 'the copy of an older release');
+
+  createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  expect({
+    isCutOffHere: existsSync(join(paths.tree, 'database')),
+    isOlderHere: existsSync(join(paths.directoryPath, 'db.sqlite')),
+  }).toStrictEqual({ isCutOffHere: false, isOlderHere: false });
+});
 
 test('#runBackup drops interrupted upload holds on restart and keeps the previous successful disk', async () => {
   const ctx = await setupTest();
@@ -1005,19 +1056,17 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const manifest = parseBackupManifest(JSON.parse(manifestText));
   const [recorded] = manifest.imps;
 
-  expect(manifest.version).toBe(1);
-  expect(manifestText).not.toContain('"parts":');
-
-  expect(recorded).toMatchObject({
+  expect(recorded?.copy.definition).toMatchObject({
     name: 'dev',
     httpPort: 3000,
     memoryMib: 256,
     imageDigest: 'sha256:base',
   });
 
+  expect(recorded?.image).toStrictEqual({ kind: 'saved', digest: 'sha256:base' });
   expect(recorded?.checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one', 'two']);
   expect(manifest.images.map((image) => image.digest)).toStrictEqual(['sha256:base']);
 });
@@ -1397,20 +1446,14 @@ test('#restoreBackup restores an imp from a manifest with no CPU settings with t
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    imps: manifest.imps.map((imp) => {
+      const { cpuLimit: _limit, cpuWeight: _weight, isPublic: _public, ...older } = imp;
 
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      imps: manifest.imps.map((imp) => {
-        const { cpuLimit: _limit, cpuWeight: _weight, isPublic: _public, ...older } = imp;
-
-        return older;
-      }),
+      return older;
     }),
-  );
+  }));
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
@@ -1442,8 +1485,6 @@ test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
     const run = await backups.runBackup();
 
     const archive = join(ctx.repoDir, run.snapshotId);
-    const manifestPath = join(archive, 'manifest.json');
-    const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
     const copyPath = join(archive, 'database', 'impd.sqlite');
     const previous = createUnmigratedDatabase();
 
@@ -1453,13 +1494,10 @@ test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
 
     await runSql(previous, 'VACUUM INTO ?', [copyPath]);
 
-    writeFileSync(
-      manifestPath,
-      JSON.stringify({
-        ...manifest,
-        database: { file: 'database/impd.sqlite', sizeBytes: statSync(copyPath).size },
-      }),
-    );
+    writeLegacySnapshot(archive, (manifest) => ({
+      ...manifest,
+      database: { file: 'database/impd.sqlite', sizeBytes: statSync(copyPath).size },
+    }));
 
     await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
 
@@ -1497,7 +1535,11 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
 
   await ctx.imps.createImp({ name: 'rowan', start: false });
-  await source.runBackup();
+
+  const run = await source.runBackup();
+
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+
   await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
 
   const preceding = createBackupService({
@@ -1525,7 +1567,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 });
 
-test('#runBackup records the digest an imp cloned from beside the image digest an older impd restores from', async () => {
+test('#runBackup records the digest an imp cloned from beside the image the backup holds', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -1541,13 +1583,11 @@ test('#runBackup records the digest an imp cloned from beside the image digest a
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect(manifest.version).toBe(1);
-
-  expect(manifest.imps[0]).toMatchObject({
-    imageDigest: 'sha256:base',
-    clonedDigest: 'sha256:older',
+  expect({ image: imp?.image, clonedFrom: imp?.copy.definition.imageDigest }).toStrictEqual({
+    image: { kind: 'saved', digest: 'sha256:base' },
+    clonedFrom: 'sha256:older',
   });
 });
 
@@ -1566,10 +1606,14 @@ test('#runBackup records an imp whose image this host holds no copy of by its im
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const manifest = parseBackupManifest(JSON.parse(manifestText));
+  const [imp] = manifest.imps;
 
-  expect({ imp: manifest.imps[0], images: manifest.images }).toMatchObject({
-    imp: { name: 'dev', imageDigest: '', absentImageName: 'gone', clonedDigest: 'sha256:gone' },
+  expect({ imp, images: manifest.images }).toMatchObject({
+    imp: {
+      image: { kind: 'absent' },
+      copy: { definition: { imageName: 'gone', imageDigest: 'sha256:gone' } },
+    },
     images: [],
   });
 });
@@ -1632,20 +1676,14 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    imps: manifest.imps.map((imp) => {
+      const { clonedDigest: _dropped, ...older } = imp;
 
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      imps: manifest.imps.map((imp) => {
-        const { clonedDigest: _dropped, ...older } = imp;
-
-        return older;
-      }),
+      return older;
     }),
-  );
+  }));
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });
@@ -1792,9 +1830,11 @@ test('#runBackup records an identity reset completed between the database snapsh
   const run = await backup;
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const manifest = parseBackupManifest(JSON.parse(manifestText));
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.identityResetPending])).toStrictEqual([
+  expect(
+    manifest.imps.map((imp) => [imp.name, imp.copy.definition.needsNewIdentity]),
+  ).toStrictEqual([
     ['amber', false],
     ['birch', false],
   ]);
@@ -2570,7 +2610,7 @@ test('#runBackup records templates with their source imp and an identity reset s
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const manifest = parseBackupManifest(JSON.parse(manifestText));
 
   expect(manifest.images.map((image) => [image.name, image.source, image.sourceImp])).toStrictEqual(
     [
@@ -2580,7 +2620,9 @@ test('#runBackup records templates with their source imp and an identity reset s
     ],
   );
 
-  expect(manifest.imps.map((imp) => [imp.name, imp.identityResetPending])).toStrictEqual([
+  expect(
+    manifest.imps.map((imp) => [imp.name, imp.copy.definition.needsNewIdentity]),
+  ).toStrictEqual([
     ['copy', true],
     ['dev', false],
   ]);
@@ -2678,7 +2720,7 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk ?? ''));
+  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk.path ?? ''));
 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
@@ -2704,10 +2746,10 @@ test('#restoreBackup brings an imp back without its image when the backup holds 
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(manifestPath, JSON.stringify({ ...manifest, images: [] }));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    images: [],
+  }));
 
   const restored = await backups.restoreBackup({ name: 'dev', as: 'copy' });
 
@@ -2716,7 +2758,7 @@ test('#restoreBackup brings an imp back without its image when the backup holds 
   ]);
 
   expect(restored.failed).toStrictEqual([
-    { imp: 'sha256:base', reason: 'the backup holds no image sha256:base' },
+    { imp: 'image-base', reason: 'image image-base: the backup holds no copy of it' },
   ]);
 });
 
@@ -3129,7 +3171,35 @@ test('#runBackup leaves out an imp another job holds, without waiting on it', as
   expect(ctx.backupLogs).toContain('INFO impd.backup imp=dev left out: busy with another job');
 });
 
-test('#runBackup leaves out an imp replaced under its name since the database copy', async () => {
+test('#runBackup leaves out an imp that is moving to another host, without waiting on it', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'a' });
+
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+
+  await updateImpMove(ctx.db, dev.id, 'sending');
+
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = parseBackupManifest(JSON.parse(manifestText));
+
+  expect(run.imps).toStrictEqual(['a']);
+  expect(run.skipped).toStrictEqual([{ name: 'dev', reason: 'busy with another job' }]);
+
+  expect(manifest.skipped).toStrictEqual([
+    { id: dev.id, project: null, name: 'dev', why: 'busy with another job' },
+  ]);
+});
+
+test('#runBackup leaves out an imp replaced under its name since the run began', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -3171,10 +3241,10 @@ test('#runBackup leaves out an imp replaced under its name since the database co
 
   expect(ctx.backupLogs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
   expect(run.imps).toStrictEqual(['a']);
-  expect(run.skipped).toStrictEqual([{ name: 'dev', reason: 'removed since the database copy' }]);
+  expect(run.skipped).toStrictEqual([{ name: 'dev', reason: 'removed since the run began' }]);
 
   expect(ctx.backupLogs).toContain(
-    'WARNING impd.backup imp=dev left out: removed since the database copy',
+    'WARNING impd.backup imp=dev left out: removed since the run began',
   );
 });
 
@@ -3234,9 +3304,13 @@ test('#runBackup records an imp’s grants by secret name only', async () => {
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect(manifest.imps[0]?.grants).toStrictEqual(['gh']);
+  expect(imp?.copy.parts.grants).toStrictEqual({
+    grants: ['gh'],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 });
 
 test('#runBackup records a filtered grant apart from the grants of the whole host', async () => {
@@ -3261,13 +3335,13 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect(manifest.imps[0]?.grants).toStrictEqual(['npm']);
-
-  expect(manifest.imps[0]?.filteredGrants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET'], paths: ['/repos/**'] } },
-  ]);
+  expect(imp?.copy.parts.grants).toStrictEqual({
+    grants: ['npm'],
+    filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'], paths: ['/repos/**'] } }],
+    scopedGrants: [],
+  });
 });
 
 test('#restoreBackup restores a filtered grant with its filter', async () => {
@@ -3305,21 +3379,22 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
   const run = await scoped.backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = BackupManifestSchema.parse(JSON.parse(manifestText)).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect(imp?.grants).toStrictEqual([]);
-  expect(imp?.filteredGrants).toStrictEqual([]);
-
-  expect(imp?.scopedGrants).toStrictEqual([
-    {
-      secret: 'app',
-      filter: { methods: ['GET'] },
-      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
-      clientId: 'Iv1.fakeclient',
-      permissions: { contents: 'read', issues: 'write' },
-      repoPins: null,
-    },
-  ]);
+  expect(imp?.copy.parts.grants).toStrictEqual({
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [
+      {
+        secret: 'app',
+        filter: { methods: ['GET'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+        clientId: 'Iv1.fakeclient',
+        permissions: { contents: 'read', issues: 'write' },
+        repoPins: null,
+      },
+    ],
+  });
 });
 
 test('#runBackup leaves a github-app grant with no scope out of every grant list', async () => {
@@ -3337,9 +3412,13 @@ test('#runBackup leaves a github-app grant with no scope out of every grant list
   const run = await scoped.backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = BackupManifestSchema.parse(JSON.parse(manifestText)).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect([imp?.grants, imp?.filteredGrants, imp?.scopedGrants]).toStrictEqual([[], [], []]);
+  expect(imp?.copy.parts.grants).toStrictEqual({
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 });
 
 test('#restoreBackup restores a scoped grant with its scope and filter', async () => {
@@ -3422,11 +3501,12 @@ test('#restoreBackup skips a scoped grant, and says so, when its scope holds a f
   const run = await scoped.backups.runBackup();
 
   const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
 
   writeFileSync(
     manifestPath,
-    JSON.stringify(manifest).replace(
+    readFileSync(manifestPath, 'utf8').replace(
       '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"]}',
       '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"],"paths":["src/**"]}',
     ),
@@ -3503,20 +3583,14 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
 
   const run = await scoped.backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    imps: manifest.imps.map((imp) => {
+      const { grantsScoped: _dropped, scopedGrants: _alsoDropped, ...older } = imp;
 
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      imps: manifest.imps.map((imp) => {
-        const { grantsScoped: _dropped, scopedGrants: _alsoDropped, ...older } = imp;
-
-        return older;
-      }),
+      return older;
     }),
-  );
+  }));
 
   await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'deploy');
   await ctx.broker.deleteSecret('deploy');
@@ -3544,11 +3618,12 @@ test('#restoreBackup skips, and says so, a scoped grant from a manifest whose sc
   const run = await scoped.backups.runBackup();
 
   const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
 
   writeFileSync(
     manifestPath,
-    JSON.stringify(manifest).replace(
+    readFileSync(manifestPath, 'utf8').replace(
       '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"]}',
       '"scope":{"kind":"github-app","repositories":["widgets"]}',
     ),
@@ -3640,9 +3715,9 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+  const [imp] = parseBackupManifest(JSON.parse(manifestText)).imps;
 
-  expect(manifest.imps[0]?.networks).toStrictEqual(['lab']);
+  expect(imp?.copy.parts['network-policy']?.networks).toStrictEqual(['lab']);
 });
 
 test('#restoreBackup puts a restored imp back on its networks, made again when gone', async () => {
@@ -3690,16 +3765,10 @@ test('#restoreBackup restores an egress policy this impd cannot read as none, ne
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      imps: [{ ...manifest.imps[0], egressPolicy: 'granted-only' }],
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    imps: [{ ...manifest.imps[0], egressPolicy: 'granted-only' }],
+  }));
 
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
@@ -3847,8 +3916,8 @@ test('#runBackup records the blocks each disk file holds in the manifest, not it
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  expect(manifest.imps[0]?.usedBytes).toBeWithin(1, 1024 ** 2);
-  expect(manifest.imps[0]?.checkpoints[0]?.usedBytes).toBeWithin(1, 1024 ** 2);
+  expect(manifest.imps[0]?.disk.usedBytes).toBeWithin(1, 1024 ** 2);
+  expect(manifest.imps[0]?.files[0]?.usedBytes).toBeWithin(1, 1024 ** 2);
 });
 
 test('#restoreBackup holds disk room for a restored image and for each restored file', async () => {
@@ -3876,12 +3945,12 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
 
   invariant(recorded);
 
-  const [checkpoint] = recorded.checkpoints;
+  const [checkpoint] = recorded.files;
 
   invariant(checkpoint);
 
-  const usedBytes = recorded.usedBytes ?? -1;
-  const checkpointUsedBytes = checkpoint.usedBytes ?? -1;
+  const usedBytes = recorded.disk.usedBytes;
+  const checkpointUsedBytes = checkpoint.usedBytes;
 
   const fresh = await startTestImpd(ctx.stack);
 
@@ -3925,8 +3994,8 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
       pendingBytes: expect.toSatisfy((bytes: number) => bytes > 0),
     },
 
-    { directory: dirname(checkpoint.disk), pendingBytes: 2 * checkpointUsedBytes },
-    { directory: dirname(recorded.disk), pendingBytes: 2 * usedBytes },
+    { directory: dirname(checkpoint.path), pendingBytes: 2 * checkpointUsedBytes },
+    { directory: dirname(recorded.disk.path), pendingBytes: 2 * usedBytes },
   ]);
 });
 
@@ -4064,7 +4133,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   const secretsBefore = await ctx.db.selectFrom('secrets').selectAll().execute();
   const grantsBefore = await ctx.db.selectFrom('grants').selectAll().execute();
 
-  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk ?? ''));
+  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk.path ?? ''));
 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
@@ -4116,7 +4185,7 @@ test('#runBackup puts no file of an imp created with backup off in the snapshot'
   expect(texts).not.toInclude('transcript-in-plain-text');
 });
 
-test('#runBackup names an imp created with backup off in the run, the tags and the manifest, with why', async () => {
+test('#runBackup names an imp created with backup off in the run, with why, in the tags and in the manifest', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -4125,8 +4194,7 @@ test('#runBackup names an imp created with backup off in the run, the tags and t
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
-
+  const dev = await ctx.imps.createImp({ name: 'dev' });
   const chat = await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
   const run = await backups.runBackup();
 
@@ -4137,11 +4205,8 @@ test('#runBackup names an imp created with backup off in the run, the tags and t
   expect(run.imps).toStrictEqual(['dev']);
   expect(run.skipped).toStrictEqual([]);
   expect(run.excluded).toStrictEqual([{ name: 'chat', reason: 'created with backup off' }]);
-  expect(manifest.imps.map((imp) => imp.name)).toStrictEqual(['dev']);
-
-  expect(manifest.excluded).toStrictEqual([
-    { id: chat.id, project: null, name: 'chat', reason: 'created with backup off' },
-  ]);
+  expect(manifest.imps.map((imp) => imp.id)).toStrictEqual([dev.id]);
+  expect(manifest.excluded).toStrictEqual([{ id: chat.id, project: null, name: 'chat' }]);
 
   expect(snapshot?.tags).toStrictEqual([
     'imp-backup',
@@ -4248,16 +4313,10 @@ test.each(['forge/web', 'web'])(
     const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
     const run = await backups.runBackup();
 
-    const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-    const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-    writeFileSync(
-      manifestPath,
-      JSON.stringify({
-        ...manifest,
-        excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-      }),
-    );
+    writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+      ...manifest,
+      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+    }));
 
     await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
 
@@ -4283,16 +4342,10 @@ test('#restoreBackup restores a project imp that a backup holds beside a namesak
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+  }));
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...studio, project: 'studio' } });
 
@@ -4317,16 +4370,10 @@ test('#restoreBackup refuses a plain name that a backup leaves out by name alone
   const plain = await ctx.imps.createImp({ name: 'cache', isBackedUp: false });
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+  }));
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
 
@@ -4359,16 +4406,10 @@ test('#restoreBackup restores a project imp from an older backup when the newest
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+  }));
 
   const restored = await backups.restoreBackup({ name: 'forge/web' });
 
@@ -4400,16 +4441,10 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
   const plain = await ctx.imps.createImp({ name: 'web', isBackedUp: false });
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+  }));
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
 
@@ -4439,16 +4474,10 @@ test('#restoreBackup restores a destroyed imp by its ID when a newer backup leav
   const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({
-      ...manifest,
-      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
-    }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+  }));
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
 
@@ -4520,7 +4549,7 @@ test('#runBackup puts the database copy, with the named tokens, in the snapshot 
   expect(copy.query('SELECT name FROM tokens').all()).toStrictEqual([{ name: 'agent' }]);
 
   expect(BackupManifestSchema.parse(JSON.parse(manifestText)).database).toStrictEqual({
-    file: 'database/impd.sqlite',
+    path: 'database/impd.sqlite',
     sizeBytes: statSync(join(snapshotDir, 'database', 'impd.sqlite')).size,
   });
 });
@@ -4576,7 +4605,7 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
   expect(texts).not.toInclude(tokenSecret);
 });
 
-test('#runBackup holds the database copy’s size from the disk budget while it writes the copy', async () => {
+test('#runBackup holds three times the size of the database while it writes the copy', async () => {
   const ctx = await setupTest();
 
   const held: number[] = [];
@@ -4586,8 +4615,10 @@ test('#runBackup holds the database copy’s size from the disk budget while it 
     backup: buildMockBackupConfig({ database: true }),
     diskBudget: {
       requireRoom: (bytes) => ctx.diskBudget.requireRoom(bytes),
-      withRoom: (bytes, task) => {
-        held.push(bytes);
+      withRoom: async (bytes, task) => {
+        const databaseBytes = await readDatabaseBytes(ctx.db);
+
+        held.push(bytes / databaseBytes);
 
         return ctx.diskBudget.withRoom(bytes, task);
       },
@@ -4599,13 +4630,9 @@ test('#runBackup holds the database copy’s size from the disk budget while it 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
+  await backups.runBackup();
 
-  const databaseBytes = await readDatabaseBytes(ctx.db);
-  const run = await backups.runBackup();
-
-  const copyBytes = statSync(join(ctx.repoDir, run.snapshotId, 'database', 'impd.sqlite')).size;
-
-  expect(held).toStrictEqual([3 * databaseBytes, copyBytes]);
+  expect(held).toStrictEqual([3]);
 });
 
 test('#runBackup takes the database copy out of the next snapshot once the setting is off', async () => {
@@ -4637,7 +4664,7 @@ test('#runBackup takes the database copy out of the next snapshot once the setti
   expect(BackupManifestSchema.parse(JSON.parse(manifestText)).database).toBeNull();
 });
 
-test('#restoreBackup brings back the named tokens, the secrets and the grants on a fresh host from the database copy', async () => {
+test('#restoreBackup brings back the named tokens, the secrets and the grants on a fresh host', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({
@@ -4703,7 +4730,97 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   );
 });
 
-test('#restoreBackup holds the database copy’s size from the disk budget while it restores the copy', async () => {
+test('#restoreBackup brings a run back on an empty host with its templates, secrets and tokens, and names each imp that the run skipped', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+  });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  const made = await ctx.tokens.create(
+    { name: 'agent', scope: 'exec', imps: ['dev'] },
+    buildMockPrincipal(),
+  );
+
+  const busy = await ctx.imps.createImp({ name: 'pipeline', project: 'forge' });
+
+  const gate = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const holding = ctx.imps.tryWithImp(busy.id, () => gate.promise);
+
+  await waitFor(() => {
+    expect(ctx.imps.isImpBusy(busy.id)).toBeTrue();
+  });
+
+  await backups.runBackup();
+
+  gate.resolve();
+
+  await holding;
+
+  const fresh = await startTestImpd(ctx.stack);
+
+  const freshBackups = createBackupService({
+    runCommand,
+    artifacts: fresh.artifacts,
+    dataDir: fresh.dataDir,
+    backup: buildMockBackupConfig(),
+    db: fresh.db,
+    openDatabase: openDatabaseFile,
+    imps: fresh.imps,
+    tokens: fresh.tokens,
+    networks: createNetworkService({
+      requireLiveCredential,
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
+    ...fresh.impd.backupWork,
+    diskBudget: fresh.diskBudget,
+    restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
+    now: ctx.now,
+  });
+
+  const restored = await freshBackups.restoreBackup({ all: true });
+  const template = await readImageByName(fresh.db, 'tools');
+  const grants = await fresh.broker.listGrants({ kind: 'name', name: 'dev' });
+
+  expect(restored).toMatchObject({
+    imps: [{ name: 'dev', image: 'base' }],
+    failed: [],
+    skippedGrants: [],
+    database: { tokens: ['agent'], secrets: ['gh'], skipped: [] },
+    notRestorable: [
+      {
+        imp: 'forge/pipeline',
+        reason:
+          'the run skipped it (busy with another job); restore it by name to use an older backup that has it',
+      },
+    ],
+  });
+
+  expect(template).toMatchObject({ source: 'imp', sourceImp: 'dev' });
+  expect(fresh.tokens.authenticate(made.secret)).toMatchObject({ display: 'agent' });
+  expect(grants).toStrictEqual(['gh']);
+});
+
+test('#restoreBackup holds the size of a version 1 backup’s database copy while it restores the copy', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({
@@ -4752,6 +4869,8 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     seen.push({ directory, pendingBytes: status.pendingBytes });
   };
 
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+
   await freshBackups.restoreBackup({ all: true });
 
   const copyBytes = statSync(join(ctx.repoDir, run.snapshotId, 'database', 'impd.sqlite')).size;
@@ -4759,7 +4878,60 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
   expect(seen).toPartiallyContain({ directory: 'database', pendingBytes: copyBytes });
 });
 
-test('#restoreBackup refuses a backup whose manifest names its database copy at another path', async () => {
+test('#runBackup keeps a secret that is bound anew during the run as the old grants knew it', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+    imps: {
+      ...ctx.deps.imps,
+      tryWithImp: async (id, work) => {
+        const made = await ctx.deps.imps.tryWithImp(id, work);
+
+        await ctx.broker.addSecret({
+          name: 'api',
+          kind: 'custom',
+          value: 'v2',
+          rules: [buildMockBrokerRule({ host: 'new.example.com' })],
+          replace: true,
+          rebind: true,
+        });
+
+        return made;
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.broker.addSecret({
+    name: 'api',
+    kind: 'custom',
+    value: 'v1',
+    rules: [buildMockBrokerRule({ host: 'old.example.com' })],
+  });
+
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'api');
+
+  const before = await readSecret(ctx.db, 'api');
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+
+  invariant(before);
+
+  expect(manifest.hostParts['secrets']?.value).toMatchObject([
+    { name: 'api', generation: before.generation, rules: [{ host: 'old.example.com' }] },
+  ]);
+});
+
+test('#restoreBackup refuses a backup whose manifest names its database copy outside the backup', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({
@@ -4775,18 +4947,15 @@ test('#restoreBackup refuses a backup whose manifest names its database copy at 
 
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
-  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-
-  writeFileSync(
-    manifestPath,
-    JSON.stringify({ ...manifest, database: { file: '../../x/impd.sqlite', sizeBytes: 1 } }),
-  );
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    ...manifest,
+    database: { file: '../../x/impd.sqlite', sizeBytes: 1 },
+  }));
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await expect(backups.restoreBackup({ all: true })).rejects.toThrow(
-    'the backup names its database copy at ../../x/impd.sqlite, not database/impd.sqlite',
+    "the backup's manifest is not valid: database.file is not a path inside the backup",
   );
 });
 

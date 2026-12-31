@@ -1,17 +1,16 @@
 import type { GuestArch } from '@impz/api';
-import { buildDigestTag } from '../../vm/storage/build-digest-tag';
-import type { ManifestImage, ManifestImp } from './backup-manifest';
+import type { RestorableImage, RestorableImp } from './types';
 
 export interface RestoredImage {
   readonly name: string;
   readonly arch: GuestArch;
 
-  // false for an image that isn't on this host; the imp's disk is whole without it
-  readonly isHere: boolean;
+  // null for an image that isn't on this host; the imp's disk is whole without it
+  readonly digest: string | null;
 }
 
 interface RestoredImageFacts {
-  readonly images: readonly ManifestImage[];
+  readonly images: readonly RestorableImage[];
 
   // the name each image has on this host, by its digest
   readonly names: ReadonlyMap<string, string>;
@@ -19,25 +18,16 @@ interface RestoredImageFacts {
 }
 
 export function pickRestoredImage(
-  imp: Pick<ManifestImp, 'absentImageName' | 'imageDigest'>,
+  imp: Pick<RestorableImp, 'copy' | 'image'>,
   facts: RestoredImageFacts,
 ): RestoredImage {
-  const saved =
-    imp.absentImageName === undefined
-      ? facts.images.find((image) => image.digest === imp.imageDigest)
-      : undefined;
-
-  const here = saved === undefined ? undefined : facts.names.get(saved.digest);
+  const digest = imp.image.kind === 'saved' ? imp.image.digest : null;
+  const saved = facts.images.find((image) => image.digest === digest);
+  const here = digest === null ? undefined : facts.names.get(digest);
 
   return {
-    // an image that the backup doesn't hold has no name to read
-    name:
-      here ??
-      saved?.name ??
-      (imp.absentImageName === undefined || imp.absentImageName === ''
-        ? `image-${buildDigestTag(imp.imageDigest)}`
-        : imp.absentImageName),
+    name: here ?? imp.copy.definition.imageName,
     arch: saved?.arch ?? facts.hostArch,
-    isHere: here !== undefined,
+    digest: here === undefined ? null : digest,
   };
 }

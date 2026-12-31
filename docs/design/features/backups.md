@@ -209,13 +209,16 @@ interface SavedDisk {
   readonly origin: ImpID | null;
   readonly wasPending: boolean;
   readonly diskBytes: number;
+  readonly usedBytes: number | null; // the blocks in use; null when version 1 has no count
   readonly createdAtMs: number;
 }
 ```
 
-One adapter turns version 1 into this shape. Where version 1 has no `origin`, it writes null, and
-`wasPending` comes from its `identityResetPending`. It turns version 1's `images` into the host part
-of images.
+A restore reserves room by `usedBytes`, because a disk is mostly holes.
+
+One adapter turns version 1 into this shape. Where version 1 has no `origin` or no `usedBytes`, it
+writes null, and `wasPending` comes from its `identityResetPending`. It turns version 1's `images`
+into the host part of images.
 
 Version 1 keeps tokens and the definitions of secrets only in its copy of the database. When the
 snapshot has that copy, a restore of the whole host reads the host parts of secrets and access from
@@ -393,7 +396,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#restoreBackup reads the backup written by v9.0.0-rc.16`, for each release, and
       `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
       in `imp-ops/backup/run-restore.test.ts`
-- [ ] "it skips a busy imp and a moving one, and waits for neither"
+- [x] A run skips a busy imp and a moving one, and waits for neither:
+      `#runBackup leaves out an imp another job holds, without waiting on it` and
+      `#runBackup leaves out an imp that is moving to another host, without waiting on it` in
+      `imp-ops/backup/backup-service.test.ts`
+- [x] A run is restored on an empty host with its templates, secrets and tokens, and the restore
+      names each imp that the run skipped:
+      `#restoreBackup brings a run back on an empty host with its templates, secrets and tokens, and names each imp that the run skipped`
+      in `imp-ops/backup/backup-service.test.ts`
 - [x] A checkpoint that is removed during the upload stays until the upload ends:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `imp-ops/backup/backup-service.test.ts`

@@ -129,10 +129,10 @@
           {
             "key": "dir",
             "files": [
-              "services/daemon/src/imp-ops/backup/backup-service.{test.,}ts",
-              "services/daemon/src/features/backups/backup-manifest.{test.,}ts",
-              "services/daemon/src/features/backups/{create-restored-images,pick-restored-image}.test.ts",
-              "services/daemon/src/features/backups/read-database-copy.ts"
+              "services/daemon/src/imp-ops/backup/backup-service.test.ts",
+              "services/daemon/src/features/backups/legacy-manifest.{test.,}ts",
+              "services/daemon/src/features/backups/parse-backup-manifest.test.ts",
+              "services/daemon/src/test-utils/imp-ops/write-legacy-snapshot.ts"
             ]
           }
         ]
@@ -588,7 +588,8 @@
             "services/daemon/src/imp-ops/backup/**",
             "services/daemon/src/imp-ops/imp-ops-config.ts",
             "services/daemon/src/impd/create-impd.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial}.ts"
+            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+            "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
           "daemon-backup-storage": [
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts"
@@ -1276,7 +1277,8 @@
               "services/daemon/src/surface/create-router.ts",
               "services/daemon/src/surface/moves/**",
               "services/daemon/src/impd/create-impd.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial}.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+              "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
             ],

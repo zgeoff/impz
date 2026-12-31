@@ -1,13 +1,59 @@
 import type { BackupRestore, Imp } from '@impz/api';
 import type { RunCreateRequest } from '../../core/create/types';
+import type { ImpCopy } from '../../core/definition/export-imp';
 import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { SavedDisk, SavedImage } from './backup-manifest';
 import type { buildRestoredInput } from './build-restored-input';
 import type { Restic } from './restic';
+
+// A disk that a backup holds. A backup of version 1 can lack how much of the disk is in use.
+export interface RestorableDisk extends Omit<SavedDisk, 'usedBytes'> {
+  readonly usedBytes: number | null;
+}
+
+export interface RestorableImage extends SavedImage {
+  // the folder of its files in the backup
+  readonly directory: string;
+}
+
+// The image an imp was made from. A missing one was on the host and isn't in the backup; an absent
+// one wasn't on the host either.
+export type SavedImageRef =
+  | { readonly kind: 'saved'; readonly digest: string }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'absent' };
+
+// An imp of a backup, as a restore reads it from a manifest of any version
+export interface RestorableImp {
+  readonly id: string;
+  readonly name: string;
+  readonly project: string | null;
+  readonly servicePorts: ServicePorts;
+  readonly copy: ImpCopy<'kept'>;
+  readonly image: SavedImageRef;
+  readonly disk: RestorableDisk;
+
+  // oldest first
+  readonly checkpoints: readonly RestorableCheckpoint[];
+}
+
+interface RestorableCheckpoint {
+  readonly label: string | null;
+  readonly disk: RestorableDisk;
+}
+
+export interface LeftOutImp {
+  // null in a backup of version 1 from before it recorded the ID and the project
+  readonly id: string | null;
+  readonly project: string | null;
+  readonly name: string;
+}
 
 export type SkippedGrant = BackupRestore['skippedGrants'][number];
 

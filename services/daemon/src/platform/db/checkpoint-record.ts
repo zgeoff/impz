@@ -46,6 +46,7 @@ const CheckpointMetaSchema = z.object({
   identity: CheckpointIdentitySchema,
 });
 
+/* @internal */
 export function parseCheckpointMeta(json: string | null) {
   const raw: unknown = json === null ? {} : JSON.parse(json);
   const meta = CheckpointMetaSchema.parse(raw);

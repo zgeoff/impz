@@ -1,15 +1,13 @@
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
-import { parseCopy } from '../../core/definition/parse-copy';
-import { isRefused } from '../../core/tables/refused';
 import type { AbsentImage } from '../../platform/db/image-record';
 import { resolveImportedPolicy } from '../../platform/db/resolve-imported-policy';
-import type { ManifestImp } from './backup-manifest';
 import type { RestoredImage } from './pick-restored-image';
 import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
+import type { RestorableImp } from './types';
 
 interface RestoredInputFacts {
-  readonly imp: ManifestImp;
+  readonly imp: Pick<RestorableImp, 'id' | 'copy'>;
   readonly name: string;
   readonly image: RestoredImage;
 
@@ -21,12 +19,7 @@ interface RestoredInputFacts {
 
 // Reads what a backup says about an imp into the input of its create
 export function buildRestoredInput(facts: RestoredInputFacts) {
-  const copy = parseCopy('kept', { imp: facts.imp, imageName: facts.image.name });
-
-  if (isRefused(copy)) {
-    throw new Error(copy.message);
-  }
-
+  const copy = facts.imp.copy;
   const policy = copy.parts['network-policy'];
   const grants = copy.parts.grants;
 
