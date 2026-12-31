@@ -1,16 +1,16 @@
 import type { FitInput } from '@impz/api';
-import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { LiveCredential } from '../../platform/db/types';
 import { requireAllowed } from './principal/require-allowed';
 import { requireNetworkScope } from './require-network-scope';
 import { requireTemplateSource } from './require-template-source';
+import type { CopiedImage } from './types';
 
 interface CreateAccess {
   readonly input: Readonly<Pick<FitInput, 'name' | 'project' | 'labels' | 'networks'>>;
 
   // null when the host has no such image, so there is no source imp to check
-  readonly image: ImageRecord | null;
+  readonly image: CopiedImage | null;
   readonly live: LiveCredential;
 }
 
