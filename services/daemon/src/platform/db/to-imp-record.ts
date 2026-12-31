@@ -1,5 +1,4 @@
-import { LabelsSchema, PublicAuthSchema } from '@impz/api';
-import type { PublicAuth } from '@impz/api';
+import { LabelsSchema } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
@@ -48,7 +47,6 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     isIdentityResetPending: row.identity_reset_pending === 1,
     isTrustPending: row.trust_pending === 1,
     isBackedUp: row.backup !== 0,
-    publicAuth: findPublicAuth(row),
     moveState: toMoveState(claim),
     moveTicketId: move?.phase === 'arriving' ? move.identity : null,
     ...(claim !== undefined && { claim }),
@@ -62,11 +60,4 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
 
 function toDate(durationMs: number | null): Date | null {
   return durationMs === null ? null : new Date(durationMs);
-}
-
-// a value impd did not write reads as tailnet-only: closed, never open
-function findPublicAuth(row: Readonly<ImpRow>): PublicAuth | null {
-  const auth = PublicAuthSchema.safeParse(row.public_auth);
-
-  return row.exposure === 'public' && auth.success ? auth.data : null;
 }

@@ -14,7 +14,6 @@ import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal'
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
-import { seedImpExposure } from '../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
@@ -80,10 +79,8 @@ async function setupTest() {
   });
 
   const os = createImplementer({ access, now: () => Date.now() });
-  const writtenRecords: string[] = [];
   const views = buildCallerImps({ access, imps }, harness.impd.apiParts.readViewImps, null);
 
-  // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(
     os,
     {
@@ -92,15 +89,6 @@ async function setupTest() {
       creates: harness.impd.governed.creates,
       operations: harness.impd.governed.operations,
       db: harness.db,
-      exposure: {
-        expose: () => Promise.reject(new Error('the test exposes no imp')),
-        unexpose: () => Promise.reject(new Error('the test unexposes no imp')),
-        writeRecords: (hostLabel) => {
-          writtenRecords.push(hostLabel);
-
-          return Promise.resolve(`the DNS record for ${hostLabel} is not written yet`);
-        },
-      },
     },
     views,
   );
@@ -164,7 +152,6 @@ async function setupTest() {
         context: { principal, ends: null },
         path: ['imps', 'update'],
       }),
-    writtenRecords,
     createTestImage: harness.createTestImage,
     db: harness.db,
     storage: harness.storage,
@@ -1226,42 +1213,6 @@ test('#imps.update requires one grant for the current and requested projects aft
     'stage',
     seeded.labels,
   ]);
-});
-
-test('#imps.update writes the public record of a public imp’s new host label and returns why it is not written yet', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
-
-  await seedImpExposure(ctx.db, seeded.id, { auth: 'none', user: null, hash: null });
-
-  const updated = await ctx.updateImp({ name: 'shop/pr-142', project: null });
-
-  expect([updated.warning, ctx.writtenRecords]).toStrictEqual([
-    'the DNS record for pr-142 is not written yet',
-    ['pr-142'],
-  ]);
-});
-
-test.each([
-  {
-    title: 'a public imp’s update that keeps its host label',
-    exposure: { auth: 'none', user: null, hash: null } as const,
-    change: { httpPort: 3000 },
-  },
-  {
-    title: 'a move of an imp that is not public',
-    exposure: null,
-    change: { project: null },
-  },
-])('#imps.update writes no public record for $title', async (row) => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
-
-  await seedImpExposure(ctx.db, seeded.id, row.exposure);
-
-  const updated = await ctx.updateImp({ name: 'shop/pr-142', ...row.change });
-
-  expect([updated.warning, ctx.writtenRecords]).toStrictEqual([undefined, []]);
 });
 
 test('#imps.create decides again on the grants its token’s row holds when it writes, and makes no imp', async () => {

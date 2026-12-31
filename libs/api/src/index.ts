@@ -53,8 +53,8 @@ export type {
   ExecTool,
 } from './protocols/exec-client-message-schema';
 
-export { PublicAuthSchema } from './schemas/exposure-schema';
-export type { ExposeResult, PublicAuth } from './schemas/exposure-schema';
+export { PublicAuthSchema } from './schemas/public-auth-schema';
+export type { ExposeResult, PublicAuth } from './schemas/public-auth-schema';
 export { EGRESS_MODE_TRAITS } from './schemas/egress-mode-traits';
 export type { EgressModeTraits } from './schemas/egress-mode-traits';
 export { EgressModeSchema, EgressPolicySchema } from './schemas/egress-policy-schema';

@@ -1,6 +1,6 @@
+import { formatHostLabel } from '@impz/api';
 import type { ImpRecord } from './list-imps';
 import type { ImpQueries } from './open-database';
-import { collectImpsByLabel } from './pick-imp-by-label';
 import { toImpRecord } from './to-imp-record';
 
 // Every imp whose host label equals `label`. SQL narrows to the imps whose name opens the label,
@@ -18,8 +18,5 @@ export async function readImpsByLabel(db: ImpQueries, label: string): Promise<Im
     )
     .execute();
 
-  return collectImpsByLabel(
-    rows.map((row) => toImpRecord(row)),
-    label,
-  );
+  return rows.filter((row) => formatHostLabel(row) === label).map((row) => toImpRecord(row));
 }

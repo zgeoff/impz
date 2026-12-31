@@ -645,7 +645,7 @@ test('it returns the restored imp without a lease summary when the joined read t
 
   expect([restored.name, restored.missing, Object.hasOwn(restored, 'leases')]).toStrictEqual([
     'elm',
-    ['leases'],
+    ['public-exposure', 'leases'],
     false,
   ]);
 });

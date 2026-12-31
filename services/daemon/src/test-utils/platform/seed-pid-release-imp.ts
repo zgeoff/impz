@@ -12,6 +12,11 @@ export async function seedPidReleaseImp(
   await sql`DROP TRIGGER IF EXISTS backup_disk_changed`.execute(db);
   await sql`DROP TABLE IF EXISTS owed_flushes`.execute(db);
   await sql`DROP TABLE IF EXISTS egress_policies`.execute(db);
+  await sql`DROP TABLE IF EXISTS exposures`.execute(db);
+  await sql`ALTER TABLE imps ADD COLUMN exposure TEXT NOT NULL DEFAULT 'tailnet'`.execute(db);
+  await sql`ALTER TABLE imps ADD COLUMN public_auth TEXT`.execute(db);
+  await sql`ALTER TABLE imps ADD COLUMN public_user TEXT`.execute(db);
+  await sql`ALTER TABLE imps ADD COLUMN public_hash TEXT`.execute(db);
   await sql`DROP TABLE IF EXISTS checkpoint_pins`.execute(db);
   await sql`DROP TABLE IF EXISTS ended_sessions`.execute(db);
   await sql`DROP TABLE IF EXISTS event_positions`.execute(db);

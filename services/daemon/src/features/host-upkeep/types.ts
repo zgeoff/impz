@@ -11,7 +11,6 @@ interface HostSettings {
   readonly guestArch: SystemInfo['guestArch'];
   readonly tailscaleEnabled: boolean;
   readonly ksm: object | null;
-  readonly https: { readonly public: { readonly ip: string } | null } | null;
   readonly moves: { readonly sets: boolean };
 }
 
@@ -80,11 +79,6 @@ export interface HostFacts {
   readonly readTailscale: () => Promise<TailnetStatus>;
   readonly readKsmStats: (() => KsmStats | null | Promise<KsmStats | null>) | null;
   readonly hardware: HardwareSources;
-  readonly readRecordsStatus: () => {
-    readonly isOk: boolean;
-    readonly error: string | null;
-    readonly at: number;
-  } | null;
   readonly readIdentityIssuer: () => string | null;
   readonly findDefaultImage: () => Promise<{ readonly name: string } | undefined>;
   readonly checkArtifactFiles: () => Promise<NonNullable<SystemInfo['artifacts']>>;

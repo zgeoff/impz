@@ -8,6 +8,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -19,7 +20,6 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
-import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';

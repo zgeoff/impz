@@ -573,7 +573,7 @@
           "daemon-https-adapters": [
             "services/daemon/src/host-net/net/build-range-matcher.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts",
-            "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host,public-records-link,types}.ts",
+            "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
           "daemon-forks": ["services/daemon/src/features/forks/**"],
@@ -635,12 +635,13 @@
             "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts"
           ],
           "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
+          "daemon-wake-proxy-contract": ["services/daemon/src/services/wake-proxy/types.ts"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
           "daemon-wake-proxy-inputs": [
             "services/daemon/src/core/claims/imp-claim-error.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{open-upstream-socket,send-or-close,send-upstream-or-close,session-cookie,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/http/proxy/{build-error-page,is-host-label,normalize-host,types}.ts",
+            "services/daemon/src/platform/http/proxy/{build-error-page,is-host-label,normalize-host}.ts",
             "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,semaphore,start-real-timer,start-timer,tap-stream}.ts"
           ],
           "daemon-tailnet-names": ["services/daemon/src/features/tailnet-names/**"],
@@ -648,21 +649,18 @@
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
           ],
           "daemon-tailnet-names-inputs": [
-            "services/daemon/src/platform/http/proxy/types.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger,semaphore,start-timer,wait-within}.ts"
           ],
           "daemon-public-exposure": ["services/daemon/src/features/public-exposure/**"],
-          "daemon-public-exposure-entries": [
-            "services/daemon/src/features/public-exposure/{build-credential-hash,public-limits}.ts"
+          "daemon-public-exposure-copy-part": [
+            "services/daemon/src/features/public-exposure/exposure-copy-part.ts"
           ],
-          "daemon-public-exposure-service": [
-            "services/daemon/src/features/public-exposure/exposure-service.ts"
+          "daemon-public-exposure-test-utils": [
+            "services/daemon/src/features/public-exposure/test-utils/**"
           ],
           "daemon-public-exposure-inputs": [
-            "services/daemon/src/platform/db/{imp-rights-writer,list-imps,open-database,read-imp-by-target,read-public-imp}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/http/proxy/{https-config,public-records-link,types}.ts",
-            "services/daemon/src/platform/process/{counted-limit,create-token-buckets}.ts",
+            "services/daemon/src/core/definition/define-copy-part.ts",
+            "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,semaphore}.ts",
             "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-secret}.ts"
           ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
@@ -1598,7 +1596,7 @@
             "name": "daemon-https-assembly",
             "from": ["daemon-https-assembly"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-https-entries", "daemon-public-exposure-entries"],
+            "allow": ["daemon-https-entries", "daemon-wake-proxy-contract"],
             "reason": "This file only wires the HTTPS feature for create-parts.ts, which joins every other part."
           },
           {
@@ -1706,8 +1704,8 @@
             "name": "daemon-https-dependencies",
             "from": ["daemon-https"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-https", "daemon-https-adapters"],
-            "reason": "HTTPS uses the platform proxy contract and helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
+            "allow": ["daemon-https", "daemon-https-adapters", "daemon-wake-proxy-contract"],
+            "reason": "HTTPS uses the route types of the wake proxy and the platform helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
           },
           {
             "name": "daemon-wake-proxy-dependencies",
@@ -1723,20 +1721,22 @@
             "allow": [
               "daemon-tailnet-names",
               "daemon-part-contracts",
-              "daemon-tailnet-names-inputs"
+              "daemon-tailnet-names-inputs",
+              "daemon-wake-proxy-contract"
             ],
             "reason": "Tailnet names is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the wake proxy and tailscaled."
           },
           {
             "name": "daemon-public-exposure-dependencies",
             "from": ["daemon-public-exposure"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": ["**/*.test.ts", "**/test-utils/**"],
             "allow": [
               "daemon-public-exposure",
               "daemon-part-contracts",
-              "daemon-public-exposure-inputs"
+              "daemon-public-exposure-inputs",
+              "daemon-wake-proxy-contract"
             ],
-            "reason": "Public exposure still writes the exposure columns of the imp through the platform. The composition root passes in the database and the DNS records."
+            "reason": "Public exposure is a registered part. It uses the process and secret helpers of the platform, and the composition root passes in the wake proxy, the listeners and the DNS provider."
           },
           {
             "name": "daemon-checkpoints-dependencies",
@@ -1845,13 +1845,19 @@
               "daemon-secret-files",
               "daemon-secret-types",
               "daemon-tunnel-rules",
+              "daemon-wake-proxy-contract",
               "daemon-wake-proxy-peers"
             ],
             "ignore": [
               "services/daemon/src/network/network-config.ts",
-              "services/daemon/src/test-utils/network/{build-mock-stored-public-auth,create-stub-tailscale-api}.ts",
-              // serve public imps over HTTPS, until public exposure opens its own listeners
-              "services/daemon/src/features/https/{https-listeners,wire-https-service}.test.ts",
+              "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
+              // write the exposure of an imp, to test what else reads or keeps it
+              "services/daemon/src/core/capture/create-paused-capture.test.ts",
+              "services/daemon/src/features/forks/create-forks.test.ts",
+              "services/daemon/src/test-utils/imp-ops/create-test-move-claims.ts",
+              // test the records of public exposure on the Cloudflare provider of HTTPS
+              "services/daemon/src/features/https/dns/create-cloudflare-provider.test.ts",
+              "services/daemon/src/features/public-exposure/{create-public-exposure,create-public-records}.test.ts",
               "services/daemon/src/config.ts",
               // may import only the checkpoint record, by daemon-checkpoint-test-imports
               "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
@@ -1865,7 +1871,7 @@
               "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/{assemble-https,assemble-moves,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-https,assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
               "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
               "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
@@ -1923,10 +1929,9 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-network-policy-entries",
-              "daemon-public-exposure-service",
               "daemon-secret-types"
             ],
-            "reason": "The router uses Access, network policy and the exposure service until each answers its own calls."
+            "reason": "The router uses Access and network policy until each answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1941,8 +1946,7 @@
             "to": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/imp-ops/moves/create-set-move-start.test.ts",
-              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive}.test.ts"
+              "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive,create-set-move-start,move-sender}.test.ts"
             ],
             "allow": [
               "daemon-checkpoint-record",
@@ -2044,6 +2048,7 @@
               "daemon-image-start-check",
               "daemon-secret-files",
               "daemon-network-policy-entries",
+              "daemon-public-exposure-copy-part",
               "daemon-secret-types"
             ],
             "reason": "The config reads the settings of backups, and the test helpers write and read its stored forms."
@@ -2052,8 +2057,13 @@
             "name": "daemon-backup-test-imports",
             "from": ["daemon-backup-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-backups", "daemon-checkpoint-record", "daemon-secret-storage"],
-            "reason": "The tests read the secrets and the checkpoints that a restore wrote."
+            "allow": [
+              "daemon-backups",
+              "daemon-checkpoint-record",
+              "daemon-public-exposure-test-utils",
+              "daemon-secret-storage"
+            ],
+            "reason": "The tests read the secrets, the checkpoints and the exposures that a restore wrote."
           },
           {
             "name": "daemon-backups-dependencies",
@@ -2266,7 +2276,6 @@
               "daemon-api",
               "daemon-image-service",
               "daemon-part-contracts",
-              "daemon-public-exposure-service",
               "daemon-stop-refusal",
               "daemon-manifest",
               "daemon-network-policy-entries",

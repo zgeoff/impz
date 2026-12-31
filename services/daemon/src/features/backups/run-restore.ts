@@ -10,7 +10,6 @@ import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { exposureCopyPart } from '../../platform/db/pick-copy-exposure';
 import {
   NOT_BACKED_UP_REASON,
   buildNotBackedUpError,
@@ -193,7 +192,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       const log = getImpdLogger('backup').with({ imp: name });
 
       for (const left of imp.copy.left) {
-        if (left.what === exposureCopyPart.name) {
+        // the answer has a list of its own for these
+        if (left.what === 'exposure') {
           wasPublic.push(formatImpRef({ project: imp.project, name }));
         } else {
           log.warning('came back without its {what}: {why}', { what: left.what, why: left.why });

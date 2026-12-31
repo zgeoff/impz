@@ -1,12 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
-import type { ImpRoute } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildNotFoundPage, buildRoutePage } from './build-route-page';
 import { buildWakeErrorPage } from './build-wake-error-page';
 import type { createConnections } from './create-connections';
 import { findServicePort } from './find-service-port';
-import type { Forward, OpenedGuest, ProxyImps } from './types';
+import type { Forward, ImpRoute, OpenedGuest, ProxyImps } from './types';
 import { waitForService } from './wait-for-service';
 
 interface ImpSenderDeps {

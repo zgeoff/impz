@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { createTempDir } from '@zgeoff/testing/fs';
+import * as z from 'zod';
 import { openHostDatabase, requireCompatibleHostDatabase } from '../../../impd/open-host-database';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import type { ImpQueries } from '../../../platform/db/open-database';
@@ -194,10 +195,19 @@ test.each([
       ? [{ imp_id: 'old', folder: expect.stringMatching(/^[0-9a-f]{32}$/u), legacy: 1 }]
       : recorded;
 
+  const movedColumns = new Set(['exposure', 'public_auth', 'public_user', 'public_hash']);
+
+  const oldImps = z.array(z.record(z.string(), z.unknown())).parse(before.predecessor.imps);
+
+  const keptImps = oldImps.map((imp) =>
+    Object.fromEntries(Object.entries(imp).filter(([column]) => !movedColumns.has(column))),
+  );
+
   expect(recovered).toStrictEqual({
     ...expected,
     predecessor: {
       ...before.predecessor,
+      imps: keptImps,
       images: [
         {
           files_id: 'image',

@@ -403,35 +403,30 @@
                     "maximum": 9007199254740991
                   },
                   "records": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "isOk": {
-                            "type": "boolean"
-                          },
-                          "error": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "at": {
-                            "type": "string",
-                            "format": "date-time"
-                          }
-                        },
-                        "required": [
-                          "isOk",
-                          "error",
-                          "at"
-                        ],
-                        "additionalProperties": false
+                    "type": "object",
+                    "properties": {
+                      "live": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
                       },
-                      {
-                        "type": "null"
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "nextAt": {
+                        "type": "string",
+                        "format": "date-time"
                       }
-                    ]
+                    },
+                    "required": [
+                      "live",
+                      "error",
+                      "nextAt"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -1053,23 +1048,6 @@
             "type": "string",
             "format": "uri"
           },
-          "public": {
-            "type": "object",
-            "properties": {
-              "auth": {
-                "type": "string",
-                "enum": [
-                  "none",
-                  "token",
-                  "basic"
-                ]
-              }
-            },
-            "required": [
-              "auth"
-            ],
-            "additionalProperties": false
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1432,6 +1410,26 @@
             ],
             "additionalProperties": false
           },
+          "public": {
+            "type": "object",
+            "properties": {
+              "auth": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "token",
+                  "basic"
+                ]
+              },
+              "warning": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "auth"
+            ],
+            "additionalProperties": false
+          },
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
@@ -1619,23 +1617,6 @@
             "url": {
               "type": "string",
               "format": "uri"
-            },
-            "public": {
-              "type": "object",
-              "properties": {
-                "auth": {
-                  "type": "string",
-                  "enum": [
-                    "none",
-                    "token",
-                    "basic"
-                  ]
-                }
-              },
-              "required": [
-                "auth"
-              ],
-              "additionalProperties": false
             },
             "createdAt": {
               "type": "string",
@@ -1996,6 +1977,26 @@
               "required": [
                 "leases",
                 "otherCount"
+              ],
+              "additionalProperties": false
+            },
+            "public": {
+              "type": "object",
+              "properties": {
+                "auth": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "token",
+                    "basic"
+                  ]
+                },
+                "warning": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "auth"
               ],
               "additionalProperties": false
             },

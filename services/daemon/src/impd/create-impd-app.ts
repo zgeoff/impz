@@ -1,10 +1,7 @@
 import type { PartAccess } from '../api/types';
-import type { Config } from '../config';
 import type { ClaimToken } from '../core/write-imp/claim';
 import type { Imps } from '../imps/imps/imp-service';
-import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
-import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { CallerSources } from '../services/access/auth/types';
 import type { NetworkService } from '../services/network-policy/network-service';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
@@ -13,13 +10,12 @@ import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
-import { createAccess, createExposureService } from './create-parts';
+import { createAccess } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
-  readonly writeImpRights: ImpRightsWriter;
   readonly storage: Pick<ImpdStorage, 'images'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
@@ -32,16 +28,11 @@ export interface ImpdAppParts {
   readonly tailnet: CallerSources['tailnet'];
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly moves: AppDeps['moves'];
-  readonly publicRecords: Pick<PublicRecordsLink, 'update'>;
   readonly isReady: () => boolean;
   readonly hostId: string;
 }
 
-export function createImpdApp(
-  config: Config,
-  deps: Readonly<ImpdDeps>,
-  parts: Readonly<ImpdAppParts>,
-) {
+export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppParts>) {
   const now = deps.clock.now;
 
   const access = createAccess({
@@ -69,13 +60,6 @@ export function createImpdApp(
     access,
     apiParts: parts.apiParts,
     db: deps.db,
-    exposure: createExposureService({
-      db: deps.db,
-      writeImpRights: parts.writeImpRights,
-      now,
-      https: config.https,
-      updateRecords: parts.publicRecords.update,
-    }),
     clock: deps.clock,
     peers: parts.peers,
     imps: {

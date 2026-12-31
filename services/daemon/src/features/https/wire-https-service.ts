@@ -4,15 +4,15 @@ import { ignoreRejection } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { HttpsConfig } from '../../platform/http/proxy/https-config';
-import type { ProxyIngress } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
+import type { ProxyIngress } from '../../services/wake-proxy/types';
 import { createCertStore } from './acme/cert-store';
 import { createAcmeIssuer } from './acme/create-acme-issuer';
 import { createDnsProvider } from './dns/create-dns-provider';
+import type { DnsProvider } from './dns/dns-provider';
 import { createDnsToken } from './dns/dns-token';
 import type { DnsToken } from './dns/dns-token';
-import type { ListenerRouting } from './https-listeners';
 import { createHttpsService } from './https-service';
 import type { HttpsService } from './https-service';
 
@@ -22,9 +22,6 @@ interface BuildHttpsOptions {
   readonly proxy: ProxyIngress;
   readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
   readonly readServePorts: () => Promise<readonly number[]>;
-  readonly listPublicImps: () => Promise<readonly string[]>;
-  readonly publicScope: ListenerRouting;
-  readonly followPublicRemoval: (onRemove: () => void) => () => void;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly fetch: typeof fetch;
   readonly timer?: TickerTimer;
@@ -32,6 +29,9 @@ interface BuildHttpsOptions {
 
 interface HttpsFeature extends HttpsService {
   readonly name: 'https';
+
+  // the address records of the domain, for another feature that keeps names on it
+  readonly dns: Pick<DnsProvider, 'setA' | 'listA' | 'removeA'>;
   readonly readHostInfo: () => Promise<{
     readonly domain: string;
     readonly apiHost: string;
@@ -70,21 +70,13 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
     readTailscale: options.readTailscale,
     readServePorts: options.readServePorts,
     now: options.clock.now,
-    listPublicImps: options.listPublicImps,
-    publicScope: options.publicScope,
     ...(options.timer !== undefined && { timer: options.timer }),
   });
-
-  let unsubscribe: (() => void) | null = null;
-
-  const stopFollowing = (): void => {
-    unsubscribe?.();
-    unsubscribe = null;
-  };
 
   return {
     ...service,
     name: 'https',
+    dns,
     readHostInfo: async () => {
       const status = await token?.check?.();
 
@@ -102,24 +94,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
         ignoreRejection(checkDnsToken(token), 'checkDnsToken logs the failure');
       }
 
-      unsubscribe = options.followPublicRemoval(() => {
-        ignoreRejection(
-          service.updatePublicRecords(),
-          'updatePublicRecords logs the failure and keeps it in the records status',
-        );
-      });
-
       service.start();
-    },
-    stopLoops: () => {
-      stopFollowing();
-
-      return service.stopLoops();
-    },
-    stop: async () => {
-      stopFollowing();
-
-      await service.stop();
     },
   };
 }

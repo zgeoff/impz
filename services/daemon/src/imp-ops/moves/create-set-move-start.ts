@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply, WarmHost } from '@impz/api';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
@@ -19,7 +18,6 @@ import type { PeerRanges } from '../../host-net/net/build-peer-ranges';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
@@ -28,7 +26,6 @@ import {
   buildInvalidStateError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import { buildPublicError } from '../../platform/errors/build-public-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { PolicyStore } from '../../services/network-policy/types';
@@ -210,10 +207,6 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               .exhaustive();
 
             const sizes = await parts.imps.withImp(authorized, async (imp) => {
-              if (pickCopyExposure('same', imp.publicAuth !== null).kind === 'refuse') {
-                throw buildPublicError(formatImpRef(imp));
-              }
-
               await requireNoOtherMove(deps.db, imp, ctx.operationId);
 
               if (imp.state !== 'running' && imp.state !== 'stopped' && imp.state !== 'sleeping') {

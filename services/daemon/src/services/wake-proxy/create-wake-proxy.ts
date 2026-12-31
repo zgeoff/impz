@@ -4,15 +4,6 @@ import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
-import type {
-  FoundLabel,
-  ImpRoute,
-  ListenOnPort,
-  ListenOnSocket,
-  ProxyIngress,
-  ProxyListener,
-  ProxyRoute,
-} from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -27,7 +18,18 @@ import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
 import { startProxyServer } from './start-proxy-server';
-import type { ImpChange, ProxyImps, ProxyServer } from './types';
+import type {
+  FoundLabel,
+  ImpChange,
+  ImpRoute,
+  ListenOnPort,
+  ListenOnSocket,
+  ProxyImps,
+  ProxyIngress,
+  ProxyListener,
+  ProxyRoute,
+  ProxyServer,
+} from './types';
 import { waitForPort } from './wait-for-port';
 
 const SERVICE_START_TIMEOUT_MS = 30_000;
@@ -179,11 +181,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
     return state.nextRead;
   };
 
-  const findLabel = async (label: string): Promise<FoundLabel | null> => {
-    if (labels.findHolder(label) === null) {
-      await readImpsAgain();
-    }
-
+  const findKnownLabel = (label: string): FoundLabel | null => {
     const holder = labels.findHolder(label);
 
     if (holder === null) {
@@ -200,6 +198,14 @@ export function createWakeProxy(deps: WakeProxyDeps) {
           service,
           isStill: (imp) => formatServiceLabel(imp, service) === label,
         };
+  };
+
+  const findLabel = async (label: string): Promise<FoundLabel | null> => {
+    if (labels.findHolder(label) === null) {
+      await readImpsAgain();
+    }
+
+    return findKnownLabel(label);
   };
 
   const readMainRoute = async (request: Request): Promise<ProxyRoute> => {
@@ -306,6 +312,10 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
   return {
     ...ingress,
+
+    // Never reads the imps, so a stranger's guess at a name costs the same for a private imp as for
+    // no imp.
+    findKnownLabel,
     name: 'wake-proxy',
     hostSection: 'proxy',
     hooks: {

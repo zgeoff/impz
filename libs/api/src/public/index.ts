@@ -13,6 +13,13 @@ export {
 
 export { EgressPolicyInputSchema, EgressPolicySchema } from '../schemas/egress-policy-schema';
 export { EmptySchema } from '../schemas/empty-schema';
+
+export {
+  ExposeInputSchema,
+  ExposeResultSchema,
+  PublicAuthSchema,
+} from '../schemas/public-auth-schema';
+
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 export { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 export { DockerfilePathSchema } from '../protocols/build-context-query-schema';

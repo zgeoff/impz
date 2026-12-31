@@ -1212,6 +1212,12 @@ test('it shows an exposed imp as public', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
+  const cloudflare = createStubCloudflareApi({ tokens: ['unused'] });
+
+  await cloudflare.zones.create({ name: 'imp.example.com' });
+
+  network.use(...cloudflare.handlers);
+
   await createReadyImp(ctx.client, { name: 'web' });
 
   await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
@@ -1279,7 +1285,7 @@ test('it counts exposed imps in system.info, with no token check for a token fro
   expect(info.public).toStrictEqual({
     ip: '203.0.113.7',
     imps: 1,
-    records: { at: expect.toBeValidDate(), isOk: true, error: null },
+    records: { live: 1, error: null, nextAt: expect.toBeValidDate() },
   });
 
   expect(info.https).toStrictEqual({
@@ -1287,39 +1293,6 @@ test('it counts exposed imps in system.info, with no token check for a token fro
     apiHost: 'imp.example.com',
     dnsToken: null,
   });
-});
-
-test('it keeps only a hash of an exposed imp’s credential', async () => {
-  updateEnv('IMP_DOMAIN', 'imp.example.com');
-  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
-  updateEnv('IMP_DNS_API_TOKEN', 'unused');
-  updateEnv('IMP_PUBLIC_IP', '203.0.113.7');
-
-  const ctx = await setupTest({
-    cgroups: buildStubCpuCgroups().cgroups,
-  });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'web' });
-
-  const exposed = await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
-
-  const row = await ctx.db
-    .selectFrom('imps')
-    .select(['public_hash', 'public_user'])
-    .executeTakeFirstOrThrow();
-
-  invariant(exposed.credential !== null);
-
-  expect(row.public_user).toBe('imp');
-  expect(row.public_hash).toBeString();
-  expect(row.public_hash).not.toContain(exposed.credential);
 });
 
 test('it gives a new credential to a second expose', async () => {

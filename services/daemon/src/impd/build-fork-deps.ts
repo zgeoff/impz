@@ -5,6 +5,7 @@ import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk
 import { ImpClaimError } from '../core/claims/imp-claim-error';
 import type { RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
+import type { Left } from '../core/definition/types';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
@@ -43,6 +44,9 @@ export interface ForkHost {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly policies: Pick<PolicyStore, 'readCopied'>;
+  readonly exposures: {
+    readonly readLeft: (path: 'twin', id: ImpID, trx?: Trx) => Promise<readonly Left[]>;
+  };
   readonly files: ForkDeps['files'];
   readonly hold: ForkDeps['hold'];
   readonly withImp: <T>(
@@ -130,8 +134,9 @@ export function buildForkDeps(
                 : await host.holdServicePorts(held.id, portsHold);
 
             const policy = await host.policies.readCopied('twin', held.id);
+            const left = await host.exposures.readLeft('twin', toTagged<ImpID>(held.id));
 
-            return readCopy(host.db, { ...held, servicePorts }, policy);
+            return readCopy(host.db, { ...held, servicePorts }, policy, left);
           },
           capture: async (request) => {
             const files = {
@@ -172,8 +177,9 @@ export function buildForkDeps(
         invariant(imp, `Imp ${call.impID} went inside the transaction that checked it.`);
 
         const policy = await host.policies.readCopied('twin', imp.id, trx);
+        const left = await host.exposures.readLeft('twin', call.impID, trx);
 
-        return readCopy(queries, imp, policy);
+        return readCopy(queries, imp, policy, left);
       }),
     readImp: core.imps.readImp,
     writeImp: core.imps.writeImp,
@@ -206,6 +212,7 @@ async function readCopy(
   queries: ImpQueries,
   imp: ImpRecord,
   policy: Awaited<ReturnType<PolicyStore['readCopied']>>,
+  left: readonly Left[],
 ) {
   invariant(policy, 'a fork takes the policy of its source along');
 
@@ -213,7 +220,7 @@ async function readCopy(
   const image = artifactID === null ? undefined : await readImageArtifact(queries, artifactID);
 
   return {
-    copy: exportTwin(imp, policy),
+    copy: exportTwin(imp, policy, left),
     image: { artifactID, arch: image?.arch ?? readHostGuestArch() },
   };
 }

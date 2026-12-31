@@ -1,0 +1,7 @@
+[
+  {
+    "name": "exposures",
+    "rule": "part",
+    "columns": { "impID": "imp_id", "auth": "auth", "user": "user", "hash": "hash" }
+  }
+]

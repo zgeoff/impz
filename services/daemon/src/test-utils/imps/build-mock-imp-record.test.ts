@@ -30,7 +30,6 @@ test('it builds a default imp record', () => {
     httpPort: expect.toBeWithin(0, 65_536),
     diskBytes: expect.toBeWithin(1024 ** 3, 64 * 1024 ** 3 + 1),
     isDiskGrowPending: false,
-    publicAuth: null,
     cpu: { limit: null, weight: 100 },
     wakeCount: expect.toBeWithin(0, 101),
     jailUid: expect.toBeWithin(900_000, 965_536),

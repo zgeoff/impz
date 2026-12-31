@@ -25,7 +25,6 @@ export interface ImpHttpsConfig {
   readonly domain: string;
   readonly apiHost: string;
   readonly httpsPort: number;
-  readonly public: unknown;
 }
 
 export interface ImpsConfig extends VmConfig {

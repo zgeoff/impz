@@ -69,8 +69,9 @@ import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
 
 export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
+  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl'>
 > {
+  readonly urls: Required<Pick<ImpServiceDeps, 'readPublicUrl' | 'formatHttpsUrl'>>;
   readonly startHooks: StartHookCalls;
   readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
@@ -396,7 +397,7 @@ export function createImpdImps(
     readDiskUsage: parts.storage.diskUsage.read,
     egress: parts.egress,
     readServiceUrl: parts.readServiceUrl,
-    formatHttpsUrl: parts.formatHttpsUrl,
+    ...parts.urls,
     readTailnetHostname: parts.readTailnetHostname,
     clock: deps.clock,
     ...boundaries,

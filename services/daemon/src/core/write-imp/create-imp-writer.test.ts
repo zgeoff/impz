@@ -71,7 +71,7 @@ async function setupTest() {
     perImp: {},
   });
 
-  const moves = createMoveClaims(core);
+  const moves = createMoveClaims({ ...core, mayMove: () => Promise.resolve(true) });
 
   return { ...database, core, checkpoints, tickets, moves, busy };
 }

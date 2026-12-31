@@ -4,8 +4,8 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { buildPublicOwner } from '../../public-exposure/build-public-owner';
 import { createCloudflareProvider } from './create-cloudflare-provider';
-import { buildPublicOwner } from './dns-provider';
 
 test('it adds a TXT value to the zone that holds the name, with a short TTL', async () => {
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });

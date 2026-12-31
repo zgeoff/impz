@@ -33,6 +33,7 @@ import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
+import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import { createImage } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -58,7 +59,6 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { listGrants } from '../../test-utils/secrets/list-grants';

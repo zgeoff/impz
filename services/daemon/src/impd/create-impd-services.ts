@@ -1,5 +1,6 @@
 import type { Config } from '../config';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
+import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import type { Imps } from '../imps/imps/imp-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
@@ -57,6 +58,7 @@ export function createImpdServices(
     secretTables: SecretTables;
     accessTables: AccessTables;
     tokens: TokenStore;
+    exposures: Pick<ExposureStore, 'readLeft'>;
   }>,
 ) {
   const db = deps.db;
@@ -69,6 +71,7 @@ export function createImpdServices(
     db,
     now: deps.clock.now,
     policies: parts.policies,
+    exposures: parts.exposures,
     files: saved.files,
     hold: saved.forkHold,
     withImp: parts.imps.withImp,
@@ -128,6 +131,7 @@ export function createImpdServices(
     grants: parts.grantCopies,
     checkpoints: checkpointCopies,
     policies: parts.policies,
+    readLeft: parts.exposures.readLeft,
     captureDisk: capture.captureDisk,
     files: saved.files,
     transactions,

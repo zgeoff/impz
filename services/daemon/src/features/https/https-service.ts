@@ -2,16 +2,13 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { HttpsConfig } from '../../platform/http/proxy/https-config';
-import type { RecordsStatus } from '../../platform/http/proxy/public-records-link';
-import type { ProxyIngress } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
 import type { Ticker, TickerTimer } from '../../platform/process/ticker';
 import { startTicker } from '../../platform/process/ticker';
+import type { ProxyIngress } from '../../services/wake-proxy/types';
 import { createCertManager } from './acme/cert-manager';
 import type { CertStore, Certificate } from './acme/cert-store';
 import type { IssueCertificate } from './acme/create-acme-issuer';
-import { buildPublicOwner } from './dns/dns-provider';
 import type { DnsProvider } from './dns/dns-provider';
 import { createHttpsListeners } from './https-listeners';
 import type { HttpsListeners, ListenerRouting } from './https-listeners';
@@ -41,14 +38,8 @@ export interface HttpsService {
   readonly openListeners: (set: ListenerSet) => OpenListeners;
   readonly formatUrl: (label: string) => string;
 
-  readonly updatePublicRecords: () => Promise<RecordsStatus>;
-
-  readonly readRecordsStatus: () => RecordsStatus | null;
-
-  readonly readPorts: () => {
-    readonly tailnet: HttpsPorts;
-    readonly public: HttpsPorts | null;
-  };
+  // of the listeners on loopback and the tailnet
+  readonly readPorts: () => HttpsPorts;
   readonly stop: () => Promise<void>;
 }
 
@@ -63,12 +54,7 @@ interface HttpsServiceDeps {
   readonly readServePorts: () => Promise<readonly number[]>;
   readonly now: () => number;
 
-  readonly listPublicImps: () => Promise<readonly string[]>;
-  readonly publicScope: ListenerRouting;
-
   readonly timer?: TickerTimer;
-
-  readonly publicAddress?: string;
 }
 
 export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
@@ -178,17 +164,6 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     },
   });
 
-  const publicConfig = config.public;
-
-  const publicListeners =
-    publicConfig === null
-      ? null
-      : openListeners({
-          ports: { https: publicConfig.httpsPort, http: publicConfig.httpPort },
-          routing: deps.publicScope,
-          readAddresses: () => Promise.resolve([deps.publicAddress ?? '0.0.0.0']),
-        });
-
   const tickers: Ticker[] = [];
   const startupTasks: Promise<unknown>[] = [];
 
@@ -265,57 +240,6 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     await setRecords(ip);
   };
 
-  const publicOwner = buildPublicOwner(domain);
-
-  const applyPublicRecords = async (): Promise<void> => {
-    const ip = publicConfig?.ip ?? null;
-    const wanted = ip === null ? [] : await deps.listPublicImps();
-
-    const present = await deps.dns.listA(domain, publicOwner);
-
-    for (const name of wanted) {
-      const fqdn = `${name}.${domain}`;
-
-      if (ip !== null && present.get(fqdn) !== ip) {
-        await deps.dns.setA(fqdn, ip, publicOwner);
-
-        getImpdLogger('https').info('{fqdn} points at {ip} (public)', { fqdn, ip });
-      }
-    }
-
-    for (const fqdn of present.keys()) {
-      const label = fqdn.slice(0, -(domain.length + 1));
-
-      if (label.includes('.') || wanted.includes(label)) {
-        continue;
-      }
-
-      await deps.dns.removeA(fqdn, publicOwner);
-
-      getImpdLogger('https').info('removed {fqdn} (no longer public)', { fqdn });
-    }
-  };
-
-  const recordsGate = createSemaphore(1);
-  let recordsStatus: RecordsStatus | null = null;
-
-  const updatePublicRecords = (): Promise<RecordsStatus> =>
-    recordsGate.run(async () => {
-      try {
-        await applyPublicRecords();
-
-        recordsStatus = { isOk: true, error: null, at: deps.now() };
-      } catch (error) {
-        const message = getErrorMessage(error);
-
-        getImpdLogger('https').warning('public records: {message}', { message });
-
-        recordsStatus = { isOk: false, error: message, at: deps.now() };
-      }
-
-      return recordsStatus;
-    });
-
   const stopLoops = async () => {
     state.stopped = true;
 
@@ -329,12 +253,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
       return `https://${label}.${domain}${port}`;
     },
-    updatePublicRecords,
-    readRecordsStatus: () => recordsStatus,
-    readPorts: () => ({
-      tailnet: listeners.readPorts(),
-      public: publicListeners?.readPorts() ?? null,
-    }),
+    readPorts: listeners.readPorts,
     start: () => {
       state.started = true;
 
@@ -351,20 +270,9 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         );
       }
 
-      startupTasks.push(
-        runLogged('addresses', updateAddresses),
-        runLogged('renewal', runRenewal),
-        runLogged('public records', async () => {
-          await updatePublicRecords();
-        }),
-      );
+      startupTasks.push(runLogged('addresses', updateAddresses), runLogged('renewal', runRenewal));
 
       startTask('https renewal', RENEW_INTERVAL_MS, runRenewal);
-
-      startTask('https public records', RENEW_INTERVAL_MS, async () => {
-        await updatePublicRecords();
-      });
-
       startTask('https addresses', ADDRESS_INTERVAL_MS, updateAddresses);
     },
     stopLoops,

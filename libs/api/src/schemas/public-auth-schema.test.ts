@@ -3,19 +3,8 @@ import {
   BasicUserSchema,
   ExposeInputSchema,
   ExposeResultSchema,
-  ExposureSchema,
   PublicAuthSchema,
-} from './exposure-schema';
-
-test.each(['tailnet', 'public'])('#ExposureSchema accepts the %s exposure', (input) => {
-  expect(ExposureSchema.safeParse(input).data).toBe(input);
-});
-
-test('#ExposureSchema rejects the unknown exposure private', () => {
-  const result = ExposureSchema.safeParse('private');
-
-  expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
-});
+} from './public-auth-schema';
 
 test.each(['none', 'token', 'basic'])('#PublicAuthSchema accepts the %s auth', (input) => {
   expect(PublicAuthSchema.safeParse(input).data).toBe(input);

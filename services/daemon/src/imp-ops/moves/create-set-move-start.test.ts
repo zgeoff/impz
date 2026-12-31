@@ -25,6 +25,7 @@ import { buildRefused } from '../../core/tables/refused';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -46,7 +47,6 @@ import { createTestMoveFileHolds } from '../../test-utils/imp-ops/create-test-mo
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
@@ -1798,7 +1798,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
   // the start marks the imp, records its ticket and ends after the abort read the imp, and before
   // it reads the ticket, which it then finds as it was before the start recorded it
   const sender = createMoveSender({
-    claims: createTestMoveClaims(ctx.source.db),
+    claims: await createTestMoveClaims(ctx.source.db),
     db: ctx.source.db,
     tickets: {
       readImpTicket: async () => {
@@ -1963,10 +1963,7 @@ test('it leaves the guest running when exposure commits while a move is checking
   ignoreRejection(starting, 'the test releases the paused move before reading its refusal');
 
   await gate.reached;
-
-  const writeRights = createTestImpRightsWriter(ctx.source.db);
-
-  await writeRights.writeExposure(imp, { auth: 'none', hash: null, user: null });
+  await seedImpExposure(ctx.source.db, imp.id, { auth: 'none', user: null, hash: null });
 
   gate.release();
 
@@ -1978,7 +1975,6 @@ test('it leaves the guest running when exposure commits while a move is checking
     state: 'running',
     vmId: imp.vmId,
     moveState: null,
-    publicAuth: 'none',
   });
 });
 
@@ -2206,7 +2202,7 @@ test('it leaves the imp sending and the set published when every undo runs after
   const released: string[] = [];
 
   const moveStart = createSetMoveStart({
-    claims: createTestMoveClaims(ctx.source.db),
+    claims: await createTestMoveClaims(ctx.source.db),
     fileHolds: ctx.fileHolds,
     db: ctx.source.db,
     storage: ctx.source.storage,
@@ -2657,7 +2653,7 @@ test.each([
   const calls: string[] = [];
 
   const moveStart = createSetMoveStart({
-    claims: createTestMoveClaims(ctx.source.db),
+    claims: await createTestMoveClaims(ctx.source.db),
     fileHolds: ctx.fileHolds,
     db: ctx.source.db,
     storage: ctx.source.storage,

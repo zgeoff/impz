@@ -142,14 +142,11 @@ function formatPublic(info: SystemInfo['public']): string {
   }
 
   const records = info.records;
-  const at = records?.at.toISOString() ?? '';
-  let state = 'records not written yet';
 
-  if (records !== null) {
-    state = records.isOk
-      ? `records ok at ${at}`
-      : `records failing at ${at}: ${records.error ?? ''}`;
-  }
+  const failure =
+    records.error === null
+      ? ''
+      : `, records failing: ${records.error}; impd tries again at ${records.nextAt.toISOString()}`;
 
-  return `${String(info.imps)} imps at ${info.ip}, ${state}`;
+  return `${String(info.imps)} imps at ${info.ip}, ${String(records.live)} records live${failure}`;
 }

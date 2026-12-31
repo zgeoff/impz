@@ -1,4 +1,3 @@
-import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { toCreateAnswer } from '../api/to-create-answer';
@@ -23,9 +22,7 @@ import {
 type ImpRouteDeps = Pick<
   RouterDeps,
   'access' | 'creates' | 'operations' | 'db' | 'images' | 'imps' | 'networks'
-> & {
-  readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
-};
+>;
 
 export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: CallerImps) {
   return {
@@ -170,43 +167,20 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     update: os.imps.update.handler(async (context) => {
       const imp = requireResolvedImp(context.context.imps, 'name', context.input.name);
 
-      const { warning: cpuWarning, ...updated } = await deps.imps.updateImp(
+      const { warning, ...updated } = await deps.imps.updateImp(
         { kind: 'resolved', imp, reference: context.input.name, caller: context.context.principal },
         context.input,
       );
 
-      const hostLabel = formatHostLabel({ project: updated.project ?? null, name: updated.name });
-
-      const dnsWarning =
-        updated.public !== undefined && hostLabel !== formatHostLabel(imp)
-          ? await deps.exposure.writeRecords(hostLabel)
-          : null;
-
-      const warnings = [cpuWarning, dnsWarning ?? undefined].filter(
-        (warning) => warning !== undefined,
-      );
-
       return {
         ...(await views.readCallerImp(context.context, updated)),
-        ...(warnings.length > 0 && { warning: warnings.join(' ') }),
+        ...(warning !== undefined && { warning }),
       };
     }),
     url: os.imps.url.handler((context) => {
       const target = readNamedTarget(context);
 
       return deps.imps.readUrls(target);
-    }),
-    expose: os.imps.expose.handler((context) => {
-      const target = readWriteTarget(context);
-
-      return deps.exposure.expose({ ...context.input, name: target });
-    }),
-    unexpose: os.imps.unexpose.handler(async (context) => {
-      const target = readWriteTarget(context);
-
-      await deps.exposure.unexpose(target);
-
-      return views.readCallerImp(context.context, deps.imps.readImp(target));
     }),
   };
 }

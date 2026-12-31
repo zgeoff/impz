@@ -5,7 +5,6 @@ import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
-import type { ExposureService } from '../features/public-exposure/exposure-service';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { ImageService } from '../impd/create-image-service';
@@ -29,7 +28,6 @@ export interface RouterDeps {
   readonly apiParts: PartAccess;
   readonly access: Access;
   readonly db: ImpDatabase;
-  readonly exposure: ExposureService;
   readonly imps: ImpService;
   readonly creates: Pick<ImpCreates, 'startCreate'>;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;

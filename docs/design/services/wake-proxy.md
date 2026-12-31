@@ -11,18 +11,15 @@ and hand each request to this service:
 | ------------------------------------------------- | -------------------------------------------- |
 | [HTTPS](../features/https.md)                     | `listen` with a certificate, and `findLabel` |
 | [Tailscale names](../features/tailnet-names.md)   | `listen` on a socket                         |
-| [public exposure](../features/public-exposure.md) | `findLabel` for a public host name           |
+| [public exposure](../features/public-exposure.md) | `findKnownLabel` for a public host name      |
 
 A way in uses the types in
-[`platform/http/proxy/types.ts`](../../../services/daemon/src/platform/http/proxy/types.ts). The
-proxy's own types are in
 [`services/wake-proxy`](../../../services/daemon/src/services/wake-proxy/types.ts). For each
-request, a way in hands the proxy a `ProxyRoute`: an imp, impd's own API, or an answer that is
-ready.
+request, it hands the proxy a `ProxyRoute`: an imp, impd's own API, or a refusal.
 
-`listen`, `findLabel` and `redeemPeer` go to other parts through the
-[feature list](../core/features-and-wiring.md#the-list). A route has no case for passwords or
-limits: a way in that has them answers with `answer`.
+`listen`, `findLabel`, `findKnownLabel` and `redeemPeer` go to other parts through the
+[feature list](../core/features-and-wiring.md#the-list). The proxy checks no password and counts no
+limit: a way in that has them hands over the refusal, and the proxy writes its page.
 
 ## One request
 
@@ -145,7 +142,9 @@ label to an imp's ID, built by one function from `listImps('shown')` and kept ri
 
 - Compare whole labels, and never split one: a name may hold `--`.
 - When the map has no such label, read the imps once more before the 404. The caller may have
-  created the imp a moment ago.
+  created the imp a moment ago. `findKnownLabel` leaves that read out. A stranger on the internet
+  could otherwise time it to tell a private imp from no imp, or make impd read its imps over and
+  over.
 - `isStill` compares the label with the imp that answers, so a new project during a wake gives a 404
   and never another imp.
 - When two imps hold one label, neither gets the request.

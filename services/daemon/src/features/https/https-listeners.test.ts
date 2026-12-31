@@ -3,16 +3,11 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpById, readImpByName, updateImpAddress } from '../../platform/db/list-imps';
-import { readPublicImp } from '../../platform/db/read-public-imp';
+import { readImpByName, updateImpAddress } from '../../platform/db/list-imps';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
-import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { buildCredentialHash, createPublicScope } from '../public-exposure/build-credential-hash';
-import { createPublicLimits } from '../public-exposure/public-limits';
 import { createHttpsListeners } from './https-listeners';
 
 async function setupTest() {
@@ -49,7 +44,6 @@ async function setupTest() {
     stack,
     echo,
     proxy,
-    now: harness.now,
     createTestImage: harness.createTestImage,
   };
 }
@@ -667,816 +661,69 @@ test('it binds an address it could not bind once the port is free, and says so',
   expect(logs).toContain(`INFO impd.https listening on 127.0.0.1:${String(port)}`);
 });
 
-test.each([['web.imp.test'], ['WEB.imp.test.'], ['web.imp.test:443']])(
-  'it answers a tailnet-only imp on the public listener with the 404 for no imp, for Host %s',
-  async (host) => {
-    const ctx = await setupTest();
-
-    await ctx.createTestImage('ubuntu');
-
-    const listeners = createHttpsListeners({
-      proxy: ctx.proxy,
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      routing: createPublicScope(
-        (name) => readPublicImp(ctx.db, name),
-        createPublicLimits(ctx.now),
-      ),
-    });
-
-    ctx.stack.defer(() => listeners.stop());
-
-    await ctx.impd.imps.createImp({ name: 'web' });
-
-    listeners.setAddresses(['127.0.0.1']);
-
-    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-    listeners.setCertificate(certificate);
-
-    const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-      headers: { host },
-      tls: { rejectUnauthorized: false },
-    });
-
-    expect(response.status).toBe(404);
-
-    const body = await response.text();
-
-    expect(body).toInclude('No public imp here.');
-  },
-);
-
-test('it answers an imp that does not exist on the public listener with the same 404', async () => {
+test('it routes by the rules it is given, and opens no port before the first certificate', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
-    apiHost: 'imp.test',
+    apiHost: 'api.imp.test',
     httpsPort: 0,
     httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'nope.imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  expect(response.status).toBe(404);
-
-  const body = await response.text();
-
-  expect(body).toInclude('No public imp here.');
-});
-
-test('it answers the bare domain on the public listener with the 404 for no imp', async () => {
-  const ctx = await setupTest();
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  expect(response.status).toBe(404);
-
-  const body = await response.text();
-
-  expect(body).toInclude('No public imp here.');
-});
-
-test.each([
-  {
-    host: 'pr-142--shop.imp.test',
-    status: 401,
-    challenge: 'Bearer realm="pr-142--shop", charset="UTF-8"',
-  },
-  { host: 'pr-142.imp.test', status: 404, challenge: null },
-])(
-  'it answers a public imp in a project on the public listener with $status for Host $host',
-  async (row) => {
-    const ctx = await setupTest();
-
-    const listeners = createHttpsListeners({
-      proxy: ctx.proxy,
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      routing: createPublicScope(
-        (label) => readPublicImp(ctx.db, label),
-        createPublicLimits(ctx.now),
-      ),
-    });
-
-    ctx.stack.defer(() => listeners.stop());
-
-    const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
-
-    await seedImpExposure(ctx.db, imp.id, {
-      auth: 'token',
-      user: null,
-      hash: buildCredentialHash('secret'),
-    });
-
-    listeners.setAddresses(['127.0.0.1']);
-
-    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-    listeners.setCertificate(certificate);
-
-    const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-      headers: { host: row.host },
-      tls: { rejectUnauthorized: false },
-    });
-
-    expect([response.status, response.headers.get('www-authenticate')]).toStrictEqual([
-      row.status,
-      row.challenge,
-    ]);
-  },
-);
-
-test.each([
-  {
-    host: 'pr-142--shop.imp.test',
-    states: { project: 'running', bare: 'sleeping' },
-  },
-  {
-    host: 'pr-142.imp.test',
-    states: { project: 'sleeping', bare: 'running' },
-  },
-])('it wakes only the imp that Host $host names, given its token', async (row) => {
-  const ctx = await setupTest();
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope(
-      (label) => readPublicImp(ctx.db, label),
-      createPublicLimits(ctx.now),
-    ),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const projectImp = await seedProjectImp(ctx, {
-    name: 'pr-142',
-    project: 'shop',
-    isRunning: true,
-  });
-
-  const bareImp = await seedProjectImp(ctx, { name: 'pr-142', isRunning: true });
-
-  for (const imp of [projectImp, bareImp]) {
-    await seedImpExposure(ctx.db, imp.id, {
-      auth: 'token',
-      user: null,
-      hash: buildCredentialHash('secret-credential'),
-    });
-
-    await ctx.impd.imps.sleepImp({ kind: 'resolved', imp });
-  }
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: row.host, authorization: 'Bearer secret-credential' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  await response.text();
-
-  const project = await readImpById(ctx.db, projectImp.id);
-  const bare = await readImpById(ctx.db, bareImp.id);
-
-  expect({ project: project?.state, bare: bare?.state }).toStrictEqual(row.states);
-});
-
-test('it answers plain http for a tailnet-only imp on the public listener with a 404', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  await ctx.impd.imps.createImp({ name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`http://127.0.0.1:${String(listeners.readPorts().http)}/`, {
-    headers: { host: 'web.imp.test' },
-    redirect: 'manual',
-  });
-
-  expect(response.status).toBe(404);
-});
-
-test('it wakes no tailnet-only imp for a request on the public listener', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  await ctx.impd.imps.createImp({ name: 'web' });
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'web.imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  await response.text();
-
-  const web = await readImpByName(ctx.db, 'web');
-
-  expect(web?.state).toBe('sleeping');
-});
-
-test('it serves a public imp without auth on the public listener', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
-
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/x`, {
-    headers: { host: 'web.imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  const body: unknown = await response.json();
-
-  expect(body).toStrictEqual({
-    path: '/x',
-    proto: 'https',
-    host: 'web.imp.test',
-    cookie: null,
-    authorization: null,
-    forwardedFor: '127.0.0.1',
-    forwarded: null,
-    realIp: null,
-    forwardedHost: 'web.imp.test',
-  });
-});
-
-test('it redirects plain http for a public imp to port 443', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`http://127.0.0.1:${String(listeners.readPorts().http)}/a?b=c`, {
-    headers: { host: 'web.imp.test' },
-    redirect: 'manual',
-  });
-
-  expect(response.status).toBe(308);
-  expect(response.headers.get('location')).toBe('https://web.imp.test/a?b=c');
-});
-
-test.each([
-  ['no credential', { host: 'web.imp.test' }],
-  ['a wrong token', { host: 'web.imp.test', authorization: 'Bearer wrong' }],
-  [
-    'the token as basic auth',
-    {
-      host: 'web.imp.test',
-      authorization: `Basic ${Buffer.from('secret-credential').toString('base64')}`,
+    routing: {
+      hint: 'Nothing here.',
+      redirectPort: 443,
+      mayRedirect: (label) => Promise.resolve(label === 'web'),
+      readRoute: (label) => Promise.resolve({ kind: 'none', hint: `asked for ${String(label)}` }),
     },
-  ],
-])('it asks a token imp’s caller for the token, given %s', async (_label, headers) => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'token',
-    user: null,
-    hash: buildCredentialHash('secret-credential'),
-  });
-
   listeners.setAddresses(['127.0.0.1']);
+
+  const portsBefore = listeners.readPorts();
 
   const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
   listeners.setCertificate(certificate);
 
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers,
-    tls: { rejectUnauthorized: false },
-  });
-
-  expect(response.status).toBe(401);
-  expect(response.headers.get('www-authenticate')).toBe('Bearer realm="web", charset="UTF-8"');
-});
-
-test('it wakes no token imp for a request without its token', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'token',
-    user: null,
-    hash: buildCredentialHash('secret-credential'),
-  });
-
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'web.imp.test', authorization: 'Bearer wrong' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  await response.text();
-
-  const web = await readImpByName(ctx.db, 'web');
-
-  expect(web?.state).toBe('sleeping');
-});
-
-test('it serves a token imp given its token, without passing the token on', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
-
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'token',
-    user: null,
-    hash: buildCredentialHash('secret-credential'),
-  });
-
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'web.imp.test', authorization: 'Bearer secret-credential' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  const body: unknown = await response.json();
-
-  expect(body).toStrictEqual({
-    path: '/',
-    proto: 'https',
-    host: 'web.imp.test',
-    cookie: null,
-    authorization: null,
-    forwardedFor: '127.0.0.1',
-    forwarded: null,
-    realIp: null,
-    forwardedHost: 'web.imp.test',
-  });
-});
-
-test.each([
-  ['another user', 'bob:secret-credential'],
-  ['a wrong password', 'ann:secret'],
-])('it asks a basic auth imp’s caller again, given %s', async (_label, credentials) => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'basic',
-    user: 'ann',
-    hash: buildCredentialHash('secret-credential'),
-  });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: {
-      host: 'web.imp.test',
-      authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
-    },
-    tls: { rejectUnauthorized: false },
-  });
-
-  expect(response.status).toBe(401);
-  expect(response.headers.get('www-authenticate')).toBe('Basic realm="web", charset="UTF-8"');
-});
-
-test('it serves a basic auth imp given its user and password, without passing them on', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
-
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'basic',
-    user: 'ann',
-    hash: buildCredentialHash('secret-credential'),
-  });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: {
-      host: 'web.imp.test',
-      authorization: `Basic ${Buffer.from('ann:secret-credential').toString('base64')}`,
-    },
-    tls: { rejectUnauthorized: false },
-  });
-
-  const body: unknown = await response.json();
-
-  expect(body).toStrictEqual({
-    path: '/',
-    proto: 'https',
-    host: 'web.imp.test',
-    cookie: null,
-    authorization: null,
-    forwardedFor: '127.0.0.1',
-    forwarded: null,
-    realIp: null,
-    forwardedHost: 'web.imp.test',
-  });
-});
-
-test('it takes no open slot and no wake for plain http on the public listener', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const limits = createPublicLimits(() => 0);
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), limits),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
-
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const statuses = await Promise.all(
-    Array.from({ length: 100 }, async () => {
-      const response = await fetch(`http://127.0.0.1:${String(listeners.readPorts().http)}/`, {
-        headers: { host: 'web.imp.test' },
-        redirect: 'manual',
+  const ports = listeners.readPorts();
+
+  const pages = await Promise.all(
+    ['WEB.imp.test.', 'api.imp.test', 'other.example'].map(async (host) => {
+      const response = await fetch(`https://127.0.0.1:${String(ports.https)}/`, {
+        headers: { host },
+        tls: { rejectUnauthorized: false },
       });
 
-      return response.status;
+      return response.text();
     }),
   );
 
-  const releases = Array.from({ length: 64 }, () => limits.tryOpen(imp.id));
-  const wakes = Array.from({ length: 10 }, () => limits.tryWake(imp.id));
+  const redirects = await Promise.all(
+    ['web.imp.test', 'dev.imp.test', 'api.imp.test'].map(async (host) => {
+      const response = await fetch(`http://127.0.0.1:${String(ports.http)}/a?b=c`, {
+        headers: { host },
+        redirect: 'manual',
+      });
 
-  expect(statuses).toSatisfyAll((status: number) => status === 308);
-  expect(releases).toSatisfyAll((release: (() => void) | null) => release !== null);
-  expect(wakes).toSatisfyAll((isWoken: boolean) => isWoken);
-});
+      return [response.status, response.headers.get('location')];
+    }),
+  );
 
-test('it answers a WebSocket upgrade without the token with a 401', async () => {
-  const ctx = await setupTest();
+  expect(portsBefore).toStrictEqual({ https: null, http: null });
 
-  await ctx.createTestImage('ubuntu');
+  expect(pages).toStrictEqual([
+    expect.stringContaining('asked for web'),
+    expect.stringContaining('asked for null'),
+    expect.stringContaining('Nothing here.'),
+  ]);
 
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web' });
-
-  await seedImpExposure(ctx.db, imp.id, {
-    auth: 'token',
-    user: null,
-    hash: buildCredentialHash('secret-credential'),
-  });
-
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: {
-      host: 'web.imp.test',
-      connection: 'Upgrade',
-      upgrade: 'websocket',
-      'sec-websocket-version': '13',
-
-      // any 16 bytes, base64
-      'sec-websocket-key': Buffer.from('imp-test-socket!').toString('base64'),
-    },
-    tls: { rejectUnauthorized: false },
-  });
-
-  await response.text();
-
-  const web = await readImpByName(ctx.db, 'web');
-
-  expect(response.status).toBe(401);
-  expect(web?.state).toBe('sleeping');
-});
-
-test('it replaces a public client’s forwarding headers with its own', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
-
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: {
-      host: 'web.imp.test',
-      'x-forwarded-for': '198.51.100.9',
-      forwarded: 'for=198.51.100.9;proto=http',
-      'x-real-ip': '198.51.100.9',
-      'x-forwarded-host': 'evil.example',
-      'x-forwarded-proto': 'http',
-    },
-    tls: { rejectUnauthorized: false },
-  });
-
-  const body: unknown = await response.json();
-
-  expect(body).toStrictEqual({
-    path: '/',
-    proto: 'https',
-    host: 'web.imp.test',
-    cookie: null,
-    authorization: null,
-    forwardedFor: '127.0.0.1',
-    forwarded: null,
-    realIp: null,
-    forwardedHost: 'web.imp.test',
-  });
-});
-
-test('it names neither the imp’s port nor the error on the public listener when the imp does not answer', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const listeners = createHttpsListeners({
-    proxy: ctx.proxy,
-    domain: 'imp.test',
-    apiHost: 'imp.test',
-    httpsPort: 0,
-    httpPort: 0,
-    routing: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
-  });
-
-  ctx.stack.defer(() => listeners.stop());
-
-  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: 1 });
-
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
-  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
-
-  listeners.setAddresses(['127.0.0.1']);
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  listeners.setCertificate(certificate);
-
-  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
-    headers: { host: 'web.imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  const page = await response.text();
-
-  expect(response.status).toBe(502);
-  expect(page).toInclude('This site did not answer.');
-  expect(page).not.toInclude('port 1');
+  expect(redirects).toStrictEqual([
+    [308, 'https://web.imp.test/a?b=c'],
+    [404, null],
+    [404, null],
+  ]);
 });
 
 test('it sends the API host to the API when the API has its own host', async () => {

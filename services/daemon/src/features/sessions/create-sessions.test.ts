@@ -2117,6 +2117,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       { name: '096_give_checkpoints_holds' },
       { name: '097_add_egress_policies' },
       { name: '098_add_owed_flushes' },
+      { name: '099_move_exposure_to_its_own_table' },
     ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',

@@ -28,6 +28,7 @@ import { createImageBuilds } from '../features/image-builds/create-image-builds'
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
 import { createMcp } from '../features/mcp/create-mcp';
+import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import { createSessions } from '../features/sessions/create-sessions';
 import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
@@ -78,6 +79,7 @@ import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleHttps } from './assemble-https';
 import { assembleMoves } from './assemble-moves';
+import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
 import { buildLeaseDeps } from './build-lease-deps';
@@ -106,7 +108,6 @@ import type { GuestServiceCore } from './wire-guest-service-deps';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
-export { createExposureService } from '../features/public-exposure/exposure-service';
 export type { SessionsDeps } from '../features/sessions/types';
 export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
@@ -159,6 +160,7 @@ interface PartCore
     > {
   readonly db: ImpDatabase;
   readonly checkList: () => void;
+  readonly exposures: ExposureStore;
   readonly wakeProxy: Parameters<typeof createWakeProxy>[0];
 
   // null while impd exports no telemetry
@@ -291,7 +293,14 @@ export function createParts(
     core.checkList();
 
     core.requireOwners(
-      new Set(['access', 'images', 'moves', 'network-policy', 'secrets-and-grants']),
+      new Set([
+        'access',
+        'images',
+        'moves',
+        'network-policy',
+        'public-exposure',
+        'secrets-and-grants',
+      ]),
     );
 
     return {
@@ -300,6 +309,7 @@ export function createParts(
       createRuntimeParts,
       https: null,
       tailnetNames: null,
+      publicExposure: null,
       activity: null,
       idleSleep: null,
       watchdog: null,
@@ -317,7 +327,15 @@ export function createParts(
   }
 
   const activity = createGuestActivity();
-  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions, wakeProxy) : null;
+  const httpsConfig = httpsOptions?.config.https ?? null;
+
+  const site =
+    httpsOptions === undefined || httpsConfig === null
+      ? null
+      : { config: httpsConfig, https: assembleHttps(core.db, httpsOptions, wakeProxy) };
+
+  const https = site?.https ?? null;
+  const publicExposure = assemblePublicExposure(core, wakeProxy, site, now);
   const tailnetNames = assembleTailnetNames(core, wakeProxy);
   const sessions = createSessions(createSessionDeps(core, { programs, now }, sessionOptions));
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
@@ -341,7 +359,7 @@ export function createParts(
     tailnetNames,
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
-    { name: 'public-exposure' },
+    publicExposure,
     assembleTelemetry(core),
     sessions,
     createCommands(createCommandDeps(core, { programs, audit, now })),
@@ -447,6 +465,7 @@ export function createParts(
     createRuntimeParts,
     https,
     tailnetNames,
+    publicExposure,
     activity,
     idleSleep,
     watchdog,

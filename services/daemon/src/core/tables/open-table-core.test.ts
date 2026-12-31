@@ -1,14 +1,13 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createImp, readImpById, writeImpExposure } from '../../platform/db/list-imps';
+import { createImp } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
 import {
   publishJoined,
   withImpSavepoint,
   withImpTransaction,
 } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -74,38 +73,6 @@ async function setupTest() {
 
   return { ...database, core, tables, checkpoints, checkpointColumns };
 }
-
-test('it does not give a rights caller a transaction that can write exposure on another imp', async () => {
-  const ctx = await setupTest();
-  const target = await createImp(ctx.db, buildMockNewImp({ name: 'target' }));
-
-  const other = await createImp(
-    ctx.db,
-    buildMockNewImp({ name: 'other', slot: 1, ip: '10.66.0.6' }),
-  );
-
-  const writer: unknown = ctx.core.writeImpRights;
-
-  const redirect = (trx: ImpTransaction, _id: string, at: number) =>
-    writeImpExposure(trx, other.id, at, { auth: 'none', user: null, hash: null });
-
-  const writing =
-    typeof writer === 'function'
-      ? Promise.resolve(Reflect.apply(writer, undefined, [target, redirect]))
-      : Promise.reject(new TypeError('Rights writes have no transaction callback.'));
-
-  await expect(writing).rejects.toThrow(TypeError);
-
-  const written = await ctx.core.writeImpRights.writeExposure(target, {
-    auth: 'none',
-    user: null,
-    hash: null,
-  });
-
-  const after = await readImpById(ctx.db, other.id);
-
-  expect([written.publicAuth, after?.publicAuth]).toStrictEqual(['none', null]);
-});
 
 test('it projects logical checkpoint fields from the migrated database', async () => {
   const ctx = await setupTest();

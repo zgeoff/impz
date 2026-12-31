@@ -74,9 +74,11 @@ export const updateCommand = defineCommand({
 
       const imp = await client.imps.update({ name: ctx.values.name, ...change });
 
-      // the update holds either way, so this warns and the exit stays 0
-      if (imp.warning !== undefined) {
-        ctx.extensions.impz.io.printError(`impz: ${imp.warning}`);
+      // the update holds either way, so each of these warns and the exit stays 0
+      for (const warning of [imp.warning, imp.public?.warning]) {
+        if (warning !== undefined) {
+          ctx.extensions.impz.io.printError(`impz: ${warning}`);
+        }
       }
 
       ctx.extensions.impz.print(imp, formatImp);

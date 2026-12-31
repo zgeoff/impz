@@ -169,6 +169,8 @@ export const procedureOwners = {
   'networks.join': 'network-policy',
   'networks.warnings': 'network-policy',
   'networks.leave': 'network-policy',
+  'imps.expose': 'public-exposure',
+  'imps.unexpose': 'public-exposure',
   'secrets.add': 'secrets-and-grants',
   'secrets.list': 'secrets-and-grants',
   'secrets.refresh': 'secrets-and-grants',

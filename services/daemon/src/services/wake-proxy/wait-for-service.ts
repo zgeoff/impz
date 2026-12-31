@@ -1,8 +1,7 @@
 import { formatImpRef } from '@impz/api';
-import type { ImpRoute } from '../../platform/http/proxy/types';
 import { buildRoutePage } from './build-route-page';
 import { findServicePort } from './find-service-port';
-import type { OpenedGuest, ProxyImps } from './types';
+import type { ImpRoute, OpenedGuest, ProxyImps } from './types';
 
 interface ServiceWait {
   readonly route: ImpRoute;

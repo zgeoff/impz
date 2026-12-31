@@ -1,20 +1,17 @@
 import invariant from 'tiny-invariant';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
-import { createPublicScope } from '../features/public-exposure/build-credential-hash';
-import { createPublicLimits } from '../features/public-exposure/public-limits';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { ProxyIngress } from '../platform/http/proxy/types';
-import { createHttpsDatabaseBindings } from './create-https-database-bindings';
+import { readImpsByLabel } from '../platform/db/read-imps-by-label';
+import { readServiceByLabel } from '../platform/db/read-service-by-label';
+import type { ProxyIngress } from '../services/wake-proxy/types';
 import type { HttpsAssembly } from './types';
 
 export function assembleHttps(db: ImpDatabase, options: HttpsAssembly, proxy: ProxyIngress) {
   const config = options.config.https;
 
   invariant(config, 'HTTPS requires a domain');
-
-  const records = createHttpsDatabaseBindings(db);
 
   const service = wireHttpsService({
     ...options,
@@ -24,13 +21,14 @@ export function assembleHttps(db: ImpDatabase, options: HttpsAssembly, proxy: Pr
     proxy,
     readServePorts: () => readServePorts(options.runCommand),
     ...(options.tickerTimer !== undefined && { timer: options.tickerTimer }),
-    publicScope: createPublicScope(records.readPublicImp, createPublicLimits(options.clock.now)),
-    listPublicImps: records.listPublicImps,
-    followPublicRemoval: records.followPublicRemoval,
   });
 
   return {
     ...service,
-    afterImps: () => requireHttpsLabel(config, records),
+    afterImps: () =>
+      requireHttpsLabel(config, {
+        readImps: (label) => readImpsByLabel(db, label),
+        readService: (label) => readServiceByLabel(db, label),
+      }),
   };
 }

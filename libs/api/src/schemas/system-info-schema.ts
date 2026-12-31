@@ -44,7 +44,9 @@ const PublicInfoSchema = z.object({
   ip: z.ipv4(),
   imps: CountSchema,
 
-  records: PassStatusSchema.nullable(),
+  // the DNS records of the public imps: how many point at the host, why the last pass over them
+  // failed, and when the next one runs
+  records: z.object({ live: CountSchema, error: z.string().nullable(), nextAt: z.date() }),
 });
 
 const SystemFeaturesSchema = z.object({

@@ -55,7 +55,6 @@ export function createHostInfoReader(deps: HostInfoDeps) {
         rebootReason: () => Promise.resolve(imps.readRebootReason()),
         egress: () => Promise.resolve({ isEnforced: facts.isEgressEnforced() }),
         ksm: () => readKsmInfo(facts, running, usage.headroomMib),
-        public: () => Promise.resolve(readPublicInfo(facts, records)),
         identity: () => Promise.resolve(readIdentityInfo(facts)),
       }),
     ]);
@@ -127,25 +126,6 @@ async function readKsmInfo(
     ...stats,
     headroomMib,
     unmergeable: running.filter((imp) => facts.imps.isUnmergeable(imp.id)).length,
-  };
-}
-
-function readPublicInfo(facts: HostFacts, imps: readonly ImpRecord[]): SystemInfo['public'] {
-  const ip = facts.config.https?.public?.ip;
-
-  if (ip === undefined) {
-    return null;
-  }
-
-  const records = facts.readRecordsStatus();
-
-  return {
-    ip,
-    imps: imps.filter((imp) => imp.publicAuth !== null).length,
-    records:
-      records === null
-        ? null
-        : { isOk: records.isOk, error: records.error, at: new Date(records.at) },
   };
 }
 

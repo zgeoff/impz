@@ -3,9 +3,9 @@ import { basename, join } from 'node:path';
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Imp } from '../../core/write-imp/imp';
-import type { FoundLabel, ProxyIngress, ProxyListener } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
+import type { FoundLabel, ProxyIngress, ProxyListener } from '../../services/wake-proxy/types';
 import { buildTailnetSocketPath, buildTailnetSocketsDir } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
 

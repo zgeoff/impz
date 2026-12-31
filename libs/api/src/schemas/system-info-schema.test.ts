@@ -56,7 +56,7 @@ test('it accepts the system info of a host with every part turned on', () => {
     public: {
       ip: '203.0.113.7',
       imps: 2,
-      records: { isOk: true, error: null, at: new Date('2026-01-02T03:04:05.000Z') },
+      records: { live: 2, error: null, nextAt: new Date('2026-01-02T03:14:05.000Z') },
     },
     https: {
       domain: 'imps.example.com',
@@ -1389,7 +1389,7 @@ test('it rejects a public IP that is not IPv4', () => {
     public: {
       ip: '2001:db8::7',
       imps: 2,
-      records: { isOk: true, error: null, at: new Date('2026-01-02T03:04:05.000Z') },
+      records: { live: 2, error: null, nextAt: new Date('2026-01-02T03:14:05.000Z') },
     },
   });
 
@@ -1434,7 +1434,7 @@ test('it rejects a negative public imp count', () => {
     public: {
       ip: '203.0.113.7',
       imps: -1,
-      records: { isOk: true, error: null, at: new Date('2026-01-02T03:04:05.000Z') },
+      records: { live: 2, error: null, nextAt: new Date('2026-01-02T03:14:05.000Z') },
     },
   });
 
@@ -1476,12 +1476,12 @@ test('it rejects a records pass time that is not a date', () => {
     public: {
       ip: '203.0.113.7',
       imps: 2,
-      records: { isOk: true, error: null, at: '2026-01-02T03:04:05.000Z' },
+      records: { live: 2, error: null, nextAt: '2026-01-02T03:14:05.000Z' },
     },
   });
 
   expect(result.error?.issues).toPartiallyContain({
-    path: ['public', 'records', 'at'],
+    path: ['public', 'records', 'nextAt'],
     code: 'invalid_type',
   });
 });

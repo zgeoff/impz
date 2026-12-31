@@ -14,21 +14,6 @@ export interface DnsProvider {
   readonly removeA: (fqdn: string, owner: string) => Promise<void>;
 }
 
-// Cloudflare keeps 100 characters of a comment
-const MAX_OWNER_LENGTH = 100;
-
-export function buildPublicOwner(domain: string): string {
-  const owner = `impd public imps of ${domain}`;
-
-  if (owner.length <= MAX_OWNER_LENGTH) {
-    return owner;
-  }
-
-  const hash = new Bun.CryptoHasher('sha256').update(domain).digest('hex');
-
-  return `impd public imps of sha256:${hash.slice(0, 32)}`;
-}
-
 export interface TxtValue {
   readonly fqdn: string;
   readonly value: string;
