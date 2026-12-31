@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { ignoreRejection } from '@zgeoff/std';
@@ -911,6 +912,111 @@ test('it stops an imp whose wake failed after its resume when impd dies before i
     changes: [['repaired', 'stopped']],
   });
 });
+
+test('it boots cold from memory that was used, though the database says it wasn’t, on a copy from before the wake', async () => {
+  const copy: { db?: ImpDatabase } = {};
+
+  const ctx = await setupTest({ wrapDatabase: (db) => copy.db ?? db });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const bytes = ctx.db.sqlite.serialize();
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const path = `${ctx.dataDir}/copy.sqlite`;
+
+  await Bun.write(path, bytes);
+
+  const restored = await openDatabaseFile(path, ctx.now);
+
+  onTestFinished(() => restored.destroy());
+
+  copy.db = restored;
+
+  // the host died with the guest
+  ctx.fake.alive.clear();
+
+  const bootsBeforeRestart = ctx.fake.boots.length;
+
+  await ctx.restartImpd();
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const woken = await readImpByName(restored, 'dev');
+
+  expect({
+    state: woken?.state,
+    boots: ctx.fake.boots.length - bootsBeforeRestart,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({ state: 'running', boots: 1, vms: 1 });
+});
+
+// A copy taken at one of these writes has the wake still open, before its resume spends the memory.
+test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
+  'it boots cold from memory that was used, though the database says it wasn’t, on a copy from write $stop of the wake',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const counted = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await createReadyImp(counted.client, { name: 'dev' });
+
+    await counted.client.imps.sleep({ name: 'dev' });
+
+    const copy: { db?: ImpDatabase; bytes?: Buffer } = {};
+
+    const watcher = buildOperationKiller({
+      stopAt: baseline.countWrites() + row.stop,
+      moment: 'after-commit',
+      pauseAfterCommit: () => {
+        copy.bytes = ctx.db.sqlite.serialize();
+
+        return Promise.resolve();
+      },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: (db) => copy.db ?? watcher.wrap(db) });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    invariant(copy.bytes !== undefined);
+
+    const path = `${ctx.dataDir}/copy.sqlite`;
+
+    await Bun.write(path, copy.bytes);
+
+    const restored = await openDatabaseFile(path, ctx.now);
+
+    onTestFinished(() => restored.destroy());
+
+    copy.db = restored;
+
+    // the host died with the guest
+    ctx.fake.alive.clear();
+
+    const bootsBeforeRestart = ctx.fake.boots.length;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    const woken = await readImpByName(restored, 'dev');
+
+    expect({
+      state: woken?.state,
+      boots: ctx.fake.boots.length - bootsBeforeRestart,
+      vms: ctx.fake.alive.size,
+    }).toStrictEqual({ state: 'running', boots: 1, vms: 1 });
+  },
+);
 
 // The guest may write its disk once its resume begins, so from there on its memory is never loaded
 // again.

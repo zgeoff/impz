@@ -32,6 +32,7 @@ export function buildStubWakeDependencies(
     releaseMemory: () => Promise.resolve(),
     spendMemory: () => Promise.resolve(),
     writeMemoryUsed: () => Promise.resolve(),
+    probeMemoryUsed: () => Promise.resolve(false),
     restoreMemory: () => Promise.resolve(),
     ...overrides,
     admitImp: async (impID, options) => {

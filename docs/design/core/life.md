@@ -427,8 +427,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it recovers a ZFS restore after SIGKILL ($description)` in
       `vm/storage/zfs/create-zfs-disk-stages.test.ts`
 - [ ] The same holds for a cancelled restore of a sleeping or a stopped imp. No trial cancels one
-- [ ] "it boots cold from memory that was used, though the database says it wasn't" passes with a
-      copy of the database from before the wake.
+- [x] A wake boots cold from memory that was used, though the database says it wasn't, for a copy of
+      the database from before the wake and from each write before its resume:
+      `it boots cold from memory that was used, though the database says it wasn’t, on a copy from before the wake`
+      and
+      `it boots cold from memory that was used, though the database says it wasn’t, on a copy from write $stop of the wake`
+      in `core/life/wake/create-wakes.test.ts`
 - [x] An imp whose guest was loaded and never ran stays asleep:
       `it fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep`
       in `impd/create-impd.test.ts`
@@ -438,8 +442,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An idle sleep gives way to a use that opens in that wait:
       `it gives way to a request that opens while the sleep waits for a young guest` in
       `core/life/sleep/create-sleep-attempts.test.ts`
-- [ ] "it sleeps no guest before its 1.5 s" passes for a sleep that makes room for another guest.
-      Today that sleep doesn't wait.
+- [x] A sleep that makes room for another guest waits for it too:
+      `it sleeps no guest before its 1.5 s when a boot needs its memory` in
+      `core/life/sleep/create-sleep-attempts.test.ts`
 - [x] A start is refused after the host's kernel had a fault, for a VM that died while impd was
       down: `it refuses a start until the host reboots when a VM disappeared while impd was down` in
       `core/life/match/check-liveness.test.ts`

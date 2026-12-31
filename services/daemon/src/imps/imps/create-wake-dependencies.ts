@@ -326,6 +326,13 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
 
       await context.disk.markMemoryUsed(toTagged<FilesID>(artifact.storageKey));
     },
+    probeMemoryUsed: async (artifactId) => {
+      const artifact = await readArtifact(context.db, artifactId);
+
+      return (
+        artifact !== undefined && context.disk.isMemoryUsed(toTagged<FilesID>(artifact.storageKey))
+      );
+    },
     restoreMemory: async (impId, artifactId) => {
       const imp = await requireImp(impId);
       const writeRestore = await context.sleepMemory.prepareRestore(impId, artifactId);

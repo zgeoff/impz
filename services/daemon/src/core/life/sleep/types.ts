@@ -33,11 +33,11 @@ interface ForcedSleepRequest {
 
 export type SleepRequest = OptionalSleepHow | ForcedSleepRequest;
 
-// Whether a sleep waits until the guest is old enough to wake with a clock that runs. A sleep that
-// is no longer wanted while it waits leaves the imp running.
-export type YoungGuestWait =
-  | { readonly wait: false }
-  | { readonly wait: true; readonly probeWanted: () => Promise<boolean> };
+// Every sleep waits until the guest is old enough to wake with a clock that runs. One that is no
+// longer wanted while it waits leaves the imp running.
+export interface YoungGuestWait {
+  readonly probeWanted: () => Promise<boolean>;
+}
 
 export interface SleepsDependencies extends Pick<
   StartDependencies,

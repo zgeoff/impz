@@ -17,7 +17,7 @@ interface SleepAttempt {
   readonly why: string;
 
   // The last use that the caller saw, which a later one outdates. With null, the imp sleeps however
-  // recently it was used, and however young its guest is.
+  // recently it was used.
   readonly lastUseMs: number | null;
 }
 
@@ -82,20 +82,13 @@ export function createSleepAttempts(deps: Readonly<SleepAttemptsDeps>): SleepAtt
     return fresh !== undefined && isUnused(fresh, attempt.lastUseMs);
   };
 
-  const buildYoungGuestWait = (attempt: SleepAttempt): YoungGuestWait => {
-    if (attempt.lastUseMs === null) {
-      return { wait: false };
-    }
+  const buildYoungGuestWait = (attempt: SleepAttempt): YoungGuestWait => ({
+    probeWanted: () => {
+      youngGuests.add(attempt.id);
 
-    return {
-      wait: true,
-      probeWanted: () => {
-        youngGuests.add(attempt.id);
-
-        return probeUnused(attempt);
-      },
-    };
-  };
+      return probeUnused(attempt);
+    },
+  });
 
   const sleepHeld = async (
     imp: HeldRecord,

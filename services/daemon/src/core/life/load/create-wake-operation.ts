@@ -181,6 +181,15 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const params = ctx.params;
         const vms = deps.findVMs();
         const calls = deps.findCalls();
+        const memory = requireWakeMemory(params);
+
+        // a boot template's memory is loaded for one imp after another
+        const isUsed =
+          memory.artifactId === null ? false : await calls.probeMemoryUsed(memory.artifactId);
+
+        if (isUsed) {
+          throw new Error('a guest ran from this memory before the database was put back');
+        }
 
         // A rerun may find the VM gone, which a launch under the same ID replaces, or a relaunch
         // that a kill cut before its page handler started. A kill before this step wrote its
@@ -202,8 +211,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         await ctx.writeUndo({ oomKills: calls.readOomKills(params.impId) ?? 0 });
 
         const lease = await readStepLease(deps.readLease, params);
-
-        const memory = requireWakeMemory(params);
 
         // before the admission, which another imp may lose its RAM to
         vms.checkSandbox(params, lease);

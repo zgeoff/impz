@@ -30,7 +30,7 @@ import type { SleepRequest, SleepsDependencies, YoungGuestWait } from './types';
 
 // Each snapshot write puts the whole memory file through the page cache, so only a few run at once.
 const SLEEP_CONCURRENCY = 2;
-const ALWAYS_WAIT: YoungGuestWait = { wait: true, probeWanted: () => Promise.resolve(true) };
+const ALWAYS_WANTED: YoungGuestWait = { probeWanted: () => Promise.resolve(true) };
 
 interface SleepWork {
   readonly imp: HeldRecord;
@@ -246,7 +246,7 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
   };
 
   return {
-    sleepImp: async (imp, reason, request, youngGuest = ALWAYS_WAIT) => {
+    sleepImp: async (imp, reason, request, youngGuest = ALWAYS_WANTED) => {
       requireTransition(imp.state, 'sleeping', 'sleep');
       invariant(imp.vmId !== null, `${formatImpRef(imp)} is running without a VM`);
 
@@ -259,15 +259,13 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
       const memFileMib = imp.memoryMib + (await readPluggedMib(deps, imp, handle));
 
       return deps.diskBudget.withRoom(memFileMib * 1024 * 1024, async () => {
-        const waitedMs = youngGuest.wait
-          ? await waitForGuestAge({
-              readUptimeMs: () => deps.vms.readGuestUptimeMs(handle),
-              minUptimeMs: deps.config.sleepMinGuestUptimeMs,
-              isWanted: youngGuest.probeWanted,
-              now: deps.sleepTiming.now,
-              sleep: deps.sleepTiming.sleep,
-            })
-          : 0;
+        const waitedMs = await waitForGuestAge({
+          readUptimeMs: () => deps.vms.readGuestUptimeMs(handle),
+          minUptimeMs: deps.config.sleepMinGuestUptimeMs,
+          isWanted: youngGuest.probeWanted,
+          now: deps.sleepTiming.now,
+          sleep: deps.sleepTiming.sleep,
+        });
 
         if (waitedMs === null) {
           getImpdLogger('imps')
