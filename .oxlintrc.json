@@ -493,7 +493,10 @@
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": [
-            "services/daemon/src/services/images/{constants,saved-images-schema,types}.ts"
+            "services/daemon/src/services/images/{constants,saved-images-schema,to-api-image,types}.ts"
+          ],
+          "daemon-image-record": [
+            "services/daemon/src/services/images/storage/{create-image,image-record,read-image-in-use}.ts"
           ],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-disks": [
@@ -518,11 +521,10 @@
             "services/daemon/src/services/images/builders/create-builders.ts"
           ],
           "daemon-image-inputs": [
-            "services/daemon/src/api/to-api-image.ts",
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
-            "services/daemon/src/platform/db/{create-image,image-record,list-imps,open-database,probe-image-alias,remove-image-name,to-imp-claim,types,with-imp-transaction,write-image-name}.ts",
-            "services/daemon/src/platform/arch/require-guest-arch.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,remove-image-name,to-imp-claim,types,with-imp-transaction,write-image-name}.ts",
+            "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
@@ -733,7 +735,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
+            "services/daemon/src/platform/db/{db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -1490,6 +1492,7 @@
               "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
+              "daemon-image-record",
               "daemon-state-input",
               "daemon-platform",
               "daemon-host-net",
@@ -1806,8 +1809,8 @@
             "name": "daemon-checkpoints-test-parts",
             "from": ["daemon-checkpoints"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-checkpoints", "daemon-access-entries"],
-            "reason": "The tests of checkpoints also test the credential of a caller."
+            "allow": ["daemon-checkpoints", "daemon-access-entries", "daemon-image-record"],
+            "reason": "The tests of checkpoints also test the credential of a caller, and seed the image of an imp."
           },
           {
             "name": "daemon-forks-dependencies",
@@ -1884,6 +1887,7 @@
               "daemon-access-entries",
               "daemon-enforcement-contract",
               "daemon-grant-formats",
+              "daemon-image-record",
               "daemon-images-contract",
               "daemon-network-policy-entries",
               "daemon-program-contract",
@@ -2000,6 +2004,7 @@
             "allow": [
               "daemon-checkpoint-record",
               "daemon-checkpoint-replays",
+              "daemon-image-record",
               "daemon-legacy-move-inputs",
               "daemon-move-claims",
               "daemon-move-grants",
@@ -2030,8 +2035,8 @@
             "name": "daemon-move-peer-test-imports",
             "from": ["daemon-move-peer-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-move-peers"],
-            "reason": "These tests and stand-ins sign the calls of a peer."
+            "allow": ["daemon-access-entries", "daemon-image-record", "daemon-move-peers"],
+            "reason": "These tests and stand-ins sign the calls of a peer, and seed the image of an imp."
           },
           {
             "name": "daemon-move-set-test-imports",
@@ -2044,8 +2049,8 @@
             "name": "daemon-checkpoint-test-imports",
             "from": ["daemon-checkpoint-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-checkpoint-record"],
-            "reason": "These tests and seeds read checkpoints through the module that writes them."
+            "allow": ["daemon-checkpoint-record", "daemon-image-record"],
+            "reason": "These tests and seeds read checkpoints and images through the modules that write them."
           },
           {
             "name": "daemon-move-host-test-imports",
@@ -2111,10 +2116,11 @@
               "daemon-backups",
               "daemon-checkpoint-record",
               "daemon-credential-gone-error",
+              "daemon-image-record",
               "daemon-public-exposure-test-utils",
               "daemon-secret-storage"
             ],
-            "reason": "The tests read the secrets, the checkpoints and the exposures that a restore wrote."
+            "reason": "The tests read the secrets, the checkpoints, the images and the exposures that a restore wrote."
           },
           {
             "name": "daemon-backups-dependencies",
@@ -2133,10 +2139,11 @@
               "daemon-create-request",
               "daemon-backup-storage",
               "daemon-grant-formats",
+              "daemon-image-record",
               "daemon-imported-policy",
               "daemon-secret-storage"
             ],
-            "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
+            "reason": "Backups reads the stored forms, the platform tables, the image of an imp and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
           },
           {
             "name": "daemon-backup-runs-dependencies",
@@ -2149,7 +2156,8 @@
               "daemon-file-hold-contract",
               "daemon-create-request",
               "daemon-backup-storage",
-              "daemon-backup-run-inputs"
+              "daemon-backup-run-inputs",
+              "daemon-image-record"
             ],
             "reason": "A run also takes the capture, the held imp and the room on the disk, by their types."
           },
@@ -2264,6 +2272,7 @@
             "allow": [
               "daemon-access-entries",
               "daemon-backups",
+              "daemon-image-record",
               "daemon-state-move",
               "daemon-platform",
               "daemon-host-net",
@@ -2931,7 +2940,7 @@
         "services/daemon/src/platform/caller/{format-principal,format-retry-key,parse-operation-principal,resolve-imp-becomes,types}.ts",
         "services/daemon/src/platform/db/{format-operation-principal,list-visible-rows}.ts",
         // services/images
-        "services/daemon/src/platform/db/{create-image,drop-unnamed-image-pins,image-record,probe-image-alias,read-image-in-use,remove-image-name,write-image-name}.ts",
+        "services/daemon/src/platform/db/{drop-unnamed-image-pins,remove-image-name,write-image-name}.ts",
         // services/secrets-and-grants
         "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
         // features/moves

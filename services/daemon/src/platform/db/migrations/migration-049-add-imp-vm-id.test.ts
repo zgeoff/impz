@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { createImage } from '../../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
-import { createImage } from '../create-image';
 import { createImp, readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 

@@ -3,10 +3,10 @@ import * as z from 'zod';
 import type { ImpCopy } from '../../core/definition/export-imp';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { CopyParts, Left } from '../../core/definition/types';
-import { readImageArtifact } from '../../platform/db/create-image';
-import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { readImageArtifact } from '../../services/images/storage/create-image';
+import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
 import type { SavedCheckpoint } from './types';
 
 const DiskBytesSchema = z.int().positive();

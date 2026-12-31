@@ -6,9 +6,9 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { FilesID, Json } from '../../core/tables/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listImages, readImageByName } from '../../platform/db/create-image';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
+import { listImages, readImageByName } from './storage/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

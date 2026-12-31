@@ -2,7 +2,6 @@ import type { GuestArch } from '@impz/api';
 import { isRefused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
-import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
@@ -11,6 +10,7 @@ import { buildConflictError, buildNotFoundError } from '../platform/errors/build
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { requireAllowed } from '../services/access/principal/require-allowed';
+import type { ImageRecord } from '../services/images/storage/image-record';
 import type { Images, NewImage } from '../services/images/types';
 import type { createImpdCapture } from './create-impd-capture';
 import type { ImpdStorage } from './create-impd-storage';

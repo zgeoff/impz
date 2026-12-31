@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { createImage } from './create-image';
 import { createImp, readImpById } from './list-imps';
 import { updateImpSettings } from './update-imp-settings';
 

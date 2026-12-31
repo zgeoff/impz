@@ -24,12 +24,6 @@ import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import { createDiskBudget } from '../core/files/disk-budget';
 import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import {
-  createImage,
-  listImages,
-  readImageArtifact,
-  readImageByName,
-} from '../platform/db/create-image';
 import { createImp, removeImp } from '../platform/db/list-imps';
 import type { LiveGuard } from '../platform/db/types';
 import { writeArtifactHold } from '../platform/db/write-artifact-hold';
@@ -43,6 +37,12 @@ import {
 } from '../services/access/storage/list-token-records';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
+import {
+  createImage,
+  listImages,
+  readImageArtifact,
+  readImageByName,
+} from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';

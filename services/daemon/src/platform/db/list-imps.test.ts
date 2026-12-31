@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -15,7 +16,6 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
-import { createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
   JAIL_UIDS,

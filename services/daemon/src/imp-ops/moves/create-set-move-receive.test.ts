@@ -34,7 +34,6 @@ import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
-import { createImage } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
@@ -44,6 +43,7 @@ import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
+import { createImage } from '../../services/images/storage/create-image';
 import { readCopiedGrants } from '../../services/secrets-and-grants/grants/read-copied-grants';
 import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
 import {

@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
-import { createImage, listImages } from '@impz/daemon/host/platform/db/create-image';
 import { readNames } from '@impz/daemon/host/platform/db/read-names';
+import { createImage, listImages } from '@impz/daemon/host/services/images/storage/create-image';
 import { MIGRATIONS } from '@impz/daemon/test-utils';
 import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
 import { sql } from 'kysely';

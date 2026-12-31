@@ -26,12 +26,12 @@ import { MOVE_TICKET_PREFIX, buildTicketHeader } from '../features/moves/peers/b
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import type { ImpService } from '../imps/imps/imp-service';
-import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
 import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { ImpdError } from '../platform/errors/impd-error';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { createImage } from '../services/images/storage/create-image';
 import {
   buildTrustedRecord,
   createStubPeerHost,

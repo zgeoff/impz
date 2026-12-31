@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../../../platform/db/create-image';
 import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { createImage } from './create-image';
 import { listEvictableImages } from './list-evictable-images';
 import { updateImageAlias } from './update-image-alias';
 import { updateImagePin } from './update-image-pin';

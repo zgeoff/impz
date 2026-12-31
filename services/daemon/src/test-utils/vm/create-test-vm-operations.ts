@@ -3,11 +3,11 @@ import { createChangeSignal, createOperationRunner, readOperation } from '@impz/
 import type { JsonValue, Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
-import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';

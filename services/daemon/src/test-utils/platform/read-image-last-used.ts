@@ -1,5 +1,5 @@
-import { readImageArtifact, readImageByName } from '../../platform/db/create-image';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { readImageArtifact, readImageByName } from '../../services/images/storage/create-image';
 
 // When the files that have the name were last used.
 export async function readImageLastUsed(db: ImpQueries, name: string): Promise<Date | undefined> {

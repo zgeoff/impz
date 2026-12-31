@@ -1,7 +1,7 @@
-import { createImage } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { BUILDER_IMAGE } from '../../services/images/constants';
+import { createImage } from '../../services/images/storage/create-image';
+import type { ImageRecord } from '../../services/images/storage/create-image';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 
 interface BuilderImageOptions {

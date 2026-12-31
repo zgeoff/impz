@@ -1,9 +1,6 @@
-import {
-  resolveImageArtifactRecord,
-  selectImageArtifacts,
-} from '../../../platform/db/image-record';
-import type { ImageArtifactRecord } from '../../../platform/db/image-record';
 import type { ImpQueries } from '../../../platform/db/open-database';
+import { resolveImageArtifactRecord, selectImageArtifacts } from './image-record';
+import type { ImageArtifactRecord } from './image-record';
 
 // The images that lost their last name, and that an imp with backup on was made from.
 export async function listNamelessImages(db: ImpQueries): Promise<ImageArtifactRecord[]> {

@@ -1,5 +1,5 @@
 import type { Image } from '@impz/api';
-import type { ImageRecord } from '../platform/db/create-image';
+import type { ImageRecord } from './storage/create-image';
 
 export function toApiImage(image: ImageRecord, aliases: readonly string[]): Image {
   return {

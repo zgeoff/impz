@@ -1,4 +1,4 @@
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 
 export async function probeImageAlias(db: ImpQueries, name: string): Promise<boolean> {
   const row = await db

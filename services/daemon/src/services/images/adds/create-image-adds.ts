@@ -2,8 +2,6 @@ import { ImageRefSchema } from '@impz/api';
 import type { ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { listImages, readImageByName, updateImageUse } from '../../../platform/db/create-image';
-import type { ImageRecord } from '../../../platform/db/create-image';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import type { LiveGuard } from '../../../platform/db/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
@@ -19,6 +17,8 @@ import { readEnginePlatform } from '../pull/read-engine-platform';
 import { readPlatformManifestDigest } from '../pull/read-platform-manifest-digest';
 import { toEngineRun } from '../pull/to-engine-run';
 import type { ImageWriter } from '../rootfs/create-image-writer';
+import { listImages, readImageByName, updateImageUse } from '../storage/create-image';
+import type { ImageRecord } from '../storage/create-image';
 import type { Builders, Images } from '../types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once

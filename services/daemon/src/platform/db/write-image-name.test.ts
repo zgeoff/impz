@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import { createImage, listImages } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
-import { createImage, listImages } from './create-image';
 import { withImpTransaction } from './with-imp-transaction';
 import { writeImageName } from './write-image-name';
 

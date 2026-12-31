@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createImage, readImageArtifact } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { createImage, readImageArtifact } from './create-image';
 import { updateImpImageUse } from './update-imp-image-use';
 
 test('it records the time as the use of an image that an imp names', async () => {

@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createEventLogPruner } from './create-event-log-pruner';
-import { createImage } from './create-image';
 import { createImp } from './list-imps';
 import type { ImpTransaction } from './with-imp-transaction';
 

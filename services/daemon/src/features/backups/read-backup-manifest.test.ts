@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
-import type { ImageArtifactRecord } from '../../platform/db/create-image';
+import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';

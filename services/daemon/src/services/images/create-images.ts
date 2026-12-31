@@ -1,6 +1,4 @@
 import { getErrorMessage } from '@impz/shared';
-import { listImages, readImageByName, updateImageUse } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { removeImageName } from '../../platform/db/remove-image-name';
 import type { LiveGuard } from '../../platform/db/types';
@@ -18,6 +16,8 @@ import { createImageEviction } from './eviction/create-image-eviction';
 import { requireClientName } from './require-client-name';
 import { requireNewName } from './require-new-name';
 import { countImpsUsingImage } from './storage/count-imps-using-image';
+import { listImages, readImageByName, updateImageUse } from './storage/create-image';
+import type { ImageRecord } from './storage/image-record';
 import { listImageAliases } from './storage/list-image-aliases';
 import { readImageByAlias } from './storage/read-image-by-alias';
 import { removeImageAlias } from './storage/remove-image-alias';

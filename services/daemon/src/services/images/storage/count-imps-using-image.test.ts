@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { countImpsUsingImage } from './count-imps-using-image';
+import { createImage } from './create-image';
 
 test('it counts the imps made from the image of that name', async () => {
   const ctx = await createTestDatabase();

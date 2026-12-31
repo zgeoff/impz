@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import invariant from 'tiny-invariant';
-import { readImageByName } from '../../platform/db/create-image';
+import { readImageByName } from '../../services/images/storage/create-image';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { buildStubZfsStorage } from '../vm/build-stub-zfs-storage';
 import {

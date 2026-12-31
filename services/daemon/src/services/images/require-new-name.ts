@@ -1,10 +1,10 @@
-import { readImageByName } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { probeImageAlias } from '../../platform/db/probe-image-alias';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { requireClientName } from './require-client-name';
 import { requireSameSource } from './require-same-source';
+import { readImageByName } from './storage/create-image';
+import type { ImageRecord } from './storage/image-record';
+import { probeImageAlias } from './storage/probe-image-alias';
 
 export async function requireNewName(
   db: ImpDatabase,

@@ -15,13 +15,13 @@ import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunne
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
-import { createImage } from '@impz/daemon/host/platform/db/create-image';
-import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
 import type { DirectImpDatabase, ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
 import { readText } from '@impz/daemon/host/platform/process/read-text';
+import { createImage } from '@impz/daemon/host/services/images/storage/create-image';
+import type { ImageRecord } from '@impz/daemon/host/services/images/storage/create-image';
 import type { OAuthFetch } from '@impz/daemon/host/services/secrets-and-grants/read-answer';
 import { createCpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
 import type { CpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';

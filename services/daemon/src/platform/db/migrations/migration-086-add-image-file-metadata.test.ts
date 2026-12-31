@@ -1,9 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
+import { readImageArtifact, readImageByName } from '../../../services/images/storage/create-image';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { readImageArtifact, readImageByName } from '../create-image';
 import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { CORE_MIGRATIONS, runMigrationsTo } from '../run-migrations';

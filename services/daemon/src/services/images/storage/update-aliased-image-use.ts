@@ -1,6 +1,6 @@
-import { updateImageUse } from '../../../platform/db/create-image';
-import type { ImageRecord } from '../../../platform/db/image-record';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { updateImageUse } from './create-image';
+import type { ImageRecord } from './image-record';
 import { readImageByAlias } from './read-image-by-alias';
 
 // records the target's use and reads it in one transaction, so an eviction either sees the use and

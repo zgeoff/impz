@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';

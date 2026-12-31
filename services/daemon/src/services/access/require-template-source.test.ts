@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
-import { createImage } from '../../platform/db/create-image';
+import { createImage } from '../images/storage/create-image';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();

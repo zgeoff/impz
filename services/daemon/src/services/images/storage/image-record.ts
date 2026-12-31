@@ -1,5 +1,5 @@
 import type { GuestArch, ImageSource } from '@impz/api';
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 
 // An image in the API is one name of an `image` or `template` artifact. Two names of one artifact
 // are two images with one id.
