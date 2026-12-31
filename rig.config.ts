@@ -14,12 +14,12 @@ export default defineRig({
       path: 'bunfig.toml',
       files: [
         'scripts/ci/check-old-paths.test.ts',
-        'services/daemon/src/core/life/{boot,grow,hooks,leases,match,remove,sleep,stop}/**/*.test.ts',
+        'services/daemon/src/core/life/{boot,grow,hooks,leases,match,remove,stop}/**/*.test.ts',
       ],
     },
     {
       path: 'bunfig.life.toml',
-      files: ['services/daemon/src/core/life/{load,restart,restore,start,wake}/**/*.test.ts'],
+      files: ['services/daemon/src/core/life/{load,restart,restore,sleep,start,wake}/**/*.test.ts'],
     },
     {
       path: 'bunfig.isolated.toml',
