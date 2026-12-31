@@ -1,9 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, renameSync, rmSync, truncateSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
@@ -14,7 +16,26 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const copy: { db?: ImpDatabase } = {};
+
+  const harness = await startTestImpd(stack, { wrapDatabase: (db) => copy.db ?? db });
+
+  // starts impd again on an older copy of its database, beside the disks as they are
+  const restartOnCopy = async (bytes: Uint8Array) => {
+    const path = `${harness.dataDir}/copy.sqlite`;
+
+    await Bun.write(path, bytes);
+
+    const restored = await openDatabaseFile(path, harness.now);
+
+    stack.defer(() => restored.destroy());
+
+    copy.db = restored;
+
+    await harness.restartImpd();
+
+    return restored;
+  };
 
   await harness.createTestImage('ubuntu');
 
@@ -33,7 +54,7 @@ async function setupTest() {
     return imp;
   };
 
-  return Object.assign(harness, { name, id, disk, read });
+  return Object.assign(harness, { name, id, disk, read, restartOnCopy });
 }
 
 test.each([
@@ -100,6 +121,44 @@ test.each([
     expect(awake.isDiskGrowPending).toBeFalse();
     expect(ctx.fake.grows).toStrictEqual([{ disk: ctx.disk, diskBytes: bytes }]);
   }
+});
+
+test('it writes the size of a disk that differs from its row, with a database from before a growth', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.stop({ name: ctx.name });
+
+  const bytes = ctx.db.sqlite.serialize();
+
+  await ctx.client.imps.resizeDisk({ name: ctx.name, diskMib: 3072 });
+
+  const restored = await ctx.restartOnCopy(bytes);
+  const after = await readImpById(restored, ctx.id);
+
+  expect({ row: after?.diskBytes, disk: statSync(ctx.disk).size }).toStrictEqual({
+    row: 3072 * 1024 ** 2,
+    disk: 3072 * 1024 ** 2,
+  });
+});
+
+test('it writes the size of a disk that differs from its row, with a database from before a restore', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.stop({ name: ctx.name });
+  await ctx.client.checkpoints.create({ name: ctx.name, label: 'small' });
+  await ctx.client.imps.resizeDisk({ name: ctx.name, diskMib: 3072 });
+
+  const bytes = ctx.db.sqlite.serialize();
+
+  await ctx.client.checkpoints.restore({ name: ctx.name, checkpoint: 'small' });
+
+  const restored = await ctx.restartOnCopy(bytes);
+  const after = await readImpById(restored, ctx.id);
+
+  expect({ row: after?.diskBytes, disk: statSync(ctx.disk).size }).toStrictEqual({
+    row: 2048 * 1024 ** 2,
+    disk: 2048 * 1024 ** 2,
+  });
 });
 
 test('it keeps a pending fit when a sleeping disk measures smaller than the stored size', async () => {

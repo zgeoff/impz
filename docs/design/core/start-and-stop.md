@@ -227,9 +227,14 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] "it runs the steps in order" compares the steps of a start and of a stop with the two tables.
-- [ ] "it recovers from a kill at each step of a start" passes for each step but the match: impd
-      starts twice, and every imp matches its row.
+- [ ] "it runs the steps in order" compares the steps of a start with its table.
+- [x] The steps of a stop run in the order of its table:
+      `it stops every part in order, sleeps the imps, then closes the database` in
+      `impd/stop-impd.test.ts`
+- [x] After a kill as a step of a start begins, impd starts again and every imp matches its row, for
+      every step but the long work: `it recovers from a kill at the step %s of a start` in
+      `impd/create-impd.test.ts`
+- [ ] The same passes for a kill in the long work of a start.
 - [x] An imp matches its row after a kill just before and just after each transaction of the match
       commits: `it keeps a running guest when impd dies in write $stop $moment of its restart`,
       `it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart`,
@@ -237,12 +242,18 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and
       `it leaves an imp whose guest ran from its memory and died to boot cold when impd dies in write $stop $moment of its restart`
       in `core/life/match/create-matching.test.ts`
-- [ ] "it writes the size of a disk that differs from its row" passes with a database from before a
-      growth and from before a restore.
-- [ ] "it opens while a restore goes on": the API answers, and a call on that imp waits.
-- [ ] "it opens although a claim's recovery hangs" passes after 30 seconds of the test's clock.
-- [ ] "it stops in order during a start" passes for a signal at each step, and work that the stop
-      cuts goes on at the next start and is never parked.
+- [x] "it writes the size of a disk that differs from its row" passes with a database from before a
+      growth and from before a restore, in `core/life/grow/measure-imp-disk.test.ts`
+- [x] "it opens while a restore goes on: the API answers, and a call on that imp waits" passes, in
+      `core/life/restore/create-restore-operation.test.ts`
+- [x] "it opens although a claim’s recovery hangs, once 30 seconds of its clock have passed" passes,
+      in `impd/create-impd.test.ts`
+- [x] A signal at each step of a start but the long work ends the start in order, and a wake that
+      the stop cuts goes on at the next start and is never parked:
+      `it ends the start after $step on $signal and ignores $next` in `impd/run-impd.test.ts` and
+      `it goes on with the work of a start that a signal ended at the step %s, and parks none of it`
+      in `impd/create-impd.test.ts`
+- [ ] The same passes for a signal in the long work of a start, with a create and a restore cut.
 - [x] Consoles and tunnels close before imps sleep:
       `it closes a live exec with 1012 and releases its guest use before shutdown sleep` in
       `features/commands/create-commands.test.ts` and

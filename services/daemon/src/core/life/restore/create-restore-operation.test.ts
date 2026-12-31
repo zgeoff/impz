@@ -16,6 +16,7 @@ import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { joinImpTransaction, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
@@ -354,6 +355,35 @@ test('it cancels before the halt and keeps the running VM', async () => {
 
   expect(after?.vmId).toBe(before?.vmId);
   expect(bytes).toBe('summer');
+});
+
+test('it opens while a restore goes on: the API answers, and a call on that imp waits', async () => {
+  const setup = await setupTest();
+  const ctx = await setup.startPaused();
+  const listed = await ctx.harness.client.imps.list();
+
+  const stopping = ctx.harness.client.imps.stop({ name: ctx.target.name });
+
+  const whileRestoring = await waitForOutcome(stopping, 200);
+
+  ctx.release();
+
+  await stopping;
+
+  const operation = await readOperation(ctx.harness.db, ctx.id);
+  const imp = await ctx.readImp();
+
+  expect({
+    listed: listed.map((each) => each.name),
+    whileRestoring,
+    restore: operation?.state,
+    imp: imp?.state,
+  }).toStrictEqual({
+    listed: ['larch'],
+    whileRestoring: 'hung',
+    restore: 'succeeded',
+    imp: 'stopped',
+  });
 });
 
 test('it reboots the old disk if the stage disappears during halt', async () => {

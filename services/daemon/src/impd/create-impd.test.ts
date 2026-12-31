@@ -27,6 +27,7 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -66,8 +67,10 @@ import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readAttachedNics } from '../test-utils/imps/read-attached-nics';
 import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { waitForOutcome } from '../test-utils/imps/wait-for-outcome';
 import { buildMockDnsQuery } from '../test-utils/network/build-mock-dns-query';
 import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-broker-guest-socket';
+import { buildKillPoints } from '../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
@@ -110,6 +113,7 @@ import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 import { createImpd } from './create-impd';
 import type { Impd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
+import { IMPD_STARTUP_STEPS } from './impd-startup-steps';
 import { openHostDatabase } from './open-host-database';
 import { REGISTERED_MIGRATIONS } from './registered-migrations';
 
@@ -121,6 +125,7 @@ interface SetupOptions {
   readonly boundaries?: Pick<
     ImpdBoundaries,
     | 'onStartupStep'
+    | 'shutdown'
     | 'claimOwners'
     | 'keepaliveMs'
     | 'keepaliveRepeat'
@@ -913,6 +918,207 @@ test('it recovers a claim after matching the running VM and before afterImps', a
     'afterImps',
     'open',
   ]);
+});
+
+// The first impd dies in a wake, once its guest has loaded. The second dies as the step begins, and
+// the third starts on what both left.
+test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start', async (step) => {
+  const wake = buildOperationKiller({
+    step: { kind: WAKE_KIND, name: 'loadMemory' },
+    stopAt: 1,
+    moment: 'after-commit',
+  });
+
+  const start = buildKillPoints(1);
+  const next = { wrap: wake.wrap, isDying: false };
+
+  const ctx = await setupTest({
+    boundaries: {
+      onStartupStep: (name) => {
+        if (next.isDying && name === step) {
+          start.arm();
+
+          ignoreRejection(
+            start.wrapCall(name, () => Promise.resolve()),
+            'impd dies here',
+          );
+
+          // the database is gone for this start by now, so its clean-up stores nothing
+          throw new Error('impd died');
+        }
+      },
+    },
+    wrapDatabase: (db) => next.wrap(db),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'awake' });
+  await createReadyImp(ctx.client, { name: 'stopped' });
+  await createReadyImp(ctx.client, { name: 'asleep' });
+  await createReadyImp(ctx.client, { name: 'waking' });
+
+  await ctx.client.imps.stop({ name: 'stopped' });
+  await ctx.client.imps.sleep({ name: 'asleep' });
+  await ctx.client.imps.sleep({ name: 'waking' });
+
+  ignoreRejection(ctx.client.imps.wake({ name: 'waking' }), 'impd dies during this call');
+
+  await wake.stopped;
+
+  next.wrap = start.wrapDatabase;
+  next.isDying = true;
+
+  ignoreRejection(ctx.restartImpd(), 'impd dies in this start');
+
+  await start.stopped;
+
+  next.isDying = false;
+
+  // the dead start keeps the port of its resolver
+  await ctx.restartImpd(undefined, {
+    env: { IMP_EGRESS_DNS_PORT: String(claimFreePorts(1).take()) },
+  });
+
+  await ctx.imps.waitForLifecycle();
+
+  const imps = await listImps(ctx.db);
+
+  expect({
+    imps: imps.map((imp) => [imp.name, imp.state]),
+    vms: ctx.fake.alive.size,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    imps: [
+      ['asleep', 'sleeping'],
+      ['awake', 'running'],
+      ['stopped', 'stopped'],
+      ['waking', 'running'],
+    ],
+    vms: 2,
+    broken: [],
+  });
+});
+
+test.each(IMPD_STARTUP_STEPS)(
+  'it goes on with the work of a start that a signal ended at the step %s, and parks none of it',
+  async (step) => {
+    const wake = buildOperationKiller({
+      step: { kind: WAKE_KIND, name: 'loadMemory' },
+      stopAt: 1,
+      moment: 'after-commit',
+    });
+
+    const request = { controller: new AbortController(), isDue: false };
+    const next = { wrap: wake.wrap };
+
+    const ctx = await setupTest({
+      boundaries: {
+        shutdown: {
+          get signal() {
+            return request.controller.signal;
+          },
+          sleepImps: false,
+        },
+        onStartupStep: (name) => {
+          if (request.isDue && name === step) {
+            request.controller.abort();
+          }
+        },
+      },
+      wrapDatabase: (db) => next.wrap(db),
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'waking' });
+
+    await ctx.client.imps.sleep({ name: 'waking' });
+
+    ignoreRejection(ctx.client.imps.wake({ name: 'waking' }), 'impd dies during this call');
+
+    await wake.stopped;
+
+    // each start has a view of the database of its own, as two processes do
+    next.wrap = buildKillPoints(1).wrapDatabase;
+    request.isDue = true;
+
+    const ended = await toSettledResult(ctx.restartImpd());
+
+    next.wrap = buildKillPoints(1).wrapDatabase;
+    request.isDue = false;
+
+    request.controller = new AbortController();
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const [operation] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+    const after = await readImpByName(ctx.db, 'waking');
+
+    expect({
+      ended: ended.status,
+      operation: operation?.state,
+      parked: ctx.imps.readParked(imp.id),
+      state: after?.state,
+      vms: ctx.fake.alive.size,
+    }).toStrictEqual({
+      ended: 'rejected',
+      operation: 'succeeded',
+      parked: null,
+      state: 'running',
+      vms: 1,
+    });
+  },
+);
+
+test('it opens although a claim’s recovery hangs, once 30 seconds of its clock have passed', async () => {
+  const reached = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const ctx = await setupTest({
+    boundaries: {
+      claimOwners: [
+        {
+          feature: 'fixture',
+          recover: () => {
+            reached.resolve();
+
+            return gate.promise;
+          },
+        },
+      ],
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await seedImpClaim(ctx, imp.id, 'fixture');
+
+  const restarting = ctx.restartImpd();
+
+  await reached.promise;
+
+  ctx.advance(29_999);
+
+  const before = await waitForOutcome(restarting, 200);
+
+  ctx.advance(1);
+
+  await restarting;
+
+  const listed = await ctx.client.imps.list();
+
+  expect({ before, listed: listed.map((each) => each.name) }).toStrictEqual({
+    before: 'hung',
+    listed: ['reed'],
+  });
 });
 
 test('it closes the ports it opened when a later startup step fails', async () => {
