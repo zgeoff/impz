@@ -1,3 +1,29 @@
+import type { HostKey } from '@impz/api';
+
+// this host as its peers know it
+export interface HostSelf {
+  readonly issuer: string;
+  readonly key: HostKey;
+}
+
+export interface TrustedIssuer {
+  readonly issuer: string;
+  readonly kind: 'host';
+  readonly name: string;
+  readonly keys: readonly HostKey[];
+
+  // where a move to this host goes, or null when the host was trusted with none
+  readonly url: string | null;
+
+  // whether an imp that this host moves here keeps its grants
+  readonly isGrantsKept: boolean;
+  readonly createdAt: Date;
+}
+
+export type WantedTrust = Pick<TrustedIssuer, 'name' | 'url' | 'isGrantsKept'> & {
+  readonly key: HostKey;
+};
+
 export interface PeerRead {
   readonly signal: AbortSignal;
   readonly end: () => void;

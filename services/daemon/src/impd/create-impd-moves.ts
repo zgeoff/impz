@@ -4,8 +4,8 @@ import { createSleepMemory } from '../core/life/saved-memory/create-sleep-memory
 import type { PeerDeps } from '../features/moves/peers/send-to-peer';
 import { createPeerRepository } from '../features/moves/sets/create-peer-repository';
 import { createSetReads } from '../features/moves/sets/create-set-reads';
+import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
 import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
-import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
 import { createReadPeerCall } from '../imp-ops/moves/create-read-peer-call';
 import { createSetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
@@ -13,6 +13,7 @@ import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-se
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { Imps } from '../imps/imps/imp-service';
+import { readTrustedIssuer } from '../platform/db/read-trusted-issuer';
 import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { ApiAudit } from '../services/access/audit/api-audit';
@@ -23,7 +24,6 @@ import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler'
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { GovernedImps, GovernedParts } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
-import { createTrustBundle } from './create-parts';
 import type { TrustBundle } from './create-parts';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -49,32 +49,44 @@ export type ImpdMoveBoundaries = Partial<
 > &
   Omit<PeerDeps, 'signer' | 'readTrustEnd'>;
 
+type TrustedPeerDeps = PeerDeps & Required<Pick<PeerDeps, 'readTrustEnd'>>;
+
 export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'> & SetMoveSend;
 
-// The trust bundle, which a read of a peer needs: a set of a peer can sit in an operation that a
-// restart resumes, so it exists, with the peer repository, before the recovery.
-export function createImpdTrust(
+// A set of a peer can sit in an operation that a restart resumes, so the reads of a peer exist
+// before the recovery.
+export function attachPeerReads(
   config: Config,
   deps: Readonly<ImpdDeps>,
-  self: Readonly<Pick<ImpdHost, 'key' | 'sign'>>,
-  link: PeerRepositoryLink,
-): TrustBundle {
-  const trust = createTrustBundle({
-    db: deps.db,
-    self: { issuer: self.key.kid, key: self.key },
-    sign: self.sign,
-    now: deps.clock.now,
+  host: Readonly<{
+    self: Pick<ImpdHost, 'key' | 'sign'>;
+    trust: Pick<TrustBundle, 'readTrustEnd'>;
+  }>,
+  governed: Readonly<{ peerRepositories: PeerRepositoryLink }>,
+): TrustedPeerDeps {
+  const moves = deps.moves;
+
+  const peer: TrustedPeerDeps = {
+    signer: {
+      issuer: host.self.key.kid,
+      sign: host.self.sign,
+      readIssuer: (issuer, queries = deps.db) => readTrustedIssuer(queries, issuer),
+      now: deps.clock.now,
+    },
+    readTrustEnd: host.trust.readTrustEnd,
+    ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
+    ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
+  };
+
+  governed.peerRepositories.attach({
+    connect: (target) => createPeerRepository(peer, target),
+    readCall: createReadPeerCall(deps.db, () => ({
+      peer,
+      ranges: buildPeerRanges(config.moves.testCidr),
+    })),
   });
 
-  const peerDeps = buildPeerDeps(deps, trust);
-  const readParts = () => ({ peer: peerDeps, ranges: buildPeerRanges(config.moves.testCidr) });
-
-  link.attach({
-    connect: (target) => createPeerRepository(peerDeps, target),
-    readCall: createReadPeerCall(deps.db, readParts),
-  });
-
-  return trust;
+  return peer;
 }
 
 export function createImpdMoves(
@@ -87,7 +99,7 @@ export function createImpdMoves(
     policies: PolicyStore;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
-    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
+    peer: TrustedPeerDeps;
     governed: Pick<
       GovernedImps,
       'artifacts' | 'creates' | 'moveStart' | 'moveReceive' | 'operations'
@@ -104,7 +116,7 @@ export function createImpdMoves(
   const now = deps.clock.now;
   const boundaries = deps.moves ?? {};
   const pickWaitMs = boundaries.pickWaitMs ?? ((delayMs: number) => delayMs);
-  const peerDeps = buildPeerDeps(deps, parts.trust);
+  const peerDeps = parts.peer;
   const signer = peerDeps.signer;
 
   const sleepMemory = createSleepMemory({
@@ -147,7 +159,7 @@ export function createImpdMoves(
     },
     audit: parts.audit,
     signer,
-    readTrustEnd: parts.trust.readTrustEnd,
+    readTrustEnd: peerDeps.readTrustEnd,
     now,
   });
 
@@ -210,24 +222,6 @@ export function createImpdMoves(
     },
     respond: handler.respond,
     start: parts.governed.moveStart.start,
-  };
-}
-
-type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
-
-function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
-  const moves = deps.moves;
-
-  return {
-    signer: {
-      issuer: trust.self.issuer,
-      sign: trust.sign,
-      readIssuer: trust.readIssuer,
-      now: deps.clock.now,
-    },
-    readTrustEnd: trust.readTrustEnd,
-    ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
-    ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
   };
 }
 

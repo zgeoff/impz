@@ -3,7 +3,7 @@ import { HostKeySchema } from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { exportJWK } from 'jose';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
+import type { TrustedIssuerRecord } from '../../platform/db/read-trusted-issuer';
 
 export interface StubPeerHost {
   readonly issuer: string;
@@ -43,7 +43,7 @@ export async function createStubPeerHost(
 }
 
 export function buildTrustedRecord(
-  host: Readonly<StubPeerHost>,
+  host: Readonly<Pick<StubPeerHost, 'issuer' | 'key'>>,
   name: string,
 ): TrustedIssuerRecord {
   return {

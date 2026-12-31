@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
+import { buildRangeMatcher } from './build-range-matcher';
 
 const TAILNET_RANGES = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48'];
 

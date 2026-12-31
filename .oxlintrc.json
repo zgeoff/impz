@@ -774,15 +774,10 @@
           "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
           "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
           "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
-          "daemon-move-trust-inputs": [
-            "services/daemon/src/platform/db/{list-trusted-issuers,open-database,types}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/test-utils/identity/build-mock-trusted-issuer-record.ts"
-          ],
           "daemon-legacy-trust-consumers": ["services/daemon/src/surface/moves/**"],
           "daemon-move-peers": ["services/daemon/src/features/moves/peers/**"],
           "daemon-move-peer-inputs": [
-            "services/daemon/src/platform/db/{list-trusted-issuers,open-database}.ts",
+            "services/daemon/src/platform/db/{open-database,read-trusted-issuer}.ts",
             "services/daemon/src/platform/process/{create-end-watched-stream,send-long-request,start-real-timer,start-timer}.ts",
             "services/daemon/src/platform/secrets/{is-same-digest,parse-opaque-token}.ts"
           ],
@@ -859,7 +854,7 @@
             "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts"
           ],
           "daemon-move-grant-inputs": [
-            "services/daemon/src/platform/db/{list-trusted-issuers,open-database,read-move-ticket,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,read-move-ticket,read-trusted-issuer,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-move-inputs": [
@@ -1512,7 +1507,6 @@
               "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts",
               "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
               "services/daemon/src/features/moves/{peers,sets}/**",
-              "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
@@ -1852,7 +1846,7 @@
               "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-https,assemble-moves,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",
               "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
@@ -1907,14 +1901,13 @@
             "from": ["daemon-legacy-rpc-router"],
             "to": ["daemon-parts"],
             "allow": [
-              "daemon-move-trust",
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-network-policy-entries",
               "daemon-public-exposure-service",
               "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, Access, network policy and the exposure service until each answers its own calls."
+            "reason": "The router uses Access, network policy and the exposure service until each answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -2089,12 +2082,6 @@
               "daemon-access-entries"
             ],
             "reason": "The host and peer routes use move trust, signed answers, the reads of a set and Access."
-          },
-          {
-            "name": "daemon-layer-move-trust",
-            "from": ["daemon-move-trust"],
-            "allow": ["daemon-move-trust", "daemon-move-trust-inputs"],
-            "reason": "Move trust uses the existing issuer table and host API errors."
           },
           {
             "name": "daemon-layer-move-peers",

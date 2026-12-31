@@ -39,7 +39,7 @@ import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
-import { createImpdMoves, createImpdTrust } from './create-impd-moves';
+import { attachPeerReads, createImpdMoves } from './create-impd-moves';
 import {
   appendCapturedCheckpoint,
   createImpdAudit,
@@ -164,6 +164,7 @@ async function startImpdParts(
   const readImps = (): ReturnType<typeof createImpdImps>['imps'] => imps;
 
   const parts = await wireImpdRuntime(config, deps, {
+    self: { issuer: self.key.kid, key: self.key },
     readImps,
     readFiles: () => savedFiles.files,
     createAudit: (tables) => createImpdAudit(deps, tables),
@@ -243,7 +244,7 @@ async function startImpdParts(
   plan.stopMetrics = governed.stopMetrics;
 
   // before the recovery, which can resume a fetch from a peer
-  const trust = createImpdTrust(config, deps, self, governed.peerRepositories);
+  const peer = attachPeerReads(config, deps, { self, trust: parts.trust }, governed);
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
@@ -391,7 +392,7 @@ async function startImpdParts(
       policies: firewall.policies,
       audit: services.audit,
       readIdentity: () => governed.identity,
-      trust,
+      peer,
       governed,
       movePorts: parts.forImps,
       wait: moveWaits.wait,
@@ -462,7 +463,6 @@ async function startImpdParts(
     writeImpRights: core.writeImpRights,
     storage: stored,
     access,
-    trust,
     services,
     imps: { ...imps, ...deps.agent },
     readBuilderRemovalToken: builders.readRemovalToken,
@@ -539,7 +539,7 @@ async function startImpdParts(
     ...stored,
     ...savedFiles,
     ...access,
-    trust,
+    self,
     ...services,
     ...listeners,
     db,

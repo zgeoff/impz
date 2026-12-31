@@ -21,6 +21,7 @@ import type {
   GuestServiceDrivers,
   HttpsAssembly,
   IdleSleepAssembly,
+  MovesAssembly,
   PartTurns,
   TailnetNamesAssembly,
   WakeProxyAssembly,
@@ -52,6 +53,7 @@ interface AssemblyOptions {
   readonly idleSleep?: IdleSleepAssembly;
   readonly watchdog?: WatchdogAssembly;
   readonly tailnetNames?: TailnetNamesAssembly;
+  readonly moves?: MovesAssembly;
   readonly sessions?: SessionsAssembly;
   readonly uploadFolder?: string;
   readonly dataDir?: string;
@@ -70,7 +72,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    requiredOwners: new Set(['access', 'images', 'network-policy', 'secrets-and-grants']),
+    requiredOwners: new Set(['access', 'images', 'moves', 'network-policy', 'secrets-and-grants']),
     extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
@@ -137,6 +139,10 @@ export async function createImpdTables(
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,
       tailnetNames: options?.tailnetNames,
+      moves: options?.moves ?? {
+        readSelf: requireGuestRuntime,
+        isPeerAddress: requireGuestRuntime,
+      },
       uploadFolder: options?.uploadFolder,
       dataDir: options?.dataDir,
       db,
@@ -158,6 +164,7 @@ export async function createImpdTables(
       policyTables: registered.policyTables,
     },
     access: registered.access,
+    trust: registered.trust,
     activity: registered.activity,
     idleSleep: registered.idleSleep,
     watchdog: registered.watchdog,

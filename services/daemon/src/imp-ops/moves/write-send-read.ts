@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
-import { readTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { readTrustedIssuer } from '../../platform/db/read-trusted-issuer';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readSendProgress } from './read-send-progress';
 

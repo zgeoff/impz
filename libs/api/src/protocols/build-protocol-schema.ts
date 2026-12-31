@@ -142,7 +142,8 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
       ],
     ],
     ['identity', ['events', 'system']],
-    ['hosts', ['auth', 'tokens']],
+    ['tokens', ['auth']],
+    ['leases', ['hosts']],
   ]);
 
   const images = registered.get('images');

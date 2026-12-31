@@ -24305,6 +24305,7 @@
               "oauth-grant",
               "oauth-passkey",
               "database-copy",
+              "trusted host",
               "operation"
             ]
           },
@@ -24349,6 +24350,7 @@
               "oauth-grant",
               "oauth-passkey",
               "database-copy",
+              "trusted host",
               "operation"
             ]
           },

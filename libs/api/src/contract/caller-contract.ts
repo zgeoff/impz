@@ -13,7 +13,6 @@ import { NoInputSchema } from '../schemas/no-input-schema';
 import { AuditEntrySchema, RefusedRequestSchema } from '../schemas/secret-schema';
 import { ACCESS } from './access';
 import { contractBase as base, stopContractBase } from './contract-base';
-import { hostsContract } from './hosts-contract';
 import { IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
 
@@ -70,6 +69,4 @@ export const callerContract = {
       .input(IdentityStageKeyInputSchema)
       .output(IdentityTrustDocumentSchema),
   },
-
-  hosts: hostsContract,
 };

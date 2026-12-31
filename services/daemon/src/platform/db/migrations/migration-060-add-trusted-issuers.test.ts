@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { listTrustedIssuers } from '../list-trusted-issuers';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it adds an empty table of trusted issuers to a database from before it', async () => {
@@ -10,7 +9,7 @@ test('it adds an empty table of trusted issuers to a database from before it', a
   await runMigrationsTo(db, '059_add_token_grants');
   await runMigrations(db);
 
-  const rows = await listTrustedIssuers(db);
+  const rows = await runSql(db, 'SELECT * FROM trusted_issuers');
 
   expect(rows).toStrictEqual([]);
 });

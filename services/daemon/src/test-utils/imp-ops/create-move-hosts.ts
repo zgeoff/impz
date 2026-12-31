@@ -126,7 +126,7 @@ export async function createMoveHosts(
   // received in its place
   const signAnswerFor = (original: Request, response: Response): Promise<Response> =>
     signPeerAnswer(
-      { issuer: target.impd.trust.self.issuer, sign: target.impd.trust.sign, now: targetNow },
+      { issuer: target.impd.self.key.kid, sign: target.impd.self.sign, now: targetNow },
       { method: 'POST', targetUri: original.url, headers: original.headers },
       response,
     );
@@ -148,8 +148,8 @@ export async function createMoveHosts(
 
     const signed = signPeerRequest(
       {
-        issuer: source.impd.trust.self.issuer,
-        sign: source.impd.trust.sign,
+        issuer: source.impd.self.key.kid,
+        sign: source.impd.self.sign,
         now: targetNow,
       },
       { url: request.url, headers, bytes: bytes.length > 0 ? bytes : undefined },

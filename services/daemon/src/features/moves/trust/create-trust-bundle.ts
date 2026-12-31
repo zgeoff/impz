@@ -1,67 +1,181 @@
-import type { HostKey } from '@impz/api';
-import {
-  listTrustedIssuers,
-  readTrustedIssuer,
-  removeTrustedIssuer,
-  writeTrustedIssuer,
-} from '../../../platform/db/list-trusted-issuers';
-import type { TrustedIssuerRecord } from '../../../platform/db/list-trusted-issuers';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
-import {
-  buildConflictError,
-  buildNotFoundError,
-} from '../../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { match } from 'ts-pattern';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { OpenTables } from '../../../core/tables/tables';
+import type { Trx } from '../../../core/tables/types';
+import type { HostCheck } from '../../../core/write-imp/ask';
+import { GENERATED_TABLES } from '../generated-tables';
+import type { Rows } from '../generated-tables';
+import { parseTrustedIssuer } from './parse-trusted-issuer';
 import { pickTrustAction } from './pick-trust-action';
-import type { WantedTrust } from './pick-trust-action';
-import type { PeerRead } from './types';
-
-// This host's own key: its issuer is the `kid` of the key document.
-interface HostKeyIdentity {
-  readonly issuer: string;
-  readonly key: HostKey;
-}
+import type { HostSelf, PeerRead, TrustedIssuer, WantedTrust } from './types';
 
 export interface TrustBundle {
-  readonly self: HostKeyIdentity;
-
-  // signs with this host's key, which nothing else holds
-  readonly sign: (bytes: Uint8Array) => Uint8Array;
-  readonly listIssuers: () => Promise<TrustedIssuerRecord[]>;
-
-  // reads the issuer's row at each call, from `queries` when a transaction passes its own
-  readonly readIssuer: (
-    issuer: string,
-    queries?: ImpQueries,
-  ) => Promise<TrustedIssuerRecord | null>;
+  // a row that holds no host key is left out
+  readonly listIssuers: () => Promise<TrustedIssuer[]>;
 
   // Trusting the same name, issuer, key and URL again returns the stored row, with its
   // `isGrantsKept` set to the wanted one.
-  readonly addIssuer: (
-    wanted: Readonly<WantedTrust>,
-    guard?: LiveGuard,
-  ) => Promise<TrustedIssuerRecord>;
+  readonly addIssuer: (wanted: WantedTrust, by: HostCheck) => Promise<TrustedIssuer | Refused>;
+  readonly removeIssuer: (name: string, by: HostCheck) => Promise<Refused | null>;
 
+  // aborts when trust in this issuer ends
   readonly readTrustEnd: (issuer: string) => PeerRead;
-  readonly removeIssuer: (name: string, guard?: LiveGuard) => Promise<void>;
 }
 
-interface TrustBundleDeps {
-  readonly db: ImpDatabase;
-  readonly self: HostKeyIdentity;
-  readonly sign: (bytes: Uint8Array) => Uint8Array;
-  readonly now: () => number;
+export interface TrustDeps {
+  readonly openTables: OpenTables<Rows['own']>;
+  readonly transact: <T>(
+    work: (trx: Trx, atMs: number) => Promise<T | Refused>,
+  ) => Promise<T | Refused>;
+  readonly readSelf: () => HostSelf;
+  readonly logUnreadable: (issuer: string) => void;
 }
 
-export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle {
+export function createTrustBundle(deps: TrustDeps): TrustBundle {
+  const tables = deps.openTables<Rows>(GENERATED_TABLES);
+
   const peerReads = new Map<string, Set<AbortController>>();
 
+  const listRows = (trx?: Trx) =>
+    tables.select(trx).from('trusted_issuers').orderBy('name', 'asc').list();
+
+  const endReads = (issuer: string) => {
+    const active = peerReads.get(issuer) ?? [];
+
+    peerReads.delete(issuer);
+
+    for (const controller of active) {
+      controller.abort(new Error(`trust ended for ${issuer}`));
+    }
+  };
+
   return {
-    self: deps.self,
-    sign: deps.sign,
-    listIssuers: () => listTrustedIssuers(deps.db),
-    readIssuer: (issuer, queries = deps.db) => readTrustedIssuer(queries, issuer),
+    listIssuers: async () => {
+      const rows = await listRows();
+
+      return rows.flatMap((row) => {
+        const issuer = parseTrustedIssuer(row);
+
+        if (issuer === null) {
+          deps.logUnreadable(row.issuer);
+
+          return [];
+        }
+
+        return [issuer];
+      });
+    },
+    addIssuer: (wanted, by) =>
+      deps.transact(async (trx, atMs) => {
+        const refused = await by(trx);
+
+        if (refused !== null) {
+          return refused;
+        }
+
+        const added: TrustedIssuer = {
+          issuer: wanted.key.kid,
+          kind: 'host',
+          name: wanted.name,
+          keys: [wanted.key],
+          url: wanted.url,
+          isGrantsKept: wanted.isGrantsKept,
+          createdAt: new Date(atMs),
+        };
+
+        const put = async (issuer: TrustedIssuer) => {
+          await tables.put(trx, 'trusted_issuers', {
+            issuer: issuer.issuer,
+            kind: issuer.kind,
+            name: issuer.name,
+            keys: JSON.stringify(issuer.keys),
+            url: issuer.url,
+            isGrantsKept: Number(issuer.isGrantsKept),
+            createdAtMs: issuer.createdAt.getTime(),
+          });
+
+          return issuer;
+        };
+
+        const rows = await listRows(trx);
+
+        // an unreadable row has no keys, and still holds its name and issuer
+        const stored = rows.map(
+          (row): TrustedIssuer =>
+            parseTrustedIssuer(row) ?? {
+              issuer: row.issuer,
+              kind: 'host',
+              name: row.name,
+              keys: [],
+              url: row.url,
+              isGrantsKept: row.isGrantsKept === 1,
+              createdAt: new Date(row.createdAtMs),
+            },
+        );
+
+        return match(pickTrustAction(wanted, stored, deps.readSelf()))
+          .returnType<Promise<TrustedIssuer | Refused>>()
+          .with({ action: 'insert' }, () => put(added))
+          .with({ action: 'update' }, (choice) =>
+            put({ ...choice.stored, isGrantsKept: wanted.isGrantsKept }),
+          )
+          .with({ action: 'unchanged' }, (choice) => Promise.resolve(choice.stored))
+          .with({ action: 'self' }, () =>
+            Promise.resolve(buildRefused('BAD_REQUEST', 'this host does not trust itself')),
+          )
+          .with({ action: 'conflict' }, (choice) =>
+            Promise.resolve(buildConflict(wanted, describeConflict(choice.stored, wanted))),
+          )
+          .with({ action: 'key-in-use' }, (choice) => {
+            const holder =
+              choice.holder === null
+                ? 'this host'
+                : `${choice.holder.name} (${choice.holder.issuer})`;
+
+            return Promise.resolve(
+              buildConflict(
+                wanted,
+                `that key is the key of ${holder}, so it cannot also stand for ${wanted.key.kid}`,
+              ),
+            );
+          })
+          .exhaustive();
+      }),
+    removeIssuer: async (name, by) => {
+      const removed = await deps.transact(async (trx) => {
+        const refused = await by(trx);
+
+        if (refused !== null) {
+          return refused;
+        }
+
+        const [row] = await tables
+          .select(trx)
+          .from('trusted_issuers')
+          .where('name', '=', name)
+          .list();
+
+        if (row === undefined) {
+          return buildRefused('NOT_FOUND', `trusted host ${name} not found`, {
+            kind: 'trusted host',
+            name,
+          });
+        }
+
+        await tables.remove(trx, 'trusted_issuers', { issuer: row.issuer });
+
+        return row.issuer;
+      });
+
+      if (isRefused(removed)) {
+        return removed;
+      }
+
+      endReads(removed);
+
+      return null;
+    },
     readTrustEnd: (issuer) => {
       const controller = new AbortController();
 
@@ -81,79 +195,20 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
         },
       };
     },
-    addIssuer: async (wanted, guard) => {
-      const record: TrustedIssuerRecord = {
-        issuer: wanted.key.kid,
-        kind: 'host',
-        name: wanted.name,
-        keys: [wanted.key],
-        url: wanted.url,
-        isGrantsKept: wanted.isGrantsKept,
-        createdAt: new Date(deps.now()),
-      };
-
-      const choice = await writeTrustedIssuer(
-        deps.db,
-        record,
-        (stored) =>
-          pickTrustAction(wanted, stored, {
-            issuer: deps.self.issuer,
-            keyX: deps.self.key.x,
-          }),
-        guard,
-      );
-
-      if (choice.action === 'self') {
-        throw new ImpdError('BAD_REQUEST', { message: 'this host does not trust itself' });
-      }
-
-      if (choice.action === 'conflict') {
-        const message =
-          choice.stored.name === wanted.name
-            ? `${wanted.name} is trusted already with another ${describeDifference(choice.stored, wanted)}; untrust it first`
-            : `${wanted.key.kid} is trusted already as ${choice.stored.name}; untrust it first`;
-
-        throw buildConflictError('trusted host', wanted.name, message);
-      }
-
-      if (choice.action === 'key-in-use') {
-        const holder =
-          choice.holder === null ? 'this host' : `${choice.holder.name} (${choice.holder.issuer})`;
-
-        throw buildConflictError(
-          'trusted host',
-          wanted.name,
-          `that key is the key of ${holder}, so it cannot also stand for ${wanted.key.kid}`,
-        );
-      }
-
-      return choice.action === 'unchanged' ? choice.stored : record;
-    },
-    removeIssuer: async (name, guard) => {
-      const issuer = await removeTrustedIssuer(deps.db, name, guard);
-
-      if (issuer === null) {
-        throw buildNotFoundError('trusted host', name);
-      }
-
-      const active = peerReads.get(issuer);
-
-      if (active !== undefined) {
-        peerReads.delete(issuer);
-
-        for (const controller of active) {
-          controller.abort(new Error(`trust ended for ${issuer}`));
-        }
-      }
-    },
   };
 }
 
-function describeDifference(
-  stored: Readonly<TrustedIssuerRecord>,
-  wanted: Readonly<WantedTrust>,
-): string {
-  const isSameKey = stored.issuer === wanted.key.kid && stored.keys[0]?.x === wanted.key.x;
+function buildConflict(wanted: WantedTrust, message: string): Refused {
+  return buildRefused('CONFLICT', message, { kind: 'trusted host', name: wanted.name });
+}
 
-  return isSameKey ? 'URL' : 'key';
+function describeConflict(stored: TrustedIssuer, wanted: WantedTrust): string {
+  if (stored.name !== wanted.name) {
+    return `${wanted.key.kid} is trusted already as ${stored.name}; untrust it first`;
+  }
+
+  const isSameKey = stored.issuer === wanted.key.kid && stored.keys[0]?.x === wanted.key.x;
+  const difference = isSameKey ? 'URL' : 'key';
+
+  return `${wanted.name} is trusted already with another ${difference}; untrust it first`;
 }

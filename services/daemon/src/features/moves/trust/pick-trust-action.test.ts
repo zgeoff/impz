@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
-import type { TrustedIssuerRecord } from '../../../platform/db/list-trusted-issuers';
-import { buildMockTrustedIssuerRecord } from '../../../test-utils/identity/build-mock-trusted-issuer-record';
+import { buildMockTrustedIssuer } from '../test-utils/build-mock-trusted-issuer';
 import { pickTrustAction } from './pick-trust-action';
 import type { TrustAction } from './pick-trust-action';
+import type { TrustedIssuer } from './types';
 
 interface Scenario {
   readonly name: string;
-  readonly stored: TrustedIssuerRecord[];
+  readonly stored: TrustedIssuer[];
   readonly expected: TrustAction;
 }
 
@@ -17,12 +17,12 @@ function setupTest() {
   const other = buildMockHostKey();
 
   const buildStored = (name: string, key = peer) =>
-    buildMockTrustedIssuerRecord({ name, issuer: key.kid, keys: [key], createdAt: new Date(0) });
+    buildMockTrustedIssuer(key, { name, createdAt: new Date(0) });
 
   const selfKey = buildMockHostKey({ kid: self });
-  const selfIdentity = { issuer: self, keyX: selfKey.x };
+  const selfIdentity = { issuer: self, key: selfKey };
 
-  return { self, selfKey, selfIdentity, peer, other, buildStored };
+  return { selfKey, selfIdentity, peer, other, buildStored };
 }
 
 test.each<[string, (ctx: ReturnType<typeof setupTest>) => Scenario]>([
@@ -124,11 +124,7 @@ test('#pickTrustAction refuses a key that is stored under another issuer', () =>
 
 test('#pickTrustAction answers a conflict for the same name, issuer and key under another URL', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuerRecord({
-    ...ctx.buildStored('cobalt'),
-    url: 'http://100.64.0.7:7070',
-  });
+  const stored = { ...ctx.buildStored('cobalt'), url: 'http://100.64.0.7:7070' };
 
   expect(
     pickTrustAction(
@@ -141,11 +137,7 @@ test('#pickTrustAction answers a conflict for the same name, issuer and key unde
 
 test('#pickTrustAction leaves the same name, issuer, key and URL unchanged', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuerRecord({
-    ...ctx.buildStored('cobalt'),
-    url: 'http://100.64.0.7:7070',
-  });
+  const stored = { ...ctx.buildStored('cobalt'), url: 'http://100.64.0.7:7070' };
 
   expect(
     pickTrustAction(
@@ -158,11 +150,7 @@ test('#pickTrustAction leaves the same name, issuer, key and URL unchanged', () 
 
 test('#pickTrustAction updates the same name, issuer, key and URL under another isGrantsKept', () => {
   const ctx = setupTest();
-
-  const stored = buildMockTrustedIssuerRecord({
-    ...ctx.buildStored('cobalt'),
-    isGrantsKept: false,
-  });
+  const stored = { ...ctx.buildStored('cobalt'), isGrantsKept: false };
 
   expect(
     pickTrustAction(

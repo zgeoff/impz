@@ -22,7 +22,6 @@ export interface ImpdAppParts {
   readonly writeImpRights: ImpRightsWriter;
   readonly storage: Pick<ImpdStorage, 'images'>;
   readonly access: ImpdAccess;
-  readonly trust: AppDeps['trust'];
   readonly services: ImpdServices;
   readonly imps: Imps;
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
@@ -103,7 +102,6 @@ export function createImpdApp(
     storage: deps.storage,
     isReady: parts.isReady,
     hostId: parts.hostId,
-    trust: parts.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
     moves: parts.moves,

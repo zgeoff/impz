@@ -1,10 +1,10 @@
 import { expect, mock, test } from 'bun:test';
 import { signPeerAnswer } from '../../features/moves/peers/sign-peer-answer';
+import { buildPeerRanges } from '../../host-net/net/build-peer-ranges';
 import {
   buildTrustedRecord,
   createStubPeerHost,
 } from '../../test-utils/imp-ops/create-stub-peer-host';
-import { buildPeerRanges } from './build-peer-ranges';
 import { openMoveOnPeer } from './open-move-on-peer';
 
 async function setupTest() {

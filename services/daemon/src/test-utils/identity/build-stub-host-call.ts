@@ -25,6 +25,7 @@ export function buildStubHostCall(
     by: () => Promise.resolve(null),
     readCaller: () => Promise.resolve({ caller, nowMs: 0 }),
     recordImp: () => {},
+    recordDetail: () => {},
     showImp: () => Promise.reject(new Error('This call shows no imp.')),
     answer: () => Promise.reject(new Error('This call answers with no operation.')),
   };

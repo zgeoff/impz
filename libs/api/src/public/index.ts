@@ -16,6 +16,16 @@ export { EmptySchema } from '../schemas/empty-schema';
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 export { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 export { DockerfilePathSchema } from '../protocols/build-context-query-schema';
+
+export {
+  HostKeyInfoSchema,
+  HostKeySchema,
+  HostUrlSchema,
+  ThumbprintSchema,
+  TrustedHostNameSchema,
+  TrustedHostSchema,
+} from '../schemas/host-key-schema';
+
 export { IdentitySchema } from '../schemas/identity-schema';
 export { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 export { ImageBuildRunSchema } from '../schemas/image-build-run-schema';

@@ -15,6 +15,7 @@
   "images": "services",
   "leases": "features",
   "mcp": "features",
+  "moves": "features",
   "network-policy": "services",
   "programs": "services",
   "public-exposure": "features",

@@ -37,11 +37,6 @@ import { createImage } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
-import {
-  readTrustedIssuer,
-  removeTrustedIssuer,
-  writeTrustedIssuer,
-} from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import { readGuestLink } from '../../platform/db/read-guest-link';
@@ -1696,15 +1691,7 @@ test('it leaves no grant when impd restarts with the imp staged and the target t
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   await killer.stopped;
-
-  const sourceKey = await ctx.sourceApp.client.hosts.readKey();
-  const trusted = await readTrustedIssuer(ctx.target.db, sourceKey.issuer);
-
-  invariant(trusted);
-
-  await writeTrustedIssuer(ctx.target.db, { ...trusted, isGrantsKept: false }, () => ({
-    action: 'update',
-  }));
+  await runSql(ctx.target.db, 'UPDATE trusted_issuers SET is_grants_kept = 0');
 
   await ctx.target.restartImpd();
 
@@ -1730,16 +1717,9 @@ test('it drops and names the grants of a sender that lost its trust in the commi
 
   await seedGrant(ctx.source, 'dev', 'npm');
 
-  const sourceKey = await ctx.sourceApp.client.hosts.readKey();
-  const trusted = await readTrustedIssuer(ctx.target.db, sourceKey.issuer);
-
-  invariant(trusted);
-
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept') {
-      await writeTrustedIssuer(ctx.target.db, { ...trusted, isGrantsKept: false }, () => ({
-        action: 'update',
-      }));
+      await runSql(ctx.target.db, 'UPDATE trusted_issuers SET is_grants_kept = 0');
     }
 
     return forward();
@@ -3397,7 +3377,7 @@ test('it removes the link, identity, memory and slot of a warm move that fails b
   };
 
   // the accept then finds no sender it may call, so the move fails before any call reaches it
-  await removeTrustedIssuer(ctx.target.db, 'source');
+  await runSql(ctx.target.db, 'DELETE FROM trusted_issuers WHERE name = ?', ['source']);
 
   await ctx.target.restartImpd();
 

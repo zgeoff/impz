@@ -1,8 +1,8 @@
 import type { MoveSetSent } from '@impz/api';
-import { readTrustedIssuerByName } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { readTrustedIssuerByName } from '../../platform/db/read-trusted-issuer';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { SetMoveStart } from './create-set-move-start';
 

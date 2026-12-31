@@ -11,7 +11,6 @@ import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSecret } from '../../services/secrets-and-grants/storage/upsert-secret';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
@@ -1526,14 +1525,13 @@ test('it does not count the last read when untrust holds the database first', as
 
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const stub = buildStubLiveGuard();
 
-  const untrusting = ctx.peer.untrust('receiver', async (queries) => {
+  const untrusting = ctx.peer.untrust('receiver', async () => {
     entered.resolve();
 
     await release.promise;
 
-    return stub.guard(queries);
+    return null;
   });
 
   await entered.promise;
