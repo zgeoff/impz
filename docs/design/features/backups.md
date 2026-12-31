@@ -285,7 +285,12 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
 - `fetchDisks` downloads one disk at a time to a scratch file in `withRoom`, clones the disk before
   it as `base`, and writes only the 16 KiB pieces that differ. So checkpoints share blocks as they
   did. `createFiles` gets `origin`, `wasPending` and `createdAtMs` from the manifest.
-- A disk whose ID is still here is held and not downloaded: saved files never change.
+- A disk whose ID is still here is held and not downloaded: saved files never change. When those
+  files have lost their disk, or a clean-up is removing them, the restore downloads the disk into
+  files with a new ID.
+- The checkpoints of a copy beside its original are downloaded into files with new IDs, because a
+  checkpoint is in the list of one imp. Once the
+  [checkpoints have a table of their own](./checkpoints.md), both imps can list the same files.
 - The grants, the policy, the checkpoints and the imp land in one commit. What the copy could not
   bring is in `left`, and the report passes it on.
 - A restore uses the newest snapshot that has the imp, at or before the time asked. It passes over a
@@ -369,6 +374,7 @@ the code of the last failure. It leaves out the error, which can name the reposi
 | the fields of a copy are listed here                       | dropped, for `exportImp`         | the core's "it carries every carried field through a move and a backup"  |
 | clean-up waits for the upload                              | dropped: holds protect the files | "it uploads a backup for an hour while clean-up runs, and loses nothing" |
 | a restore's imp exists while it downloads                  | changed: it appears whole        | `run-restore.test.ts`                                                    |
+| a restored checkpoint gets a new ID                        | changed: it keeps the ID it had  | `create-backup-service.test.ts`                                          |
 | an unchanged disk isn't read again on XFS                  | kept, on ZFS too                 | "it reads nothing of a sleeping imp the second time"                     |
 
 ## Builder decides
@@ -396,7 +402,10 @@ the code of the last failure. It leaves out the error, which can name the reposi
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] "it puts a new field of an imp into a backup with no change here"
+- [x] A backup takes every field of an imp that the core knows, and a restore brings each back, with
+      no list of fields here:
+      `#restoreBackup brings back every field of an imp that the core knows, with none named here`
+      in `features/backups/create-backup-service.test.ts`
 - [x] A version 1 snapshot that has a database copy brings back its tokens and the definitions of
       its secrets. Without a copy, impd reports that no token or secret came back:
       `#restoreBackup reads the backup written by v9.0.0-rc.16`, for each release, and
@@ -413,7 +422,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A checkpoint that is removed during the upload stays until the upload ends:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `features/backups/create-backup-service.test.ts`
-- [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
+- [x] A run keeps one copy of a sleeping imp until the next run, and none of an imp that is gone:
+      `#runBackup keeps one copy of a sleeping imp between runs, and none of an imp that is gone` in
+      `features/backups/create-backup-service.test.ts`
+- [x] A restored imp has its checkpoints under the IDs they had, and no file that is still here is
+      downloaded:
+      `#restoreBackup restores the disk and checkpoints newest first, each checkpoint under the ID it had`
+      and `#restoreBackup downloads no file that this host still has` in
+      `features/backups/create-backup-service.test.ts`
+- [ ] A copy beside its original lists the checkpoints of the original, and downloads none of them
 - [x] A restore that is killed at any write before the commit that makes the imp leaves no imp and
       no files. One that is killed from that commit on leaves the whole imp:
       `#restoreBackup leaves no imp and no files when impd is killed at point 1` and the points
@@ -451,4 +468,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
       `features/backups/create-backup-service.test.ts`
-- [ ] "it reads nothing of a sleeping imp the second time", with the real restic on XFS and on ZFS
+- [x] The second run reads nothing of a sleeping imp, with the real restic on XFS and on ZFS:
+      `it reads nothing of a sleeping imp the second time` in
+      `services/daemon/e2e/journey-backups-asleep.test.ts` and in
+      `services/daemon/e2e/journey-backups.zfs.test.ts`

@@ -70,7 +70,10 @@ export async function createRestoredImp(
   const skipped: SkippedGrant[] = [];
 
   try {
-    const files = await createRestoredFiles(deps, options);
+    const files = await createRestoredFiles(deps, {
+      ...options,
+      isOriginalHere: original !== undefined,
+    });
 
     const restored = await deps.runCreate({
       params: toCreateParams({
