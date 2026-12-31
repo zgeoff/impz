@@ -77,8 +77,8 @@ export async function checkLiveness(
     return imp;
   }
 
-  // The watchdog can lose its VM during capture or between the boot and terminal commits.
-  // Its restart owns both observations, including the first turn after impd restarts.
+  // A restart stops the VM that the row still names, so a missing VM is its own to settle, in the
+  // first turn after impd restarts too.
   if (lostVm) {
     const restarts = await readOpenOperations(context.db, { kind: RESTART_KIND });
 

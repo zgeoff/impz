@@ -745,7 +745,7 @@
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
             "services/daemon/src/core/definition/{define-copy-part,host-part,types}.ts",
-            "services/daemon/src/core/fits/types.ts",
+            "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",

@@ -1522,6 +1522,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -2092,6 +2095,9 @@
             "agentSilentSince": {
               "type": "string",
               "format": "date-time"
+            },
+            "keptMemory": {
+              "type": "string"
             }
           },
           "required": [

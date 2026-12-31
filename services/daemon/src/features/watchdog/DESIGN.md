@@ -64,23 +64,31 @@ operator also hears of one that caught no imp.
 
 ## Keeping the memory
 
-With `snapshot`, impd writes the guest's memory to the folder `watchdog` beside the imp's disk,
-before it stops the VM. The log names the folder.
+With `snapshot`, impd pauses the guest and saves its memory, with a clone of its disk from the same
+moment, before it stops the VM. The log gives the ID of each, and the imp shows the disk's as
+`keptMemory`. The clone copies nothing.
 
-- Each imp keeps only its newest memory, and impd removes the folder with the imp.
-- The restart goes on when the memory can't be kept, such as on a full disk. The log says why.
+- Each imp keeps only its newest memory. The older one goes once the newer one is saved, so a full
+  disk leaves the older one in place.
+- The files go in the commit that removes the imp, so a kill of impd leaves none behind.
+- A kill of impd just after a memory is saved can leave the older one beside it, until the next
+  memory is saved or the imp is removed.
+- The restart goes on when the memory can't be kept. The log says why.
+- When impd is killed while it saves the memory, the guest goes on at the next start of impd. It
+  still hangs, so the watchdog counts its silence from zero and tries again.
 - No imp wakes from these files.
-- No procedure sends these files, and only impd's own user can read them, because memory holds the
+- No procedure sends these files, and only impd's own user can read the memory, because it holds the
   guest's secrets.
 
 ## What an agent can read and do
 
-| It reads                                             | It means                         | It does                                                                                |
-| ---------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
-| `agentSilentSince` on an imp                         | the guest hangs, or is very busy | reads the CPU figures of the imp first, then `imps.stop` with `force` and `imps.start` |
-| `coldBoots` with the cause `watchdog`                | it was restarted                 | starts its work again                                                                  |
-| three such boots in an hour                          | a restart doesn't help           | rolls the imp back to a checkpoint, or looks into its memory                           |
-| the warning in `/health` that imps wait for a reboot | the host's kernel failed         | asks the operator for a reboot, or moves the other imps away first                     |
+| It reads                                             | It means                                        | It does                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `agentSilentSince` on an imp                         | the guest hangs, or is very busy                | reads the CPU figures of the imp first, then `imps.stop` with `force` and `imps.start` |
+| `keptMemory` on an imp                               | its memory from before a restart is on the host | asks the operator to look into it                                                      |
+| `coldBoots` with the cause `watchdog`                | it was restarted                                | starts its work again                                                                  |
+| three such boots in an hour                          | a restart doesn't help                          | rolls the imp back to a checkpoint, or looks into its memory                           |
+| the warning in `/health` that imps wait for a reboot | the host's kernel failed                        | asks the operator for a reboot, or moves the other imps away first                     |
 
 ## Done when
 
@@ -102,14 +110,17 @@ line in quotes is the title of a test to write, from the
       `it keeps the lease and hold through a watchdog %s` in
       `src/features/leases/create-leases.test.ts`
 - [x] The imp restarts though its memory could not be kept:
-      `it boots the imp cold with no slot under snapshot when the disk has no room` in
+      `it boots the imp cold and keeps nothing under snapshot when the disk has no room` in
       `src/impd/build-watchdog-drivers.test.ts`
-- [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
-      right after the removal
+- [x] It keeps one memory for each imp, and none for a removed one, also when impd was killed right
+      after the removal: `it keeps one memory for each imp` and
+      `it keeps no memory for a removed imp when impd was killed %s of the removal` in
+      `src/impd/build-watchdog-drivers.test.ts`
 - [x] The host's fault shows in the warning and the gauge until the reboot:
       `it warns while a kernel fault holds an imp back, and not after a reboot` in
       `src/impd/build-watchdog-drivers.test.ts`
 - [x] End to end on real Firecracker: a paused VM whose agent stops answering comes back under
-      `restart`: `it restarts a paused VM whose agent stops answering with the watchdog` in
+      `restart`: `it restarts a paused VM whose agent stops answering under $action` in
       `e2e/recover-chaos-watchdog.test.ts`
-- [ ] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`.
+- [x] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`:
+      `it restarts a guest whose agent was stopped` in `e2e/recover-chaos-watchdog.test.ts`

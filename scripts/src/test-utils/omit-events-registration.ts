@@ -4,20 +4,17 @@ import invariant from 'tiny-invariant';
 
 const FEATURE = 'events-and-operations';
 const FEATURE_PATH = `../features/${FEATURE}/`;
-const FACTORY = 'assembleEventsAndOperations';
+const WIRING_PATH = './wire-event-and-operation-deps';
+const FACTORY = 'createEventsAndOperations';
 const FOLDER = 'eventFolder';
 const DEPS = 'EventAndOperationDeps';
+const WIRING = 'EventAndOperationWiring';
 const WIRING_FIELD = 'governed';
 
-const HELPERS = new Set([
-  'isOperationVisible',
-  'listCallerImps',
-  'makeImpFieldReader',
-  'requireAllowed',
-]);
+const BINDINGS = new Set([FACTORY, FOLDER, DEPS, WIRING, 'wireEventAndOperationDeps']);
 
-// Takes the feature's imports, its wiring types, its assembly, its place in the part list and its
-// folder check out of the source of create-parts.ts.
+// Takes the feature's imports, its types, its place in the part list and its folder check out of
+// the source of create-parts.ts.
 export function omitEventsRegistration(source: string): string {
   const parsed = parseSync('create-parts.ts', source);
 
@@ -27,9 +24,9 @@ export function omitEventsRegistration(source: string): string {
 
   const found = {
     imports: 0,
+    types: 0,
     fields: 0,
     imps: 0,
-    assemblies: 0,
     registrations: 0,
     folders: 0,
     checks: 0,
@@ -37,11 +34,18 @@ export function omitEventsRegistration(source: string): string {
 
   new Visitor({
     ImportDeclaration(node) {
-      const isHelper =
-        node.specifiers.length > 0 && node.specifiers.every((item) => HELPERS.has(item.local.name));
-
-      if (node.source.value.startsWith(FEATURE_PATH) || isHelper) {
+      if (node.source.value.startsWith(FEATURE_PATH) || node.source.value === WIRING_PATH) {
         found.imports += 1;
+
+        spans.push(node);
+      }
+    },
+    ExportNamedDeclaration(node) {
+      if (
+        node.declaration?.type === 'TSTypeAliasDeclaration' &&
+        node.declaration.id.name === DEPS
+      ) {
+        found.types += 1;
 
         spans.push(node);
       }
@@ -57,18 +61,11 @@ export function omitEventsRegistration(source: string): string {
       for (const [index, type] of node.types.entries()) {
         const next = node.types[index + 1];
 
-        if (source.slice(type.start, type.end) === `${DEPS}['imps']` && next !== undefined) {
+        if (source.slice(type.start, type.end) === `${WIRING}['imps']` && next !== undefined) {
           found.imps += 1;
 
           spans.push({ start: type.start, end: next.start });
         }
-      }
-    },
-    FunctionDeclaration(node) {
-      if (node.id?.name === FACTORY) {
-        found.assemblies += 1;
-
-        spans.push(node);
       }
     },
     CallExpression(node) {
@@ -113,11 +110,7 @@ export function omitEventsRegistration(source: string): string {
 
   new Visitor({
     Identifier(node) {
-      invariant(
-        !HELPERS.has(node.name) &&
-          ![FACTORY, FOLDER, DEPS, 'createEventsAndOperations'].includes(node.name),
-        `Surviving Events and operations binding: ${node.name}`,
-      );
+      invariant(!BINDINGS.has(node.name), `Surviving Events and operations binding: ${node.name}`);
     },
   }).visit(parseSync('create-parts.ts', result).program);
 

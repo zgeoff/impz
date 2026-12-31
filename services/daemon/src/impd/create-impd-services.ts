@@ -145,7 +145,16 @@ export function createImpdServices(
     now: deps.clock.now,
   };
 
-  return { forkDeps, checkpointDeps, templates, gc, vmLogs, backupWork, audit: parts.audit };
+  return {
+    forkDeps,
+    checkpointDeps,
+    templates,
+    gc,
+    vmLogs,
+    backupWork,
+    audit: parts.audit,
+    captureDiagnosis: capture.captureDiagnosis,
+  };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

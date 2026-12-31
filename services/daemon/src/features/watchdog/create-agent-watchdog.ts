@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { createBackgroundWork } from '@zgeoff/std';
 import type { WatchdogSettings } from './read-watchdog-config';
-import type { LogForImp, Recovery, WatchedImp } from './types';
+import type { LogForImp, WatchedImp } from './types';
 
 const HOUR_MS = 3_600_000;
 const FIRST_BACKOFF_MS = 60_000;
@@ -13,7 +13,7 @@ interface AgentWatchdogDeps {
   readonly now: () => number;
   readonly log: LogForImp;
   readonly confirmSilent: (imp: WatchedImp) => Promise<boolean>;
-  readonly recover: (imp: WatchedImp, action: Recovery) => Promise<boolean>;
+  readonly recover: (imp: WatchedImp) => Promise<boolean>;
 }
 
 interface AgentWatchdog {
@@ -121,7 +121,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
     const startedAt = deps.now();
 
-    const recovered = await deps.recover(imp, deps.action);
+    const recovered = await deps.recover(imp);
 
     if (recovered) {
       recoveries.get(imp.id)?.push(startedAt);

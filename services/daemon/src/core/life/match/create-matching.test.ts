@@ -1602,15 +1602,12 @@ test('it resumes a paused guest once its peer releases RAM without another impd 
   await ctx.tickers.fire('idle');
   await watchdog.settle();
 
-  const fields = watchdog.impFields.present({
-    id: trial.running.id,
-    state: 'running',
-    vmID: trial.running.vmId,
-  });
+  const seen = await ctx.impd.tableCore.readViewImps([trial.running.id]);
+  const fields = await watchdog.impFields.read(seen);
 
   expect(ctx.fake.readState(trial.pid)).toBe('Paused');
   expect(admit).toHaveBeenCalledTimes(2);
-  expect(fields).toStrictEqual({});
+  expect([...fields.values()]).toStrictEqual([{}]);
 
   const peer = await readImpByName(ctx.db, 'peer');
 

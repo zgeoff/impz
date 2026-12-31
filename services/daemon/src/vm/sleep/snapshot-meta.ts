@@ -4,11 +4,8 @@ import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz
 import type { ServiceStatus, ServicesList } from '@impz/agent-protocol';
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
-import { writeFileDurably } from '../../platform/process/write-file-durably';
 import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
 import type { SeenSession } from '../agent-client/seen-session';
-import { readRegularFile } from '../files/write-regular-file';
-import type { ImpPaths } from '../storage/build-imp-paths';
 import type { HostIdentity, VmIdentity } from './vm-identity';
 
 // A Firecracker memory snapshot holds the guest kernel and the page cache of the system drive it
@@ -121,20 +118,6 @@ export function buildSnapshotIdentity(
     ...(vm.cpuFlags !== undefined && { cpuFlags: vm.cpuFlags }),
     ...(vm.hugePages !== undefined && { hugePages: vm.hugePages }),
   };
-}
-
-// The record is the snapshot's commit marker: a caller writes it last, after the files it vouches
-// for are complete.
-export function writeSnapshotMeta(
-  paths: Pick<ImpPaths, 'snapshotMeta'>,
-  meta: Readonly<SnapshotMeta>,
-): void {
-  writeFileDurably(paths.snapshotMeta, `${JSON.stringify(encodeSnapshotMeta(meta), null, 2)}\n`);
-}
-
-// throws when the record is missing or does not parse
-export function readSnapshotMeta(paths: Pick<ImpPaths, 'snapshotMeta'>): SnapshotMeta {
-  return SnapshotMetaSchema.parse(JSON.parse(readRegularFile(paths.snapshotMeta)));
 }
 
 export type SnapshotMetaJson = Omit<SnapshotMeta, 'sessions' | 'services'> & {

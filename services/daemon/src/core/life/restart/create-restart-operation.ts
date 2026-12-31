@@ -17,12 +17,7 @@ import { runAfterBoot } from '../hooks/run-after-boot';
 import type { StartHookCalls } from '../hooks/types';
 
 export { RESTART_KIND, RESTART_RECOVERY } from '../../../platform/db/operations/constants';
-
-const Params = z.strictObject({
-  vmId: z.string(),
-  action: z.enum(['restart', 'snapshot']),
-  reason: z.string(),
-});
+const Params = z.strictObject({ vmId: z.string(), reason: z.string() });
 
 interface RestartCalls extends ChildBoot {
   readonly db: ImpDatabase;
@@ -30,7 +25,6 @@ interface RestartCalls extends ChildBoot {
   readonly rememberStartup: (imp: HeldRecord) => void;
   readonly hasStrays: (imp: HeldRecord) => boolean;
   readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<void>>;
-  readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly halt: (imp: HeldRecord, recovering: boolean, reason: string) => Promise<ObservedImpFact>;
 }
 
@@ -115,13 +109,9 @@ export function createRestartOperation() {
           const calls = turn.calls;
           const write = turn.write;
 
-          // An older daemon can recover a diagnostic sleep and write its own stop during undo.
+          // A capture of the guest's memory just before the restart can stop the VM and write that.
           // The restart still owes a checked halt of the original group and the hook writes.
-          const stopped =
-            imp.state === 'stopped' &&
-            imp.vmId === null &&
-            ctx.params.action === 'snapshot' &&
-            ctx.undoRecord !== null;
+          const stopped = imp.state === 'stopped' && imp.vmId === null;
 
           if (!stopped && (imp.state !== 'running' || imp.vmId !== ctx.params.vmId)) {
             return { kind: 'unchanged', why: 'The VM changed before the watchdog restart.' };
@@ -131,11 +121,7 @@ export function createRestartOperation() {
 
           const finish = await calls.prepareRestart(original);
 
-          if (ctx.params.action === 'snapshot') {
-            await calls.snapshot(original, ctx.operationId);
-          }
-
-          // A snapshot can kill the VM, but only a checked stop rules out a survivor.
+          // only a checked stop rules out a survivor
           const fact = await calls.halt(original, turn.recovering, ctx.params.reason);
 
           if (fact.kind === 'failed') {
@@ -245,17 +231,11 @@ export function createRestartOperation() {
   return {
     definition,
     runHeld,
-    queue: async (
-      imp: HeldRecord,
-      action: 'restart' | 'snapshot',
-      db: ImpDatabase,
-      ids: OperationIdSource,
-    ) => {
+    queue: async (imp: HeldRecord, db: ImpDatabase, ids: OperationIdSource) => {
       invariant(imp.vmId !== null);
 
       const params = {
         vmId: imp.vmId,
-        action,
         reason: 'the watchdog restarted it: its agent stopped answering',
       };
 

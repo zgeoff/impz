@@ -6,11 +6,10 @@ has the "Done when" list.
 
 ## What changes
 
-| Today                                                                                | After this work                                                              |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| The memory goes to a folder beside the imp's disk                                    | It goes to saved files, with a clone of the disk, and the imp shows their ID |
-| `impd/build-watchdog-drivers.ts` adapts today's ping and restart                     | The feature opens the guest and starts the imp itself. Delete that file      |
-| `vm/runtime/write-watchdog-snapshot.ts` writes the memory in a step of `imp.restart` | The core's capture writes it. Delete that file and the step's call to it     |
+| Today                                                                     | After this work                                                         |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `impd/build-watchdog-drivers.ts` adapts today's ping, capture and restart | The feature opens the guest and starts the imp itself. Delete that file |
+| A capture saves the disk and the memory under an ID each                  | One ID has both, so `dropFiles` with the older ID drops both            |
 
 ## The code
 
@@ -30,6 +29,7 @@ export interface WatchdogDeps {
 }
 
 export interface Watchdog extends Feature, Required<Pick<ApiPart, 'impFields' | 'listWarnings'>> {
+  readonly hooks: Pick<StopHooks, 'beforeStop'>;
   readonly follow: FollowGuest;
 }
 ```
@@ -128,8 +128,8 @@ const keepMemory = async (held: Held) => {
 };
 ```
 
-- Only the newest memory of each imp is kept. It goes when the imp goes: a follower of all imps
-  drops the hold, and a full pass in `afterImps` drops the holds of imps that are gone.
+- Only the newest memory of each imp is kept. It goes when the imp goes: the hook `beforeStop` drops
+  the hold in the commit that deletes the imp.
 - The log and the imp's view give the ID of the files.
 - A capture always takes the disk too. It is a clone that copies nothing, and it keeps its old
   blocks until the next one replaces it.

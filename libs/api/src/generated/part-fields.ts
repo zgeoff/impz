@@ -10,4 +10,5 @@ export const partFields = {
   public: part19.impFields.public,
   sessions: part21.impFields.sessions,
   agentSilentSince: part28.impFields.agentSilentSince,
+  keptMemory: part28.impFields.keptMemory,
 };
