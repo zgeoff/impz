@@ -193,6 +193,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   expect(slept.pluggedMib).toBeLessThan(pluggedBeforeSleep);
   expect(slept.pluggedMib).toBeLessThanOrEqual(256 + statsLagMib);
   expect(sleepLog).not.toContain(`imp=${name} shrink before the sleep stopped`);
+  expect(sleepLog).not.toContain(`imp=${name} no shrink before the sleep`);
 
   const wakeStarted = new Date();
 

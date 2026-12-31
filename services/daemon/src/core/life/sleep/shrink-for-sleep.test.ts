@@ -60,3 +60,24 @@ test('it logs nothing when the unplug before a sleep reaches its target', async 
 
   expect({ pluggedMib, lines }).toStrictEqual({ pluggedMib: 0, lines: [] });
 });
+
+test('it logs nothing when a plug under way holds the guest above the target and no unplug runs', async () => {
+  const ctx = setupTest();
+
+  ctx.guests.addGuest(ctx.handle, {
+    pluggedMib: 256,
+    requestedMib: 512,
+    usedMib: 400,
+    isSlow: true,
+  });
+
+  const lines = captureImpdLogs();
+
+  const pluggedMib = await ctx.shrink();
+
+  expect({ pluggedMib, lines, requests: ctx.guests.requests }).toStrictEqual({
+    pluggedMib: 512,
+    lines: [],
+    requests: [],
+  });
+});

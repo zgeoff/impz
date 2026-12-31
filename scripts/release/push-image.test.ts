@@ -366,6 +366,60 @@ test('it counts a try that pushed again only a layer an earlier try pushed as on
   });
 });
 
+test('it counts a layer that any earlier try pushed as no layer pushed, when tries alternate layers', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['push'], exitCode: 1, stdout: '618263730d05: Pushed\n', stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stdout: '618263730d05: Pushed\n', stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stdout: 'a8c8440ea40b: Pushed\n', stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stdout: '618263730d05: Pushed\n', stderr: 'unknown blob\n' },
+    ],
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
+      BUILT_TAG: '2.0.1',
+      PUSH_TAG: '2.0.1',
+      GITHUB_OUTPUT: ctx.outputs,
+      PUSH_RETRY_SECONDS: '0',
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    outputs: readFileSync(ctx.outputs, 'utf8'),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: [
+      '618263730d05: Pushed',
+      '::warning::try 1 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 0 of 3 with no new layer pushed: unknown blob',
+      'a8c8440ea40b: Pushed',
+      '::warning::try 2 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 0 of 3 with no new layer pushed: unknown blob',
+      '618263730d05: Pushed',
+      '::warning::try 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 1 of 3 with no new layer pushed: unknown blob',
+      'a8c8440ea40b: Pushed',
+      '::warning::try 4 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 2 of 3 with no new layer pushed: unknown blob',
+      '618263730d05: Pushed',
+      '::warning::try 5 to push ghcr.io/zgeoff/imp-base:2.0.1 failed, 3 of 3 with no new layer pushed: unknown blob',
+      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 failed: unknown blob',
+      '',
+    ].join('\n'),
+    stderr: 'unknown blob\n'.repeat(5),
+    outputs: '',
+    calls: 'docker push ghcr.io/zgeoff/imp-base:2.0.1\n'.repeat(5),
+  });
+});
+
 test('it fails at once when the registry refuses the push', async () => {
   const ctx = setupTest();
 

@@ -37,7 +37,7 @@ export async function shrinkForSleep(
 
     deps.pluggedSizes.write(imp.id, shrunk.pluggedMib);
 
-    if (shrunk.pluggedMib > shrunk.targetMib) {
+    if (shrunk.unplug === 'stopped') {
       getImpdLogger('imps')
         .with({ imp: imp.name })
         .info('shrink before the sleep stopped at {pluggedMib} MiB of its {targetMib} MiB target', {
