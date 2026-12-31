@@ -13,7 +13,18 @@ import type { VmPlacement, VmSleeps } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VmSleepsDeps {
-  readonly steps: VmSteps;
+  readonly steps: Pick<
+    VmSteps,
+    | 'checkMemory'
+    | 'commitMemory'
+    | 'createMemoryFiles'
+    | 'finishMemory'
+    | 'inspect'
+    | 'pause'
+    | 'readDirtyTracking'
+    | 'resume'
+    | 'writeMemory'
+  >;
   readonly runner: Pick<VmRunner, 'removeJail'>;
   readonly groups: GroupIndex;
   readonly finder: Pick<
@@ -80,6 +91,10 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
         base,
       );
 
+      // A restart can cut this or the copy of the base, which leaves a file that no diff can build
+      // on. So the type is a full one before the files change, and until that copy lands.
+      snapshotTypeFile.write(target, 'Full');
+
       const plan = await steps.createMemoryFiles(handle, target);
 
       if (!plan.isOnBase) {
@@ -87,9 +102,6 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
 
         return plan;
       }
-
-      // a restart can cut the copy of the base, which leaves a file that no diff can build on
-      snapshotTypeFile.write(target, 'Full');
 
       return base === null || isBaseLost ? { type: 'Full', isOnBase: false } : plan;
     },

@@ -69,7 +69,7 @@ async function copyMemoryBase(
     return { snapshotType: plan.type, timings: {} };
   }
 
-  const copied = await toSettledResult(base.clone());
+  const copied = await toSettledResult(Promise.try(base.clone));
 
   if (copied.status === 'rejected') {
     timer.setMark('copyBaseFailed');

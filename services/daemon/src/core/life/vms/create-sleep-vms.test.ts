@@ -96,13 +96,18 @@ test('#copyMemoryBase copies the memory the guest woke from, then has the diff b
   });
 });
 
-test('#copyMemoryBase takes a full snapshot when the copy of the base fails', async () => {
+test.each([
+  { name: 'fails', clone: () => Promise.reject(new Error('the disk is full')) },
+  {
+    name: 'throws before it starts',
+    clone: () => {
+      throw new Error('"sl 0" is not a storage key');
+    },
+  },
+])('#copyMemoryBase takes a full snapshot when the copy of the base $name', async (row) => {
   const ctx = setupTest();
 
-  const base = await ctx.copyMemoryBase({
-    artifactId: 'sl-0',
-    clone: () => Promise.reject(new Error('the disk is full')),
-  });
+  const base = await ctx.copyMemoryBase({ artifactId: 'sl-0', clone: row.clone });
 
   expect({ base, calls: ctx.calls }).toStrictEqual({
     base: { snapshotType: 'Full', timings: { copyBaseFailed: expect.toBeNumber() } },
