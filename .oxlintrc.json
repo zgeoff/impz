@@ -338,8 +338,13 @@
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
           "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
-          "daemon-elastic-memory-entries": [
-            "services/daemon/src/core/host-memory/elastic/{plugged-sizes,shrink-guest,swap-activity}.ts"
+          "daemon-elastic-memory": ["services/daemon/src/core/host-memory/elastic/**"],
+          // what a sleep and the imps read of each elastic guest
+          "daemon-elastic-memory-readings": [
+            "services/daemon/src/core/host-memory/elastic/{plugged-sizes,swap-activity}.ts"
+          ],
+          "daemon-elastic-memory-shrink": [
+            "services/daemon/src/core/host-memory/elastic/shrink-guest.ts"
           ],
           "daemon-elastic-memory-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
@@ -1181,10 +1186,9 @@
           {
             "name": "daemon-layer-core-host-memory",
             "from": ["daemon-core-host-memory"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": ["**/*.test.ts", "services/daemon/src/core/host-memory/elastic/**"],
             "allow": [
               "daemon-core-host-memory",
-              "daemon-elastic-memory-dependencies",
               "daemon-platform",
               "daemon-memory-input",
               "daemon-trx-guard",
@@ -1193,6 +1197,19 @@
               "daemon-vm-contract"
             ],
             "reason": "Memory admission can only try a victim. The queue cannot import a blocking turn or a caller."
+          },
+          {
+            "name": "daemon-layer-core-elastic-memory",
+            "from": ["daemon-elastic-memory"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-host-memory",
+              "daemon-elastic-memory-dependencies",
+              "daemon-platform",
+              "daemon-vm-contract",
+              "daemon-vm-host"
+            ],
+            "reason": "Decide in the core how much memory an elastic guest holds. The VM driver only sets it."
           },
           {
             "name": "daemon-layer-core-turns",
@@ -1357,7 +1374,8 @@
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-sleep",
-              "daemon-elastic-memory-entries",
+              "daemon-elastic-memory-readings",
+              "daemon-elastic-memory-shrink",
               "daemon-core-start",
               "daemon-core-vms",
               "daemon-sleep-dependencies",
@@ -1500,7 +1518,7 @@
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",
-              "daemon-elastic-memory-entries",
+              "daemon-elastic-memory-readings",
               "daemon-capture-contract",
               "daemon-file-hold-contract",
               "daemon-turn-commit",
