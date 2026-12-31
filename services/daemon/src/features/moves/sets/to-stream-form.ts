@@ -1,8 +1,8 @@
+import { buildArtifactManifest } from '../../../core/files/artifacts/build-artifact-manifest';
+import { buildPartDigests } from '../../../core/files/artifacts/build-part-digests';
+import { parsePartDigests } from '../../../core/files/artifacts/parse-part-digests';
+import { toArtifact } from '../../../core/files/artifacts/to-artifact';
 import type { ArtifactRow } from '../../../platform/db/artifact-row';
-import { buildArtifactManifest } from '../../../vm/storage/artifacts/build-artifact-manifest';
-import { buildPartDigests } from '../../../vm/storage/artifacts/build-part-digests';
-import { parsePartDigests } from '../../../vm/storage/artifacts/parse-part-digests';
-import { toArtifact } from '../../../vm/storage/artifacts/to-artifact';
 
 // A sealed move-disk as a move between two ZFS hosts publishes it, with the `zfs send` stream of
 // its `@base` as its one part, whose digest the capture recorded beside the disk's. Null for a row

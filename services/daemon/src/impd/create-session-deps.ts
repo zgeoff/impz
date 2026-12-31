@@ -1,5 +1,7 @@
 import { callerContract } from '@impz/api';
 import { toSettledResult } from '@zgeoff/std';
+import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { buildRefused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
@@ -12,9 +14,7 @@ import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
 import { getSignalName } from '../vm/guest-channels/get-signal-name';
 import type { ProgramRuntime } from '../vm/guest-channels/types';
-import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
 import { SnapshotMetaSchema, encodeSeenSession } from '../vm/sleep/snapshot-meta';
-import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import type { SessionsDeps } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { makeDeclaredRefusal } from './make-declared-refusal';

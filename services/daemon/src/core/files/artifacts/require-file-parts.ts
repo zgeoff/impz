@@ -1,4 +1,4 @@
-import type { FilePart, PartName } from './types';
+import type { FilePart, PartName } from '../../../vm/storage/types';
 
 // The parts of an artifact whose bytes are files in its folder. A `zfs-stream` part has no file of
 // its own, so a caller that reads part files refuses an artifact that carries one.

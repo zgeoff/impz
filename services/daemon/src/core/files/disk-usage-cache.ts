@@ -5,8 +5,8 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
+import type { ImpDiskUsage, StorageBackend } from '../../vm/storage/storage-backend';
 import { listSleepKeys } from './artifacts/list-sleep-keys';
-import type { ImpDiskUsage, StorageBackend } from './storage-backend';
 
 const REFRESH_DELAY_MS = 10_000;
 

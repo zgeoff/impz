@@ -1,6 +1,6 @@
 import type { ArtifactFiles } from '@impz/api';
 import type { ImpQueries } from '../../../platform/db/open-database';
-import type { StorageBackend } from '../storage-backend';
+import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import { collectBadArtifacts } from './collect-bad-artifacts';
 import type { BadCandidate, CheckedArtifact } from './collect-bad-artifacts';
 import { toArtifact } from './to-artifact';

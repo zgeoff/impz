@@ -1,12 +1,12 @@
 import invariant from 'tiny-invariant';
+import type { ArtifactService } from '../../core/files/artifacts/types';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { installSetDrive } from './install-set-drive';
 import type { MoveReceiveProgress } from './move-receive-progress';

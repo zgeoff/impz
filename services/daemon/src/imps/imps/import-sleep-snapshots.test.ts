@@ -3,12 +3,12 @@ import { existsSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { readImpByName } from '../../platform/db/list-imps';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { seedLegacySleepFolder } from '../../test-utils/vm/seed-legacy-sleep-folder';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

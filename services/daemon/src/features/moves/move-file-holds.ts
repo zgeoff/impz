@@ -1,5 +1,5 @@
+import type { ArtifactHolder, HoldArtifactResult } from '../../core/files/artifacts/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ArtifactHolder, HoldArtifactResult } from '../../vm/storage/artifacts/types';
 
 export type MoveFileHolder = string & { readonly moveFileHolder: true };
 

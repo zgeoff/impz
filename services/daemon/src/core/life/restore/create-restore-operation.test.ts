@@ -28,10 +28,10 @@ import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
-import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artifacts';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
+import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 import { createRestoreOperation } from './create-restore-operation';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

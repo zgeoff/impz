@@ -9,7 +9,7 @@ import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
-import { buildArtifactsDir } from '../build-imp-paths';
+import { buildArtifactsDir } from '../../../vm/storage/build-imp-paths';
 import { ARTIFACT_CREATE_KIND } from './constants';
 
 const IS_ROOT = process.getuid?.() === 0;

@@ -1,9 +1,9 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import invariant from 'tiny-invariant';
+import type { ArtifactService } from '../../core/files/artifacts/types';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { runArtifactRetention } from './run-artifact-retention';
 

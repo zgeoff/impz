@@ -1,6 +1,6 @@
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildHistoryName } from './build-history-name';
 import { readSetMoveStartProgress } from './read-set-move-start-progress';

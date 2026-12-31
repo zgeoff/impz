@@ -7,6 +7,7 @@ import type {
   ReconcilerDefinition,
   ReconcilerRunner,
 } from '@impz/durable';
+import type { ArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import { createLeaseReleaser } from '../core/life/leases/create-lease-releaser';
 import type { SlotLeases } from '../core/life/leases/create-slot-leases';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
@@ -15,7 +16,6 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
-import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 
 interface OperationDeps {
   readonly db: ImpDatabase;

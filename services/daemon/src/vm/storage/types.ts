@@ -1,4 +1,16 @@
 import type { SpawnProcess } from '../../platform/process/types';
+import type { PART_NAMES } from './constants';
+
+// the layer of a checkpoint history that holds the blocks its checkpoint changed
+export type DeltaPart = `delta-${number}`;
+
+export type PartName = (typeof PART_NAMES)[number] | DeltaPart;
+
+// the parts that are a file in the artifact's folder
+export type FilePart = Exclude<PartName, 'zfs-stream'>;
+
+// the kinds of artifact whose files a caller writes into a staged folder
+export type StagedArtifactKind = 'sleep' | 'boot-template' | 'checkpoint-history';
 
 // A key that a migrated artifact carries names files where today's layout keeps them: an image's
 // digest, `<impId>/<checkpointId>`, `<impId>/sleep`, or `templates/<key>`. A staging key is

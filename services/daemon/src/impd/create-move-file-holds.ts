@@ -1,11 +1,11 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { isArtifactHolder } from '../core/files/artifacts/is-artifact-holder';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { isRefused } from '../core/tables/refused';
 import type { MoveFileHolder, MoveFileHolds } from '../features/moves/move-file-holds';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import { isArtifactHolder } from '../vm/storage/artifacts/is-artifact-holder';
 
 type MoveFileCore = Pick<
   Awaited<ReturnType<typeof openTableCore>>,

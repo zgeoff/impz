@@ -19,11 +19,11 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { buildImagePaths } from './build-imp-paths';
+import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createStorageGc } from './create-storage-gc';
-import { createXfsBackend } from './create-xfs-backend';
 import { readLiveStorage } from './read-live-storage';
-import { createZfsBackend } from './zfs/zfs-backend';
 
 function setupTest(
   options: Readonly<{ cloneFile?: (source: string, target: string) => Promise<void> }> = {},

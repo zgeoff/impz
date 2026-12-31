@@ -1,6 +1,6 @@
-import { parseStageKey } from './artifacts/parse-stage-key';
 import { buildSleepStageKey } from './build-sleep-stage-key';
 import { SLEEP_STAGE_PREFIX } from './constants';
+import { parseStageKey } from './parse-stage-key';
 import type { LiveStorage } from './storage-backend';
 
 // A sleep stages in the snapshot folder of its imp, where the imp's jail can write. This returns

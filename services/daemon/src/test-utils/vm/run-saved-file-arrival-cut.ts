@@ -4,6 +4,7 @@ import { runCommand } from '@impz/process-bun';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createSavedFiles } from '../../core/files/create-saved-files';
+import { readLiveStorage } from '../../core/files/read-live-storage';
 import { createTransactions } from '../../core/tables/create-transactions';
 import type { FilesID } from '../../core/tables/types';
 import { createImpdFileStorage } from '../../impd/create-impd-file-storage';
@@ -12,7 +13,6 @@ import type { CommandOptions } from '../../platform/process/command-runner';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
-import { readLiveStorage } from '../../vm/storage/read-live-storage';
 import { createFixtureStorage } from '../disk/create-fixture-storage';
 
 const [dataDir, cut, root] = Bun.argv.slice(2);

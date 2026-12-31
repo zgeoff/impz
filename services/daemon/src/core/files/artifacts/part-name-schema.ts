@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { PART_NAMES } from './constants';
-import type { DeltaPart } from './types';
+import { PART_NAMES } from '../../../vm/storage/constants';
+import type { DeltaPart } from '../../../vm/storage/types';
 
 // `delta-0` to `delta-4095`, with no leading zero, so each layer of a history has one name
 const DELTA_PART = /^delta-(?:0|[1-9]\d{0,2}|[1-3]\d{3}|40[0-8]\d|409[0-5])$/u;

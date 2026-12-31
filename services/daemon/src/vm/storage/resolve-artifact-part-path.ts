@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeltaPart } from './artifacts/is-delta-part';
-import type { FilePart } from './artifacts/types';
+import { isDeltaPart } from './is-delta-part';
+import type { FilePart } from './types';
 
 // A disk part is the raw ext4 image: an imp disk captured on XFS is `disk.ext4`, and one built from
 // a tar, or captured on ZFS, is `rootfs.ext4`. The part's bytes are the file's, on every backend. A

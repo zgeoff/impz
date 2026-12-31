@@ -1,10 +1,10 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readBootTemplates } from '../../core/files/artifacts/read-boot-templates';
 import { createBootTemplates } from '../../core/life/templates/boot-templates';
 import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../../vm/backends/firecracker/template-work';
-import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { captureImpdLogs } from '../platform/capture-impd-logs';
 import { buildMockHostIdentity } from './build-mock-host-identity';

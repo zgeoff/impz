@@ -1,5 +1,5 @@
+import { createArtifactRetention } from '../../core/files/artifacts/create-artifact-retention';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { createArtifactRetention } from '../../vm/storage/artifacts/create-artifact-retention';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 // One pass of the retention reconciler, as impd's own run of it does: it marks the artifacts that

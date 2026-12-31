@@ -1,6 +1,8 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import type { Hold } from '../../core/files/artifacts/types';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import type { Claim } from '../../core/write-imp/claim';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { Principal } from '../../platform/caller/types';
@@ -20,8 +22,6 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import type { Hold } from '../../vm/storage/artifacts/types';
 import type { ImpClock, ImpDisk, ImpHost, ImpNetwork, ImpVms } from './imp-context';
 import { resolveImpName } from './resolve-imp-name';
 

@@ -1,5 +1,5 @@
+import type { ArtifactHolder, ArtifactService } from '../../core/files/artifacts/types';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { ArtifactHolder, ArtifactService } from '../../vm/storage/artifacts/types';
 
 // Captures the system drive that a receiver lacks as an artifact of its own, held by the set that
 // carries it, and returns the artifact's ID. The artifact's meta names the drive's SHA-256, which

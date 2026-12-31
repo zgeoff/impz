@@ -381,8 +381,8 @@ test.each([
   ],
   [
     'features/moves/claim-and-halt.ts',
-    'vm/storage/artifacts/types.ts',
-    "import type { Item } from '../../vm/storage/artifacts/types';",
+    'core/files/artifacts/types.ts',
+    "import type { Item } from '../../core/files/artifacts/types';",
     'daemon-layer-move-claims',
   ],
   [

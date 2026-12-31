@@ -1,5 +1,6 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
+import { readArtifact } from '../../core/files/artifacts/read-artifact';
 import type { LoadCalls } from '../../core/life/load/types';
 import { writeMemorySpent } from '../../core/life/load/write-memory-spent';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
@@ -16,7 +17,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';

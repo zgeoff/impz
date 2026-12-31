@@ -1,8 +1,8 @@
+import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 // the meta of the memory that the imp sleeps on, or null when it has none
 export async function readSleepMeta(db: ImpQueries, impId: string): Promise<SnapshotMeta | null> {

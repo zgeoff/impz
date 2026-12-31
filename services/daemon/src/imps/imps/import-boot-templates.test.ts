@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readBootTemplates } from '../../core/files/artifacts/read-boot-templates';
 import { createBootTemplates } from '../../core/life/templates/boot-templates';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
@@ -10,7 +11,6 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { seedLegacyTemplateFolder } from '../../test-utils/vm/seed-legacy-template-folder';
 import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../../vm/backends/firecracker/template-work';
-import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { importBootTemplates } from './import-boot-templates';

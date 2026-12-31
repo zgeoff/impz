@@ -3,12 +3,12 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import type { LiveGuard } from '../../platform/db/types';
-import { buildStagedArtifactId } from './artifacts/build-staged-artifact-id';
+import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
+import { parseStorageKey } from '../../vm/storage/parse-storage-key';
+import type { LiveStorage } from '../../vm/storage/storage-backend';
+import { toReplayDiskId } from '../../vm/storage/to-replay-disk-id';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 import { FetchPublicationSchema } from './artifacts/fetch-publication-schema';
-import { parseStorageKey } from './parse-storage-key';
-import type { LiveStorage } from './storage-backend';
-import { toReplayDiskId } from './to-replay-disk-id';
 
 // One transaction checks the credential and reads every name, so nothing changes between two reads.
 // The keys that are being published come first: a key whose row commits leaves that set only after

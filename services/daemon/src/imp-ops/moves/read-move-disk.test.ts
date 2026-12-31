@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { truncateSync } from 'node:fs';
 import { runCommand } from '@impz/process-bun';
+import { runPartHashes } from '../../core/files/artifacts/run-part-hashes';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
-import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { readMoveDisk } from './read-move-disk';
 
 // The disk starts as the three bytes `abc`

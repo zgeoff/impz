@@ -1,13 +1,13 @@
 import { toTagged } from '@zgeoff/std';
 import type { Config } from '../config';
 import { probeCaptureArrival } from '../core/capture/probe-capture-arrival';
+import { readPendingArtifactRemovals } from '../core/files/artifacts/read-pending-artifact-removals';
 import { createSavedFiles } from '../core/files/create-saved-files';
+import { readLiveStorage } from '../core/files/read-live-storage';
 import type { Holds } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { FilesID, ImpID } from '../core/tables/types';
-import { readPendingArtifactRemovals } from '../vm/storage/artifacts/read-pending-artifact-removals';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
-import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { createImpdFileStorage } from './create-impd-file-storage';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';

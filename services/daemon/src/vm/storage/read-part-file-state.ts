@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { FilePart } from './artifacts/types';
 import type { PartState } from './storage-backend';
+import type { FilePart } from './types';
 
 // Probe both disk names in the order used by resolveArtifactPartPath. Only an absent
 // capture permits a fallback. An I/O error on disk.ext4 would look absent to existsSync.

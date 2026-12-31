@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import * as z from 'zod';
+import { readLiveStorage } from '../../core/files/read-live-storage';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { collectArtifactLeftovers } from '../../vm/storage/collect-artifact-leftovers';
-import { readLiveStorage } from '../../vm/storage/read-live-storage';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 const PartsSchema = z.array(z.enum(['disk', 'vmstate', 'mem']));

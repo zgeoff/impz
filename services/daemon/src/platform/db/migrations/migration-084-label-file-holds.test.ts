@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
+import { createArtifactRetention } from '../../../core/files/artifacts/create-artifact-retention';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { createArtifactRetention } from '../../../vm/storage/artifacts/create-artifact-retention';
 import { MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {

@@ -3,14 +3,14 @@ import type { DiskOperations, WorkID } from '../../core/drivers/disk/types';
 import type { FilesID, ImpID } from '../../core/tables/types';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
-import { parseStageKey } from '../../vm/storage/artifacts/parse-stage-key';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import { DISK_TIMEOUT_MS } from '../../vm/storage/constants';
 import { growDiskFile } from '../../vm/storage/grow-disk-file';
+import { parseStageKey } from '../../vm/storage/parse-stage-key';
 import { readDiskSize } from '../../vm/storage/read-disk-size';
 import { runDiskCall } from '../../vm/storage/run-disk-call';
 import { runDiskMutation } from '../../vm/storage/run-disk-mutation';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { toStageKey } from '../../vm/storage/to-stage-key';
 
 interface LinuxDiskDriver extends DiskOperations {
   readonly storage: StorageBackend;

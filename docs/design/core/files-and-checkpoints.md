@@ -301,7 +301,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`.
 
 - [x] `it removes files after the last hold is dropped, and keeps them while any hold stays` in
-      `vm/storage/artifacts/create-artifact-retention.test.ts`
+      `core/files/artifacts/create-artifact-retention.test.ts`
 - [x] A pinned checkpoint stays after its imp is removed:
       `it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept` and
       `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`

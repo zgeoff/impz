@@ -1,9 +1,9 @@
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { MoveClaims } from '../../features/moves/move-claims';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { MarkUndoSchema } from './mark-undo-schema';
 import { removeUnticketedHistory } from './remove-unticketed-history';

@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildCheckpointLimitError } from './build-checkpoint-limit-error';

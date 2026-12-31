@@ -1,5 +1,5 @@
+import type { Artifact, ArtifactHolder } from '../../../core/files/artifacts/types';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { Artifact, ArtifactHolder } from '../../../vm/storage/artifacts/types';
 
 export interface OciIndex {
   readonly schemaVersion: 2;

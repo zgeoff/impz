@@ -3,7 +3,7 @@ import { runImpdScript } from './run-impd-script';
 export function buildKeptCopyScript(impID: string): string {
   return [
     "const { readSavedFiles } = await load('core/files/read-saved-files');",
-    "const { readArtifact } = await load('vm/storage/artifacts/read-artifact');",
+    "const { readArtifact } = await load('core/files/artifacts/read-artifact');",
     'const storage = { readDiskBytes: async () => null };',
     `const kept = { holder: 'backup:kept', label: ${JSON.stringify(impID)} };`,
     'const [copy] = await readSavedFiles(db, storage, kept, () => null);',

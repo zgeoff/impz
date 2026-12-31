@@ -1,8 +1,8 @@
 import type { DiskDriver } from '../../core/drivers/disk/types';
 import type { StreamedCommand } from '../../platform/process/command-runner';
 import type { StorageBackendKind } from '../vm-config';
-import type { FilePart } from './artifacts/types';
 import type { ImpPaths } from './build-imp-paths';
+import type { FilePart } from './types';
 
 export type DiskSource =
   | { readonly kind: 'artifact'; readonly key: StorageKey }

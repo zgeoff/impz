@@ -10,8 +10,8 @@ import { buildMockImpDiskUsage } from '../../test-utils/vm/build-mock-imp-disk-u
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { makeStubSlowMeasure } from '../../test-utils/vm/make-stub-slow-measure';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
+import type { DiskUsageReport, StorageBackend } from '../../vm/storage/storage-backend';
 import { createDiskUsageCache } from './disk-usage-cache';
-import type { DiskUsageReport, StorageBackend } from './storage-backend';
 
 async function setupTest() {
   const database = await createTestDatabase();

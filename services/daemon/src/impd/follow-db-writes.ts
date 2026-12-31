@@ -1,11 +1,11 @@
 import type { BackgroundWork } from '@zgeoff/std';
+import type { DiskUsageCache } from '../core/files/disk-usage-cache';
+import { isUsageChange } from '../core/files/is-usage-change';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
 import { isHostLabelChange } from '../platform/db/is-host-label-change';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
 import type { EgressService } from '../services/network-policy/egress-service';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
-import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
-import { isUsageChange } from '../vm/storage/is-usage-change';
 
 interface FollowDeps {
   readonly log: Pick<ImpEventLog, 'subscribe'>;

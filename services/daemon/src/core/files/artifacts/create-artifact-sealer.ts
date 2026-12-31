@@ -7,7 +7,7 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { StorageBackend } from '../storage-backend';
+import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import { buildArtifactManifest } from './build-artifact-manifest';
 import { buildPartDigests } from './build-part-digests';
 import { buildSealRetryAtMs } from './build-seal-retry-at-ms';

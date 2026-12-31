@@ -3,7 +3,7 @@ import {
   CREATE_STAGE_PREFIX,
   FETCH_STAGE_PREFIX,
   RETIRED_DIRECTORY,
-} from '../../../vm/storage/artifacts/constants';
+} from '../../../vm/storage/constants';
 import { isStorageKey } from '../../../vm/storage/is-storage-key';
 import { parseStorageKey } from '../../../vm/storage/parse-storage-key';
 

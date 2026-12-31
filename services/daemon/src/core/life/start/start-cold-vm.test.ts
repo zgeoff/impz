@@ -32,8 +32,8 @@ import { MakingRoomError } from '../../../vm/imps-contract/making-room-error';
 import { buildImpOverBudgetError } from '../../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
-import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
 import { readImpIds } from '../../../vm/storage/read-imp-ids';
+import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 
 type Failure = ReturnType<typeof buildTransactionFailure>;
 

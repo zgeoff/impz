@@ -3,6 +3,8 @@ import { readOpenOperations } from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { KyselyPlugin } from 'kysely';
+import { OPERATION_HOLDER_PREFIX } from '../../core/files/artifacts/constants';
+import { toArtifact } from '../../core/files/artifacts/to-artifact';
 import { MOVE_RECEIVE_KIND } from '../../imp-ops/moves/move-receive-progress';
 import { MOVE_START_KIND } from '../../imp-ops/moves/move-start-kind';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
@@ -11,8 +13,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
-import { OPERATION_HOLDER_PREFIX } from '../../vm/storage/artifacts/constants';
-import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import { runSql } from '../platform/run-sql';
 
 interface MoveHost extends Pick<TestImpd, 'storage' | 'diskBudget'> {

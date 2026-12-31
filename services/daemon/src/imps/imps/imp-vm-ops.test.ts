@@ -14,6 +14,9 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
+import { writeTag } from '../../core/files/artifacts/write-tag';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
@@ -63,10 +66,7 @@ import type { PoolCap } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { BOOT_KIND } from '../../vm/runtime/boot-params';
 import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
-import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
 async function setupTest(

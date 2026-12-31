@@ -13,8 +13,6 @@ import { buildVmId } from '../../../vm/imps-contract/vm-handle';
 import type { CpuCgroups, HugePages } from '../../../vm/runtime';
 import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
-import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
-import type { Artifact, ArtifactService } from '../../../vm/storage/artifacts/types';
 import {
   buildTemplatePlaceholderPath,
   buildTemplateStageDirectory,
@@ -24,6 +22,8 @@ import { buildTemplateStageKey } from '../../../vm/storage/build-template-stage-
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { VmTemplates } from '../../drivers/vm/types';
+import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
+import type { Artifact, ArtifactService } from '../../files/artifacts/types';
 import { buildTemplateTag } from './build-template-tag';
 import { createTemplateBuildRecovery } from './create-template-build-recovery';
 import { BuildRefusedError, createTemplateRecords } from './create-template-records';

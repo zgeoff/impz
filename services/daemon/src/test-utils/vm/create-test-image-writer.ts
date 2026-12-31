@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import { readImageByName } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 
 interface ImageArtifactWriteDeps {
   readonly db: ImpDatabase;

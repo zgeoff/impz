@@ -16,13 +16,13 @@ export function parseTemplateKeys(listing: string): string[] {
 // own modules list the templates and their memory sizes, and take a tag off.
 export function buildTemplateScript(memoryMib: number, action: 'read' | 'remove'): string {
   return [
-    "const { readBootTemplates } = await load('vm/storage/artifacts/read-boot-templates');",
+    "const { readBootTemplates } = await load('core/files/artifacts/read-boot-templates');",
     "const { parseTemplateMeta } = await load('core/life/templates/template-meta');",
     `const found = (await readBootTemplates(db)).filter((template) => parseTemplateMeta(template.artifact.meta)?.memoryMib === ${String(memoryMib)});`,
     action === 'remove'
       ? [
           "const { withImpTransaction } = await load('platform/db/with-imp-transaction');",
-          "const { removeHold } = await load('vm/storage/artifacts/remove-hold');",
+          "const { removeHold } = await load('core/files/artifacts/remove-hold');",
           "const { buildTemplateTag } = await load('core/life/templates/build-template-tag');",
           'await withImpTransaction(db, async (trx) => {',
           '  for (const template of found) await removeHold(trx, template.artifact.id, { tag: buildTemplateTag(template.key) });',

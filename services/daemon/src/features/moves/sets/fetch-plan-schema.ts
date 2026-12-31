@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { PartNameSchema } from '../../../vm/storage/artifacts/part-name-schema';
+import { PartNameSchema } from '../../../core/files/artifacts/part-name-schema';
 import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactKindSchema } from './artifact-kind-schema';
 import { DigestSchema } from './digest-schema';
