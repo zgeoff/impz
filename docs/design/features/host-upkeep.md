@@ -137,13 +137,12 @@ are in `system.info`.
 | `MOVE_WAITS`        | [moves](./moves.md#a-wait-that-doesnt-end)                                   | bring back the host that `moves.list` names              |
 | `SSH_OFF`           | [SSH](./ssh.md#what-it-keeps)                                                | free the port or repair the key file, and restart impd   |
 
-`WORK_PARKED` and `DISK_LOW` are this feature's own. Parked work is in memory, so the list always
-holds it. The feature looks at the disk in `afterImps`, and then every minute in the loop
+`WORK_PARKED` and `DISK_LOW` are this feature's own. Parked work is in memory, so the feature reads
+it for each answer. The feature looks at the disk in `afterImps`, and then every minute in the loop
 `host-warnings`.
 
-`system.info` gives the same warnings, and names the operations that `WORK_PARKED` is about to a
-caller who may manage the host. An agent reads each one with `operations.get`, which names the imp
-to remove.
+`system.info` gives the same warnings. To a caller who may manage the host, it also names the parked
+operations. An agent reads each one with `operations.get`, which names the imp to remove.
 
 ## Cleaning up
 
