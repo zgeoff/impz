@@ -26,7 +26,7 @@ interface ForkFiles {
   readonly memoryFiles?: { readonly id: string; readonly link: PausedCapture['link'] };
 }
 
-export type ForkInput = ReturnType<typeof buildForkInput>;
+type ForkInput = ReturnType<typeof buildForkInput>;
 
 export type FilledForkInput = ForkInput & ForkFiles;
 
@@ -37,7 +37,7 @@ interface CaptureRequest {
 }
 
 // the source in its turn
-export interface HeldSource {
+interface HeldSource {
   readonly state: ImpState;
 
   // Reads what the fork copies. It refuses while an address of a service changes, and keeps each one
