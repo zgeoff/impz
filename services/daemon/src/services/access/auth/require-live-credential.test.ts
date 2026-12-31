@@ -100,13 +100,14 @@ test('#requireLiveCredential refuses an ssh key whose row was removed while its 
   });
 });
 
-test('#requireLiveCredential refuses an oauth grant whose user row is gone', async () => {
+test('#requireLiveCredential refuses a credential that its way in answers has ended', async () => {
   const ctx = await setupTest();
 
   const principal = buildMockPrincipal({
     kind: 'oauth',
     credentialId: 'grant-gone',
     revokedBy: ['grant-gone'],
+    ownCredential: { id: 'grant-gone', readLive: () => Promise.resolve(false) },
   });
 
   await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({

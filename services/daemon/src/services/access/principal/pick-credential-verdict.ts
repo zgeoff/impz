@@ -11,7 +11,6 @@ type CredentialSubject = Pick<
 export interface FoundCredentialRows {
   readonly tokens: ReadonlySet<string>;
   readonly sshKeys: ReadonlySet<string>;
-  readonly users: ReadonlySet<string>;
   readonly own: ReadonlySet<string>;
 }
 
@@ -41,8 +40,8 @@ export function pickCredentialVerdict(
     : { kind: 'live' };
 }
 
-// An SSH key's own ID is a `token_ssh_keys` row and an OAuth grant's is a `user` row; any other ID
-// is a token's, but for the one that the principal's way in answers for.
+// An SSH key's own ID is a `token_ssh_keys` row; any other ID is a token's, but for the one that the
+// principal's way in answers for.
 function isFound(
   principal: Readonly<CredentialSubject>,
   found: Readonly<FoundCredentialRows>,
@@ -54,10 +53,6 @@ function isFound(
 
   if (principal.kind === 'ssh' && id === principal.credentialId) {
     return found.sshKeys.has(id);
-  }
-
-  if (principal.kind === 'oauth' && id === principal.credentialId) {
-    return found.users.has(id);
   }
 
   return found.tokens.has(id);

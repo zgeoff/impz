@@ -2787,6 +2787,39 @@ test('it runs on without SSH when its port is taken and reports why', async () =
   });
 });
 
+test('it refuses a bad service file before it touches an imp, and names the variable', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const origin = 'http://127.0.0.1:7071';
+
+  const seeded = await seedServiceFiles(stack, `${origin}/mcp`, [
+    { name: 'wringer-ro', scopes: ['read'], imps: ['wringer-*'] },
+  ]);
+
+  await Bun.write(seeded.files.clientsFile, 'not json');
+
+  const steps: string[] = [];
+
+  const starting = setupTest({
+    env: {
+      IMP_MCP_PUBLIC_URL: origin,
+      IMP_MCP_SERVICE_TOKEN_FILE: seeded.files.tokenFile,
+      IMP_MCP_SERVICE_CLIENTS_FILE: seeded.files.clientsFile,
+    },
+    boundaries: {
+      onStartupStep: (step) => {
+        steps.push(step);
+      },
+    },
+  });
+
+  await expect(starting).rejects.toThrow('IMP_MCP_SERVICE_CLIENTS_FILE');
+
+  expect(steps).toStrictEqual(['build', 'check-list']);
+});
+
 test('it treats a service token as expired once the clock passes its expiry', async () => {
   const ports = claimFreePorts(1, { cleanup: 'manual' });
 

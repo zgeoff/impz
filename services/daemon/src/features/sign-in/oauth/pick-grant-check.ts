@@ -14,7 +14,7 @@ import {
 // only while that token still covers its scope and imps, and acts with no more than the token's
 // scope. The owner's passkey approves every later grant.
 export function pickGrantCheck(
-  grant: StoredGrant<ImpLimits>,
+  grant: Pick<StoredGrant<ImpLimits>, 'scopes' | 'limits'> & { readonly approvedBy: string },
   approver: Readonly<Principal> | null,
 ): GrantCheck {
   if (grant.approvedBy === 'passkey') {

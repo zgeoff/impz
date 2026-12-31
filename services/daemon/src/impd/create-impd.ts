@@ -184,6 +184,14 @@ async function startImpdParts(
 
   Object.assign(plan, { https: parts.https, stopSessionLogs: parts.sessions?.close });
 
+  const access = await loadImpdAccess(config, deps, {
+    hostId: self.id,
+    accessTables: parts.access,
+    revocations: parts.revocations,
+  });
+
+  plan.oauth = access.oauth.admin;
+
   const publicRecords = createPublicRecordsLink(parts.https);
 
   begin('disks');
@@ -369,15 +377,6 @@ async function startImpdParts(
 
   const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
 
-  const access = await loadImpdAccess(config, deps, {
-    hostId: self.id,
-    trust,
-    accessTables: parts.access,
-    revocations: parts.revocations,
-  });
-
-  plan.oauth = access.oauth.admin;
-
   const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
@@ -436,7 +435,7 @@ async function startImpdParts(
       egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
-      trust: access.trust,
+      trust,
       governed,
       movePorts: parts.forImps,
       wait: moveWaits.wait,
@@ -488,6 +487,7 @@ async function startImpdParts(
     writeImpRights: core.writeImpRights,
     storage: stored,
     access,
+    trust,
     services,
     imps: { ...imps, ...deps.agent },
     readBuilderRemovalToken: builders.readRemovalToken,
@@ -575,6 +575,7 @@ async function startImpdParts(
     ...stored,
     ...savedFiles,
     ...access,
+    trust,
     ...services,
     ...listeners,
     db,

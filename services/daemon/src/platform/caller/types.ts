@@ -1,4 +1,5 @@
 import type { AccessGrant, ForbiddenReason, ImpAttributes, PrincipalId, Scope } from '@impz/api';
+import type { ImpQueries } from '../db/open-database';
 
 // A secret a call grants or revokes. `generation` is its current generation, or null when no such
 // secret exists, which no grantable entry matches.
@@ -36,9 +37,13 @@ export interface Principal {
   readonly revokedBy: readonly string[];
   readonly expiresAt: number | null;
 
-  // The ID in `revokedBy` that names neither a token nor an SSH key, such as a dashboard session's.
-  // The way in that knows the credential answers whether it still holds, when a write asks again.
-  readonly ownCredential?: { readonly id: string; readonly isLive: () => boolean };
+  // The ID in `revokedBy` that names neither a token nor an SSH key, such as a dashboard session's
+  // or an OAuth grant's. The way in that knows the credential answers whether it still holds, when a
+  // write asks again in its transaction, which `queries` reads.
+  readonly ownCredential?: {
+    readonly id: string;
+    readonly readLive: (queries: Pick<ImpQueries, 'selectFrom'>) => Promise<boolean>;
+  };
 
   // set for an `imp` principal; a `self` grant reads it
   readonly impId: string | null;

@@ -52,7 +52,7 @@ test.each<{
       credentialId: 'tok-1',
       revokedBy: ['tok-1', 'session-1'],
       expiresAt: 5000,
-      ownCredential: { id: 'session-1', isLive: () => true },
+      ownCredential: { id: 'session-1', readLive: () => Promise.resolve(true) },
     },
     found: { tokens: ['tok-1'], own: ['session-1'] },
     expected: { kind: 'live' },
@@ -64,7 +64,7 @@ test.each<{
       credentialId: 'tok-1',
       revokedBy: ['tok-1', 'session-1'],
       expiresAt: 5000,
-      ownCredential: { id: 'session-1', isLive: () => false },
+      ownCredential: { id: 'session-1', readLive: () => Promise.resolve(false) },
     },
     found: { tokens: ['tok-1'] },
     expected: { kind: 'removed' },
@@ -76,7 +76,7 @@ test.each<{
       credentialId: 'tok-1',
       revokedBy: ['tok-1', 'session-1'],
       expiresAt: 5000,
-      ownCredential: { id: 'session-1', isLive: () => true },
+      ownCredential: { id: 'session-1', readLive: () => Promise.resolve(true) },
     },
     found: { own: ['session-1'] },
     expected: { kind: 'removed' },
@@ -140,21 +140,23 @@ test.each<{
     expected: { kind: 'live' },
   },
   {
-    title: 'an oauth grant whose user row exists is live',
+    title: 'an oauth grant that goes on is live',
     principal: {
       kind: 'oauth',
       credentialId: 'grant-1',
       revokedBy: ['grant-1'],
+      ownCredential: { id: 'grant-1', readLive: () => Promise.resolve(true) },
     },
-    found: { users: ['grant-1'] },
+    found: { own: ['grant-1'] },
     expected: { kind: 'live' },
   },
   {
-    title: 'an oauth grant whose user row is gone is removed',
+    title: 'an oauth grant that was ended is removed',
     principal: {
       kind: 'oauth',
       credentialId: 'grant-1',
       revokedBy: ['grant-1'],
+      ownCredential: { id: 'grant-1', readLive: () => Promise.resolve(false) },
     },
     found: {},
     expected: { kind: 'removed' },
@@ -165,18 +167,20 @@ test.each<{
       kind: 'oauth',
       credentialId: 'grant-1',
       revokedBy: ['grant-1', 'tok-1'],
+      ownCredential: { id: 'grant-1', readLive: () => Promise.resolve(true) },
     },
-    found: { users: ['grant-1'] },
+    found: { own: ['grant-1'] },
     expected: { kind: 'removed' },
   },
   {
-    title: 'an oauth grant whose user and approving token rows exist is live',
+    title: 'an oauth grant that goes on, and whose approving token row exists, is live',
     principal: {
       kind: 'oauth',
       credentialId: 'grant-1',
       revokedBy: ['grant-1', 'tok-1'],
+      ownCredential: { id: 'grant-1', readLive: () => Promise.resolve(true) },
     },
-    found: { users: ['grant-1'], tokens: ['tok-1'] },
+    found: { own: ['grant-1'], tokens: ['tok-1'] },
     expected: { kind: 'live' },
   },
   {
@@ -218,7 +222,6 @@ test.each<{
   const found = {
     tokens: new Set(row.found.tokens),
     sshKeys: new Set(row.found.sshKeys),
-    users: new Set(row.found.users),
     own: new Set(row.found.own),
   };
 
@@ -235,7 +238,6 @@ test('#pickCredentialVerdict keeps a credential live up to the instant before it
   const found = {
     tokens: new Set(['tok-1']),
     sshKeys: new Set<string>(),
-    users: new Set<string>(),
     own: new Set<string>(),
   };
 

@@ -65,7 +65,7 @@ export function createDashboardSessions(deps: Readonly<SessionDeps>): DashboardS
                 kind: 'dashboard',
                 expiresAt: session.expiresAtMs,
                 revokedBy: [...found.revokedBy, session.id],
-                ownCredential: { id: session.id, isLive },
+                ownCredential: { id: session.id, readLive: () => Promise.resolve(isLive()) },
               },
             });
           }

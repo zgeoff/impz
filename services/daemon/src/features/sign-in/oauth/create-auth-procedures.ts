@@ -10,6 +10,8 @@ import type { HostCheck } from '../../../core/write-imp/ask';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { TokenStore } from '../../../services/access/auth/token-store';
 import type { ImpdMcpAuth } from './create-impd-mcp-auth';
+import { findApproverID } from './find-approver-id';
+import { isApproverGone } from './is-approver-gone';
 import { pickGrantScope } from './pick-grant-scope';
 import { pickOAuthClient } from './pick-oauth-client';
 
@@ -86,7 +88,10 @@ export function createAuthProcedures(deps: Readonly<AuthProcedureDeps>): AuthPro
         withManager(call, async () => {
           const grants = await admin.grants.list();
 
-          return grants.map((grant) => toOAuthGrant(grant, deps.tokens));
+          // such a grant lets nobody in, and the hourly pass removes it
+          const held = grants.filter((grant) => !isApproverGone(grant, deps.tokens));
+
+          return held.map((grant) => toOAuthGrant(grant, deps.tokens));
         }),
       remove: (input, call) =>
         withManager(call, async () => {
@@ -207,21 +212,15 @@ function toOAuthGrant(
   grant: Readonly<GrantView>,
   tokens: Pick<TokenStore, 'findById'>,
 ): OAuthGrant {
-  const approvedBy = grant.approvedBy.startsWith('token:')
-    ? `token:${formatApprover(grant.approvedBy.slice('token:'.length), tokens)}`
-    : grant.approvedBy;
+  const tokenID = findApproverID(grant.approvedBy);
+  const approver = tokenID === null ? null : tokens.findById(tokenID);
 
   return {
     id: grant.grantID,
     client: grant.clientName,
-    approvedBy,
+    approvedBy: approver === null ? grant.approvedBy : `token:${approver.display}`,
     scope: pickGrantScope(grant.scopes),
     createdAt: new Date(grant.createdAt),
     lastUsedAt: grant.lastUsedAt === null ? null : new Date(grant.lastUsedAt),
   };
-}
-
-// a removed token's ID stays, since its name went with it
-function formatApprover(tokenID: string, tokens: Pick<TokenStore, 'findById'>): string {
-  return tokens.findById(tokenID)?.display ?? tokenID;
 }

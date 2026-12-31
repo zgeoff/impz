@@ -8,7 +8,7 @@ import type { EndedSessions } from './sessions/create-ended-sessions';
 import { createSessionProcedures } from './sessions/create-session-procedures';
 
 interface SignInDeps {
-  readonly oauth: Pick<ImpdMcpAuth, 'admin' | 'server'>;
+  readonly oauth: Pick<ImpdMcpAuth, 'admin' | 'server' | 'removeExpired'>;
   readonly tokens: Pick<TokenStore, 'authenticate' | 'findById'>;
   readonly sessions: Pick<DashboardSessions, 'buildSession' | 'readSessions'>;
   readonly endedSessions: Pick<EndedSessions, 'end' | 'removeExpired'>;
@@ -25,7 +25,7 @@ export function createSignIn(deps: Readonly<SignInDeps>) {
         everyMs: 3_600_000,
         run: async () => {
           await deps.endedSessions.removeExpired();
-          await deps.oauth.admin.removeExpired();
+          await deps.oauth.removeExpired();
         },
       },
     ],

@@ -226,10 +226,9 @@ commit that stored it.
 ## Remaining work
 
 - Step 17.19 adds the [OAuth way in](../features/sign-in.md) through `addWayIn`. Then each way in
-  reads the `RequestFacts` and has its own `readLive`: `tokens.readLive` here for tokens and SSH
-  keys, and sign-in's own for OAuth users. Now a way in reads the raw request, and
+  reads the `RequestFacts` and has its own `readLive`. Now a way in reads the raw request, and
   [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
-  the rows of every kind of credential.
+  the rows of tokens and SSH keys, and asks sign-in's `readLive` for a session or an OAuth grant.
 - Give each operation that still takes a principal and a
   [`checkHeld`](../../../services/daemon/src/platform/db/read-imp-by-target.ts) a `Check` in their
   place, and give a create its `checkCreate`. Then images, checkpoints and the imps code stop

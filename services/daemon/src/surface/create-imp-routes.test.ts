@@ -15,9 +15,7 @@ import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-re
 import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
-import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
 import { seedImpExposure } from '../test-utils/platform/seed-imp-exposure';
-import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { seedServicePort } from '../test-utils/platform/seed-service-port';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
@@ -810,41 +808,6 @@ test('it refuses a stop of a dashboard session whose cookie expired while its ca
 
   expect([settled, ctx.fake.stops]).toMatchObject([
     { status: 'rejected', reason: { code: 'FORBIDDEN' } },
-    [],
-  ]);
-});
-
-test('it refuses a stop of an oauth grant revoked while its call waited on the lock', async () => {
-  const ctx = await setupTest();
-  const seeded = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
-
-  await seedOAuthUser(ctx, 'grant-1');
-
-  const grant = buildMockPrincipal({
-    kind: 'oauth',
-    credentialId: 'grant-1',
-    revokedBy: ['grant-1'],
-  });
-
-  const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
-  const waiting = ctx.callStop(grant, seeded.id);
-  const outcome = Promise.allSettled([waiting]);
-
-  await waitFor(() => {
-    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
-  });
-
-  await seedDeletedUser(ctx, 'grant-1');
-
-  held.resolve();
-
-  await holding;
-
-  const [settled] = await outcome;
-
-  expect([settled, ctx.fake.stops]).toMatchObject([
-    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
     [],
   ]);
 });

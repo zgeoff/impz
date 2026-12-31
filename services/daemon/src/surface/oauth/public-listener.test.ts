@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -633,6 +633,74 @@ test.each([['Bearer'], ['bearer']])(
     expect(text).not.toInclude('"result"');
   },
 );
+
+test('it refuses a write whose grant ended while the call waited for the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+  const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.withImpId(imp.id, () => held.promise);
+  const waiting = toSettledResult(ctx.callTool(tokens.accessToken, 'imp_sleep', { imp: 'box' }));
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  await ctx.client.auth.grant.remove({ id: tokens.grantID });
+
+  held.resolve();
+
+  await holding;
+  await waiting;
+
+  await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 100, null);
+
+    expect(
+      calls.filter((call) => call.actor === 'oauth').map((call) => [call.procedure, call.outcome]),
+    ).toStrictEqual([['imps.sleep', 'UNAUTHORIZED']]);
+  });
+
+  const current = await ctx.client.imps.get({ name: 'box' });
+
+  expect(current.state).toBe('running');
+});
+
+test("it refuses a waiting write whose grant's row goes with no callback", async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+  const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.withImpId(imp.id, () => held.promise);
+  const waiting = ctx.callTool(tokens.accessToken, 'imp_sleep', { imp: 'box' });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  // the row goes as another process deletes it: the library reports nothing to this impd
+  await seedDeletedUser(ctx, tokens.grantID);
+
+  held.resolve();
+
+  await holding;
+
+  const answer = await waiting;
+  const current = await ctx.client.imps.get({ name: 'box' });
+
+  expect({ answer, state: current.state }).toStrictEqual({
+    answer: expect.toStartWith('UNAUTHORIZED:'),
+    state: 'running',
+  });
+});
 
 test('it ends the grant a removed token approved, and its running command', async () => {
   const ctx = await setupTest();

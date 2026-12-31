@@ -123,6 +123,16 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.db.destroy).toHaveBeenCalledBefore(ctx.parts.stopTelemetry);
 });
 
+test('it closes the library after the public listener and before the database', async () => {
+  const ctx = setupTest();
+  const oauth = { close: mock(() => Promise.resolve()) };
+
+  await stopImpd({ ...ctx.parts, oauth }, { sleepImps: true });
+
+  expect(ctx.parts.publicMcp.stop).toHaveBeenCalledBefore(oauth.close);
+  expect(oauth.close).toHaveBeenCalledBefore(ctx.parts.db.destroy);
+});
+
 test('it waits for a stop under way before it stops the next part', async () => {
   const ctx = setupTest();
   const held = Promise.withResolvers<void>();
