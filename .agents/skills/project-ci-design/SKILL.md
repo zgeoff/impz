@@ -26,9 +26,9 @@ metadata:
   `ci-design` skill, a repo with no jobs of its own calls `checks.yml` alone. imp adds jobs between
   `checks` and `pr`, because the shared workflow has no input for what imp's jobs need: KVM for the
   microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
-- Put a `pr.yml` job that the main run repeats on the merged tree, such as `bun`, `lanes`, `go` and
-  `eval`, in `main.yml` too, with the same steps. `ci-settings.test.ts` fails when the two copies
-  differ.
+- When the main run repeats a `pr.yml` job on the merged tree, such as `bun`, `lanes`, `go` and
+  `eval`, put the job in `main.yml` too, with the same steps. `ci-settings.test.ts` fails when the
+  two copies differ.
 - Run the unit suite in the `bun` job as three shards, one step each, and give each step the
   `diet --budget 1792M` cap. Under `ci-design` you shard tests only to fit the test budget. Here,
   shard them for memory too: a bun test worker keeps every module it loads, so a shard's peak grows
