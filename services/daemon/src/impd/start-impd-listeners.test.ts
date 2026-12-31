@@ -36,7 +36,6 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
-import { prepareImpdProxy } from './start-impd-listeners';
 
 async function setupTest(
   options: { env?: Readonly<Record<string, string>>; dataDir?: string } = {},
@@ -274,36 +273,6 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
 
   expect(unsigned.saved.authorizationURL?.href).toStartWith(`${origin}/oauth2/authorize?`);
   expect(called).toMatchObject({ isError: false });
-});
-
-test('it opens ingress and resolves a label before starting the main wake proxy', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const web = await createReadyImp(ctx.client, { name: 'web' });
-
-  const ingress = prepareImpdProxy(
-    ctx.config,
-    { db: ctx.db, peers: ctx.impd.peers, proxyPorts: { proxy: 0, slot: () => 0 } },
-    (target, options) => ctx.impd.imps.openGuest(target, options),
-  );
-
-  const handle = ingress.proxy.listen({
-    port: 0,
-    hostname: '127.0.0.1',
-    route: () => ({ kind: 'none', hint: 'synthetic ingress' }),
-  });
-
-  onTestFinished(() => handle.close('now'));
-
-  const found = await ingress.proxy.findLabel('web', 'tailnet');
-  const response = await fetch(`http://127.0.0.1:${String(handle.port)}/`);
-
-  expect({ id: found?.imp.id, status: response.status }).toStrictEqual({
-    id: web.id,
-    status: 404,
-  });
 });
 
 test.each([

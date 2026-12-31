@@ -30,7 +30,7 @@ export interface ImpdStopParts {
   tickers?: readonly Ticker[];
   reconcilers?: Stoppable;
   https?: (Stoppable & { readonly stopLoops?: () => Promise<void> }) | null;
-  proxy?: Stoppable;
+  tailnetNames?: Stoppable | null;
   secrets?: { readonly stopRefreshes: () => Promise<void> };
   broker?: Stoppable;
   egress?: { readonly stop: () => void };
@@ -210,7 +210,7 @@ export async function stopImpd(
   }
 
   const broker = parts.broker;
-  const proxy = parts.proxy;
+  const tailnetNames = parts.tailnetNames;
   const publicMcp = parts.publicMcp;
   const api = parts.api;
   const closeExecSessions = parts.closeExecSessions;
@@ -224,8 +224,8 @@ export async function stopImpd(
     await close('https', () => https.stop());
   }
 
-  if (proxy) {
-    await close('proxy', () => proxy.stop());
+  if (tailnetNames) {
+    await close('tailnet-names', () => tailnetNames.stop());
   }
 
   if (publicMcp) {

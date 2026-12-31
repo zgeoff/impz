@@ -18,6 +18,7 @@ const HOST_SECTIONS = [
   'identity',
   'host',
   'artifacts',
+  'proxy',
 ] as const satisfies readonly (keyof SystemInfo)[];
 
 type HostReaders = {
@@ -48,7 +49,7 @@ export function buildHostAnswers(
     }
 
     if (part.readHostInfo) {
-      const name = part.name;
+      const name = part.hostSection ?? part.name;
 
       invariant(isOneOf(name, HOST_SECTIONS), `Unknown or reserved host section: ${name}`);
       invariant(!sections.has(name), `Duplicate host section: ${name}`);

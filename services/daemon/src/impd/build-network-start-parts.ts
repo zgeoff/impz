@@ -23,9 +23,6 @@ interface NetworkStartDeps {
     readonly forgetLease: (lease: SlotLease) => Promise<void>;
   };
   readonly dialImp: (imp: ImpRecord) => AgentDial;
-  readonly proxyHolder: {
-    readonly proxy: { readonly closeSlot: (slot: number) => Promise<void> } | null;
-  };
 }
 
 // What each network service does in a start, and at the end of a slot. The core can't import the
@@ -77,14 +74,6 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
         afterSlotFreed: async (lease) => {
           await broker.drainSource(lease.outsideIp);
           await broker.forgetLease(lease);
-        },
-      },
-    },
-    {
-      name: 'wake-proxy',
-      hooks: {
-        afterSlotFreed: async (lease) => {
-          await deps.proxyHolder.proxy?.closeSlot(lease.slot);
         },
       },
     },

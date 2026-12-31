@@ -38,7 +38,7 @@ async function setupTest() {
       listen: () => {
         throw new Error('no certificate arrives, so no listener starts');
       },
-      findLabel: () => Promise.resolve(undefined),
+      findLabel: () => Promise.resolve(null),
     },
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),

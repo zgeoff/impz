@@ -3,7 +3,6 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { readImpById, readImpByName, updateImpAddress } from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import {
@@ -13,6 +12,7 @@ import {
 import { createPublicLimits } from '../../platform/http/proxy/public-limits';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
+import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
@@ -29,7 +29,7 @@ async function setupTest() {
   const impd = harness.impd;
   const echo = startStubHeaderEcho(stack);
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: { ...harness.config, apiPort: echo.port },
     db,
     imps: {
@@ -1574,7 +1574,7 @@ test('it warns of a listener that fails to stop, and takes the new addresses', a
         port: 8443,
         close: () => Promise.reject(new Error('the socket is stuck')),
       }),
-      findLabel: () => Promise.resolve(undefined),
+      findLabel: () => Promise.resolve(null),
     },
     domain: 'imp.test',
     apiHost: 'imp.test',

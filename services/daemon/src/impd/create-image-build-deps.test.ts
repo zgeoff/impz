@@ -23,10 +23,10 @@ import { PIN_INSPECT_FORMAT } from '../services/images/pull/pick-repo-digest';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubImageMkfs } from '../test-utils/imps/create-stub-image-mkfs';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { startTestWakeProxy } from '../test-utils/network/start-test-wake-proxy';
 import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
 import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
 import { buildImageTarsDir, buildUploadsDir } from '../vm/storage/build-imp-paths';
-import { wireWakeProxy as startWakeProxy } from './start-impd-listeners';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -523,7 +523,7 @@ test('it takes an upload through the proxy', async () => {
 
   const apiPort = Number(new URL(harness.url).port);
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: { ...harness.config, apiPort },
     db: harness.db,
     imps: harness.impd.imps,
@@ -532,13 +532,13 @@ test('it takes an upload through the proxy', async () => {
 
   ctx.stack.defer(() => proxy.stop());
 
-  const apex = proxy.startListener({
+  const apex = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  ctx.stack.defer(() => apex.stop(true));
+  ctx.stack.defer(() => apex.close('now'));
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\n' });
 

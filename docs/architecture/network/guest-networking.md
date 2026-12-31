@@ -65,9 +65,9 @@ you need more evidence than an open ruleset.
 When impd releases a lease, it removes it from open lookups, records it as `retiring` and removes
 the link before draining work for that placement. impd clears the slot's address sets and tracked
 flows that originated at the lease's addresses. The resolver drains queued queries and waits for
-queries in flight, the broker drains queued accepts and closes connections, and the wake proxy stops
-the slot listener and its connections. Keep the slot reserved when a drain fails or times out. On
-retry, wait for any drain from an earlier attempt to finish before freeing the address.
+queries in flight, the broker drains queued accepts and closes connections, and the wake proxy ends
+every connection to the slot. Keep the slot reserved when a drain fails or times out. On retry, wait
+for any drain from an earlier attempt to finish before freeing the address.
 
 ## Egress and DNS
 

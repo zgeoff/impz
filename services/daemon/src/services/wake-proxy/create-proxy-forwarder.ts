@@ -2,12 +2,12 @@ import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
-import type { ForwardOptions, ProxyServer } from '../../platform/http/proxy/types';
 import type { UpstreamSocket } from '../../platform/http/types';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { tapStream } from '../../platform/process/tap-stream';
+import { buildRoutePage } from './build-route-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
+import type { ForwardOptions, ProxyServer } from './types';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 
@@ -27,6 +27,7 @@ interface HandleWebSocketOptions {
   readonly release: () => void;
   readonly signal: AbortSignal;
   readonly until?: AbortSignal;
+  readonly buildFailedPage: (reason: string) => Response;
 }
 
 export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
@@ -40,7 +41,8 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
   ): Promise<Response | undefined> => {
     const wokeMs = options.wokeMs;
     const release = options.release;
-    const signal = options.signal ?? request.signal;
+    const signal = options.signal;
+    const route = options.route;
 
     const url = new URL(request.url);
 
@@ -48,19 +50,19 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     const client = server.requestIP(request)?.address;
 
     const upstreamHeaders = buildUpstreamHeaders(request, {
-      toApi: options.toApi,
-      forwardsHost: options.forwardsHost,
+      toApi: route === null,
+      forwardsHost: route?.keepsForwardedHost === true,
       client,
       protocol: url.protocol.slice(0, -1),
     });
 
-    if (options.public?.dropAuthorization === true) {
+    if (route?.dropsAuthorization === true) {
       upstreamHeaders.delete('authorization');
     }
 
     // a public client's forwarding headers are whatever it chose to send, so
     // X-Forwarded-For comes from the socket alone
-    if (options.public !== null) {
+    if (route?.visitor === 'public') {
       upstreamHeaders.delete('forwarded');
       upstreamHeaders.delete('x-real-ip');
       upstreamHeaders.delete('x-forwarded-for');
@@ -72,7 +74,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
 
     upstreamHeaders.delete(deps.peerHeader);
 
-    if (options.toApi && client !== undefined) {
+    if (route === null && client !== undefined) {
       const handle = deps.registerPeer(url.pathname, client);
 
       if (handle !== undefined) {
@@ -89,6 +91,8 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
         release,
         signal,
         ...(options.until !== undefined && { until: options.until }),
+        buildFailedPage: (reason) =>
+          buildFailedPage(route, `The WebSocket to ws://${target} failed: ${reason}`),
       });
     }
 
@@ -126,7 +130,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
 
                 if (end.kind === 'error') {
                   deps.logger.warning('the upstream closed {method} {path} mid-stream: {reason}', {
-                    ...(options.imp !== null && { imp: options.imp }),
+                    ...(route !== null && { imp: route.label }),
                     method: request.method,
                     path: url.pathname,
                     reason: getErrorMessage(end.error),
@@ -147,7 +151,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     } catch (error) {
       release();
 
-      return buildErrorPage(502, options.formatFailure(getErrorMessage(error)));
+      return buildFailedPage(route, options.formatFailure(getErrorMessage(error)));
     }
   };
 
@@ -175,9 +179,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     } catch (error) {
       options.release();
 
-      const reason = getErrorMessage(error);
-
-      return buildErrorPage(502, `The WebSocket to ${target} failed: ${reason}`);
+      return options.buildFailedPage(getErrorMessage(error));
     }
 
     const handleEarlyMessage = (event: MessageEvent<string | ArrayBuffer>): void => {
@@ -224,4 +226,8 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
   };
 
   return sendUpstream;
+}
+
+function buildFailedPage(route: ForwardOptions['route'], detail: string): Response {
+  return buildRoutePage(route ?? { visitor: 'tailnet' }, 502, detail);
 }

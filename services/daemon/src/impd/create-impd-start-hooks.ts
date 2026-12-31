@@ -10,16 +10,13 @@ export function createImpdStartHooks(
   deps: Pick<ImpdDeps, 'db' | 'clock'>,
   parts: readonly StartPart[],
   firewall: Pick<NetworkStartDeps, 'egress' | 'broker'>,
-  links: Pick<NetworkStartDeps, 'proxyHolder'> & {
-    readonly readImps: () => Pick<NetworkStartDeps, 'dialImp'>;
-  },
+  readImps: () => Pick<NetworkStartDeps, 'dialImp'>,
 ): StartHookCalls {
   const networkParts = buildNetworkStartParts({
     db: deps.db,
     egress: firewall.egress,
     broker: firewall.broker,
-    proxyHolder: links.proxyHolder,
-    dialImp: (imp) => links.readImps().dialImp(imp),
+    dialImp: (imp) => readImps().dialImp(imp),
   });
 
   return createStartHooks({

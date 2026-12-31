@@ -63,6 +63,40 @@ test('it wakes a sleeping imp on a WebSocket upgrade, and relays the server’s 
   expect(state).toBe('running');
 });
 
+test('it leaves no WebSocket hanging after a requested sleep and a wake', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}asked-sleep`;
+
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await waitForExec(name);
+  await waitFor(`${name} to serve HTTP`, () => readThroughProxy(name));
+
+  const connection = await openProxySocket(name);
+
+  ctx.stack.defer(() => {
+    connection.socket.close();
+  });
+
+  await connection.readMessage();
+
+  await runImp('sleep', name, '--human');
+
+  const slept = await readState(name);
+  const page = await readThroughProxy(name);
+
+  const outcome = await Promise.race([
+    connection.closed.then(() => 'closed'),
+    sendAndRead(connection, 'still here'),
+  ]);
+
+  expect({ slept, page }).toStrictEqual({ slept: 'sleeping', page: 'e2e-ws-ok' });
+  expect(outcome).toBeOneOf(['echo still here', 'closed']);
+});
+
 test('it keeps an imp awake for a quiet WebSocket, and sleeps it after the socket closes', async () => {
   const ctx = await setupTest();
 

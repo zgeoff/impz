@@ -21,6 +21,7 @@ import type {
   HttpsAssembly,
   IdleSleepAssembly,
   PartTurns,
+  WakeProxyAssembly,
   WatchdogAssembly,
 } from './types';
 
@@ -45,6 +46,7 @@ interface AssemblyOptions {
   readonly guestServices?: GuestServiceDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
+  readonly wakeProxy?: WakeProxyAssembly;
   readonly idleSleep?: IdleSleepAssembly;
   readonly watchdog?: WatchdogAssembly;
   readonly sessions?: SessionsAssembly;
@@ -84,6 +86,12 @@ export async function createImpdTables(
     tableCore.openClaims(owner);
   }
 
+  const { openGuest, ...proxyDeps } = options?.wakeProxy ?? {
+    settings: { mainPort: 0, shownPort: 0, apiPort: 0, portOfSlot: requireGuestRuntime },
+    peers: { register: requireGuestRuntime, take: requireGuestRuntime },
+    openGuest: requireGuestRuntime,
+  };
+
   const registered = createParts(
     {
       ...tableCore,
@@ -110,6 +118,18 @@ export async function createImpdTables(
         },
         readLegacyServices: requireGuestRuntime,
         clock: { now: db.log.now, schedule: requireGuestRuntime },
+      },
+      wakeProxy: {
+        ...proxyDeps,
+        imps: {
+          ...tableCore.imps,
+          readImp: async (id) => {
+            const [imp] = await tableCore.readViewImps([id]);
+
+            return imp ?? null;
+          },
+          openGuest,
+        },
       },
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,

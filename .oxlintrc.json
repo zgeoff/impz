@@ -109,7 +109,8 @@
         // p-retry's option, which decides whether a failed attempt retries
         // the ArtifactRepository contract, whose hasBlob asks the repository over the network
         // the Access contract, whose findCaller asks tailscaled who a peer is
-        "exemptNames": ["shouldRetry", "hasBlob", "findCaller"]
+        // the wake proxy's contract, whose findLabel reads the imps again for a label it doesn't know
+        "exemptNames": ["shouldRetry", "hasBlob", "findCaller", "findLabel"]
       }
     ],
     "zgeoff/no-abbreviated-names": [
@@ -643,9 +644,8 @@
           "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
           "daemon-wake-proxy-inputs": [
-            "services/daemon/src/host-net/net/derive-slot-address.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-label,read-public-imp,read-service-by-label}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/core/claims/imp-claim-error.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{open-upstream-socket,send-or-close,send-upstream-or-close,session-cookie,to-sendable-close-code,types}.ts",
             "services/daemon/src/platform/http/proxy/{build-error-page,is-host-label,normalize-host,types}.ts",
             "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,semaphore,start-real-timer,start-timer,tap-stream}.ts"
@@ -660,8 +660,8 @@
             "services/daemon/src/platform/http/proxy/types.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger,keyed-mutex,run-checked,semaphore}.ts"
           ],
-          "daemon-proxy-callers": [
-            "services/daemon/src/impd/{create-proxy-request-handler,follow-db-writes,start-impd-listeners}.ts"
+          "daemon-tailnet-names-callers": [
+            "services/daemon/src/impd/{follow-db-writes,start-impd-listeners}.ts"
           ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
@@ -1695,7 +1695,7 @@
             "from": ["daemon-wake-proxy"],
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-wake-proxy", "daemon-part-contracts", "daemon-wake-proxy-inputs"],
-            "reason": "The wake proxy reads the imp records and the proxy types of the old paths until it registers as a part. The composition root passes in the calls to imps and the sockets of tailnet names."
+            "reason": "The wake proxy is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the calls to imps."
           },
           {
             "name": "daemon-tailnet-names-dependencies",
@@ -1709,18 +1709,17 @@
             "reason": "Tailnet names reads the imp records of the old paths until it registers as a part. The composition root passes in the wake proxy and the turns of imps."
           },
           {
-            "name": "daemon-proxy-callers",
-            "from": ["daemon-proxy-callers"],
+            "name": "daemon-tailnet-names-callers",
+            "from": ["daemon-tailnet-names-callers"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-contract",
               "daemon-access-entries",
               "daemon-network-policy-entries",
               "daemon-secret-types",
-              "daemon-tailnet-names",
-              "daemon-wake-proxy"
+              "daemon-tailnet-names"
             ],
-            "reason": "The listeners and the database follower join the wake proxy and tailnet names until both register as parts."
+            "reason": "The listeners and the database follower join tailnet names until it registers as a part."
           },
           {
             "name": "daemon-checkpoints-dependencies",
@@ -1831,7 +1830,7 @@
               "daemon-wake-proxy-peers"
             ],
             "ignore": [
-              "services/daemon/src/impd/{create-proxy-request-handler,follow-db-writes,start-impd-listeners}.ts",
+              "services/daemon/src/impd/{follow-db-writes,start-impd-listeners}.ts",
               "services/daemon/src/network/network-config.ts",
               "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
@@ -2034,7 +2033,7 @@
               "daemon-network-policy-entries",
               "daemon-secret-types",
               "daemon-tailnet-names",
-              "daemon-wake-proxy"
+              "daemon-wake-proxy-peers"
             ],
             "reason": "The composition root and the test helpers join backups with the host until the feature is a registered part."
           },
@@ -2042,13 +2041,8 @@
             "name": "daemon-backup-entry-imports",
             "from": ["daemon-backup-entry-consumers"],
             "to": ["daemon-parts"],
-            "allow": [
-              "daemon-access-entries",
-              "daemon-backup-entry",
-              "daemon-tailnet-names",
-              "daemon-wake-proxy"
-            ],
-            "reason": "The ticker, the routes and the identity test use the backup service alone, until backups answers its own calls. The ticker runs the wake proxy and tailnet names too, until both register as parts."
+            "allow": ["daemon-access-entries", "daemon-backup-entry", "daemon-tailnet-names"],
+            "reason": "The ticker, the routes and the identity test use the backup service alone, until backups answers its own calls. The ticker runs tailnet names too, until it registers as a part."
           },
           {
             "name": "daemon-backup-test-imports",

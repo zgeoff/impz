@@ -11,18 +11,19 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
+import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { isSlotTarget } from './is-slot-target';
+import { serveTailnetSockets } from './serve-tailnet-sockets';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
 import { SERVICE_TAG, createTailnetNames } from './tailnet-names';
@@ -36,11 +37,12 @@ async function setupTest() {
 
   const tailscale = buildStubTailscaleServe();
   const tailscaleStatus = Promise.withResolvers<TailscaleStatus>();
+  const readTailscale = mock(() => tailscaleStatus.promise);
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     boundaries: {
-      readTailscale: () => tailscaleStatus.promise,
+      readTailscale,
 
       runCommand: tailscale.run,
     },
@@ -52,16 +54,22 @@ async function setupTest() {
 
   network.use(...tailscaleApi.handlers);
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: harness.config,
     db: harness.db,
     imps: harness.impd.imps,
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
-    tailnetSockets: { dataDir: harness.dataDir, prefix: '' },
   });
 
   stack.defer(() => proxy.stop());
+
+  const sockets = serveTailnetSockets({
+    settings: { dataDir: harness.dataDir, prefix: '' },
+    listen: proxy.listen,
+  });
+
+  stack.defer(() => sockets.stopSockets());
 
   const namesDeps: Omit<TailnetNamesDeps, 'hostId'> = {
     config: { prefix: '', oauthFile: join(harness.dataDir, 'unused-oauth.json') },
@@ -73,7 +81,7 @@ async function setupTest() {
     }),
     serve: createServiceServe(tailscale.runChecked),
     dataDir: harness.dataDir,
-    sockets: { sync: () => proxy.syncListeners(), readPath: (id) => proxy.readSocketPath(id) },
+    sockets,
     isSlotTarget: (target) => isSlotTarget(target, harness.config),
     isImpPresent: makePresenceCheck(harness.imps, harness.db),
 
@@ -85,6 +93,7 @@ async function setupTest() {
     tailscaleApi,
     tailscale,
     tailscaleStatus,
+    readTailscale,
     logs: captureImpdLogs(),
     namesDeps,
 
@@ -474,8 +483,8 @@ test('it clears a service whose socket goes away while the service is written', 
       },
     },
     sockets: {
-      sync: ctx.namesDeps.sockets.sync,
-      readPath: (id) => (gone.value ? null : ctx.namesDeps.sockets.readPath(id)),
+      ...ctx.namesDeps.sockets,
+      readSocketPath: (id) => (gone.value ? null : ctx.namesDeps.sockets.readSocketPath(id)),
     },
   });
 
@@ -503,7 +512,7 @@ test('it writes no target for an imp whose socket impd does not serve', async ()
   const names = createTailnetNames({
     ...ctx.namesDeps,
     hostId: 'host-a',
-    sockets: { sync: () => Promise.resolve(), readPath: () => null },
+    sockets: { ...ctx.namesDeps.sockets, readSocketPath: () => null },
   });
 
   await names.runSync();
@@ -935,6 +944,10 @@ test('it logs a pass that an imp change starts while tailscaled is down', async 
   updateEnv('IMP_TAILSCALE_NODE', '1');
 
   const ctx = await setupTest();
+
+  await waitFor(() => {
+    expect(ctx.readTailscale).toHaveBeenCalled();
+  });
 
   ctx.tailscaleStatus.reject(new Error('tailscaled is down'));
 

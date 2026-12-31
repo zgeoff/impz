@@ -9,7 +9,6 @@ import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import type { ProxyIngress } from '../platform/http/proxy/types';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
@@ -41,8 +40,10 @@ export interface HttpsAssembly {
   readonly fetch: typeof fetch;
   readonly runCommand: CommandRunner;
   readonly tickerTimer?: TickerTimer;
-  readonly proxy: ProxyIngress;
-  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
+}
+
+export interface WakeProxyAssembly extends Omit<Parameters<typeof createWakeProxy>[0], 'imps'> {
+  readonly openGuest: Parameters<typeof createWakeProxy>[0]['imps']['openGuest'];
 }
 
 export interface IdleSleepAssembly {

@@ -345,7 +345,7 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
   expect([ctx.taps, ctx.removedTaps]).toStrictEqual([['imp0'], ['imp0']]);
 });
 
-test('it lets the egress rules, connections, broker state and wake proxy listeners go when it releases a lease', async () => {
+test('it lets the egress rules, connections and broker state go when it releases a lease, and keeps the port of the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -371,7 +371,10 @@ test('it lets the egress rules, connections, broker state and wake proxy listene
   const [lease] = await listSlotLeases(ctx.db);
 
   invariant(lease !== undefined, 'the imp holds a lease');
-  invariant(ctx.impd.proxy.readImpPort(imp.id) !== null, 'the imp has a wake proxy listener');
+
+  const port = ctx.impd.proxy.readImpPort(imp.id);
+
+  invariant(port !== null, 'the imp has a wake proxy listener');
 
   await ctx.imps.guestNetwork.releaseSlot(lease);
 
@@ -390,7 +393,7 @@ test('it lets the egress rules, connections, broker state and wake proxy listene
     lastTable?.includes('slot0'),
     ctx.bundleInstalls,
     ctx.impd.proxy.readImpPort(imp.id),
-  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], null]);
+  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], port]);
 });
 
 test('it finishes the unfinished release of a slot before an explicit-slot create takes it', async () => {

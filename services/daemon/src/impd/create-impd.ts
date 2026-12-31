@@ -14,7 +14,6 @@ import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
-import type { ProxyIngress } from '../platform/http/proxy/types';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -22,7 +21,6 @@ import { wireBuilders } from '../services/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
 import { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import { createForwardedPeers } from '../services/wake-proxy/forwarded-peers';
-import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../vm/host/create-kernel-oops-watch';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
@@ -60,7 +58,7 @@ import { requireCompatibleHostDatabase } from './open-host-database';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
 import { setupDefaultImage } from './setup-default-image';
-import { prepareImpdProxy, startImpdListeners } from './start-impd-listeners';
+import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { wireImpdRuntime } from './wire-impd-runtime';
 
@@ -157,12 +155,7 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
-  const proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null } = { proxy: null };
   const peers = createForwardedPeers(now);
-
-  const ingress = prepareImpdProxy(config, { ...deps, peers }, (target, options) =>
-    imps.openGuest(target, options),
-  );
 
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
@@ -179,7 +172,8 @@ async function startImpdParts(
     checkList: begin.bind(null, 'check-list'),
     flushSpans: otlpExport?.flushSpans ?? null,
     followImpRows: (before, after) => impRows.follow?.(before, after),
-    https: { ...deps, ...ingress, config, readTailscale },
+    https: { ...deps, config, readTailscale },
+    peers,
   });
 
   Object.assign(plan, { https: parts.https, stopSessionLogs: parts.sessions?.close });
@@ -230,7 +224,7 @@ async function startImpdParts(
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
-    startHooks: createImpdStartHooks(deps, parts.startParts, firewall, { proxyHolder, readImps }),
+    startHooks: createImpdStartHooks(deps, parts.startParts, firewall, readImps),
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
@@ -280,7 +274,6 @@ async function startImpdParts(
     log: db.log,
     writeWork,
     diskUsage: stored.diskUsage,
-    proxyHolder,
     namesHolder,
     egress,
     secrets,
@@ -413,7 +406,7 @@ async function startImpdParts(
           names: config.tailnetNames,
           hostId: self.id,
           config,
-          proxyHolder,
+          listen: parts.wakeProxy.listen,
           db,
           imps,
           readTailscale,
@@ -423,6 +416,7 @@ async function startImpdParts(
         });
 
   namesHolder.names = tailnetNames;
+  plan.tailnetNames = tailnetNames;
 
   const moves = createImpdMoves(
     config,
@@ -513,7 +507,7 @@ async function startImpdParts(
   const listeners = await startImpdListeners(
     config,
     deps,
-    { api, access, broker, tailnetNames, proxy: ingress.proxy, proxyHolder },
+    { api, access, broker, tailnetNames },
     plan,
   );
 
@@ -531,7 +525,6 @@ async function startImpdParts(
       governor: governed.governor,
       imps,
       memory: governed.memory,
-      proxy: listeners.proxy,
       tailnetNames,
       services,
       storage: stored,
@@ -582,6 +575,7 @@ async function startImpdParts(
     rootToken: deps.rootToken,
     ...parts,
     ...runtime,
+    proxy: { ...parts.wakeProxy, port: parts.wakeProxy.readPort() },
     disk,
     storage,
     systemFiles,

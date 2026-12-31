@@ -247,13 +247,22 @@ function buildTailnetRouting(proxy: ProxyIngress, domain: string): ListenerRouti
     hint: `Use https://<imp>.${domain}/.`,
     redirectPort: null,
     mayRedirect: () => Promise.resolve(true),
-    readRoute: (label) => {
-      const route: ProxyRoute =
-        label === null
-          ? { kind: 'api' }
-          : { kind: 'imp', label, resolveRoute: () => proxy.findLabel(label, 'tailnet') };
+    readRoute: async (label) => {
+      if (label === null) {
+        return { kind: 'api' };
+      }
 
-      return Promise.resolve(route);
+      const found = await proxy.findLabel(label);
+
+      return found === null
+        ? { kind: 'none', hint: `There is no imp named ${label}.` }
+        : {
+            ...found,
+            kind: 'imp',
+            visitor: 'tailnet',
+            dropsAuthorization: false,
+            keepsForwardedHost: false,
+          };
     },
   };
 }

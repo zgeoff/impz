@@ -1,3 +1,4 @@
+import { formatHostLabel } from '@impz/api';
 import type { StoredPublicAuth } from '../../db/list-imps';
 import type { PublicImp } from '../../db/read-public-imp';
 import { hashSecret } from '../../secrets/hash-secret';
@@ -79,8 +80,13 @@ export function createPublicRoute(
     return {
       kind: 'imp',
       label,
-      authorized: { id: found.id, project: found.project, name: found.name },
-      public: { dropAuthorization: stored.auth !== 'none', release },
+      id: found.id,
+      service: null,
+      isStill: (imp) => formatHostLabel(imp) === label,
+      visitor: 'public',
+      dropsAuthorization: stored.auth !== 'none',
+      keepsForwardedHost: false,
+      release,
     };
   };
 }

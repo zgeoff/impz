@@ -2,14 +2,16 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
+import { listImps } from '../../platform/db/list-imps';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
+import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
+import { serveTailnetSockets } from './serve-tailnet-sockets';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -24,7 +26,7 @@ async function setupTest() {
 
   const prefix = 'dev-';
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: ctx.config,
     db: ctx.db,
     imps: {
@@ -37,13 +39,24 @@ async function setupTest() {
     },
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
-    tailnetSockets: { dataDir: ctx.dataDir, prefix },
   });
 
   ctx.stack.defer(() => proxy.stop());
 
+  const sockets = serveTailnetSockets({
+    settings: { dataDir: ctx.dataDir, prefix },
+    listen: proxy.listen,
+  });
+
+  ctx.stack.defer(() => sockets.stopSockets());
+
   return Object.assign(ctx, {
-    proxy,
+    sockets,
+    syncSockets: async () => {
+      const imps = await listImps(ctx.db);
+
+      await sockets.syncSockets(imps);
+    },
     socketPath: (impId: string, label: string) =>
       buildTailnetSocketPath(ctx.dataDir, impId, `svc:${prefix}${label}`),
   });
@@ -56,7 +69,7 @@ test('it serves an imp on the socket of its tailnet service, with the service’
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const response = await fetch('http://localhost/x', {
     unix: ctx.socketPath(imp.id, 'box'),
@@ -85,7 +98,7 @@ test('it wakes an asleep imp on a request to its socket', async () => {
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
   await ctx.impd.imps.sleepImp({ kind: 'name', name: 'box' });
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const response = await fetch('http://localhost/', {
     unix: ctx.socketPath(imp.id, 'box'),
@@ -104,7 +117,7 @@ test('it upgrades a WebSocket on the socket of an imp’s tailnet service', asyn
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const socket = new WebSocket(`ws+unix://${ctx.socketPath(imp.id, 'box')}:/`, {
     headers: { 'x-forwarded-host': 'dev-box.tail1234.ts.net' },
@@ -150,7 +163,7 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
 
   const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const oldPath = ctx.socketPath(old.id, 'box');
 
@@ -160,7 +173,7 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
 
   const taker = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   expect(taker.slot).toBe(old.slot);
 
@@ -169,7 +182,7 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
   expect(replacement).toStrictEqual([]);
 });
 
-test('it answers 404 on the old socket of a destroyed imp before a listener sync runs', async () => {
+test('it answers 404 on the old socket of a destroyed imp before a sync runs', async () => {
   const ctx = await setupTest();
 
   const replacement: string[] = [];
@@ -188,7 +201,7 @@ test('it answers 404 on the old socket of a destroyed imp before a listener sync
 
   const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
 
   await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
@@ -199,7 +212,7 @@ test('it answers 404 on the old socket of a destroyed imp before a listener sync
   expect(replacement).toStrictEqual([]);
 });
 
-test('it syncs the listeners of the imps when the sockets folder cannot be made', async () => {
+test('it ends a sync with no socket when the sockets folder cannot be made', async () => {
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
@@ -207,39 +220,38 @@ test('it syncs the listeners of the imps when the sockets folder cannot be made'
   await rm(join(ctx.dataDir, 'tailnet-names'), { recursive: true, force: true });
   await writeFile(join(ctx.dataDir, 'tailnet-names'), '');
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
-  expect(ctx.proxy.readImpPort(imp.id)).toBeNumber();
-  expect(ctx.proxy.readSocketPath(imp.id)).toBeNull();
+  expect(ctx.sockets.readSocketPath(imp.id)).toBeNull();
 });
 
 test('it stops the socket of an imp that moves away', async () => {
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
-  expect(ctx.proxy.readSocketPath(imp.id)).toBeNull();
+  expect(ctx.sockets.readSocketPath(imp.id)).toBeNull();
 });
 
 test('it stops the socket of an imp whose service name changes, and serves the new one', async () => {
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
-  const before = ctx.proxy.readSocketPath(imp.id);
+  const before = ctx.sockets.readSocketPath(imp.id);
 
   await runSql(ctx.db, `UPDATE imps SET name = 'crate' WHERE id = '${imp.id}'`);
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   expect(before).toBe(ctx.socketPath(imp.id, 'box'));
-  expect(ctx.proxy.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'crate'));
+  expect(ctx.sockets.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'crate'));
 
   await expect(fetch('http://localhost/', { unix: String(before) })).rejects.toThrow();
 });
@@ -251,7 +263,7 @@ test('it answers 404 on a socket whose path is no longer the imp’s current one
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const before = ctx.socketPath(imp.id, 'box');
 
@@ -269,7 +281,7 @@ test('it answers 404 on the old name’s socket once an update moves the imp to 
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
   await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
 
   const response = await fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') });
@@ -281,25 +293,25 @@ test('it closes the old name’s socket and serves the new one once an update mo
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
   await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
-  expect(ctx.proxy.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'box--shop'));
+  expect(ctx.sockets.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'box--shop'));
 
   await expect(
     fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') }),
   ).rejects.toThrow();
 });
 
-test('it ends a connection through the socket on closeImp and serves a socket on the same path at the next sync', async () => {
+test('it ends a connection through the socket on closeSocket and serves a socket on the same path at the next sync', async () => {
   const ctx = await setupTest();
 
   const upstream = startStubHeaderEcho(ctx.stack);
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const path = ctx.socketPath(imp.id, 'box');
 
@@ -318,15 +330,15 @@ test('it ends a connection through the socket on closeImp and serves a socket on
   });
 
   // the imp moved out of its project and back, so a sync that runs now finds the path unchanged
-  await ctx.proxy.closeImp(imp.id);
+  await ctx.sockets.closeSocket(imp.id);
 
   await closed;
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const response = await fetch('http://localhost/x', { unix: path });
 
-  expect([ctx.proxy.readSocketPath(imp.id), response.status]).toStrictEqual([path, 200]);
+  expect([ctx.sockets.readSocketPath(imp.id), response.status]).toStrictEqual([path, 200]);
 });
 
 test('it binds a socket over the file a killed impd left', async () => {
@@ -338,9 +350,9 @@ test('it binds a socket over the file a killed impd left', async () => {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, 'left by a killed process');
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
-  expect(ctx.proxy.readSocketPath(imp.id)).toBe(path);
+  expect(ctx.sockets.readSocketPath(imp.id)).toBe(path);
 });
 
 test('it removes a file from the sockets folder that no imp owns', async () => {
@@ -353,7 +365,7 @@ test('it removes a file from the sockets folder that no imp owns', async () => {
   await mkdir(folder, { recursive: true });
   await writeFile(stray, '');
 
-  await ctx.proxy.syncListeners();
+  await ctx.syncSockets();
 
   const left = await readdir(folder);
 

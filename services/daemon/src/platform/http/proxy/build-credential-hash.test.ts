@@ -55,8 +55,13 @@ test('#createPublicRoute routes basic auth whose password holds colons, split at
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
-    authorized: { id: imp.id, project: null, name: 'web' },
-    public: { dropAuthorization: true, release: expect.toBeFunction() },
+    id: imp.id,
+    service: null,
+    isStill: expect.toBeFunction(),
+    visitor: 'public',
+    dropsAuthorization: true,
+    keepsForwardedHost: false,
+    release: expect.toBeFunction(),
   });
 });
 
@@ -145,8 +150,13 @@ test('#createPublicRoute routes a token imp given its bearer token', async () =>
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
-    authorized: { id: imp.id, project: null, name: 'web' },
-    public: { dropAuthorization: true, release: expect.toBeFunction() },
+    id: imp.id,
+    service: null,
+    isStill: expect.toBeFunction(),
+    visitor: 'public',
+    dropsAuthorization: true,
+    keepsForwardedHost: false,
+    release: expect.toBeFunction(),
   });
 });
 
@@ -209,8 +219,13 @@ test('#createPublicRoute passes the authorization header on for an imp without a
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
-    authorized: { id: imp.id, project: null, name: 'web' },
-    public: { dropAuthorization: false, release: expect.toBeFunction() },
+    id: imp.id,
+    service: null,
+    isStill: expect.toBeFunction(),
+    visitor: 'public',
+    dropsAuthorization: false,
+    keepsForwardedHost: false,
+    release: expect.toBeFunction(),
   });
 });
 
@@ -433,12 +448,12 @@ test('#createPublicRoute frees one open slot for a release, however often it run
 
   const [first] = held;
 
-  if (first?.kind !== 'imp' || first.public === undefined) {
+  if (first?.kind !== 'imp' || first.release === undefined) {
     throw new Error('the first request was not routed to the imp');
   }
 
-  first.public.release();
-  first.public.release();
+  first.release();
+  first.release();
 
   const answers = await Promise.all(
     Array.from({ length: 2 }, () => route('web', new Request('https://web.imp.test/'))),
@@ -516,7 +531,12 @@ test('#createPublicRoute routes an authorized request for the host label of a pu
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'pr-142--shop',
-    authorized: { id: imp.id, project: 'shop', name: 'pr-142' },
-    public: { dropAuthorization: true, release: expect.toBeFunction() },
+    id: imp.id,
+    service: null,
+    isStill: expect.toBeFunction(),
+    visitor: 'public',
+    dropsAuthorization: true,
+    keepsForwardedHost: false,
+    release: expect.toBeFunction(),
   });
 });

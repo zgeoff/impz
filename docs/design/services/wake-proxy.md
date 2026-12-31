@@ -13,8 +13,11 @@ and hand each request to this service:
 | [Tailscale names](../features/tailnet-names.md)   | `listen` on a socket                         |
 | [public exposure](../features/public-exposure.md) | `findLabel` for a public host name           |
 
-The types are in [`contract/services/wake-proxy.ts`](../contract/services/wake-proxy.ts). A way in
-hands the proxy a `ProxyRoute` for each request: an imp, impd's own API, or an answer that is ready.
+The types of a way in are in
+[`platform/http/proxy/types.ts`](../../../services/daemon/src/platform/http/proxy/types.ts), and the
+proxy's own are in
+[`services/wake-proxy`](../../../services/daemon/src/services/wake-proxy/types.ts). A way in hands
+the proxy a `ProxyRoute` for each request: an imp, impd's own API, or an answer that is ready.
 
 `listen`, `findLabel` and `redeemPeer` go to other parts through the
 [feature list](../core/features-and-wiring.md#the-list). A route has no case for passwords or
@@ -224,9 +227,9 @@ a crash needs no repair.
 | WebSockets keep their frames, codes and early messages | kept                                        | "it relays an early greeting, then text and binary of each frame length…"                                 |
 | no request reaches the slot's next imp                 | kept, by ID                                 | "it answers 404 on the slot listener of a destroyed imp, and the imp that takes its slot sees no request" |
 | a service that moved gets nothing on its old port      | kept                                        | "it sends nothing to a service’s old port when the service changed while the request waited"              |
-| the label is looked up in the database each time       | changed: a map, and `isStill` on the answer | the builder writes "it answers 404 for a name that changed during the wake"                               |
-| a wake that replaces the lease shuts the port          | changed: only its connections end           | the builder writes "it keeps an imp's port open while its lease is replaced"                              |
-| a port that can't open is only logged                  | changed: host info names it too             | the builder writes "it names a taken port in host info"                                                   |
+| the label is looked up in the database each time       | changed: a map, and `isStill` on the answer | "it answers 404 for a label that changed during the wake"                                                 |
+| a wake that replaces the lease shuts the port          | changed: only its connections end           | "it keeps an imp’s port open while its lease is replaced"                                                 |
+| a port that can't open is only logged                  | changed: host info names it too             | "it names a taken port in host info"                                                                      |
 
 ## Where it strains
 
@@ -253,19 +256,29 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`.
 
 - [ ] "it opens a running imp with no transaction" counts the statements of one request.
+- [x] The proxy itself adds no statement to that request:
+      `it runs no statement of its own for a request to a running imp it knows` in
+      `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] A name that changed during the wake is answered with 404:
       `it answers 404 for a label that changed during the wake` in
-      `services/wake-proxy/wake-proxy.test.ts`
-- [ ] "it finds an imp that was created a moment ago" passes with the follower held back.
-- [ ] "it ends every connection to a freed slot" passes for a name, a port and a Unix socket.
-- [ ] "it keeps an imp's port open while its lease is replaced" passes.
-- [ ] "it names a taken port in host info" passes, and the port opens once it is free.
-- [ ] The listed tests that are kept pass against the new folder.
-- [x] A request whose wake throws is released: `it releases a public request whose wake throws` in
       `services/wake-proxy/create-wake-proxy.test.ts`
-- [ ] "it sends nothing to an imp whose route ended during the wake", and "it cuts a request whose
-      route ended while the port was awaited"
-- [ ] "it gives the API the address of the socket, whatever the client's headers say"
+- [x] `it finds an imp that was created a moment ago` passes with the follower held back, in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] `it ends every connection to a freed slot` passes for a name, a port and a Unix socket, in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] `it keeps an imp’s port open while its lease is replaced` passes, in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] `it names a taken port in host info` passes, and the port opens once it is free, in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] The listed tests that are kept pass against the new folder, in
+      `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] A request whose wake throws is released: `it releases a public request whose wake throws` in
+      `services/wake-proxy/create-imp-sender.test.ts`
+- [x] `it sends nothing to an imp whose route ended during the wake`, and
+      `it cuts a request whose route ended while the port was awaited`, in
+      `services/wake-proxy/create-imp-sender.test.ts`
+- [x] `it gives the API the address of the socket, whatever the client’s headers say` in
+      `services/wake-proxy/create-wake-proxy.test.ts`
 - [ ] "it gives the URLs of each service that has a port"
 - [ ] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
       was closed before the sleep. It never hangs.

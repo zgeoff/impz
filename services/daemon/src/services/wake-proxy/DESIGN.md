@@ -6,8 +6,15 @@ check.
 
 The request holds a guest use while waking and forwarding. impd checks the route against the guest
 returned by the wake. A named service must listen on its guest port before impd sends it the
-request. The listener resolves that service again after the probe because the port can change during
-the wait.
+request. The proxy reads the imp again after the probe because the port can change during the wait.
+
+The proxy keeps a map from each host label to an imp's ID, and follows the changes of imps. When the
+map has no such label, the proxy reads the imps once more before it answers 404, because the caller
+may have just created the imp. Each imp also has a port of its own. One queue opens and closes these
+ports, so a close always ends before the next open of the same port.
+
+When a slot is freed, the proxy ends every connection to it before another imp can take the slot.
+The port of an imp that keeps its slot stays open meanwhile.
 
 When the client disconnects, impd ends the guest use and cancels the upstream request. A wake in
 progress runs to completion. The transport ends the use when an HTTP body finishes or a WebSocket
