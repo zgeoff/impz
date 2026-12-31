@@ -216,13 +216,32 @@ test.each([
 ])('it brings back a template with $form', async (row) => {
   const ctx = await setupTest();
 
-  await ctx.restore([{ ...ctx.image, source: 'imp', sourceImp: row.sourceImp }]);
+  await ctx.restore([
+    {
+      ...ctx.image,
+      name: 'tools',
+      ref: 'imp:tools',
+      digest: 'sha256:tools',
+      source: 'imp',
+      sourceImp: row.sourceImp,
+    },
+  ]);
 
-  const image = await readImageByName(ctx.db, 'web');
+  const image = await readImageByName(ctx.db, 'tools');
 
-  expect(image).toMatchObject({
+  expect(image).toStrictEqual({
+    id: expect.any(String),
+    name: 'tools',
+    ref: 'imp:tools',
+    digest: 'sha256:tools',
+    receivedDigest: null,
     source: 'imp',
+    arch: readHostGuestArch(),
     sourceImpID: row.sourceImp,
+    sizeBytes: expect.any(Number),
+    createdAt: expect.any(Date),
+    isPinned: false,
+    storageKey: expect.any(String),
   });
 });
 
@@ -308,9 +327,12 @@ test('#restoreImage gives an image that is here no other name', async () => {
 test('#restoreImage brings an image with two names back under the one it is asked for', async () => {
   const ctx = await setupTest();
 
-  const saved = ctx.parse([{ ...ctx.image, name: 'alpha' }, ctx.image]);
+  const saved = ctx.parse([
+    { ...ctx.image, filesID: 'im-saved', name: 'alpha' },
+    { ...ctx.image, filesID: 'im-saved', name: 'web' },
+  ]);
 
-  const left = await saved.restoreImage(ctx.image, ctx.writeFiles);
+  const left = await saved.restoreImage({ filesID: 'im-saved', name: 'web' }, ctx.writeFiles);
   const images = await listImages(ctx.db);
 
   expect({ left, names: images.map((image) => image.name) }).toStrictEqual({

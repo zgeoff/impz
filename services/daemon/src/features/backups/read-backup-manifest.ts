@@ -171,6 +171,8 @@ function readPartDisk(treePath: string, file: HeldPartFile): SavedDisk {
     id: file.id,
     path,
     origin: file.origin,
+
+    // an imp made from an image gets an identity of its own, whatever its source still owed
     wasPending: false,
     diskBytes: statSync(join(treePath, path)).size,
     usedBytes: readUsedBytes(treePath, path),
