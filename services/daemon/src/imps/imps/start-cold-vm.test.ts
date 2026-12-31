@@ -1941,6 +1941,116 @@ test.each([
   },
 );
 
+// A create from a template makes 18 operation writes. Each is cut once before its commit and once
+// after it, but for the first, which stores the create.
+test.each([
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'before-commit', stop: 4 },
+  { moment: 'before-commit', stop: 5 },
+  { moment: 'before-commit', stop: 6 },
+  { moment: 'before-commit', stop: 7 },
+  { moment: 'before-commit', stop: 8 },
+  { moment: 'before-commit', stop: 9 },
+  { moment: 'before-commit', stop: 10 },
+  { moment: 'before-commit', stop: 11 },
+  { moment: 'before-commit', stop: 12 },
+  { moment: 'before-commit', stop: 13 },
+  { moment: 'before-commit', stop: 14 },
+  { moment: 'before-commit', stop: 15 },
+  { moment: 'before-commit', stop: 16 },
+  { moment: 'before-commit', stop: 17 },
+  { moment: 'before-commit', stop: 18 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'after-commit', stop: 3 },
+  { moment: 'after-commit', stop: 4 },
+  { moment: 'after-commit', stop: 5 },
+  { moment: 'after-commit', stop: 6 },
+  { moment: 'after-commit', stop: 7 },
+  { moment: 'after-commit', stop: 8 },
+  { moment: 'after-commit', stop: 9 },
+  { moment: 'after-commit', stop: 10 },
+  { moment: 'after-commit', stop: 11 },
+  { moment: 'after-commit', stop: 12 },
+  { moment: 'after-commit', stop: 13 },
+  { moment: 'after-commit', stop: 14 },
+  { moment: 'after-commit', stop: 15 },
+  { moment: 'after-commit', stop: 16 },
+  { moment: 'after-commit', stop: 17 },
+  { moment: 'after-commit', stop: 18 },
+] as const)(
+  'it opens no lease before the claim, and finishes a create from a template with one VM, when impd dies in write $stop $moment',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await baselineCtx.prepareShape();
+
+    const setupWrites = baseline.countWrites();
+    const killer = buildOperationKiller({ stopAt: setupWrites + row.stop, moment: row.moment });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.prepareShape();
+
+    const aliveBefore = ctx.fake.alive.size;
+
+    ignoreRejection(
+      ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
+
+    await killer.stopped;
+
+    // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
+    // agent answered
+    const leaseAtCut = await ctx.readLease('second');
+    const rulesetAtCut = await ctx.readRuleset('second');
+
+    const claimsAtCut = ctx.fake.restores.length;
+
+    await ctx.restartImpd();
+
+    const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+
+    const create = creates.at(-1);
+
+    invariant(create);
+
+    await waitForOperation(ctx.client, create.id);
+
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+    const templateKeys = await ctx.readTemplateKeys();
+
+    expect([
+      [leaseAtCut?.state, claimsAtCut],
+      [rulesetAtCut, claimsAtCut],
+    ]).not.toContainEqual(['open', 0]);
+
+    expect({
+      imp: imp?.state,
+      lease: lease?.state,
+      vms: ctx.fake.alive.size - aliveBefore,
+      claimsPerVm: [...ctx.fake.claimCounts.values()],
+      templates: templateKeys.length,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({
+      imp: 'running',
+      lease: 'open',
+      vms: 1,
+      claimsPerVm: expect.toSatisfyAll((count: number) => count <= 1),
+      templates: 1,
+      broken: [],
+    });
+  },
+);
+
 test('it stops the VM that a wake fallback restored, and stops the still-sleeping imp for a wake_fallback boot, when impd restarts before the boot record commits', async () => {
   const baseline = buildOperationKiller({
     stopAt: Number.MAX_SAFE_INTEGER,

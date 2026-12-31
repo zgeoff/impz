@@ -530,6 +530,7 @@ test.each([
   { file: 'core/copy.ts', source: "db.insertInto('imps').values(row).execute();" },
   { file: 'core/copy.ts', source: 'sql`INSERT INTO imps (id) VALUES (1)`.execute(db);' },
   { file: 'core/copy.ts', source: 'db.run(\'insert or replace into "imps" (id) values (1)\');' },
+  { file: 'core/copy.ts', source: 'sql`REPLACE INTO "main"."imps" VALUES (1)`.execute(db);' },
   {
     file: 'platform/db/list-imps.ts',
     source: "trx.insertInto('imps').values(row);\ntrx.insertInto('imps').values(other);",
@@ -544,18 +545,18 @@ test.each([
 
   expect(result).toStrictEqual({
     exitCode: 1,
-    stderr: expect.stringContaining(`${row.file}: make an imp through the one create`),
+    stderr: `services/daemon/src/${row.file}: make an imp through the one create, which holds the one insert.\n`,
   });
 });
 
-test('it permits the one insert into imps, and an insert into another table', async () => {
+test('it permits the one insert into imps, a comment about it, and an insert into another table', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.daemon, 'platform/db'), { recursive: true });
 
   writeFileSync(
     join(ctx.daemon, 'platform/db/list-imps.ts'),
-    "trx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);",
+    "// the one insert into imps\ntrx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);",
   );
 
   const result = await ctx.runCheck();

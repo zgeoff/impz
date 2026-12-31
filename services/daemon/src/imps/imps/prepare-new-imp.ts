@@ -97,10 +97,6 @@ export interface CreateImpInput {
 
 interface PreparedImp {
   readonly id: string;
-
-  // the image that the disk is cloned from, null for an imp that brings its own disk
-  readonly image: ImageRecord | null;
-  readonly diskBytes: number | undefined;
   readonly writeRecord: () => Promise<ImpRecord>;
 }
 
@@ -172,7 +168,7 @@ export async function prepareNewImp(
 
   await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
 
-  return { id, image: held, diskBytes, writeRecord };
+  return { id, writeRecord };
 }
 
 // Refuses a named imp that no create could make now, and changes nothing. The transaction that

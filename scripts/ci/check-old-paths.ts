@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { $ } from 'bun';
 import { Visitor, parseSync } from 'oxc-parser';
 import * as z from 'zod';
+import { countImpInserts } from './count-imp-inserts';
 import { hasImpDiskUpdate } from './has-imp-disk-update';
 import { hasServicePortUpdate } from './has-service-port-update';
 
@@ -10,9 +11,6 @@ const ROOT = 'services/daemon/src/';
 const MANIFEST = 'services/daemon/package.json';
 const ManifestSchema = z.object({ exports: z.record(z.string(), z.string()) });
 const StepSchema = z.int().min(0).max(18);
-
-const IMP_INSERT =
-  /\binsertInto\(\s*['"`](?:\w+\.)?imps\b|\binsert\s+(?:or\s+\w+\s+)?into\s+(?:\w+\.)?["`[]?imps\b/giu;
 
 const PolicySchema = z.object({
   completedStep: StepSchema,
@@ -279,9 +277,9 @@ async function main(): Promise<void> {
       continue;
     }
 
-    const inserts = readFileSync(file, 'utf8').match(IMP_INSERT) ?? [];
+    const inserts = countImpInserts(file, readFileSync(file, 'utf8'));
 
-    if (inserts.length > (isUnder(file, 'platform/db/list-imps.ts') ? 1 : 0)) {
+    if (inserts > (isUnder(file, 'platform/db/list-imps.ts') ? 1 : 0)) {
       failures.push(`${file}: make an imp through the one create, which holds the one insert.`);
     }
   }
