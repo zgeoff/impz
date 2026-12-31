@@ -788,6 +788,7 @@ test.each([0, 1, 2, 3])(
 
       const stored = readGenerationMeta(directory);
       const counted = stored === null ? 0 : getGenerationBounds(stored).logEnd;
+      const countedStart = stored === null ? 0 : getGenerationBounds(stored).logStart;
 
       const log = await openTestLog(directory);
 
@@ -813,6 +814,7 @@ test.each([0, 1, 2, 3])(
         signal: killed.signal,
         uncountedBytesKept: end - counted,
         countedBytesLost: Math.max(0, killed.counted - end),
+        oldestBytesLost: reopened.logStart - countedStart,
         isCutBack: recovered === output.slice(0, counted),
         output: `${output.slice(0, start)}${readSegments()}`,
       });
@@ -826,6 +828,7 @@ test.each([0, 1, 2, 3])(
         signal: 'SIGKILL',
         uncountedBytesKept: 0,
         countedBytesLost: 0,
+        oldestBytesLost: 0,
         isCutBack: true,
         output,
       })),

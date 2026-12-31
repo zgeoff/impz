@@ -1718,81 +1718,84 @@ test.each([
   ]);
 });
 
-test('it stops the log once when a segment can’t be opened on a full disk', async () => {
-  const ctx = await setupTest();
+test.each(['ENOSPC', 'EDQUOT'])(
+  'it stops the log once when opening a segment fails with %s',
+  async (code) => {
+    const ctx = await setupTest();
 
-  const imp: SessionLogImp = {
-    id: 'imp-1',
-    state: 'running',
-    dial: dialStubAgent('/nonexistent/vsock.sock'),
-    sessionLogsDir: ctx.sessionLogsDir,
-  };
+    const imp: SessionLogImp = {
+      id: 'imp-1',
+      state: 'running',
+      dial: dialStubAgent('/nonexistent/vsock.sock'),
+      sessionLogsDir: ctx.sessionLogsDir,
+    };
 
-  const createLog = ctx.parts.store.createLog;
+    const createLog = ctx.parts.store.createLog;
 
-  const logs = createSessionLogs({
-    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    ...ctx.parts,
-    store: {
-      ...ctx.parts.store,
-      createLog: async (options, identity) => {
-        const log = await createLog(options, identity);
+    const logs = createSessionLogs({
+      limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+      ...ctx.parts,
+      store: {
+        ...ctx.parts.store,
+        createLog: async (options, identity) => {
+          const log = await createLog(options, identity);
 
-        const failure = Object.assign(new Error('open'), { code: 'ENOSPC' });
+          const failure = Object.assign(new Error('open'), { code });
 
-        return { ...log, prepareAppend: () => Promise.reject(failure) };
+          return { ...log, prepareAppend: () => Promise.reject(failure) };
+        },
       },
-    },
-    now: () => 10_000,
-    openTap: ctx.openTap,
-    onLookDone: ctx.onLookDone,
-  });
+      now: () => 10_000,
+      openTap: ctx.openTap,
+      onLookDone: ctx.onLookDone,
+    });
 
-  ctx.stack.defer(() => {
-    logs.forgetImp(imp.id);
-  });
+    ctx.stack.defer(() => {
+      logs.forgetImp(imp.id);
+    });
 
-  const tap = buildStubTapStream(
-    buildMockSessionOutput({
-      executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
-      bufferStart: 0,
-      end: 0,
-      offset: 0,
-    }),
-  );
+    const tap = buildStubTapStream(
+      buildMockSessionOutput({
+        executionGeneration: 'a'.repeat(32),
+        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        bufferStart: 0,
+        end: 0,
+        offset: 0,
+      }),
+    );
 
-  ctx.answers.push(() => Promise.resolve(tap.stream));
+    ctx.answers.push(() => Promise.resolve(tap.stream));
 
-  logs.observe(imp, [
-    buildMockAgentSession({
-      name: 'main',
-      executionGeneration: 'a'.repeat(32),
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
-      log: true,
-    }),
-  ]);
+    logs.observe(imp, [
+      buildMockAgentSession({
+        name: 'main',
+        executionGeneration: 'a'.repeat(32),
+        bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+        log: true,
+      }),
+    ]);
 
-  await waitFor(() => {
-    expect(ctx.looks.done).toBe(1);
-  });
+    await waitFor(() => {
+      expect(ctx.looks.done).toBe(1);
+    });
 
-  const lines = captureImpdLogs();
+    const lines = captureImpdLogs();
 
-  tap.write('x');
+    tap.write('x');
 
-  await waitFor(() => {
-    expect(tap.state.finished).toBe(true);
-  });
+    await waitFor(() => {
+      expect(tap.state.finished).toBe(true);
+    });
 
-  const generation = join(imp.sessionLogsDir, 'a'.repeat(32));
+    const generation = join(imp.sessionLogsDir, 'a'.repeat(32));
 
-  expect(readGenerationMeta(generation)?.stopped).toBe('disk_full');
+    expect(readGenerationMeta(generation)?.stopped).toBe('disk_full');
 
-  expect(lines).toStrictEqual([
-    'INFO impd.session imp imp-1: stopped the log of session main: the disk reached its reserve',
-  ]);
-});
+    expect(lines).toStrictEqual([
+      'INFO impd.session imp imp-1: stopped the log of session main: the disk reached its reserve',
+    ]);
+  },
+);
 
 test('it asks to stop a log on a full disk once, also when the stop can’t be saved', async () => {
   const ctx = await setupTest();

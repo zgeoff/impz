@@ -223,8 +223,8 @@ export interface GenerationLog {
   log's last byte. It holds no use, so it never keeps the imp awake.
 - A log ends when its session does, or when the imp is `stopped`, in `error` or gone. A sleep
   doesn't end it.
-- Each segment is written inside `files.withRoom`. When there is no room, copying stops for good
-  with `stopped: 'disk_full'`, and the log ends with its session.
+- Each segment is written inside `files.withRoom`. When there is no room, copying stops with
+  `stopped: 'disk_full'`. The log stays open until its session or its imp ends it.
 - When an imp's logs reach `impMaxBytes`, its oldest ended log is removed first. When all are open,
   the one that would grow stops with `stopped: 'imp_limit'`. A session past `impMaxLive` gets no
   log, and impd's log says so.

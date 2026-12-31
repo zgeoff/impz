@@ -92,9 +92,10 @@ export function makeRunTap(
     try {
       const ended = await copyTap(imp, entry, tap, life);
 
-      if (ended === 'disk-full') {
-        await stopForFullDisk(imp, entry);
-      }
+      await match(ended)
+        .with('disk-full', () => stopForFullDisk(imp, entry))
+        .with('done', () => Promise.resolve())
+        .exhaustive();
     } finally {
       ctx.send({ type: 'tap.end', key: entry.key, tap });
       deps.onProgress();
