@@ -27,9 +27,8 @@ import { buildArrivedInput } from './build-arrived-input';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { collectLostGrants } from './collect-lost-grants';
 import type { createGrantCopies } from './create-grant-copies';
+import { makeRemoveClaimedImp } from './make-remove-claimed-imp';
 import { readMoveFacts } from './read-move-facts';
-
-const REMOVED_CODES: ReadonlySet<string> = new Set(['CLAIM_CHANGED', 'CLAIM_ENDED', 'NOT_FOUND']);
 
 type ArrivedInput = ReturnType<typeof buildArrivedInput> & {
   readonly onInserted: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
@@ -207,18 +206,7 @@ export function buildArrivalHost(
     createMemory: parts.memory.createMemory,
     removeCutMemory: parts.memory.removeCutMemory,
     createImp: (arrived) => withSettledRefusal(() => createImp(arrived)),
-    removeImp: async (id, token) => {
-      try {
-        await parts.imps.destroyImpId(id, token);
-      } catch (error) {
-        // the claim that this host took is gone with the imp that it was on
-        if (!(error instanceof ImpdError) || !REMOVED_CODES.has(String(error.code))) {
-          throw error;
-        }
-      }
-
-      return null;
-    },
+    removeImp: makeRemoveClaimedImp(parts.imps),
     narrowImp: async (trx, imp, rights) => {
       const copy = parseCopy('same', { json: rights });
 

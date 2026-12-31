@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import * as z from 'zod';
 import { createInstance, runChecked } from '../instance';
 import { createInstanceClient } from '../run-imp';
+import { sendHostRpc } from '../send-host-rpc';
 import { waitFor } from '../wait-for';
 import { writeHostTrust } from '../write-host-trust';
 
@@ -14,6 +15,9 @@ const root = z
   .string()
   .regex(/^\/var\/tmp\/upgrade\.[a-zA-Z0-9]{8}$/u)
   .parse(process.env['UPGRADE_ROOT']);
+
+// a move that the release has under way
+const ReleaseStatusSchema = z.object({ set: z.object({ outcome: z.null() }) });
 
 function createHost(suffix: string, ip: string) {
   const container = `${network}-${suffix}`;
@@ -57,9 +61,10 @@ async function main(): Promise<void> {
     waitFor(
       'the old sender to issue a ticket',
       async () => {
-        const status = await source.moves.status({ name });
+        // the release takes the name of an imp here, which this checkout's client no longer sends
+        const answer = await sendHostRpc(sender, 'moves/status', { name });
 
-        if (status.set?.outcome !== null) {
+        if (!ReleaseStatusSchema.safeParse(answer.body).success) {
           throw new Error('No open ticket');
         }
       },

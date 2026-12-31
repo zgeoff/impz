@@ -104,21 +104,20 @@ wants an image starts its build again. A restore from a backup also runs outside
 ## Reconciliation
 
 Restore what recovery needs before replaying operations. impd restores the networking recovery needs
-first and runs the artifact sealer during recovery because a resumed publish can wait for a seal.
-During the same scan, impd applies the restart rules for moves that transfer artifact sets. Once the
-move service is ready, impd starts the moves in the background because they can wait on a peer. See
-[moves](../storage/moves.md) for how the two hosts settle a transfer.
+first and runs the artifact sealer during recovery because a resumed publish can wait for a seal. A
+move between hosts isn't an operation. It goes on from [its ticket](../storage/moves.md#tickets)
+once impd serves, because it can wait on a peer.
 
 Run the startup VM sweep after the main recovery pass to account for the work impd finished during
 recovery. Before treating a process as an orphan, impd checks the VM IDs saved by open operations,
 including those with unfinished undo. Before replay, impd keeps operation holds on artifacts only
 for operations in the `running` state, which includes unfinished undo.
 
-A reconciler checks current state on a timer or a trigger. For example, impd can commit an
-artifact-set move ticket and crash before queuing the receive operation. During reconciliation, impd
-finds the ticket and submits the operation with a key derived from the ticket. Submissions that
-share the same unexpired key resolve to the same operation. The runner serializes passes for a
-reconciler and coalesces triggers into one pending pass. The runner waits longer between passes
-after consecutive errors. It saves the first outcome and each change in outcome so it can report the
-status. After a restart, the runner can report the saved outcome. The runner starts a new schedule
-and counts consecutive errors from zero.
+A reconciler checks current state on a timer or a trigger. For example, impd can publish an artifact
+and crash before it hashes the files. During reconciliation, impd finds the unsealed artifact and
+[seals it](../storage/artifacts.md). To start an operation from a reconciler, submit it with a key
+derived from the record that needs it, because submissions that share the same unexpired key resolve
+to the same operation. The runner serializes passes for a reconciler and coalesces triggers into one
+pending pass. The runner waits longer between passes after consecutive errors. It saves the first
+outcome and each change in outcome so it can report the status. After a restart, the runner can
+report the saved outcome. The runner starts a new schedule and counts consecutive errors from zero.

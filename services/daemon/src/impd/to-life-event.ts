@@ -34,6 +34,7 @@ export function toLifeEvent(row: Pick<StoredRow, 'kind' | 'payload'>): LifeEvent
     })
     .with('GovernorDecision', (kind) => ({ kind, imp: null, body: row.payload }))
     .with('CheckpointAdded', 'CheckpointRemoved', 'AgentExec', 'core.event', () => null)
+    .with('MoveStarted', 'MoveAborted', () => null)
     .with(P.string.startsWith('operation.'), () => null)
     .otherwise(() => UNREADABLE);
 }

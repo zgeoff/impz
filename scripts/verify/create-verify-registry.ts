@@ -254,7 +254,7 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'try-move-set',
       summary:
-        'Read whether the host takes moves over sets, and ask it to move the imp to a host it does not trust, which it refuses before it touches the imp',
+        'Read whether the host takes moves, and ask it to move the imp to a host it does not trust, which it refuses before it touches the imp',
       effect: 'write',
       targets: LAUNCH_TARGETS,
       input: nameInput,

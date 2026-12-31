@@ -2,7 +2,7 @@
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
 import type { MoveSendStep, SendOutcome, SendPhase } from "./types";
-import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
+import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpKind, ImpState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -268,7 +268,7 @@ export interface Imps {
   max_memory_mib: number | null;
   memory_fork_pending: Generated<number>;
   memory_mib: number;
-  move_state: MoveState | null;
+  move_state: string | null;
   move_ticket_id: string | null;
   name: string;
   next_boot_cause: ColdBootCause | null;

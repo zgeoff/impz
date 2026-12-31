@@ -3,9 +3,7 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createMoveClaims } from '../../impd/create-move-claims';
 import { createImp, readImpById } from '../../platform/db/list-imps';
-import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -71,7 +69,7 @@ async function setupTest() {
     perImp: {},
   });
 
-  const moves = createMoveClaims({ ...core, mayMove: () => Promise.resolve(true) });
+  const moves = createMoveClaims(core);
 
   return { ...database, core, checkpoints, tickets, moves, busy };
 }
@@ -280,20 +278,16 @@ test('it leaves activity monotonic and silently writes the latest compatible lea
   });
 });
 
-test('it refuses a proof for a legacy receiving imp when the ticket names another imp', async () => {
+test('it refuses a proof for an imp that arrives with another ticket', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'receiving' }));
-
-  const ticket = buildMockMoveTicketRow({ id: 'incoming', kind: 'set', imp_id: 'another-imp' });
-
-  await writeMoveTicket(ctx.db, ticket);
 
   const id = toTagged<ImpID>(imp.id);
 
   const ask = {
     id,
     by: 'impd',
-    token: ctx.moves.buildToken(`arriving/${ticket.id}`),
+    token: ctx.moves.buildToken('arriving/incoming'),
   } as const;
 
   const result = await ctx.core.transact((trx) => ctx.core.imps.writeImp(trx, ask, {}));

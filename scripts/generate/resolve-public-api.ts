@@ -64,7 +64,7 @@ export function resolvePublicApi(
       'HOOK_SILENT',
     ],
     stop: ['VM_ALIVE', 'DISK_FULL', 'IN_USE', 'HOOK_SILENT'],
-    claim: ['MOVING'],
+    claim: [],
   };
 
   const register = (path: string): void => {

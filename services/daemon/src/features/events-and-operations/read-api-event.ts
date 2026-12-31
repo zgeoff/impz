@@ -59,5 +59,8 @@ export function readApiEvent(
 
       return Promise.resolve({ ...written, ...(impId !== null && { impId }), ...envelope });
     })
+    .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) =>
+      Promise.resolve({ ...envelope, ev: moved.ev, name: moved.name, impId: moved.impId }),
+    )
     .exhaustive();
 }

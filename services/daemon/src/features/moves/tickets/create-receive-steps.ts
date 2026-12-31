@@ -3,7 +3,7 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { Left } from '../../../core/definition/types';
-import { isRefused } from '../../../core/tables/refused';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { FilesID, ImpID, Json, Stop, Trx } from '../../../core/tables/types';
 import type { TrustedIssuer } from '../trust/types';
@@ -11,7 +11,7 @@ import { LeftListSchema, WhySchema } from './constants';
 import { createFilesFetch } from './create-files-fetch';
 import { readReceiveTicket } from './read-receive-ticket';
 import { requirePeerAnswer } from './require-peer-answer';
-import type { MoveIndex, ReceiveTicket, ReceiverDeps, StepResult } from './types';
+import type { CheckAbort, MoveIndex, ReceiveTicket, ReceiverDeps, StepResult } from './types';
 
 const HOUR_MS = 3_600_000;
 
@@ -33,6 +33,9 @@ type Change = Pick<ReceiveTicket, 'phase'> & Partial<Pick<ReceiveTicket, 'why' |
 export function createReceiveSteps(deps: ReceiverDeps) {
   const createFiles = createFilesFetch(deps);
   const imps = deps.imps;
+
+  // the tickets that this host fetches now, each with what ends its fetch
+  const fetches = new Map<string, AbortController>();
 
   const dropHold = (trx: Trx, row: Pick<ReceiveTicket, 'id'>): Promise<void> =>
     deps.files.dropFiles(trx, { holder: deps.buildHolder(row.id) });
@@ -134,8 +137,10 @@ export function createReceiveSteps(deps: ReceiverDeps) {
     });
   };
 
-  const readWholeMove = (row: ReceiveTicket): Promise<Refused | null> =>
-    withPeer(row, async (peer, signal) => {
+  const readWholeMove = (row: ReceiveTicket, ends: Stop): Promise<Refused | null> =>
+    withPeer(row, async (peer, stop) => {
+      const signal = AbortSignal.any([stop, ends]);
+
       const answer = await deps.peers.readIndex(peer, row.id, signal);
 
       const index = requirePeerAnswer(answer);
@@ -148,6 +153,25 @@ export function createReceiveSteps(deps: ReceiverDeps) {
 
       return refused ?? createImp(row, index);
     });
+
+  // Brings the whole move here, unless somebody gives it up meanwhile
+  const bringMove = async (row: ReceiveTicket): Promise<Refused | 'given up' | null> => {
+    const fetching = new AbortController();
+
+    fetches.set(row.id, fetching);
+
+    try {
+      return await readWholeMove(row, fetching.signal);
+    } catch (error) {
+      if (fetching.signal.aborted) {
+        return 'given up';
+      }
+
+      throw error;
+    } finally {
+      fetches.delete(row.id);
+    }
+  };
 
   // This host drops nothing alone once it asks. Without trust in the source it could never ask, so
   // the ticket then stays as it is, and the next step gives the imp up.
@@ -183,7 +207,11 @@ export function createReceiveSteps(deps: ReceiverDeps) {
       });
     }
 
-    const refused = await readWholeMove(row);
+    const refused = await bringMove(row);
+
+    if (refused === 'given up') {
+      return 'again';
+    }
 
     if (refused !== null) {
       return writeGivenUp(row, refused);
@@ -329,6 +357,44 @@ export function createReceiveSteps(deps: ReceiverDeps) {
   };
 
   return {
+    // Gives up a move that still fetches. `check` decides in the transaction that does it.
+    abortMove: async (ticket: string, check: CheckAbort): Promise<Refused | null> => {
+      const refused = await deps.transact(async (trx, atMs) => {
+        const row = await readReceiveTicket(deps.tables, ticket, trx);
+
+        invariant(row, `the ticket ${ticket} was read before`);
+
+        const denied = await check(trx);
+
+        if (denied !== null || row.phase === 'dropping' || row.phase === 'dropped') {
+          return denied;
+        }
+
+        if (row.phase !== 'fetching') {
+          return buildRefused(
+            'CONFLICT',
+            `${formatName(row)} may be this host's already, so this move can't be given up here`,
+          );
+        }
+
+        await deps.tables.put(trx, 'receive_tickets', {
+          ...row,
+          phase: 'dropping',
+          why: JSON.stringify({ code: 'ABORTED', message: 'somebody gave the move up' }),
+          changedAtMs: atMs,
+        });
+
+        return null;
+      });
+
+      if (refused === null) {
+        fetches.get(ticket)?.abort();
+        deps.trigger(ticket);
+      }
+
+      return refused;
+    },
+
     runStep: async (id: string): Promise<StepResult> => {
       const row = await readReceiveTicket(deps.tables, id);
 

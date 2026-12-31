@@ -1,11 +1,9 @@
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildImagePaths, buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import type { LiveStorage, RemovedCheckpoint } from '../../vm/storage/storage-backend';
-import { buildMockMoveTicketRow } from '../imp-ops/build-mock-move-ticket-row';
 import { seedAdoptedCheckpoint } from '../imp-ops/seed-adopted-checkpoint';
 import { seedCheckpointPin } from '../imp-ops/seed-checkpoint-pin';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
@@ -71,17 +69,6 @@ export async function seedDiskRetention(ctx: Awaited<ReturnType<typeof createDis
     await Bun.write(
       join(template, 'meta.json'),
       JSON.stringify({ buildId: 'elm', vcpus: 1, memoryMib: 256, systemDrivePath: '/system' }),
-    );
-
-    await writeMoveTicket(
-      db,
-      buildMockMoveTicketRow({
-        id: 'pond',
-        kind: 'set',
-        checkpoints: 1,
-        checkpoint_bytes: 4096,
-        issued_at: Date.now(),
-      }),
     );
   } finally {
     await db.destroy();

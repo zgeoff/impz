@@ -3,7 +3,7 @@ import { HostKeySchema } from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { exportJWK } from 'jose';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
-import type { TrustedIssuerRecord } from '../../platform/db/read-trusted-issuer';
+import type { TrustedIssuer } from '../../features/moves/trust/types';
 
 export interface StubPeerHost {
   readonly issuer: string;
@@ -16,7 +16,7 @@ export interface StubPeerHost {
 // A peer host with a key of its own, for a test of the signed calls that runs no impd. Its signer
 // reads the issuers it trusts from the list given, at each call, so a test can change that list.
 export async function createStubPeerHost(
-  trusted: TrustedIssuerRecord[] = [],
+  trusted: TrustedIssuer[] = [],
   now: () => number = Date.now,
 ): Promise<StubPeerHost> {
   const pair = generateKeyPairSync('ed25519');
@@ -45,7 +45,7 @@ export async function createStubPeerHost(
 export function buildTrustedRecord(
   host: Readonly<Pick<StubPeerHost, 'issuer' | 'key'>>,
   name: string,
-): TrustedIssuerRecord {
+): TrustedIssuer {
   return {
     issuer: host.issuer,
     kind: 'host',

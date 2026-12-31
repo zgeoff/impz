@@ -15,7 +15,6 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
-import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
@@ -394,23 +393,6 @@ test('it lets the egress rules, connections and broker state go when it releases
     ctx.bundleInstalls,
     ctx.impd.proxy.readImpPort(imp.id),
   ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], port]);
-});
-
-test('it finishes the unfinished release of a slot before an explicit-slot create takes it', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await seedSlotLease(ctx, { slot: 0, state: 'retiring' });
-
-  const created = await ctx.imps.createImp({ name: 'moved', slot: 0 });
-  const leases = await listSlotLeases(ctx.db);
-
-  expect([created.slot, ctx.removedTaps, leases.map((lease) => lease.impId)]).toStrictEqual([
-    0,
-    ['imp0'],
-    [created.id],
-  ]);
 });
 
 test.each([

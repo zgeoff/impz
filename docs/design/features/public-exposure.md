@@ -294,10 +294,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps an imp public across the migration` in
       `platform/db/migrations/migration-099-move-exposure-to-its-own-table.test.ts`
 - [x] A move or an expose gets through, never both, in either order:
-      `it refuses to expose an imp that a move claims after the call read it` in
-      `features/public-exposure/create-public-exposure.test.ts` and
-      `it leaves the guest running when exposure commits while a move is checking its start` in
-      `imp-ops/moves/create-set-move-start.test.ts`
+      `it refuses to expose an imp that a move claims after the call read it` and
+      `it keeps an imp from moving that was made public while the move checked the other host` in
+      `features/public-exposure/create-public-exposure.test.ts`
 - [x] "it leaves an imp asleep that was taken off during the wait" passes:
       `it leaves an imp asleep, and answers 404, when it was taken off during the wait` in
       `features/public-exposure/create-public-exposure.test.ts`

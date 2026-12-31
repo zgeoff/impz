@@ -28,6 +28,7 @@ function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
       { ev: P.union('CheckpointAdded', 'CheckpointRemoved') },
       (written) => written.checkpoint.impId,
     )
+    .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) => moved.impId)
     .with({ ev: P.union('GovernorDecision', 'AgentExec') }, () => null)
     .exhaustive();
 }
@@ -66,11 +67,14 @@ function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
         ...(imp !== undefined && { imp: toStoredImp(imp) }),
       };
     })
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => {
-      const { imp, ...written } = named;
+    .with(
+      { ev: P.union('GovernorDecision', 'AgentExec', 'MoveStarted', 'MoveAborted') },
+      (named) => {
+        const { imp, ...written } = named;
 
-      return { ...written, ...(imp !== undefined && { imp: toStoredImp(imp) }) };
-    })
+        return { ...written, ...(imp !== undefined && { imp: toStoredImp(imp) }) };
+      },
+    )
     .exhaustive();
 }
 

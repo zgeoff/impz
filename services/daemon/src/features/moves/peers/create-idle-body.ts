@@ -1,4 +1,4 @@
-import type { StartTimer } from '../../../platform/process/start-timer';
+import type { StartTimer } from './types';
 
 interface IdleBodyOptions {
   readonly delayMs: number;

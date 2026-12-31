@@ -17,7 +17,6 @@ import { checkpointsCopyPart } from './checkpoints-copy-part';
 export const checkpointCopies = {
   readCopied,
   writeCopied,
-  dropCopied,
   findCheckpoint: readCheckpoint,
 };
 
@@ -62,15 +61,4 @@ async function writeCopied(
   invariant(created, `copied checkpoint ${id} has no row`);
 
   await appendCheckpointEvent(trx, atMs, 'CheckpointAdded', created);
-}
-
-// Takes back every checkpoint that a cut copy gave the imp
-async function dropCopied(trx: ImpTransaction, impID: string, atMs: number): Promise<void> {
-  const checkpoints = await listCheckpoints(trx, impID);
-
-  await trx.deleteFrom('file_holds').where('holder', '=', buildImpHolder(impID)).execute();
-
-  for (const checkpoint of checkpoints) {
-    await appendCheckpointEvent(trx, atMs, 'CheckpointRemoved', checkpoint);
-  }
 }

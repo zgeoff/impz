@@ -175,7 +175,6 @@ test('it refuses a body over its limit, and names the status and the limit only'
   );
 
   await expect(reading).rejects.toMatchObject({
-    status: 502,
     message: '/move/commit: the target answered 502: the body is over 10 bytes',
   });
 });

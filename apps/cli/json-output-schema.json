@@ -692,9 +692,6 @@
               "signedMoves": {
                 "type": "boolean"
               },
-              "moveSets": {
-                "type": "boolean"
-              },
               "projects": {
                 "type": "boolean"
               },
@@ -954,6 +951,24 @@
                 "type": "null"
               }
             ]
+          },
+          "moves": {
+            "type": "object",
+            "properties": {
+              "issuer": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              },
+              "thumbprint": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              }
+            },
+            "required": [
+              "issuer",
+              "thumbprint"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1350,14 +1365,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -1443,6 +1450,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -1923,14 +1938,6 @@
               ],
               "additionalProperties": false
             },
-            "move": {
-              "type": "string",
-              "enum": [
-                "sending",
-                "moved",
-                "receiving"
-              ]
-            },
             "inner": {
               "type": "object",
               "properties": {
@@ -2016,6 +2023,14 @@
                 "otherCount"
               ],
               "additionalProperties": false
+            },
+            "move": {
+              "type": "string",
+              "enum": [
+                "sending",
+                "moved",
+                "receiving"
+              ]
             },
             "public": {
               "type": "object",

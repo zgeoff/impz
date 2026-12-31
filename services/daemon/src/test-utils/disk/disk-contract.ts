@@ -17,15 +17,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { seedLegacyZfsCheckpoint } from '../vm/seed-legacy-zfs-checkpoint';
-import {
-  CAPTURE_ID,
-  CHECKPOINT_ID,
-  DISK_ID,
-  FILES_ID,
-  LIVE,
-  REPLAY_ID,
-  WORK_ID,
-} from './constants';
+import { CAPTURE_ID, CHECKPOINT_ID, DISK_ID, FILES_ID, LIVE, WORK_ID } from './constants';
 import { createDiskFixture } from './create-disk-fixture';
 import { createFixtureStorage } from './create-fixture-storage';
 import { DISK_CALLS } from './disk-calls';
@@ -491,7 +483,6 @@ export const diskContract = {
     await seedDisk(storage);
     await seedFiles(storage);
 
-    await storage.createImpDisk(REPLAY_ID, { kind: 'empty' });
     await ctx.driver.captureDisk(DISK_ID, WORK_ID);
 
     const retention = await seedDiskRetention(ctx);
@@ -504,7 +495,6 @@ export const diskContract = {
     expect(retention.sweeps).toStrictEqual([...retention.starts, ...retention.starts]);
     expect(readFileSync(retention.image, 'utf8')).toBe('image');
     expect(readFileSync(retention.template, 'utf8')).toBe('template');
-    expect(existsSync(storage.resolveImpPaths(REPLAY_ID).disk)).toBeTrue();
 
     await expect(storage.readPartState(FILES_ID, 'disk')).resolves.toBe('present');
     await expect(storage.readPartState(key, 'disk')).resolves.toBe('present');

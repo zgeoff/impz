@@ -87,7 +87,6 @@ export async function writeScrubbedCopy(
 
   try {
     copy.run('PRAGMA secure_delete = ON');
-    copy.run('UPDATE move_tickets SET set_secret = NULL WHERE set_secret IS NOT NULL');
 
     // each row holds the token of a sign-in that is open, and other tables point at the row
     copy.run('PRAGMA foreign_keys = ON');

@@ -1,12 +1,11 @@
-import type { MoveState } from '@impz/api';
 import { buildSeedClaimColumns } from '@impz/testing/stand-in/build-seed-claim';
 import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
 import { readImpById } from '../../platform/db/list-imps';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { toImpRecord } from '../../platform/db/to-imp-record';
+import type { MoveState } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
@@ -14,7 +13,6 @@ export function updateImpMove(db: ImpDatabase, id: string, state: MoveState | nu
   return withImpTransaction(db, (trx, at) => seedMoveClaim(trx, at, id, state));
 }
 
-// With no ticket on record, `sending` is the claim of a start whose operation is `seed`.
 export async function seedMoveClaim(
   trx: ImpTransaction,
   at: number,
@@ -27,10 +25,6 @@ export async function seedMoveClaim(
 
   await captureImpBefore(trx, id);
 
-  const ticket = await readOpenSendTicket(trx, id);
-
-  const ticketId = state === 'receiving' ? (current.moveTicketId ?? undefined) : ticket?.id;
-
   const fields =
     state === null
       ? {
@@ -40,7 +34,7 @@ export async function seedMoveClaim(
           claim_hidden: null,
           claim_refusal: null,
         }
-      : buildSeedClaimColumns(id, current.name, state, ticketId);
+      : buildSeedClaimColumns(id, current.name, state);
 
   const row = await trx
     .updateTable('imps')

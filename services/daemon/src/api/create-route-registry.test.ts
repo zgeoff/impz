@@ -70,8 +70,6 @@ test.each([
   ['api', '/health'],
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
-  ['api', '/move/send/status'],
-  ['api', '/move/set/blob/654'],
 ] as const)(
   'it reserves %s %s for the existing server',
   (listener: RequestFacts['listener'], path: string) => {

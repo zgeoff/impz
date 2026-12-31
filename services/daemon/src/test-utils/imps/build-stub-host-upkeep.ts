@@ -11,7 +11,6 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
         guestArch: 'x86_64',
         tailscaleEnabled: false,
         ksm: null,
-        moves: { sets: false },
       },
       firecrackerVersion: null,
       systemFiles: { guestKernel: { version: null, sha256: '' }, systemDrive: { sha256: '' } },

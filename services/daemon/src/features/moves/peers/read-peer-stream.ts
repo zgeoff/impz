@@ -1,10 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { StartTimer } from '../../../platform/process/start-timer';
 import { parseContentDigest } from '../trust/parse-content-digest';
 import { createIdleBody } from './create-idle-body';
 import type { PeerSigner } from './peer-signer';
 import { readPeerMiss } from './read-peer-miss';
 import type { PeerAnswer } from './read-peer-miss';
+import type { StartTimer } from './types';
 
 interface StreamedAnswer extends PeerAnswer {
   // the sha256 of the blob the request names, as hex

@@ -55,12 +55,6 @@ function pickVerdict(request: Readonly<AccessRequest>): Verdict {
     return refuse(describeExpired(principal), null);
   }
 
-  if (target.on === 'move') {
-    return principal.grantable.length > 0
-      ? refuse(`${who} may grant secrets, so it may not fork or move an imp`, null)
-      : pickMoveVerdict(target, now, who);
-  }
-
   const eligible = principal.grants.filter((grant) => hasScope(grant.scope, scope));
   const [first] = eligible;
 
@@ -92,28 +86,6 @@ function refuse(message: string, reason: Refused['reason']): Refused {
   return { allowed: false, message, reason };
 }
 
-type MoveTarget = Extract<Target, { readonly on: 'move' }>;
-
-function pickMoveVerdict(target: Readonly<MoveTarget>, now: number, who: string): Verdict {
-  if (target.peer.iss !== target.ticketPeer.iss || target.peer.sub !== target.ticketPeer.sub) {
-    return refuse(`${who} is not the peer of this move ticket`, null);
-  }
-
-  if (!target.isAllowedNow) {
-    return refuse('the move ticket is not in a phase that allows this call', null);
-  }
-
-  if (now >= target.expiresAt && !target.survivesExpiry) {
-    return refuse('the move ticket has expired', null);
-  }
-
-  return allow(null);
-}
-
-function allow(by: AccessGrant | null): Allowed {
-  return { allowed: true, by };
-}
-
 function describeMissingScope(principal: Readonly<Principal>, scope: string, who: string): string {
   const highest = principal.grants.reduce<AccessGrant | null>(
     (best, grant) => (best === null || isRankedAbove(grant, best) ? grant : best),
@@ -129,6 +101,10 @@ const SCOPE_RANK: readonly string[] = ScopeSchema.options;
 
 function isRankedAbove(grant: Readonly<AccessGrant>, other: Readonly<AccessGrant>): boolean {
   return SCOPE_RANK.indexOf(grant.scope) > SCOPE_RANK.indexOf(other.scope);
+}
+
+function allow(by: AccessGrant): Allowed {
+  return { allowed: true, by };
 }
 
 function pickHostVerdict(context: Readonly<Context>): Verdict {
@@ -374,7 +350,6 @@ function countReached(
         ? 1
         : 0,
     )
-    .with({ on: 'move' }, () => 0)
     .exhaustive();
 }
 

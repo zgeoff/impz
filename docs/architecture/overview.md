@@ -100,7 +100,6 @@ If you configure a restic repository, it stores disk copies with a manifest. You
 manifest to see what the backup captured and what it deliberately excluded. The repository can hold
 a scrubbed SQLite copy. See [backups](storage/backups.md).
 
-You can get images for guest disks from OCI registries and use registries to hold published artifact
-sets. For a host-to-host move, the destination stages the imp under a ticket before taking over the
-right to run it. Preserve the handover even if the destination has the bytes. See
-[guest boot](guests/boot.md) and [moves](storage/moves.md).
+You can get images for guest disks from OCI registries. For a host-to-host move, the destination
+stages the imp under a ticket before taking over the right to run it. Preserve the handover even if
+the destination has the bytes. See [guest boot](guests/boot.md) and [moves](storage/moves.md).

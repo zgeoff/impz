@@ -47,6 +47,8 @@ async function setupTest(options: TestImpdOptions = {}) {
   });
 
   const send = async (request: Request) => {
+    invariant(target.moves, 'the target takes moves');
+
     const response = await target.moves.respond(request, STUB_SOURCE_PEER);
     const body: unknown = await response.json();
 
@@ -194,6 +196,22 @@ test('it refuses a peer whose trust ended after its call began', async () => {
     answer: { body: { kind: 'refused', code: 'UNAUTHORIZED' } },
     tickets: [],
   });
+});
+
+test.each([
+  { row: '90 s old', aheadMs: 90_000, status: 401 },
+  { row: '50 s old', aheadMs: 50_000, status: 200 },
+  { row: '30 s ahead', aheadMs: -30_000, status: 401 },
+])('it answers $status for a call signed $row', async (row) => {
+  // the source signs by the real clock, and this host's clock differs from it
+  const ctx = await setupTest({ frozenClockMs: Date.now() + row.aheadMs });
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answer = await ctx.send(source.buildCheck());
+
+  expect(answer.status).toBe(row.status);
 });
 
 test('it refuses an imp that it has already under another name', async () => {
@@ -496,10 +514,11 @@ test('it keeps no memory whose commit was cut when the source then gives the mov
   expect(left).toStrictEqual([]);
 });
 
-test('it says no done, and keeps the imp hidden, while it can’t read what the source handed over', async () => {
+test('it sends no done when its own commit was refused, and keeps the imp hidden', async () => {
   const ctx = await setupTest();
   const source = await ctx.createSource();
 
+  // the commit that ends the arrival can't read these
   source.hooks.rights = { version: 1, path: 'same' };
 
   await ctx.trust(source);
@@ -511,8 +530,9 @@ test('it says no done, and keeps the imp hidden, while it can’t read what the 
 
   const imps = await ctx.target.client.imps.list({});
 
-  expect({ imps, hasDone: source.state.calls.includes('/move/done') }).toStrictEqual({
-    imps: [],
-    hasDone: false,
-  });
+  expect({
+    imps,
+    isCommitRefused: ctx.target.logs.some((line) => line.includes("arrived and can't be used yet")),
+    hasDone: source.state.calls.includes('/move/done'),
+  }).toStrictEqual({ imps: [], isCommitRefused: true, hasDone: false });
 });

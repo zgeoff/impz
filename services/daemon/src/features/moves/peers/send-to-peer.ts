@@ -1,18 +1,17 @@
-import { sendLongRequest } from '../../../platform/process/send-long-request';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
-import type { StartTimer } from '../../../platform/process/start-timer';
-import type { PeerRead } from '../trust/types';
 import { buildTicketHeader } from './build-ticket-header';
 import type { PeerSigner } from './peer-signer';
 import { readPeerResponse } from './read-peer-response';
 import { readPeerStream } from './read-peer-stream';
+import { sendLongRequest } from './send-long-request';
 import { signPeerRequest } from './sign-peer-request';
+import type { StartTimer } from './types';
 
 export interface PeerDeps {
-  readonly startPeerDeadline?: StartTimer;
+  readonly startTimer: StartTimer;
+
+  // sends a request in place of the network
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly signer: PeerSigner;
-  readonly readTrustEnd?: (issuer: string) => PeerRead;
 }
 
 interface PeerRequest {
@@ -102,7 +101,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
         buildError: () =>
           new Error(`${path}: the target sent no answer in ${String(durationMs / 60_000)} minutes`),
       },
-      ...(deps.startPeerDeadline !== undefined && { startTimer: deps.startPeerDeadline }),
+      startTimer: deps.startTimer,
       ...(deps.fetch !== undefined && { send: deps.fetch }),
     },
   );
@@ -118,7 +117,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
     const expired = Promise.withResolvers<never>();
 
     // the request's deadline ended with its headers, so a body that stalls needs its own
-    const cancel = (deps.startPeerDeadline ?? startRealTimer)(() => {
+    const cancel = deps.startTimer(() => {
       const error = new Error(
         `${path}: the target sent no body in ${String(durationMs / 60_000)} minutes`,
       );
@@ -142,7 +141,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
     sha256Hex: options.stream.sha256Hex,
     idle: {
       delayMs: options.stream.idleMs,
-      startTimer: deps.startPeerDeadline ?? startRealTimer,
+      startTimer: deps.startTimer,
       abort: (error) => {
         stop.abort(error);
       },

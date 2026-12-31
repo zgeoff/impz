@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../services/images/storage/create-image';
-import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -21,7 +20,7 @@ test('#allocateSlot takes the lowest free slot, reusing a gap', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
   );
 
-  const slot = await allocateSlot(ctx.db, 16, Date.now());
+  const slot = await allocateSlot(ctx.db, 16);
 
   expect(slot).toBe(1);
 });
@@ -64,73 +63,8 @@ test('#allocateSlot throws when every slot is taken', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
-  await expect(allocateSlot(ctx.db, 2, Date.now())).rejects.toThrowWithMessage(
+  await expect(allocateSlot(ctx.db, 2)).rejects.toThrowWithMessage(
     Error,
     'every one of the 2 slots is taken',
   );
-});
-
-test('#allocateSlot passes over a slot a live ticket keeps', async () => {
-  const ctx = await createTestDatabase();
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(buildMockMoveTicketRow({ slot: 0, stream_by: 1_800_000_060_000 }))
-    .execute();
-
-  const slot = await allocateSlot(ctx.db, 4, 1_800_000_000_000);
-
-  expect(slot).toBe(1);
-});
-
-test('#allocateSlot takes a slot whose ticket’s stream window ended unused', async () => {
-  const ctx = await createTestDatabase();
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(buildMockMoveTicketRow({ slot: 0, stream_by: 1_800_000_060_000 }))
-    .execute();
-
-  const slot = await allocateSlot(ctx.db, 4, 1_800_000_120_000);
-
-  expect(slot).toBe(0);
-});
-
-test('#allocateSlot passes over a slot whose ticket’s stream started, past its window', async () => {
-  const ctx = await createTestDatabase();
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(
-      buildMockMoveTicketRow({
-        slot: 0,
-        stream_by: 1_800_000_060_000,
-        stream_used_at: 1_800_000_030_000,
-      }),
-    )
-    .execute();
-
-  const slot = await allocateSlot(ctx.db, 4, 1_800_000_120_000);
-
-  expect(slot).toBe(1);
-});
-
-test('#allocateSlot takes a slot whose ticket committed', async () => {
-  const ctx = await createTestDatabase();
-
-  await ctx.db
-    .insertInto('move_tickets')
-    .values(
-      buildMockMoveTicketRow({
-        slot: 0,
-        stream_by: 1_800_000_060_000,
-        stream_used_at: 1_800_000_030_000,
-        committed_at: 1_800_000_040_000,
-      }),
-    )
-    .execute();
-
-  const slot = await allocateSlot(ctx.db, 4, 1_800_000_000_000);
-
-  expect(slot).toBe(0);
 });

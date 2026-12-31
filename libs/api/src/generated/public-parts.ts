@@ -74,6 +74,15 @@ export const partErrors = {
   BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED,
   LEASED: publicParts.leases.errors.LEASED,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD,
+  MOVING: publicParts.moves.errors.MOVING,
+  MOVED: publicParts.moves.errors.MOVED,
+  ARRIVING: publicParts.moves.errors.ARRIVING,
+  COLD: publicParts.moves.errors.COLD,
+  ON_NETWORK: publicParts.moves.errors.ON_NETWORK,
+  NEVER_WOKEN: publicParts.moves.errors.NEVER_WOKEN,
+  PEER_UNREACHABLE: publicParts.moves.errors.PEER_UNREACHABLE,
+  TOO_MANY_MOVES: publicParts.moves.errors.TOO_MANY_MOVES,
+  UNTRUSTED_HOST: publicParts.moves.errors.UNTRUSTED_HOST,
   FIREWALL_REFUSED: publicParts['network-policy'].errors.FIREWALL_REFUSED,
   POLICY_NOT_IN_FORCE: publicParts['network-policy'].errors.POLICY_NOT_IN_FORCE,
   UNAUTHORIZED: { message: 'UNAUTHORIZED' },
@@ -82,6 +91,7 @@ export const partErrors = {
   VM_ALIVE: { message: 'VM_ALIVE' },
   START_FAILED: { message: 'START_FAILED' },
   HOOK_SILENT: { message: 'HOOK_SILENT' },
+  IN_USE: { message: 'IN_USE' },
 };
 
 export const partStopErrors = { LEASED: partErrors.LEASED };
@@ -91,6 +101,15 @@ export const partStatuses = {
   BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED.status,
   LEASED: publicParts.leases.errors.LEASED.status,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD.status,
+  MOVING: publicParts.moves.errors.MOVING.status,
+  MOVED: publicParts.moves.errors.MOVED.status,
+  ARRIVING: publicParts.moves.errors.ARRIVING.status,
+  COLD: publicParts.moves.errors.COLD.status,
+  ON_NETWORK: publicParts.moves.errors.ON_NETWORK.status,
+  NEVER_WOKEN: publicParts.moves.errors.NEVER_WOKEN.status,
+  PEER_UNREACHABLE: publicParts.moves.errors.PEER_UNREACHABLE.status,
+  TOO_MANY_MOVES: publicParts.moves.errors.TOO_MANY_MOVES.status,
+  UNTRUSTED_HOST: publicParts.moves.errors.UNTRUSTED_HOST.status,
   FIREWALL_REFUSED: publicParts['network-policy'].errors.FIREWALL_REFUSED.status,
   POLICY_NOT_IN_FORCE: publicParts['network-policy'].errors.POLICY_NOT_IN_FORCE.status,
   BUSY: 409,
@@ -98,6 +117,7 @@ export const partStatuses = {
   VM_ALIVE: 409,
   START_FAILED: 500,
   HOOK_SILENT: 504,
+  IN_USE: 409,
 };
 
 export const procedureOwners = {
@@ -163,6 +183,10 @@ export const procedureOwners = {
   'leases.release': 'leases',
   'leases.list': 'leases',
   'imps.hold': 'leases',
+  'moves.send': 'moves',
+  'moves.status': 'moves',
+  'moves.list': 'moves',
+  'moves.abort': 'moves',
   'hosts.readKey': 'moves',
   'hosts.checkTrust': 'moves',
   'hosts.listTrusted': 'moves',

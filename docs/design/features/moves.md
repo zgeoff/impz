@@ -385,15 +385,16 @@ again.
 
 ## Behaviour kept and changed
 
-| Behaviour                                                                  |                                             | Held by the test                                       |
-| -------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------ |
-| Two accepts at once get one outcome; the name goes before "moved" is heard | kept                                        | `create-send-tickets.test.ts`                          |
-| A refused warm move leaves the imp asleep and free                         | kept                                        | `create-set-move-start.test.ts`                        |
-| After an accept the target never decides alone                             | kept                                        | `create-set-move-receive.test.ts`                      |
-| A sleeping imp needs the same slot at the target                           | dropped: any slot will do                   | "it moves a sleeping imp into another slot"            |
-| `IMP_ARTIFACT_REGISTRY` names a registry for file sets                     | kept: the sets can use it, and no move does | the tests of the registry repository move along        |
-| A checkpoint gets a new ID at the target                                   | changed: files keep theirs                  | "it moves an imp there and back"                       |
-| The source stops the imp before it asks the target                         | changed: `check` comes first                | "it leaves an imp running when the target has no room" |
+| Behaviour                                              |                                                                                                                             | Held by the test                                                                               |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Two accepts at once get one outcome                    | kept                                                                                                                        | "it gives two accepts at once the same answer, and removes the imp once"                       |
+| The tailnet name goes before "moved" is heard          | kept                                                                                                                        | "it takes the name of an imp away before the host that takes the imp hears that it may"        |
+| A refused warm move leaves the imp asleep and free     | kept                                                                                                                        | "it refuses a sleeping imp that the target cannot wake, with the reason, and leaves it asleep" |
+| After an accept the target never decides alone         | kept                                                                                                                        | the sweeps of `create-sender.test.ts` and `create-receiver.test.ts`                            |
+| A sleeping imp needs the same slot at the target       | dropped: any slot will do                                                                                                   | "it moves a sleeping imp into another slot, and wakes it there on its memory"                  |
+| `IMP_ARTIFACT_REGISTRY` names a registry for file sets | dropped with the sets: a move sends its files under its ticket, nothing else made a set, and no move ever used the registry | none                                                                                           |
+| A checkpoint gets a new ID at the target               | changed: files keep theirs                                                                                                  | "it moves an imp there and back, with its checkpoints"                                         |
+| The source stops the imp before it asks the target     | changed: `check` comes first                                                                                                | "it refuses a move with --stop while the target has no room, and leaves the imp running"       |
 
 ## Accepted risks
 
@@ -422,8 +423,8 @@ the blob layout of a file set and how long to keep ended tickets beyond the
 3. Give the tickets their phases. The migration stops on an open ticket and names it.
 4. Build the receiver: `check`, `drop`, `narrowImp`, and `createImp` from the new copy.
 5. Build the sender with the second export, and the CLI with it. In the same change, delete the old
-   header, its reader and its history, the replay of checkpoints, the read records and the kinds of
-   stored work that they ran as.
+   header, its reader and its history, the replay of checkpoints, the read records, the artifact
+   sets and the kinds of stored work that they ran as.
 
 ## Done when
 
@@ -431,43 +432,52 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [x] While `IMP_MOVE_SETS` is off, a host neither sends nor takes an imp, and a move that is under
-      way ends: `it refuses a move over a set when the sender has the setting off` and
-      `it finishes a move that began before the receiver turned the setting off` in
-      `imp-ops/moves/create-set-move-receive.test.ts`, and
-      `it refuses with a fixed text when the setting is off, and writes nothing` in
-      `imp-ops/moves/open-set-move.test.ts`
+      way ends:
+      `it refuses a move with --stop while this host has moves off, and leaves the imp running` and
+      the same while the target has moves off, in `features/moves/create-move-calls.test.ts`,
+      `it refuses a check when it takes no moves` in `impd/build-arrival-host.test.ts`, and
+      `it ends a move under way after both hosts turn their settings off` in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] A target that is killed once, before and after the commit of each step of its receive and of
       its create, ends the move with one usable imp:
-      `it finishes a cold move with the disk of the imp when impd restarts at the before-commit of its imp.new disk step`,
-      the same for each step of a cold and of a warm move,
-      `it finishes the move with every checkpoint and one owner when impd restarts at the before-commit of its replay step`,
-      and
-      `it finishes a warm move with the memory and every checkpoint when impd restarts at the before-commit of its replay step`,
-      in `imp-ops/moves/create-set-move-receive.test.ts`
-- [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
-      each call, once and twice.
+      `it ends with one usable imp when the target is killed at any one point` in
+      `features/moves/tickets/create-receiver.test.ts`
+- [x] "it ends with one usable imp" passes with each host killed before and after each commit and
+      each call, once and twice, in `features/moves/tickets/create-sender.test.ts` and
+      `features/moves/tickets/create-receiver.test.ts`
 - [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one
       usable imp, even when the worker exits before it reports a successful commit.
-- [ ] With and without `--stop`, a full target leaves the source unclaimed, with its leases and
-      sleeping memory or running VM intact.
-- [ ] `--stop` moves a sleeping imp cold.
-- [ ] "it leaves a leased imp running and free" passes.
+- [x] With and without `--stop`, a full target leaves the source unclaimed, with its leases and
+      sleeping memory or running VM intact:
+      `it keeps the lease of an imp when the target of its move has no room` in
+      `features/leases/create-leases.test.ts`, and
+      `it leaves a sleeping imp its memory when the target has no room` in
+      `features/moves/create-move-calls.test.ts`
+- [x] `--stop` moves a sleeping imp cold: `it moves a sleeping imp cold with --stop` in
+      `features/moves/create-move-calls.test.ts`
+- [x] "it leaves a leased imp running and free" passes, in `features/leases/create-leases.test.ts`
 - [x] An offer that nobody read is aborted:
-      `it aborts a ticket that no read began in 30 minutes, and frees its imp` in
-      `imp-ops/moves/create-send-tickets.test.ts`
-- [ ] "it frees the imp at the source when the target gives up, with the reason" passes.
-- [ ] "it leaves no grant at the target that was revoked after the export" passes, for a revoke at
-      each point up to the hand-over.
+      `it gives an offer up that nobody reads for 30 minutes, and frees the imp` in
+      `features/moves/tickets/create-move-tickets.test.ts`
+- [x] "it frees the imp at the source when the target gives up, with the reason" passes, in
+      `features/moves/tickets/create-move-tickets.test.ts`
+- [x] "it leaves no grant at the target that was revoked after the export" passes, for a revoke at
+      each point up to the hand-over, in `impd/build-arrival-host.test.ts`, and
+      `it leaves no grant on either host that was taken back as the source calls /move/open`, the
+      same for each call and each read up to the hand-over, in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] All grants are dropped when the target stops keeping them before the commit:
-      `it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created`
-      in `imp-ops/moves/create-set-move-receive.test.ts`
-- [ ] "it sends no done when its own commit was refused" passes.
+      `it brings no grant once the target stops keeping them before the hand-over, and says so` in
+      `features/moves/tickets/create-move-tickets.test.ts`
+- [x] "it sends no done when its own commit was refused" passes, in
+      `impd/build-arrival-host.test.ts`
 - [x] "it keeps no file that the arrived imp doesn't need" passes, with a checkpoint deleted after
       the move, for a stopped imp and a sleeping one, in
-      `imp-ops/moves/create-set-move-receive.test.ts`
-- [ ] "it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to a stranger"
-      passes.
+      `features/moves/tickets/create-move-tickets.test.ts`
+- [x] "it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to a stranger"
+      passes, in `features/moves/create-move-calls.test.ts`
 - [x] On real Firecracker, with two hosts, a sleeping imp moves and wakes with its processes:
       `it moves a sleeping imp over a set with its memory, and a process that was counting keeps counting on the target`
       in `services/daemon/e2e/journey-moves-sets.zfs.test.ts`
-- [ ] "it moves an imp there and back, with its checkpoints" passes on XFS and on ZFS.
+- [x] "it moves an imp there and back, with its checkpoints" passes on XFS and on ZFS, in
+      `features/moves/tickets/create-move-tickets.test.ts`

@@ -748,14 +748,6 @@
               ],
               "additionalProperties": false
             },
-            "move": {
-              "type": "string",
-              "enum": [
-                "sending",
-                "moved",
-                "receiving"
-              ]
-            },
             "inner": {
               "type": "object",
               "properties": {
@@ -841,6 +833,14 @@
                 "otherCount"
               ],
               "additionalProperties": false
+            },
+            "move": {
+              "type": "string",
+              "enum": [
+                "sending",
+                "moved",
+                "receiving"
+              ]
             },
             "public": {
               "type": "object",
@@ -1332,14 +1332,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -1425,6 +1417,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -1939,14 +1939,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -2032,6 +2024,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -2525,14 +2525,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -2618,6 +2610,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -3111,14 +3111,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -3204,6 +3196,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -3697,14 +3697,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -3790,6 +3782,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -4286,14 +4286,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -4379,6 +4371,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -5024,14 +5024,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -5117,6 +5109,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -5637,14 +5637,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -5730,6 +5722,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -6255,14 +6255,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -6348,6 +6340,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -7038,14 +7038,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -7131,6 +7123,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -8339,6 +8339,9 @@
                 "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
               }
             ]
+          },
+          "stop": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8350,17 +8353,14 @@
       "output": {
         "type": "object",
         "properties": {
-          "ticketId": {
-            "type": "string"
-          },
-          "phase": {
+          "ticket": {
             "type": "string",
-            "const": "committed"
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "required": [
-          "ticketId",
-          "phase"
+          "ticket"
         ],
         "additionalProperties": false
       },
@@ -8368,74 +8368,130 @@
     },
     "moves.status": {
       "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ticket": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "waitSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              }
+            },
+            "required": [
+              "ticket"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "waitSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
+        ]
       },
       "output": {
         "type": "object",
         "properties": {
-          "state": {
-            "anyOf": [
-              {
+          "ticket": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "source",
+              "target"
+            ]
+          },
+          "peer": {
+            "type": "string"
+          },
+          "imp": {
+            "type": "object",
+            "properties": {
+              "id": {
                 "type": "string",
-                "enum": [
-                  "sending",
-                  "moved",
-                  "receiving"
-                ]
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "set": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ticketId": {
-                    "type": "string"
-                  },
-                  "phase": {
+              "name": {
+                "type": "string"
+              },
+              "project": {
+                "anyOf": [
+                  {
                     "type": "string",
-                    "enum": [
-                      "open",
-                      "fetched",
-                      "accepted",
-                      "committed"
-                    ]
+                    "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                   },
-                  "outcome": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "moved",
-                          "aborted"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "offered",
+              "moved",
+              "removing",
+              "removed",
+              "aborted",
+              "fetching",
+              "asking",
+              "here",
+              "done",
+              "dropping",
+              "dropped"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
                   },
-                  "peer": {
+                  "message": {
                     "type": "string"
                   }
                 },
                 "required": [
-                  "ticketId",
-                  "phase",
-                  "outcome"
+                  "code",
+                  "message"
                 ],
                 "additionalProperties": false
               },
@@ -8444,110 +8500,306 @@
               }
             ]
           },
-          "receive": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ticketId": {
-                    "type": "string"
-                  },
-                  "peer": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
+          "left": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string"
                 },
-                "required": [
-                  "ticketId",
-                  "peer"
-                ],
-                "additionalProperties": false
+                "why": {
+                  "type": "string"
+                }
               },
-              {
-                "type": "null"
-              }
-            ]
+              "required": [
+                "what",
+                "why"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "changedAtMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "state"
+          "ticket",
+          "side",
+          "peer",
+          "imp",
+          "phase",
+          "isOpen",
+          "why",
+          "left",
+          "changedAtMs"
         ],
         "additionalProperties": false
       },
       "stream": false
     },
-    "moves.abort": {
+    "moves.list": {
       "input": {
         "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ticket": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "source",
+                "target"
+              ]
+            },
+            "peer": {
+              "type": "string"
+            },
+            "imp": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "project": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "project"
+              ],
+              "additionalProperties": false
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "preparing",
+                "offered",
+                "moved",
+                "removing",
+                "removed",
+                "aborted",
+                "fetching",
+                "asking",
+                "here",
+                "done",
+                "dropping",
+                "dropped"
+              ]
+            },
+            "isOpen": {
+              "type": "boolean"
+            },
+            "why": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "left": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "what": {
+                    "type": "string"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "what",
+                  "why"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "changedAtMs": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "ticket",
+            "side",
+            "peer",
+            "imp",
+            "phase",
+            "isOpen",
+            "why",
+            "left",
+            "changedAtMs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "moves.abort": {
+      "input": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ticket": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "ticket"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
+        ]
       },
       "output": {
         "type": "object",
         "properties": {
-          "state": {
-            "anyOf": [
-              {
+          "ticket": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "source",
+              "target"
+            ]
+          },
+          "peer": {
+            "type": "string"
+          },
+          "imp": {
+            "type": "object",
+            "properties": {
+              "id": {
                 "type": "string",
-                "enum": [
-                  "sending",
-                  "moved",
-                  "receiving"
-                ]
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "set": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ticketId": {
-                    "type": "string"
-                  },
-                  "phase": {
+              "name": {
+                "type": "string"
+              },
+              "project": {
+                "anyOf": [
+                  {
                     "type": "string",
-                    "enum": [
-                      "open",
-                      "fetched",
-                      "accepted",
-                      "committed"
-                    ]
+                    "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                   },
-                  "outcome": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "moved",
-                          "aborted"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "offered",
+              "moved",
+              "removing",
+              "removed",
+              "aborted",
+              "fetching",
+              "asking",
+              "here",
+              "done",
+              "dropping",
+              "dropped"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
                   },
-                  "peer": {
+                  "message": {
                     "type": "string"
                   }
                 },
                 "required": [
-                  "ticketId",
-                  "phase",
-                  "outcome"
+                  "code",
+                  "message"
                 ],
                 "additionalProperties": false
               },
@@ -8556,35 +8808,42 @@
               }
             ]
           },
-          "receive": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "ticketId": {
-                    "type": "string"
-                  },
-                  "peer": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
+          "left": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string"
                 },
-                "required": [
-                  "ticketId",
-                  "peer"
-                ],
-                "additionalProperties": false
+                "why": {
+                  "type": "string"
+                }
               },
-              {
-                "type": "null"
-              }
-            ]
+              "required": [
+                "what",
+                "why"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "changedAtMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "state"
+          "ticket",
+          "side",
+          "peer",
+          "imp",
+          "phase",
+          "isOpen",
+          "why",
+          "left",
+          "changedAtMs"
         ],
         "additionalProperties": false
       },
@@ -9081,14 +9340,6 @@
             ],
             "additionalProperties": false
           },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
-            ]
-          },
           "inner": {
             "type": "object",
             "properties": {
@@ -9174,6 +9425,14 @@
               "otherCount"
             ],
             "additionalProperties": false
+          },
+          "move": {
+            "type": "string",
+            "enum": [
+              "sending",
+              "moved",
+              "receiving"
+            ]
           },
           "public": {
             "type": "object",
@@ -10077,14 +10336,6 @@
                   ],
                   "additionalProperties": false
                 },
-                "move": {
-                  "type": "string",
-                  "enum": [
-                    "sending",
-                    "moved",
-                    "receiving"
-                  ]
-                },
                 "inner": {
                   "type": "object",
                   "properties": {
@@ -10170,6 +10421,14 @@
                     "otherCount"
                   ],
                   "additionalProperties": false
+                },
+                "move": {
+                  "type": "string",
+                  "enum": [
+                    "sending",
+                    "moved",
+                    "receiving"
+                  ]
                 },
                 "public": {
                   "type": "object",
@@ -14523,14 +14782,6 @@
                   ],
                   "additionalProperties": false
                 },
-                "move": {
-                  "type": "string",
-                  "enum": [
-                    "sending",
-                    "moved",
-                    "receiving"
-                  ]
-                },
                 "inner": {
                   "type": "object",
                   "properties": {
@@ -14616,6 +14867,14 @@
                     "otherCount"
                   ],
                   "additionalProperties": false
+                },
+                "move": {
+                  "type": "string",
+                  "enum": [
+                    "sending",
+                    "moved",
+                    "receiving"
+                  ]
                 },
                 "public": {
                   "type": "object",
@@ -15169,14 +15428,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "move": {
-                    "type": "string",
-                    "enum": [
-                      "sending",
-                      "moved",
-                      "receiving"
-                    ]
-                  },
                   "inner": {
                     "type": "object",
                     "properties": {
@@ -15262,6 +15513,14 @@
                       "otherCount"
                     ],
                     "additionalProperties": false
+                  },
+                  "move": {
+                    "type": "string",
+                    "enum": [
+                      "sending",
+                      "moved",
+                      "receiving"
+                    ]
                   },
                   "public": {
                     "type": "object",
@@ -15790,14 +16049,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "move": {
-                    "type": "string",
-                    "enum": [
-                      "sending",
-                      "moved",
-                      "receiving"
-                    ]
-                  },
                   "inner": {
                     "type": "object",
                     "properties": {
@@ -15883,6 +16134,14 @@
                       "otherCount"
                     ],
                     "additionalProperties": false
+                  },
+                  "move": {
+                    "type": "string",
+                    "enum": [
+                      "sending",
+                      "moved",
+                      "receiving"
+                    ]
                   },
                   "public": {
                     "type": "object",
@@ -16577,14 +16836,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "move": {
-                    "type": "string",
-                    "enum": [
-                      "sending",
-                      "moved",
-                      "receiving"
-                    ]
-                  },
                   "inner": {
                     "type": "object",
                     "properties": {
@@ -16670,6 +16921,14 @@
                       "otherCount"
                     ],
                     "additionalProperties": false
+                  },
+                  "move": {
+                    "type": "string",
+                    "enum": [
+                      "sending",
+                      "moved",
+                      "receiving"
+                    ]
                   },
                   "public": {
                     "type": "object",
@@ -17073,6 +17332,51 @@
               "actorName",
               "tty",
               "command"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "v": {
+                "type": "number",
+                "const": 1
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "logId": {
+                "type": "string"
+              },
+              "ev": {
+                "type": "string",
+                "enum": [
+                  "MoveStarted",
+                  "MoveAborted"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "impId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "v",
+              "at",
+              "seq",
+              "logId",
+              "ev",
+              "name",
+              "impId"
             ],
             "additionalProperties": false
           },
@@ -17579,14 +17883,6 @@
                           ],
                           "additionalProperties": false
                         },
-                        "move": {
-                          "type": "string",
-                          "enum": [
-                            "sending",
-                            "moved",
-                            "receiving"
-                          ]
-                        },
                         "inner": {
                           "type": "object",
                           "properties": {
@@ -17672,6 +17968,14 @@
                             "otherCount"
                           ],
                           "additionalProperties": false
+                        },
+                        "move": {
+                          "type": "string",
+                          "enum": [
+                            "sending",
+                            "moved",
+                            "receiving"
+                          ]
                         },
                         "public": {
                           "type": "object",
@@ -18200,14 +18504,6 @@
                           ],
                           "additionalProperties": false
                         },
-                        "move": {
-                          "type": "string",
-                          "enum": [
-                            "sending",
-                            "moved",
-                            "receiving"
-                          ]
-                        },
                         "inner": {
                           "type": "object",
                           "properties": {
@@ -18293,6 +18589,14 @@
                             "otherCount"
                           ],
                           "additionalProperties": false
+                        },
+                        "move": {
+                          "type": "string",
+                          "enum": [
+                            "sending",
+                            "moved",
+                            "receiving"
+                          ]
                         },
                         "public": {
                           "type": "object",
@@ -18987,14 +19291,6 @@
                           ],
                           "additionalProperties": false
                         },
-                        "move": {
-                          "type": "string",
-                          "enum": [
-                            "sending",
-                            "moved",
-                            "receiving"
-                          ]
-                        },
                         "inner": {
                           "type": "object",
                           "properties": {
@@ -19080,6 +19376,14 @@
                             "otherCount"
                           ],
                           "additionalProperties": false
+                        },
+                        "move": {
+                          "type": "string",
+                          "enum": [
+                            "sending",
+                            "moved",
+                            "receiving"
+                          ]
                         },
                         "public": {
                           "type": "object",
@@ -19483,6 +19787,51 @@
                     "actorName",
                     "tty",
                     "command"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "v": {
+                      "type": "number",
+                      "const": 1
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "logId": {
+                      "type": "string"
+                    },
+                    "ev": {
+                      "type": "string",
+                      "enum": [
+                        "MoveStarted",
+                        "MoveAborted"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                    },
+                    "impId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "v",
+                    "at",
+                    "seq",
+                    "logId",
+                    "ev",
+                    "name",
+                    "impId"
                   ],
                   "additionalProperties": false
                 },
@@ -20274,9 +20623,6 @@
               "signedMoves": {
                 "type": "boolean"
               },
-              "moveSets": {
-                "type": "boolean"
-              },
               "projects": {
                 "type": "boolean"
               },
@@ -20536,6 +20882,24 @@
                 "type": "null"
               }
             ]
+          },
+          "moves": {
+            "type": "object",
+            "properties": {
+              "issuer": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              },
+              "thumbprint": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              }
+            },
+            "required": [
+              "issuer",
+              "thumbprint"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -20677,9 +21041,6 @@
                 "type": "boolean"
               },
               "signedMoves": {
-                "type": "boolean"
-              },
-              "moveSets": {
                 "type": "boolean"
               },
               "projects": {
@@ -24510,6 +24871,7 @@
               "oauth-passkey",
               "database-copy",
               "trusted host",
+              "move",
               "operation"
             ]
           },
@@ -24555,6 +24917,7 @@
               "oauth-passkey",
               "database-copy",
               "trusted host",
+              "move",
               "operation"
             ]
           },
@@ -24971,23 +25334,6 @@
       "status": 409,
       "data": {}
     },
-    "MOVING": {
-      "status": 409,
-      "data": {
-        "type": "object",
-        "properties": {
-          "retryAfterS": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "retryAfterS"
-        ],
-        "additionalProperties": false
-      }
-    },
     "PARKED": {
       "status": 409,
       "data": {
@@ -25186,6 +25532,77 @@
       "status": 409,
       "data": {}
     },
+    "MOVING": {
+      "status": 409,
+      "data": {
+        "type": "object",
+        "properties": {
+          "retryAfterS": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "retryAfterS"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "MOVED": {
+      "status": 409,
+      "data": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ARRIVING": {
+      "status": 409,
+      "data": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "COLD": {
+      "status": 409,
+      "data": {}
+    },
+    "ON_NETWORK": {
+      "status": 409,
+      "data": {}
+    },
+    "NEVER_WOKEN": {
+      "status": 409,
+      "data": {}
+    },
+    "PEER_UNREACHABLE": {
+      "status": 502,
+      "data": {}
+    },
+    "TOO_MANY_MOVES": {
+      "status": 429,
+      "data": {}
+    },
+    "UNTRUSTED_HOST": {
+      "status": 409,
+      "data": {}
+    },
     "FIREWALL_REFUSED": {
       "status": 503,
       "data": {}
@@ -25216,6 +25633,10 @@
     },
     "HOOK_SILENT": {
       "status": 504,
+      "data": {}
+    },
+    "IN_USE": {
+      "status": 409,
       "data": {}
     }
   },

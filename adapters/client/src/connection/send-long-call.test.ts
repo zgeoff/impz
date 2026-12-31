@@ -147,26 +147,6 @@ test('#system.gc ends at its one hour deadline when impd sends no answer', async
   });
 });
 
-test('#moves.abort ends at its one hour deadline when impd sends no answer', async () => {
-  const ctx = setupTest();
-  const call = ctx.client.moves.abort({ name: 'dev' });
-
-  await ctx.origin.longHeld;
-
-  expect(ctx.clock.countPending()).toBe(1);
-
-  const pendingMs = readNextDelayMs(ctx.clock);
-
-  fireNextTimer(ctx.clock);
-
-  expect(pendingMs).toBe(3_600_000);
-
-  await expect(call).rejects.toMatchObject({
-    name: 'TimeoutError',
-    message: 'impd sent no answer to moves.abort in an hour',
-  });
-});
-
 test('#moves.send ends at its 6 hour deadline when impd sends no answer', async () => {
   const ctx = setupTest();
   const call = ctx.client.moves.send({ name: 'dev', to: 'cobalt' });

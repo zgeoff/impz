@@ -225,7 +225,7 @@ export interface HostBFixtureDeps {
   ) => Promise<void>;
 
   // A and B each trust the other, as a signed move needs
-  // sourceURL is where B reaches A, which a move over a set needs; null records none. A's record of
+  // sourceURL is where B reaches A, which a move needs; null records none. A's record of
   // B holds no address yet: A takes the move setting only when it reboots onto the suite's settings.
   readonly trustEachOther: (
     hostB: Readonly<DevInstance>,
@@ -240,7 +240,7 @@ export interface HostBFixtureDeps {
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
-  // stocks the images that a move over a set needs on the target, which takes no image with the imp
+  // stocks the images that a journey uses on the target, which takes no image with the imp
   readonly stockImages: (
     host: Readonly<DevInstance>,
     images: readonly FixtureImage[],

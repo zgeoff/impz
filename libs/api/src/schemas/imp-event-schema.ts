@@ -127,6 +127,15 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
   z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS, impId: IMP_ID_FIELD }),
   z.object({ ...envelope, ...AGENT_EXEC_FIELDS, impId: IMP_ID_FIELD }),
 
+  // A move takes the imp from its owner, or gives it back. ImpRemoved follows once another host has
+  // the imp.
+  z.object({
+    ...envelope,
+    ev: z.enum(['MoveStarted', 'MoveAborted']),
+    name: NameSchema,
+    impId: z.string(),
+  }),
+
   // the reader's cursor names no event this log still holds, so the reader takes a new snapshot
   z.object({ ...envelope, ev: z.literal('Reset') }),
 

@@ -1,17 +1,16 @@
-import type { ImpKind, ImpState, MoveState, PrincipalId } from '@impz/api';
+import type { ImpKind, ImpState, PrincipalId } from '@impz/api';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from './open-database';
-import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
-import { SlotTakenError } from './slot-taken-error';
 import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
+import type { MoveState } from './to-move-claim';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
 
@@ -226,13 +225,6 @@ interface FreeSlots {
   readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
   readonly findIp: (slot: number) => string;
 
-  readonly slot?: number | undefined;
-
-  readonly now?: () => number;
-
-  // the move ticket whose reservation the named slot is; any other live ticket on it refuses
-  readonly ownTicketId?: string | undefined;
-
   // the check of the caller's credential, which the transaction runs before anything else
   readonly check?: ((trx: ImpTransaction) => Promise<unknown>) | undefined;
 }
@@ -245,43 +237,9 @@ export function createImpInFreeSlot(
   return withImpTransaction(db, async (trx, at) => {
     await slots.check?.(trx);
 
-    if (slots.slot === undefined) {
-      const slot = await allocateSlot(trx, slots.count, slots.now?.() ?? at);
+    const slot = await allocateSlot(trx, slots.count);
 
-      return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at, slots.onInserted);
-    }
-
-    const holder = await trx
-      .selectFrom('imps')
-      .select('id')
-      .where('slot', '=', slots.slot)
-      .executeTakeFirst();
-
-    const lease = await trx
-      .selectFrom('slot_leases')
-      .select('slot')
-      .where('slot', '=', slots.slot)
-      .executeTakeFirst();
-
-    const now = slots.now?.() ?? at;
-
-    const reserved = await readSlotReservation(trx, slots.slot, now, slots.ownTicketId);
-
-    if (
-      holder !== undefined ||
-      lease !== undefined ||
-      reserved !== undefined ||
-      slots.slot >= slots.count
-    ) {
-      throw new SlotTakenError(slots.slot);
-    }
-
-    return writeImpRow(
-      trx,
-      { ...imp, slot: slots.slot, ip: slots.findIp(slots.slot) },
-      at,
-      slots.onInserted,
-    );
+    return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at, slots.onInserted);
   });
 }
 

@@ -5,8 +5,6 @@ import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
-import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
-import type { MoveService } from '../imp-ops/moves/move-service';
 import type { ImageService } from '../impd/create-image-service';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
@@ -19,7 +17,6 @@ import { buildCallerImps } from './build-caller-imps';
 import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
-import { createMoveRoutes } from './create-move-routes';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
@@ -31,7 +28,6 @@ export interface RouterDeps {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
   readonly networks: Pick<NetworkService, 'requireNetworks'>;
-  readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
   readonly hostId: string;
@@ -54,7 +50,6 @@ export function createRouter(deps: RouterDeps) {
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
-      moves: createMoveRoutes(os, deps, views.canReadImp),
     });
 
   return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });

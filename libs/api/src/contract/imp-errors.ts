@@ -23,6 +23,7 @@ const ResourceKindSchema = z.enum([
   'oauth-passkey',
   'database-copy',
   'trusted host',
+  'move',
   'operation',
 ]);
 
@@ -125,11 +126,6 @@ export const LEGACY_ERRORS = {
   },
 
   AGENT_OUTDATED: { message: "The imp's agent is too old for this" },
-
-  MOVING: {
-    message: 'The imp is moving between hosts',
-    data: z.object({ retryAfterS: z.int().positive() }),
-  },
 
   PARKED: {
     message: 'Only remove works on this imp',

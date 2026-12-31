@@ -13,7 +13,6 @@ import {
   readIdleSleepConfig,
 } from './features/idle-sleep/read-idle-sleep-config';
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
-import { ArtifactRegistrySchema } from './features/moves/sets/artifact-registry-schema';
 import {
   PublicMcpEnvSchema,
   parsePublicMcpConfig,
@@ -25,8 +24,6 @@ import {
 } from './features/tailnet-names/tailnet-names-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
-import { buildPeerRanges, parsePeerUrlAddress } from './host-net/net/build-peer-ranges';
-import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
 import {
@@ -42,12 +39,13 @@ import {
   BUILD_IMAGE_PATTERN,
   DEFAULT_BUILD_IMAGE,
 } from './imps/docker-contract/default-build-image';
-import type { TestRegistryConfig } from './imps/imps-config';
+import type { ImpsConfig, TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
+import { MovesEnvSchema, readMovesConfig } from './read-moves-config';
+import type { MovesConfig } from './read-moves-config';
 import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';
-import type { SurfaceConfig } from './surface/surface-config';
 import { MAX_GROWTH_FACTOR } from './vm/runtime';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';
 
@@ -182,10 +180,7 @@ const EnvSchema = z.object({
   IMP_TAILSCALE_HOSTNAME: z.string().default('imp'),
   IMP_DASHBOARD_DIR: z.string().optional(),
   IMP_TAILNET_IDENTITIES: z.string().optional(),
-  IMP_PEER_URL: z.url().optional(),
-  IMP_ARTIFACT_REGISTRY: ArtifactRegistrySchema.optional(),
-  IMP_MOVE_TEST_CIDR: z.cidrv4().optional(),
-  IMP_MOVE_SETS: z.enum(['true', 'false']).default('true'),
+  ...MovesEnvSchema.shape,
   ...HttpsEnvSchema.shape,
   IMP_E2E: z.literal('1').optional(),
   ...TailnetNamesEnvSchema.shape,
@@ -226,7 +221,31 @@ export const NetworkEnvSchema = EnvSchema.pick({
 }).superRefine(refineHostTcpPorts);
 
 export interface Config
-  extends SurfaceConfig, IdleSleepSettings, WatchdogSettings, ReturnType<typeof readSshConfig> {
+  extends ImpsConfig, IdleSleepSettings, WatchdogSettings, ReturnType<typeof readSshConfig> {
+  readonly apiPort: number;
+  readonly brokerPort: number;
+  readonly dashboardDir: string | null;
+
+  // null: the feature is off
+  readonly identityIssuer: string | null;
+  readonly egressDnsPort: number;
+  readonly hostTcpPorts: readonly number[];
+  readonly egressDeny: readonly string[];
+  readonly tailnetNames: ReturnType<typeof parseTailnetNamesConfig>;
+  readonly tailnetRules: ReturnType<typeof parseTailnetRules>;
+  readonly publicMcp: ReturnType<typeof parsePublicMcpConfig>;
+  readonly backup: ReturnType<typeof loadBackupConfig>;
+
+  // the most checkpoints one imp holds, and the most disk bytes they stand for; 0 is no limit
+  readonly checkpointMaxCount: number;
+  readonly checkpointMaxBytes: number;
+  readonly moves: MovesConfig;
+
+  // null with namespaces off
+  readonly guestNetns: { readonly instance: string } | null;
+
+  // null with the jailer off
+  readonly jailerBin: string | null;
   readonly brokerTestUpstreams: string | null;
   readonly https: HttpsConfig | null;
   readonly warnings: readonly string[];
@@ -252,46 +271,6 @@ function parseCidrList(value: string): string[] {
 
 function splitList(value: string): string[] {
   return value.split(',').map((item) => item.trim());
-}
-
-const isPrivate4 = buildRangeMatcher(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
-
-// The peer URL is checked against the ranges a source sends to here, so a source never
-// refuses it late.
-function checkMoveSettings(
-  testCidr: string | undefined,
-  peerUrl: string | undefined,
-  isE2e: boolean,
-): void {
-  if (testCidr !== undefined) {
-    if (!isE2e) {
-      throw new Error(
-        'IMP_MOVE_TEST_CIDR opens moves off the tailnet, and only an e2e host may set it',
-      );
-    }
-
-    const [address = '', prefix = ''] = testCidr.split('/');
-
-    if (Number(prefix) < 16 || !isPrivate4(address)) {
-      throw new Error(`IMP_MOVE_TEST_CIDR must be a private range of /16 or narrower: ${testCidr}`);
-    }
-  }
-
-  if (peerUrl === undefined) {
-    return;
-  }
-
-  const address = parsePeerUrlAddress(peerUrl);
-
-  if (address === null) {
-    throw new Error(`IMP_PEER_URL must name a literal address, not a name: ${peerUrl}`);
-  }
-
-  if (!buildPeerRanges(testCidr ?? null).isAllowed(address)) {
-    throw new Error(
-      `IMP_PEER_URL must name a tailnet address${isE2e ? ' or one in IMP_MOVE_TEST_CIDR' : ''}: ${peerUrl}`,
-    );
-  }
 }
 
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
@@ -358,8 +337,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
   }
 
   const publicMcp = parsePublicMcpConfig(parsed, takenPorts, [parsed.IMP_PORT_BASE, lastPort]);
-
-  checkMoveSettings(parsed.IMP_MOVE_TEST_CIDR, parsed.IMP_PEER_URL, parsed.IMP_E2E === '1');
+  const moves = readMovesConfig(parsed, parsed.IMP_E2E === '1');
 
   return {
     dataDir: parsed.IMP_DATA_DIR,
@@ -449,12 +427,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     https,
     publicMcp,
     tailnetNames: parseTailnetNamesConfig(parsed, parsed.IMP_DATA_DIR, isTailnetNode),
-    artifactRegistry: parsed.IMP_ARTIFACT_REGISTRY ?? null,
-    moves: {
-      peerUrl: parsed.IMP_PEER_URL ?? null,
-      testCidr: parsed.IMP_MOVE_TEST_CIDR ?? null,
-      sets: parsed.IMP_MOVE_SETS === 'true',
-    },
+    moves,
     warnings: listHttpsWarnings(parsed),
   };
 }

@@ -1,7 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { readImpdLogSince } from '@impz/e2e-harness/instance';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
 import {
@@ -52,23 +51,11 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
   await runImp('checkpoints', 'create', cold, 'mv1', '--human');
   await runImp('stop', cold, '--human');
 
-  const since = new Date();
-
   const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', cold, HOST_B, '--human');
   const left = await readImp(cold);
 
   expect(out).toContain(`${cold}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
-
-  // What B fetched, not what each host runs on: a source that dropped the
-  // target's backend would send a disk between two ZFS hosts.
-  const form = process.env['IMP_STORAGE_BACKEND'] === 'zfs' ? 'zfs-stream' : 'disk';
-
-  const logB = await readImpdLogSince(since, ctx.hosts.hostB);
-
-  expect(logB).toMatch(
-    new RegExp(`INFO impd.move imp=${cold} fetching set move/\\S+ as ${form}`, 'v'),
-  );
 
   const row = await requireImp(cold, ctx.hosts.hostB);
   const checkpoints = await runImpWith({ target: ctx.hosts.hostB }, 'checkpoints', 'list', cold);

@@ -60,6 +60,7 @@ export interface TailnetNamesAssembly {
 export interface MovesAssembly {
   readonly readSelf: () => HostSelf;
   readonly isPeerAddress: (address: string) => boolean;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
 export interface WakeProxyAssembly extends Omit<Parameters<typeof createWakeProxy>[0], 'imps'> {

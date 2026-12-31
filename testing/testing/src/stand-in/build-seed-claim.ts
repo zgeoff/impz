@@ -1,6 +1,6 @@
-import type { MoveState } from '@impz/api';
 import type { Claim, ClaimToken } from '@impz/daemon/host/core/claim';
 import { buildRefused } from '@impz/daemon/host/core/refused';
+import type { MoveState } from '@impz/daemon/host/platform/db/to-move-claim';
 import { toTagged } from '@zgeoff/std';
 
 export function buildSeedClaim(
@@ -41,7 +41,7 @@ export function buildSeedClaimColumns(
 } {
   const keys = {
     builder: `builder/${id}`,
-    sending: ticketId === undefined ? 'starting/seed' : `leaving/${ticketId}`,
+    sending: `leaving/${ticketId ?? 'seed'}`,
     receiving: `arriving/${ticketId ?? 'seed'}`,
     moved: `gone/${ticketId ?? 'seed'}`,
   };

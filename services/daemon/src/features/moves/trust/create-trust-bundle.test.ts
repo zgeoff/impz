@@ -1,22 +1,36 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { createOpenTables } from '../../../core/tables/create-open-tables';
+import { createTransactions } from '../../../core/tables/create-transactions';
+import { openTableCatalog } from '../../../core/tables/open-table-catalog';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { GENERATED_TABLES } from '../generated-tables';
+import type { Rows } from '../generated-tables';
+import declarations from '../tables.json' with { type: 'json' };
 import { seedTrustedKeys } from '../test-utils/seed-trusted-keys';
+import { createTrustBundle } from './create-trust-bundle';
 
 async function setupTest() {
-  const stack = new AsyncDisposableStack();
+  const testDatabase = await createTestDatabase();
 
-  onTestFinished(() => stack.disposeAsync());
+  const db = testDatabase.db;
+  const columns = Object.fromEntries(declarations.map((table) => [table.name, table.columns]));
 
-  const harness = await startTestImpd(stack);
+  const catalog = await openTableCatalog(db, columns, []);
 
-  const trust = harness.impd.trust;
+  const transactions = createTransactions(db);
+  const self = buildMockHostKey();
 
-  invariant(trust, 'a build with every part has a trust list');
+  const trust = createTrustBundle({
+    tables: createOpenTables(catalog, transactions)<Rows>(GENERATED_TABLES),
+    transact: transactions.transact,
+    readSelf: () => ({ issuer: self.kid, key: self }),
+    logUnreadable: () => {},
+  });
 
-  return { trust, db: harness.db, allow: () => Promise.resolve(null) };
+  return { trust, db, allow: () => Promise.resolve(null) };
 }
 
 test('#addIssuer writes nothing for a caller whose check is refused in its transaction', async () => {

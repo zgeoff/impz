@@ -140,41 +140,6 @@ export { ProtocolSchemaSchema, buildProtocolSchema } from './protocols/build-pro
 export type { MessageDirection, ProtocolSchema } from './protocols/build-protocol-schema';
 export { CONSOLE_SHELL } from './protocols/console-shell';
 export { MCP_PATH } from './protocols/mcp-path';
-
-export {
-  MoveIssuerSchema,
-  MoveSetSentSchema,
-  MoveStateSchema,
-  WarmHostSchema,
-  WarmMoveSchema,
-} from './schemas/move-status-schema';
-
-export { moveOpenContract } from './contract/move-open-contract';
-export { MAX_MOVED_CHECKPOINTS, SystemDriveSchema } from './schemas/move-open-schema';
-
-export {
-  MoveFormatSchema,
-  MoveOpenReplySchema,
-  MoveOpenSchema,
-  MoveOpenWarmSchema,
-} from './schemas/move-open-schema';
-
-export type {
-  MoveFormat,
-  MoveOpen,
-  MoveOpenReply,
-  MoveOpenRequest,
-  MoveOpenWarm,
-} from './schemas/move-open-schema';
-
-export type {
-  MoveSetSent,
-  MoveState,
-  MoveStatus,
-  WarmHost,
-  WarmMove,
-} from './schemas/move-status-schema';
-
 export { NameSchema } from './schemas/name-schema';
 export type { Network, NetworkJoin } from './schemas/network-schema';
 

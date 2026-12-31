@@ -122,10 +122,6 @@ export function createImpPresenter(
       api.error = imp.error;
     }
 
-    if (imp.moveState !== null) {
-      api.move = imp.moveState;
-    }
-
     api.cpu = imp.cpu;
     api.resources = { wakeCount: imp.wakeCount, awakeMs: countAwakeMs(imp, atMs) };
 

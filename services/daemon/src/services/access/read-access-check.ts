@@ -81,13 +81,9 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       const move = toMoveClaim(claim);
       const builder = imp.record !== undefined && isInventoryBuilder(imp.record);
 
-      const isResolution =
-        (call.procedure === 'moves.abort' && move !== null) ||
-        (call.procedure === 'imps.remove' && builder);
-
       if (
         claim !== undefined &&
-        !isResolution &&
+        !(call.procedure === 'imps.remove' && builder) &&
         (call.onClaimedImp === 'refused' ||
           (call.procedure === 'exec.ticket' && builder) ||
           (call.onClaimedImp === undefined && access.scope !== 'read'))
@@ -160,13 +156,7 @@ async function readCallTargets(
 
   return {
     named,
-    targets: [
-      buildImpsTarget(
-        imps,
-        access.isCopied === true || access.noGrantable === true,
-        readBecomes(procedure, input, imps),
-      ),
-    ],
+    targets: [buildImpsTarget(imps, access.isCopied === true, readBecomes(procedure, input, imps))],
   };
 }
 

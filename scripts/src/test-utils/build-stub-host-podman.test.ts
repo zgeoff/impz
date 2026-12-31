@@ -208,6 +208,32 @@ test('it runs the query of the pulled image on the database that it was given', 
   }).toStrictEqual({ exitCode: 0, stdout: 'web\n', stderr: '' });
 });
 
+test.each([
+  ['the answer it was given', { status: 200, body: '{"json":[]}' }, '{"json":[]}\n200'],
+  ['no such call when it was given none', undefined, 'not found\n404'],
+])('it answers a call for the open moves with %s', (_title, moveTickets, stdout) => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'unit',
+      ...(moveTickets !== undefined && { moveTickets }),
+    }),
+  });
+
+  const result = Bun.spawnSync(
+    ['podman', 'exec', 'imp-host', 'sh', '-c', 'curl http://127.0.0.1:7070/rpc/moves/list'],
+    { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
+  );
+
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 0,
+    stdout,
+  });
+});
+
 test('it fails a call that upgrade.sh does not make', () => {
   const ctx = setupTest();
 

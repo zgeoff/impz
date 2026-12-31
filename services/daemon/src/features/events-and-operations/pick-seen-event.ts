@@ -23,7 +23,8 @@ export type SeenEvent =
   | LoggedEvent<'ImpChanged'>
   | LoggedEvent<'CheckpointAdded' | 'CheckpointRemoved'>
   | LoggedEvent<'GovernorDecision'>
-  | LoggedEvent<'AgentExec'>;
+  | LoggedEvent<'AgentExec'>
+  | LoggedEvent<'MoveStarted' | 'MoveAborted'>;
 
 interface Sight {
   readonly isImpSeen: (imp: ImpRecord) => boolean;
@@ -45,7 +46,16 @@ export function pickSeenEvent(event: Readonly<LoggedImpEvent>, sight: Sight): Se
       sight.isImpSeen(removed.imp) ? { ...removed, cause: 'removed' } : null,
     )
     .with(
-      { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
+      {
+        ev: P.union(
+          'CheckpointAdded',
+          'CheckpointRemoved',
+          'GovernorDecision',
+          'AgentExec',
+          'MoveStarted',
+          'MoveAborted',
+        ),
+      },
       (named) => {
         const isSeen = named.imp === undefined ? sight.isHostManager() : sight.isImpSeen(named.imp);
 

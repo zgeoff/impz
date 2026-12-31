@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { listCheckpoints, listKeptCheckpoints } from '../../features/checkpoints/checkpoint-record';
-import { CHECKPOINT_ID, DISK_ID, FILES_ID, IMAGE, REPLAY_ID, TEMPLATE, WORK_ID } from './constants';
+import { CHECKPOINT_ID, DISK_ID, FILES_ID, IMAGE, TEMPLATE, WORK_ID } from './constants';
 import { createDiskFixture } from './create-disk-fixture';
 import { seedDiskRetention } from './seed-disk-retention';
 
@@ -18,7 +18,7 @@ test('it leaves the migrated checkpoint with a pin and no imp hold and retains a
 
   expect(retention.starts).toStrictEqual([
     {
-      impIds: new Set([DISK_ID, REPLAY_ID]),
+      impIds: new Set([DISK_ID]),
       checkpointIds: new Set([CHECKPOINT_ID]),
       imageDigests: new Set([IMAGE]),
       artifactKeys: new Set([FILES_ID, `sl-${WORK_ID}`]),

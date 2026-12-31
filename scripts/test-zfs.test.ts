@@ -38,27 +38,9 @@ function setupTest() {
 }
 
 test.each([
-  {
-    shard: undefined,
-    suites: [
-      'services/daemon/src/vm/storage/zfs',
-      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
-    ],
-  },
-  {
-    shard: '',
-    suites: [
-      'services/daemon/src/vm/storage/zfs',
-      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
-    ],
-  },
-  {
-    shard: '1',
-    suites: [
-      'services/daemon/src/vm/storage/zfs',
-      'services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
-    ],
-  },
+  { shard: undefined, suites: ['services/daemon/src/vm/storage/zfs'] },
+  { shard: '', suites: ['services/daemon/src/vm/storage/zfs'] },
+  { shard: '1', suites: ['services/daemon/src/vm/storage/zfs'] },
   { shard: '2', suites: ['services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts'] },
   { shard: '3', suites: ['services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts'] },
 ])('#pickZfsSuites selects the ZFS tests for shard $shard', (row) => {
@@ -74,8 +56,7 @@ test.each([
     name: 'manual',
     env: {},
     expected: '',
-    suite:
-      'services/daemon/src/vm/storage/zfs services/daemon/src/features/moves/sets/create-fetch-operation.zfs.test.ts',
+    suite: 'services/daemon/src/vm/storage/zfs',
   },
   {
     name: 'second shard',

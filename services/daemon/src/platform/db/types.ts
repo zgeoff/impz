@@ -27,18 +27,12 @@ export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
 // write; a call from impd itself passes none.
 export type LiveGuard = (queries?: ImpQueries) => Promise<LiveCredential>;
 
-// where a send ticket stands, as the sender's answers move it
+// The values in the move tables of older releases, which keep the record of finished moves
 export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
-// the sender's one answer for a ticket, written once
 export type SendOutcome = 'moved' | 'aborted';
 
-// the steps that the move_sends table's step column names, which an older release wrote
 export type MoveSendStep = 'prepared' | 'streaming' | 'sent';
-
-// whether a write to a sender's ticket lands only while the ticket is unexpired, or at any time,
-// as the writes of `ask`, `done` and the expiry itself do
-export type SendWriteBound = 'before-expiry' | 'any-time';
 
 // A repo's GitHub ID, by its owner and name in lower case, such as octo-org/widgets, so two
 // accounts' repos of one name never share a pin

@@ -126,10 +126,11 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
 
   // The API comparison reads the serialized schema by line. Keep the published group positions.
   const order = new Map([
-    ['moves', ['operations']],
     [
       'tokens',
       [
+        'operations',
+        'moves',
         'checkpoints',
         'backups',
         'images',

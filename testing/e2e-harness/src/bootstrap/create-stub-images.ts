@@ -15,7 +15,7 @@ export const MOVE_STUB_IMAGE = `${MOVE_REGISTRY}/imp-host-stub:move`;
 // Its tailscale reports Running and it saves node state, so bootstrap.sh's tailscale phase (wait,
 // then blank the key) runs as on a server.
 const STUB_DOCKERFILE = `FROM ${E2E_IMAGES.debianTrixieSlim}
-RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl sqlite3 && rm -rf /var/lib/apt/lists/*
 LABEL imp.tailscale-keyless="1"
 LABEL imp.host-contract="no-docker"
 COPY --chmod=755 <<'SH' /usr/local/bin/tailscale
@@ -32,8 +32,8 @@ CMD ["sh", "-c", "mkdir -p /var/lib/imp/tailscale && echo stub >/var/lib/imp/tai
 `;
 
 // upgrade.sh reads the unit, the list of dropped work and the query for open moves from the image it
-// moves to, lists the imps and the work and copies the database through the CLI, and waits for
-// impd's health to say ready.
+// moves to, asks impd for its open moves, which this one has no call for, lists the imps and the
+// work and copies the database through the CLI, and waits for impd's health to say ready.
 const MOVE_STUB_DOCKERFILE = String.raw`FROM ${STUB_IMAGE}
 COPY imp-host.service /usr/local/share/imp/deploy/imp-host.service
 COPY <<'JSON' /usr/local/share/imp/deploy/lib/dropped-work.json
@@ -60,8 +60,15 @@ COPY <<'PL' /usr/local/lib/imp/serve-health.pl
 use IO::Socket::INET;
 my $server = IO::Socket::INET->new(LocalPort => 7070, Listen => 5, ReuseAddr => 1) or die "listen: $!";
 while (my $client = $server->accept) {
-  while (my $line = <$client>) { last if $line =~ /^\r?$/; }
-  print $client "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ready\":true}\n";
+  my $asked = <$client> // '';
+  my $length = 0;
+  while (my $line = <$client>) {
+    $length = $1 if $line =~ /^content-length: *(\d+)/i;
+    last if $line =~ /^\r?$/;
+  }
+  read $client, my $body, $length;
+  my $status = $asked =~ m{ /health } ? '200 OK' : '404 Not Found';
+  print $client "HTTP/1.0 $status\r\nContent-Type: application/json\r\n\r\n{\"ready\":true}\n";
   close $client;
 }
 PL

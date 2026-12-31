@@ -5,8 +5,7 @@ import type { Refused } from '../../../core/tables/refused';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
 import type { WritableImp } from '../../../core/write-imp/imp';
-import type { ClaimToken, RepoPin } from '../../../platform/db/types';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { RepoPin } from '../../../platform/db/types';
 import type { ScopedGrant } from '../../../platform/secrets/scoped-grant-schema';
 import type { GrantBinding } from './pick-scope-for-grant';
 
@@ -132,9 +131,6 @@ export interface Grants {
     copied: Readonly<CopiedGrants>,
   ) => Promise<readonly SkippedGrant[]>;
 
-  // whether the imp still has each grant of a copy, at least as wide
-  readonly probeCopied: (trx: Trx, id: ImpID, copied: Readonly<CopiedGrants>) => Promise<boolean>;
-
   // Stores the ID of each repository that a grant first reaches, and refuses another one later.
   readonly checkRepoPins: (
     grant: Readonly<PinnedGrant>,
@@ -146,25 +142,4 @@ export interface Grants {
 
   // the listener is waited for, with no lock of this service held
   readonly followGrants: (listener: () => Promise<void>) => () => void;
-}
-
-export interface ImpGrants extends Pick<Grants, 'readCopied'> {
-  // For the transaction that inserts the imp; the token is that of its claim. Answers what this
-  // host refuses.
-  readonly writeCopied: (
-    trx: ImpTransaction,
-    impID: string,
-    copied: Readonly<CopiedGrants>,
-    token?: ClaimToken,
-  ) => Promise<readonly SkippedGrant[]>;
-
-  // takes every grant of an imp that never ran here, and answers the names of their secrets
-  readonly dropCopied: (trx: ImpTransaction, impID: string) => Promise<readonly string[]>;
-
-  // whether the imp still has each grant that a move offered, at least as wide
-  readonly probeOffer: (
-    trx: ImpTransaction,
-    impID: string,
-    offered: Readonly<CopiedGrants>,
-  ) => Promise<boolean>;
 }

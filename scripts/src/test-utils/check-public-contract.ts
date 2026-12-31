@@ -241,7 +241,7 @@ function collectExpectedCodes(
   }
 
   if (rules.access.on === 'imp' || rules.access.on === 'grant') {
-    codes.push('NOT_FOUND', 'BUSY', 'PARKED', 'SERVICE_UNAVAILABLE', 'MOVING');
+    codes.push('NOT_FOUND', 'BUSY', 'PARKED', 'SERVICE_UNAVAILABLE');
 
     for (const part of parts) {
       codes.push(...(part.claimCodes ?? []));

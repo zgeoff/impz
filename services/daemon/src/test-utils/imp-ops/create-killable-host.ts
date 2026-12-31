@@ -1,0 +1,255 @@
+import { once } from 'node:events';
+import { copyFile } from 'node:fs/promises';
+import { runCommand } from '@impz/process-bun';
+import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
+import { claimFreePorts } from '@zgeoff/testing/process';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { buildKillPoints } from '../platform/build-kill-points';
+
+export interface Deaths {
+  // the point of the host's first life that it dies at, counted from 1; past the last one it never
+  // dies
+  readonly stopAt: number;
+
+  // the point that the host dies at again, counted from its restart
+  readonly stopAgainAt?: number;
+}
+
+type KillPoints = ReturnType<typeof buildKillPoints>;
+
+interface Lives<T> {
+  readonly host: Pick<TestImpd, 'restartImpd'>;
+
+  // the work of the first life, and of each life after a death
+  readonly begin: () => Promise<T>;
+  readonly goOn: () => Promise<T>;
+
+  // reads the records that a death left, before impd starts again
+  readonly onDeath: (count: number) => Promise<void>;
+}
+
+// A test impd that dies at one point or at two, and starts again each time. Each write to its
+// database, each write to its disks and each call to its peer is a point.
+export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths: Deaths) {
+  const first = buildKillPoints(deaths.stopAt);
+  const second = buildKillPoints(deaths.stopAgainAt ?? (() => false));
+  const lives = [first, second];
+
+  // `answering` is the life whose impd listens, which is behind while the next one starts
+  const starts = { count: 0, answering: 1 };
+  const readLife = (): KillPoints | undefined => lives[starts.count - 1];
+
+  const restart = async (host: Lives<unknown>['host']): Promise<void> => {
+    // an impd that died as it started never closed its sockets, so the next takes other ports
+    await (starts.count === 1
+      ? host.restartImpd()
+      : host.restartImpd(undefined, { env: claimPorts(stack) }));
+
+    starts.answering = starts.count;
+  };
+
+  const options = {
+    createStorage: (dataDir) => {
+      starts.count += 1;
+
+      const storage = createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: copyFile,
+      });
+
+      const life = readLife();
+
+      return life === undefined ? storage : wrapWrites(storage, life);
+    },
+    wrapDatabase: (db) => readLife()?.wrapDatabase(db) ?? db,
+  } satisfies TestImpdOptions;
+
+  return {
+    options,
+
+    // a call that this host makes to its peer
+    sendCall: (send: () => Promise<Response>): Promise<Response> => {
+      const life = readLife();
+
+      return life === undefined ? send() : life.wrapCall('fetch', send);
+    },
+
+    // A call that its peer makes to this host. A dead host answers none, and cuts what it was
+    // sending.
+    answerCall: async (respond: () => Promise<Response>): Promise<Response> => {
+      const life = readLife();
+
+      if (starts.answering !== starts.count) {
+        throw new Error('the connection was refused');
+      }
+
+      if (life === undefined) {
+        return respond();
+      }
+
+      const answering = respond();
+
+      ignoreRejection(answering, 'a dead host fails its answers once it unwinds');
+
+      const response = await Promise.race([answering, waitForCut(life)]);
+
+      return cutAtDeath(response, life);
+    },
+
+    // Does the work in each life, and answers with what the last one gave
+    runLives: async <T>(work: Lives<T>): Promise<T> => {
+      const born = await runUntilDeath(first, work.begin);
+
+      if (born !== null) {
+        return born.value;
+      }
+
+      await work.onDeath(1);
+
+      const again = await runUntilDeath(second, async () => {
+        await restart(work.host);
+
+        return work.goOn();
+      });
+
+      if (again !== null) {
+        return again.value;
+      }
+
+      await work.onDeath(2);
+
+      await restart(work.host);
+
+      return work.goOn();
+    },
+
+    // closes the files that a real death would have closed
+    unwind: () => {
+      first.unwind();
+      second.unwind();
+    },
+
+    // the point of each death, and null for a life that ended by itself
+    readDeaths: () => ({
+      deaths: [readDeath(first), readDeath(second)] as const,
+      pointsAfterDeath: second.trace.length,
+    }),
+  };
+}
+
+function claimPorts(stack: Readonly<AsyncDisposableStack>): Record<string, string> {
+  const ports = claimFreePorts(3, { cleanup: 'manual' });
+
+  stack.defer(ports.release);
+
+  return {
+    IMP_API_PORT: String(ports.take()),
+    IMP_BROKER_PORT: String(ports.take()),
+    IMP_EGRESS_DNS_PORT: String(ports.take()),
+  };
+}
+
+function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
+  return {
+    ...storage,
+    openArtifactTree: (...args) =>
+      life.wrapCall('openArtifactTree', () => storage.openArtifactTree(...args)),
+
+    // a death in a read that this write waits for leaves the write waiting, so it ends here too
+    writeArtifactTree: (...args) =>
+      life.wrapCall('writeArtifactTree', (dead) =>
+        Promise.race([storage.writeArtifactTree(...args), waitForDeath(dead)]),
+      ),
+    renameArtifact: (...args) =>
+      life.wrapCall('renameArtifact', () => storage.renameArtifact(...args)),
+    removeArtifact: (...args) =>
+      life.wrapCall('removeArtifact', () => storage.removeArtifact(...args)),
+    createImpDisk: (...args) =>
+      life.wrapCall('createImpDisk', () => storage.createImpDisk(...args)),
+    removeImpDisk: (...args) =>
+      life.wrapCall('removeImpDisk', () => storage.removeImpDisk(...args)),
+  };
+}
+
+async function waitForDeath(dead: AbortSignal): Promise<never> {
+  if (!dead.aborted) {
+    await once(dead, 'abort');
+  }
+
+  throw new Error('impd died in the middle of the write');
+}
+
+async function waitForCut(life: KillPoints): Promise<never> {
+  await life.stopped;
+
+  throw new Error('the connection was cut');
+}
+
+function cutAtDeath(response: Response, life: KillPoints): Response {
+  const sent: ReadableStream<Uint8Array> | null = response.body;
+
+  if (sent === null) {
+    return response;
+  }
+
+  const reader = sent.getReader();
+  const cut = waitForCut(life);
+
+  ignoreRejection(cut, 'a host may die once its answer has gone');
+
+  const body = new ReadableStream<Uint8Array>({
+    pull: async (controller) => {
+      const next = await Promise.race([reader.read(), cut]);
+
+      if (next.done) {
+        controller.close();
+      } else {
+        controller.enqueue(next.value);
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+
+  return new Response(body, response);
+}
+
+// What the work gives, or null when impd died at its point first. Past the end, no point counts.
+async function runUntilDeath<T>(
+  life: KillPoints,
+  work: () => Promise<T>,
+): Promise<{ readonly value: T } | null> {
+  life.arm();
+
+  const working = work();
+
+  ignoreRejection(working, 'the work of a killed impd fails once it unwinds');
+
+  const done = await Promise.race([
+    working.then((value) => ({ value })),
+    life.stopped.then(() => null),
+  ]);
+
+  life.disarm();
+
+  if (life.hasStopped()) {
+    await life.stopped;
+
+    return null;
+  }
+
+  return done;
+}
+
+function readDeath(life: KillPoints): string | null {
+  const point = life.hasStopped() ? life.trace.at(-1) : undefined;
+
+  if (point === undefined) {
+    return null;
+  }
+
+  return `${point.moment} ${point.kind === 'driver' ? point.method : point.kind}`;
+}

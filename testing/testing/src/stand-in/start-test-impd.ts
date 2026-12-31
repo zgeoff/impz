@@ -76,6 +76,7 @@ import { startImpdLogCapture } from './platform/start-impd-log-capture';
 import { writeTemplateBrokerCa } from './platform/write-template-broker-ca';
 import type { SeedImps } from './types';
 import { buildStubVmm } from './vm/build-stub-vmm';
+import { createStubBindMounts } from './vm/create-stub-bind-mounts';
 import { createStubUffdHandler } from './vm/create-stub-uffd-handler';
 
 // a client whose every procedure takes any input
@@ -394,7 +395,7 @@ export async function startTestImpd(
   const extra = options.boundaries ?? {};
 
   const commands = {
-    runCommand: extra.runCommand ?? runCommand,
+    runCommand: extra.runCommand ?? createStubBindMounts(runCommand),
     runStreamed: extra.runStreamed ?? runStreamed,
   };
 

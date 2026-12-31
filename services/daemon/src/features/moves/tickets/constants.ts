@@ -1,9 +1,12 @@
 import * as z from 'zod';
+import { buildRefused } from '../../../core/tables/refused';
 import type { Json } from '../../../core/tables/types';
 
+// also the answer about a ticket of another host, which the caller learns nothing of
+export const NO_TICKET = buildRefused('NO_TICKET', 'this host has no such ticket');
 const JsonSchema: z.ZodType<Json> = z.json();
-const ErrorSchema = z.object({ code: z.string(), message: z.string() });
 
+export const ErrorSchema = z.object({ code: z.string(), message: z.string() });
 export const LeftListSchema = z.array(z.object({ what: z.string(), why: z.string() })).readonly();
 
 const WantedNameSchema = z.object({

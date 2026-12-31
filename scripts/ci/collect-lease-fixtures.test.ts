@@ -32,18 +32,6 @@ test('it finds an old move-header lease fixture', () => {
   expect(collectLeaseFixtures('fixture.test.ts', source)).toStrictEqual(['legacy lease fixture']);
 });
 
-test('it permits only the old lease shape in the test of the move header that declares it', () => {
-  const file = 'features/moves/move-header.test.ts';
-  const shape = 'const imp = { leases: [{ principal: "root", remainingMs: 60_000 }] };';
-  const query = 'await sql`select * from imp_leases`.execute(db);';
-
-  expect({
-    shape: collectLeaseFixtures(file, shape),
-    fixture: collectLeaseFixtures(file, shape + query),
-    otherMove: collectLeaseFixtures('features/moves/parse-set-header.test.ts', shape),
-  }).toStrictEqual({ shape: [], fixture: ['imp_leases'], otherMove: ['legacy lease fixture'] });
-});
-
 test('it finds a dependency on the live lease copy policy', () => {
   const source = 'const part = leasesCopyPart.pick("twin", countLiveCopyLeases(db, imp.id));';
 

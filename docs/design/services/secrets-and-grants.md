@@ -234,11 +234,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/backups/create-backup-service.test.ts`
 - [x] `it takes a grant from an imp that a move has claimed` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
-- [x] The target has no grant that was taken from the imp while it moved. Until a move in the new
-      form can `narrow` a copy, the source ends a move when a grant was taken during it, and keeps
-      the imp:
-      `it drops a staged copy after losing the reply to an accept that found a revoked grant` in
-      `imp-ops/moves/create-set-move-receive.test.ts`
+- [x] The target has no grant that was taken from the imp while it moved:
+      `it leaves no grant on either host that was taken back as the source calls /move/open`, the
+      same for each call and each read up to the hand-over, in
+      `features/moves/tickets/create-move-tickets.test.ts`
 - [x] `it drops every grant of a rebound secret in one commit` in
       `services/secrets-and-grants/storage/upsert-secret.test.ts`
 - [x] A rotated refresh token is stored before a stop closes the database:

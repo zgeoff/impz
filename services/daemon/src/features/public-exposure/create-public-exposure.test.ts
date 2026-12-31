@@ -14,6 +14,8 @@ import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
 import { buildHttpsTools } from '../../impd/build-https-tools';
 import { openHostDatabase } from '../../impd/open-host-database';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
@@ -893,6 +895,32 @@ test('it refuses to expose an imp that a move claims after the call read it', as
 
   expect(settled).toMatchObject({ status: 'rejected', reason: { code: 'MOVING' } });
   expect(exposure).toBeNull();
+});
+
+test('it keeps an imp from moving that was made public while the move checked the other host', async () => {
+  const source: { db: ImpDatabase | null; id: string } = { db: null, id: '' };
+
+  const hosts = await setupMoveHosts({
+    hook: async (request, forward) => {
+      if (request.url.endsWith('/move/check') && source.db !== null) {
+        await seedImpExposure(source.db, source.id, { auth: 'none', user: null, hash: null });
+      }
+
+      return forward(request);
+    },
+  });
+
+  await createUbuntuImage(hosts.source);
+
+  const imp = await createReadyImp(hosts.source.client, { name: 'web', image: 'ubuntu' });
+
+  Object.assign(source, { db: hosts.source.db, id: imp.id });
+
+  await expect(hosts.runMove('web', true)).rejects.toThrow('unexpose');
+
+  const left = await hosts.source.client.imps.get({ name: 'web' });
+
+  expect(left.state).toBe('running');
 });
 
 test('it checks the caller again before it exposes the imp', async () => {

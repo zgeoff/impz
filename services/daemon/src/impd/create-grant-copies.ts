@@ -104,18 +104,6 @@ export function createGrantCopies(core: GrantCopyCore, grants: Grants) {
       joinWrite(connection, (trx) =>
         withWritable(trx, impID, token, (imp) => grants.writeCopied(trx, imp, copied)),
       ),
-
-    // No follower hears of these: the imp never ran here, so it has no connection to end.
-    dropCopied: async (connection: ImpTransaction, impID: string): Promise<readonly string[]> => {
-      const dropped = await joinWrite(connection, (trx) =>
-        grants.dropGrants(trx, [toTagged<ImpID>(impID)], null),
-      );
-
-      return dropped.map((grant) => grant.secret);
-    },
-
-    probeOffer: (connection: ImpTransaction, impID: string, offered: Readonly<CopiedGrants>) =>
-      joinWrite(connection, (trx) => grants.probeCopied(trx, toTagged<ImpID>(impID), offered)),
   };
 }
 

@@ -660,7 +660,6 @@ test('it retains the slot without recreating a released lease while a deferred r
   const imp = await ctx.imps.createImp({
     name: 'pine',
     image: 'base',
-    slot: 0,
     start: false,
     policy: { mode: 'none', allow: [] },
   });
@@ -692,7 +691,9 @@ test('it retains the slot without recreating a released lease while a deferred r
   expect(leases).toBeEmpty();
   expect(existing?.slot).toBe(0);
 
-  await expect(ctx.imps.createImp({ name: 'early', image: 'base', slot: 0 })).rejects.toThrow();
+  const early = await ctx.imps.createImp({ name: 'early', image: 'base', start: false });
+
+  expect(early.slot).toBe(1);
 
   release.resolve();
 
@@ -701,7 +702,6 @@ test('it retains the slot without recreating a released lease while a deferred r
   const owner = await ctx.imps.createImp({
     name: 'fir',
     image: 'base',
-    slot: 0,
     policy: { mode: 'box', allow: ['*.oak.test'] },
   });
 
@@ -722,7 +722,7 @@ test('it retains the slot without recreating a released lease while a deferred r
   expect(events.filter((event) => event.ev === 'ImpRemoved')).toHaveLength(1);
   expect(leased).toHaveLength(1);
   expect(leased[0]).toMatchObject({ slot: 0, impId: owner.id });
-  expect(current).toStrictEqual(leased);
+  expect(current.filter((lease) => lease.impId === owner.id)).toStrictEqual(leased);
   expect(live?.state).toBe('running');
   expect(ctx.fake.alive.size).toBe(1);
 });

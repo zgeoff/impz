@@ -89,6 +89,7 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
 function readCompleteEntry(db: ImpQueries, entry: Readonly<ImpLogEntry>): Promise<ImpLogEntry> {
   return match(entry)
     .returnType<Promise<ImpLogEntry>>()
+    .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) => Promise.resolve(moved))
     .with({ ev: P.union('GovernorDecision', 'AgentExec') }, async (named) => {
       const imp =
         named.imp ?? (named.impId === null ? undefined : await readImpById(db, named.impId));

@@ -20,7 +20,6 @@ const CUSTOM_IMPORTS = {
   GuestArch: '@impz/api',
   ImpKind: '@impz/api',
   ImpState: '@impz/api',
-  MoveState: '@impz/api',
   MoveSendStep: './types',
   SendOutcome: './types',
   SendPhase: './types',
@@ -64,7 +63,6 @@ const COLUMN_OVERRIDES = {
   'imps.disk_changed_at_ms': IMP_DISK_COLUMN,
   'imps.disk_grow_pending': IMP_DISK_COLUMN,
   'imps.kind': new GenericExpressionNode('Generated', [new IdentifierNode('ImpKind')]),
-  'imps.move_state': new IdentifierNode('MoveState'),
   'imps.next_boot_cause': new IdentifierNode('ColdBootCause'),
   'imps.state': new IdentifierNode('ImpState'),
   'move_sends.mode': new GenericExpressionNode('Generated', [

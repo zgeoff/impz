@@ -157,7 +157,7 @@ export function createReceiver(deps: ReceiverDeps) {
 
       return { kind: 'heard' };
     },
-    runStep: steps.runStep,
+    ...steps,
   };
 }
 

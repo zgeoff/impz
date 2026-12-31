@@ -1,9 +1,11 @@
 import { isContentDigestMatching } from '../trust/is-content-digest-matching';
-import { PeerAnswerError } from './peer-answer-error';
 import type { PeerSigner } from './peer-signer';
-import { MAX_PEER_ANSWER_BYTES, readBoundedAnswer } from './read-bounded-answer';
+import { readBoundedBody } from './read-bounded-body';
 import { readPeerMiss } from './read-peer-miss';
 import type { PeerAnswer } from './read-peer-miss';
+
+// the most a peer's answer may hold: a JSON reply, or the index of a move, which stays far under it
+const MAX_PEER_ANSWER_BYTES = 16 * 1024 * 1024;
 
 // Returns the answer, with its body read whole, when the expected issuer signed it for this
 // request and the body matches its digest. Throws an error with the status and the miss, never the
@@ -15,11 +17,10 @@ export async function readPeerResponse(
 ): Promise<Response> {
   const response = answer.response;
 
-  const bytes = await readBoundedAnswer(response, limitBytes, answer.signal);
+  const bytes = await readBoundedBody(response, limitBytes, answer.signal);
 
   if (bytes === null) {
-    throw new PeerAnswerError(
-      response.status,
+    throw new Error(
       `${answer.path}: the target answered ${String(response.status)}: the body is over ${String(limitBytes)} bytes`,
     );
   }
@@ -31,10 +32,7 @@ export async function readPeerResponse(
   );
 
   if (miss !== null) {
-    throw new PeerAnswerError(
-      response.status,
-      `${answer.path}: the target answered ${String(response.status)}: ${miss}`,
-    );
+    throw new Error(`${answer.path}: the target answered ${String(response.status)}: ${miss}`);
   }
 
   return new Response(bytes, {
