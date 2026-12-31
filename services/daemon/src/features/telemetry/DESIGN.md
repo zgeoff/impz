@@ -54,8 +54,8 @@ The export reads the log a page at a time, and stores its position after each pa
 that position when impd opens, and goes on each time that the log grows. So each start exports what
 the last run left behind, such as the sleeps of its stop.
 
-The exporter's library drops a span when too many wait to be sent. So after each full page the
-export waits until the collector has that page's spans, or until the library gives up on them.
+The exporter's library drops a span when too many wait to be sent. So after every 200 events the
+export waits until the collector has their spans, or until the library gives up on them.
 
 - The first start with an endpoint begins at the end of the log. A start without one removes the
   position, so what happens while the export is off is never exported.

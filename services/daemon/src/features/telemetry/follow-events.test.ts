@@ -224,6 +224,35 @@ test('it sends the spans of a full page before it reads the next one', async () 
   });
 });
 
+test('it sends the spans of events that came a few at a time before too many wait', async () => {
+  const ctx = setupTest();
+  const countedAtSend: number[] = [];
+
+  ctx.log.push(...Array.from({ length: 150 }, (_, index) => `event-${String(index)}`));
+
+  ctx.follow('0', {
+    flushSpans: () => {
+      countedAtSend.push(ctx.counted.length);
+
+      return Promise.resolve();
+    },
+  });
+
+  await waitFor(() => {
+    expect(ctx.stored).toStrictEqual(['150']);
+  });
+
+  ctx.log.push(...Array.from({ length: 149 }, (_, index) => `later-${String(index)}`));
+  ctx.add('last');
+
+  await waitFor(() => {
+    expect({ countedAtSend, counted: ctx.counted.length }).toStrictEqual({
+      countedAtSend: [200],
+      counted: 300,
+    });
+  });
+});
+
 test('it goes on, and reports the failure, when the spans of a page can’t be sent', async () => {
   const ctx = setupTest();
 

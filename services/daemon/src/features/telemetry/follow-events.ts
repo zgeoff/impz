@@ -28,6 +28,7 @@ export function followEvents(deps: FollowDeps): () => Promise<void> {
   const closed = Promise.withResolvers<void>();
   let position = deps.from;
   let stored = deps.from;
+  let unsentEvents = 0;
   let running: Promise<void> | null = null;
   let isAsked = false;
 
@@ -52,7 +53,7 @@ export function followEvents(deps: FollowDeps): () => Promise<void> {
     await writeProgress();
 
     while (!closing.signal.aborted) {
-      const page = await deps.events.read(position, PAGE_EVENTS);
+      const page = await deps.events.read(position, PAGE_EVENTS - unsentEvents);
 
       if (isRefused(page)) {
         position = await readLogEnd(deps.events);
@@ -62,9 +63,12 @@ export function followEvents(deps: FollowDeps): () => Promise<void> {
         }
 
         position = page.next;
+        unsentEvents += page.events.length;
 
-        if (page.events.length === PAGE_EVENTS) {
+        if (unsentEvents === PAGE_EVENTS) {
           await sendSpans();
+
+          unsentEvents = 0;
         }
       }
 
