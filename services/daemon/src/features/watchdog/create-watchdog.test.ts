@@ -219,11 +219,15 @@ test.each([
   await ctx.followSilenceAt(60_000);
   await ctx.followSilenceAt(61_000);
   await ctx.followSilenceAt(120_999);
+
+  const early = [...ctx.lines];
+
   await ctx.followSilenceAt(121_000);
 
   // 60 s since the look after the one that found it held
-  expect(ctx.lines).toStrictEqual([
-    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: report)',
+  expect([early, ctx.lines]).toStrictEqual([
+    [],
+    ['WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: report)'],
   ]);
 });
 

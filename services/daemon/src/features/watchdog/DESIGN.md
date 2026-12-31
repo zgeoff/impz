@@ -35,8 +35,8 @@ silence belongs to one VM. It ends, and the next one counts from zero, when:
 - the watchdog has restarted the imp, or its restart failed.
 
 A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing. When the VM
-dies during the ping of 5 seconds, the watchdog still reports a silence, which ends with that
-repair.
+dies during the ping of 5 seconds, the watchdog can still log that the VM runs. That line stays in
+the log after the repair.
 
 When the silence has lasted long enough, the watchdog checks twice before it restarts an imp:
 
@@ -92,7 +92,8 @@ line in quotes is the title of a test to write, from the
       `it reports a silent guest once, after a longer ping` in
       `src/features/watchdog/create-watchdog.test.ts`
 - [x] An imp that somebody held counts from zero:
-      `it starts to count again for an imp that somebody held` in
+      `it starts to count again for an imp that somebody held` and
+      `it starts to count again for an imp that somebody took $title` in
       `src/features/watchdog/create-watchdog.test.ts`
 - [x] A guest restarts as soon as its wait is over:
       `it restarts a guest as soon as its wait is over` in

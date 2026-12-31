@@ -194,7 +194,11 @@ test('it warns while a kernel fault holds an imp back, and not after a reboot', 
   const rebooted = await readReboot();
   const started = await ctx.client.imps.start({ name: 'dev' });
 
-  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'PRECONDITION_FAILED' } });
+  expect(refused).toMatchObject({
+    status: 'rejected',
+    reason: { code: 'PRECONDITION_FAILED', message: expect.toInclude('reboot the host') },
+  });
+
   expect(started.state).toBe('running');
 
   expect([faulted, held, rebooted]).toStrictEqual([
