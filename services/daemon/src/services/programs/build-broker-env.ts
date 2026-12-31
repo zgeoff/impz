@@ -1,4 +1,3 @@
-import type { ExecRequirement } from '@impz/api';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { PROXY_VARIABLE } from '../../vm/guest-channels/broker-exec-env';
 import type { BrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
@@ -14,10 +13,6 @@ export function buildBrokerEnv(
   const refusal = required ? checkBrokerReady(broker, env) : null;
 
   return refusal ?? env;
-}
-
-export function isBrokerRequired(requirements: readonly ExecRequirement[] | undefined): boolean {
-  return requirements?.includes('broker') === true;
 }
 
 export function buildBrokerNotReadyError(detail: string) {
