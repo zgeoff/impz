@@ -18,7 +18,6 @@ import { requireForkSandbox } from './require-fork-sandbox';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
 import type { WakeDependencies } from './types';
 import type { VmPlacement, VmWakes } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
 
 interface VmWakesDeps {
   readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'steps' | 'runForCaller'>;
@@ -60,22 +59,14 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
     }
   };
 
-  const stopGroup = async (
-    handle: VmHandle,
-    group: Group,
-    options: Parameters<VmSteps['stop']>[1],
-  ): Promise<void> => {
-    await steps.stop(handle, options);
-
-    deps.groups.remove(group.paths, group.record);
-  };
-
   const removeRemains = async (vmID: string): Promise<void> => {
     const handle = buildFirecrackerHandle(vmID);
     const group = deps.findGroup(handle);
 
     if (group !== null) {
-      await stopGroup(handle, group, { isGraceful: false, isRelaunching: true });
+      await steps.stop(handle, { isGraceful: false, isRelaunching: true });
+
+      deps.groups.remove(group.paths, group.record);
     }
   };
 
@@ -159,16 +150,18 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
 
       cgroup?.liftLimit();
     },
+    checkSandbox: (plan, lease) => {
+      const group = deps.findGroup(buildFirecrackerHandle(plan.vmId));
+
+      requireForkSandbox(plan, group?.record.jailUid, pickGuestNic(lease).netns);
+    },
     loadMemory: async (plan, lease) => {
       // A guest in a namespace has its NIC on the namespace's tap, and an imp that woke from a host
       // tap before has the host tap's name in its snapshot.
       const nic = pickGuestNic(lease);
-      const handle = buildFirecrackerHandle(plan.vmId);
-
-      requireForkSandbox(plan, deps.findGroup(handle)?.record.jailUid, nic.netns);
 
       await runStep(plan.impId, () =>
-        steps.loadMemory(handle, {
+        steps.loadMemory(buildFirecrackerHandle(plan.vmId), {
           vmstate: plan.memory.vmstate,
           memFile: plan.memory.memFile,
           ...pickRestorePlan(plan, plan.memory, deps.findVmPaths(plan.impId), nic).load,
@@ -237,7 +230,7 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
       }
 
       try {
-        await stopGroup(handle, group, { isGraceful: false });
+        await steps.stop(handle, { isGraceful: false });
       } catch (error) {
         // a stop that fails for any reason never proved the group gone, so the group may hold the
         // disk
@@ -249,6 +242,8 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
           vmID,
         );
       }
+
+      deps.groups.remove(group.paths, group.record);
 
       // No VM is left to limit, and the next launch writes every limit again. A VM that a restart
       // cut has no cgroup here, and its removal sets none up.

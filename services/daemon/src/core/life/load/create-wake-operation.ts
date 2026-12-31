@@ -206,6 +206,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         const memory = requireWakeMemory(params);
 
+        // before the admission, which another imp may lose its RAM to
+        vms.checkSandbox(params, lease);
+
         if (params.template === null && !calls.hasGrant(params.vmId)) {
           await admitRecoveredWake(calls, params, ctx.signal, 'loadMemory');
 

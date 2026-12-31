@@ -38,7 +38,7 @@ interface MemoryLoadsDependencies extends Omit<
   // the VM runtime, which is built after the loads
   readonly findRuntime: () => LoadRuntime;
 
-  // the runner that is built from `definitions`
+  // the operation runner, which is built after the loads
   readonly findRunner: () => OperationRunner<ImpTransaction>;
 }
 

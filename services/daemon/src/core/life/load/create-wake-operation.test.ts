@@ -807,6 +807,37 @@ test('it loads no memory of a fork into a VM launched with no jail after the jai
   expect(ctx.calls).toStrictEqual([]);
 });
 
+test('it asks for no RAM for the memory of a fork whose VM has no jail', async () => {
+  const ctx = setupTest('launched');
+
+  const loading = ctx.run(
+    'loadMemory',
+    null,
+    buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
+  );
+
+  await expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+
+  expect(ctx.admitted).toStrictEqual([]);
+});
+
+test('it names no survivor when the VM of an undone wake stopped and its record would not go', async () => {
+  const ctx = setupTest('launched');
+
+  const wake = ctx.createOperation({
+    groups: {
+      ...createGroupIndex(null),
+      remove: () => {
+        throw new Error('the record stays');
+      },
+    },
+  });
+
+  await expect(wake.removeVM('op-1', 'v_wake')).rejects.toThrow('the record stays');
+
+  expect(wake.findSurvivor('op-1')).toBeUndefined();
+});
+
 test('it loads the memory of a fork into a VM launched in a jail after the jail is turned off', async () => {
   const ctx = setupTest(
     'launched',

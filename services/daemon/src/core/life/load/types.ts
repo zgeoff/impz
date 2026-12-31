@@ -48,9 +48,9 @@ export interface WakeRequest extends VmPlacement {
   // the version the agent of the restored guest must answer with; another one is another guest
   readonly expectedAgentVersion: string | undefined;
 
-  // the identity that the guest takes once it runs, or null to keep the one in its memory. With a
-  // claim, `setUpLease` returns a `claiming` lease, which the claim step opens; without one, an
-  // `open` lease. Any other pair is refused before the wake queues.
+  // The identity that the guest takes once it runs, or null to keep the one in its memory. A wake
+  // with a claim needs a lease that is still claiming, which its last step opens, and a wake without
+  // one needs an open lease. Any other pair is refused before the wake queues.
   readonly claim: GuestClaim | null;
 
   // set for the memory of a memory fork, which names the source's disk

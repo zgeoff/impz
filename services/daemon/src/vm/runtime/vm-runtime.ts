@@ -150,8 +150,8 @@ type WokenVm = Pick<WakePlan, 'impId' | 'vmId'>;
 // What a wake runs on its VM. The core holds their order, what a restart does to each one, and when
 // to undo. A call that fails on a VM throws what the VM's log says of it.
 export interface VmWakes {
-  // Asks for the memory with `admit` when nothing holds a grant for the VM. The CPU and memory
-  // limits lift for the load, except for a boot template's.
+  // Asks for the RAM first when nothing holds a grant for the VM. The CPU and memory limits lift for
+  // the load, except for a boot template's.
   readonly launch: (
     plan: WakePlan,
     lease: SlotLease,
@@ -171,6 +171,9 @@ export interface VmWakes {
 
   // lifts the limits of a launched VM that this impd did not launch
   readonly liftLimit: (vm: PlacedVm) => Promise<void>;
+
+  // throws for the memory of a fork when the launched VM has no jail or no namespace
+  readonly checkSandbox: (plan: WokenVm & Pick<WakePlan, 'fork'>, lease: SlotLease) => void;
   readonly loadMemory: (plan: WakePlan, lease: SlotLease) => Promise<void>;
   readonly resume: (vm: WokenVm & Pick<WakePlan, 'fork'>) => Promise<void>;
 
