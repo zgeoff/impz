@@ -19,7 +19,6 @@ export function buildMockWakeParams(overrides: Partial<WakeParams> = {}): WakePa
     expectedAgentVersion: null,
     claim: null,
     fork: null,
-    isVsockOverridden: false,
     template: null,
     ...overrides,
   };

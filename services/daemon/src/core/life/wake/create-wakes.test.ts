@@ -15,7 +15,6 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
-import { seedImpTrustPending } from '../../../test-utils/platform/seed-imp-trust-pending';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
@@ -25,7 +24,7 @@ import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import { WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
+import { WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
 import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artifacts';
 import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
@@ -749,29 +748,6 @@ test('it boots fresh when the tap setup of a wake that could restore fails once'
   const fallback = await ctx.readEventFallback();
 
   expect(fallback).toMatchObject({ reason: { code: 'load-failed', detail: 'cannot create tap' } });
-});
-
-test('it points the first wake of a received imp at its own agent socket, and no other wake', async () => {
-  const ctx = await setupTest();
-  const created = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.imps.sleep({ name: 'dev' });
-  await ctx.client.imps.wake({ name: 'dev' });
-  await ctx.client.imps.sleep({ name: 'dev' });
-
-  await seedImpTrustPending(ctx, created.id);
-
-  await ctx.client.imps.wake({ name: 'dev' });
-
-  const wakes = await readOperationsOfKind(ctx.db, WAKE_KIND);
-
-  const flags = wakes.map((wake) => {
-    const params = WakeParamsSchema.parse(wake.params);
-
-    return params.isVsockOverridden;
-  });
-
-  expect(flags).toIncludeSameMembers([false, true]);
 });
 
 // A wake makes 9 operation writes. One falls between each two driver calls of its steps, so a cut on
