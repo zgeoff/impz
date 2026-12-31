@@ -1,5 +1,5 @@
+import { releaseRetiringLeases } from '../../core/life/leases/release-retiring-leases';
 import { pickNetnsRefusal } from '../../host-net/leases/pick-netns-refusal';
-import { releaseRetiringLeases } from '../../host-net/leases/release-retiring-leases';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';

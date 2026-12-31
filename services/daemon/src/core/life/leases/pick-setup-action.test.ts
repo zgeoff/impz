@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
 import { pickSetupAction } from './pick-setup-action';
 
 function setupTest() {

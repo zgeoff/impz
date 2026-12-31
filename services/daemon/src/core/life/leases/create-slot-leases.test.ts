@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { wireGuestNetwork } from '../../impd/wire-guest-network';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import { listTakenSlots } from '../../platform/db/list-taken-slots';
-import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { parsePrefix64 } from '../net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
-import type { TapDevices } from '../net/tap-devices';
-import { buildHostTapLink } from './build-host-tap-link';
+import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
+import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
+import type { TapDevices } from '../../../host-net/net/tap-devices';
+import { wireGuestNetwork } from '../../../impd/wire-guest-network';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
+import { listTakenSlots } from '../../../platform/db/list-taken-slots';
+import { buildStubLeaseDrain } from '../../../test-utils/host-net/build-stub-lease-drain';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 
 async function setupTest() {
   const database = await createTestDatabase();

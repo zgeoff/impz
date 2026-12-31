@@ -1,10 +1,10 @@
-import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
+import type { SlotLeases } from '../core/life/leases/create-slot-leases';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 
 interface LeaseDrainParts {
-  readonly network: Pick<HostTapGuestNetwork, 'registerDrain'>;
+  readonly network: Pick<SlotLeases, 'registerDrain'>;
   readonly egress: Pick<EgressService, 'releaseSlot' | 'flushFlows' | 'drainResolver'>;
   readonly broker: Pick<BrokerService, 'forgetLease' | 'drainSource'>;
   readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'closeSlot'> | null };

@@ -1,11 +1,11 @@
-import { listImps } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { readGuestLink } from '../../platform/db/read-guest-link';
-import { readOpenRemovals } from '../../platform/db/read-open-removals';
-import { writeSlotLease } from '../../platform/db/write-slot-lease';
-import type { SlotAddress } from '../net/derive-slot-address';
-import { buildHostTapLink } from './build-host-tap-link';
+import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
+import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import { listImps } from '../../../platform/db/list-imps';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readGuestLink } from '../../../platform/db/read-guest-link';
+import { readOpenRemovals } from '../../../platform/db/read-open-removals';
+import { writeSlotLease } from '../../../platform/db/write-slot-lease';
 
 interface MissingLeaseDeps {
   readonly db: ImpDatabase;

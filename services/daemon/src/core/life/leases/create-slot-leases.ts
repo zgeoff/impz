@@ -2,32 +2,32 @@ import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import type { ImpID, SavedLease } from '../../core/drivers/network/types';
-import { readImpById } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { readSlotLease } from '../../platform/db/read-slot-lease';
-import { removeSlotLease } from '../../platform/db/remove-slot-lease';
-import type { SlotLease } from '../../platform/db/slot-lease';
-import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
-import { writeLeaseState } from '../../platform/db/write-lease-state';
-import { writeSlotLease } from '../../platform/db/write-slot-lease';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import type { StartTimer } from '../../platform/process/start-timer';
-import type { SlotAddress } from '../net/derive-slot-address';
-import type { TapDevices } from '../net/tap-devices';
-import type { AttachmentDriver } from './attachment-driver';
+import type { AttachmentDriver } from '../../../host-net/leases/attachment-driver';
+import { pickNamespaceAction } from '../../../host-net/leases/pick-namespace-action';
+import type { GuestNetwork, LeaseDrain } from '../../../host-net/leases/types';
+import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import type { TapDevices } from '../../../host-net/net/tap-devices';
+import { readImpById } from '../../../platform/db/list-imps';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readSlotLease } from '../../../platform/db/read-slot-lease';
+import { removeSlotLease } from '../../../platform/db/remove-slot-lease';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import { writeLeaseAttachment } from '../../../platform/db/write-lease-attachment';
+import { writeLeaseState } from '../../../platform/db/write-lease-state';
+import { writeSlotLease } from '../../../platform/db/write-slot-lease';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
+import type { StartTimer } from '../../../platform/process/start-timer';
+import type { ImpID, SavedLease } from '../../drivers/network/types';
 import { canDeleteLease } from './can-delete-lease';
 import type { DrainOutcome } from './can-delete-lease';
-import { pickNamespaceAction } from './pick-namespace-action';
 import { pickSetupAction } from './pick-setup-action';
-import type { GuestNetwork, LeaseDrain } from './types';
 import { writeMissingLeases } from './write-missing-leases';
 
 const DRAIN_TIMEOUT_MS = 10_000;
 
-export interface HostTapGuestNetworkDeps {
+export interface SlotLeasesDeps {
   readonly db: ImpDatabase;
   readonly taps: TapDevices;
   readonly findAddress: (slot: number) => SlotAddress;
@@ -39,7 +39,7 @@ export interface HostTapGuestNetworkDeps {
   readonly driver: AttachmentDriver;
 }
 
-export interface HostTapGuestNetwork extends GuestNetwork {
+export interface SlotLeases extends GuestNetwork {
   // Network services register at composition; a drain registered later runs on later releases.
   readonly registerDrain: (drain: LeaseDrain) => void;
 
@@ -58,9 +58,7 @@ export interface HostTapGuestNetwork extends GuestNetwork {
   readonly listRetiringLeases: () => Promise<SlotLease[]>;
 }
 
-export function createHostTapGuestNetwork(
-  deps: Readonly<HostTapGuestNetworkDeps>,
-): HostTapGuestNetwork {
+export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
   const drains: LeaseDrain[] = [];
 
   // One attempt at a time runs a lease's release, and one run of a drain at a time, so a retry

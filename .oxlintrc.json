@@ -349,9 +349,10 @@
             "services/daemon/src/vm/{imps-contract/vm-handle,sleep/types}.ts",
             "services/daemon/src/vm/{imps-contract/types,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
+          "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
-            "services/daemon/src/host-net/leases/{create-host-tap-guest-network,pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
+            "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error,types,vm-handle,vm-survived-error}.ts",
@@ -1099,11 +1100,24 @@
             "reason": "Record the VM identity before the caller commits the boot."
           },
           {
+            "name": "daemon-layer-core-leases",
+            "from": ["daemon-core-leases"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-leases",
+              "daemon-platform",
+              "daemon-host-net",
+              "daemon-network-contract"
+            ],
+            "reason": "Keep the lease of each slot, and reach its device through the network driver."
+          },
+          {
             "name": "daemon-layer-core-start",
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-boot",
+              "daemon-core-leases",
               "daemon-core-start",
               "daemon-claim-checks",
               "daemon-start-dependencies",
@@ -1152,6 +1166,7 @@
               "daemon-core-create",
               "daemon-core-stop",
               "daemon-core-boot",
+              "daemon-core-leases",
               "daemon-core-start",
               "daemon-core-grow",
               "daemon-core-restart",
@@ -2141,6 +2156,7 @@
               "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-boot",
+              "daemon-core-leases",
               "daemon-core-start",
               "daemon-core-grow",
               "daemon-core-restart",
