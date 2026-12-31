@@ -4878,6 +4878,34 @@ test.each(released.releases)('it reads the move header written by $tag', (row) =
   });
 });
 
+test('it reports the leases named in an older move header without carrying them', () => {
+  const [stored] = released.headers;
+
+  invariant(stored);
+
+  const lease = {
+    principal: 'root',
+    label: 'build',
+    display: 'root',
+    remainingMs: 60_000,
+    createdAt: 0,
+  };
+
+  const header = { ...stored, imp: { ...stored.imp, leases: [lease] } };
+  const parsed = parseSetHeader({ [MOVE_HEADER_ANNOTATION]: JSON.stringify(header) }, false);
+
+  invariant('header' in parsed);
+
+  const copy = parseCopy('same', { header: parsed.header });
+
+  invariant(!('kind' in copy));
+
+  expect({ leases: copy.parts.leases, left: copy.left }).toStrictEqual({
+    leases: 0,
+    left: [{ what: 'leases', why: '1 lease(s) stay on their host.' }],
+  });
+});
+
 test('it binds the receiving ticket to the imp in the first commit that stages the copy', async () => {
   const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'imps' });
 

@@ -9,7 +9,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { RPCHandler } from '@orpc/server/fetch';
-import { ignoreRejection, isRecord } from '@zgeoff/std';
+import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
@@ -728,6 +728,48 @@ test('it refuses the owner’s stop of a leased imp with LEASED naming its lease
   });
 });
 
+test('it shows a caller its own leases in LEASED, and counts the others', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const own = ctx.buildCaller('tailnet-node:nA', 'laptop');
+  const other = ctx.buildCaller('tailnet-node:nB', 'phone');
+
+  const lease = await own.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  await other.leases.acquire({ name: 'dev', label: 'watch', ttlSeconds: 60 });
+
+  await expect(own.imps.stop({ name: 'dev' })).rejects.toMatchObject({
+    code: 'LEASED',
+    data: { leases: [lease], otherCount: 1 },
+  });
+});
+
+test('it names every holder in LEASED to a caller that manages the host', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const first = ctx.buildCaller('tailnet-node:nA', 'laptop');
+  const second = ctx.buildCaller('tailnet-node:nB', 'phone');
+
+  const job = await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  ctx.advance(1000);
+
+  const watch = await second.leases.acquire({ name: 'dev', label: 'watch', ttlSeconds: 60 });
+
+  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toMatchObject({
+    code: 'LEASED',
+    data: { leases: [job, watch], otherCount: 0 },
+  });
+});
+
 test('it refuses root’s sleep of a leased imp with LEASED and keeps it running', async () => {
   const ctx = await setupTest();
 
@@ -848,31 +890,34 @@ test('it gives one reason for a hold, and one for the leases that a forced stop 
   expect(reasons).toStrictEqual(['held', 'stopped', 'booted', 'held', 'stopped', 'released']);
 });
 
-test('it refuses a renew of a lease a forced sleep ended', async () => {
-  const ctx = await setupTest();
+test.each(['sleep', 'stop'] as const)(
+  'it refuses a renew of a lease a forced %s ended',
+  async (command) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('ubuntu');
+    await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+    await createReadyImp(ctx.client, { name: 'dev' });
 
-  const made = await ctx.client.tokens.create({ name: 'a', scope: 'exec' });
+    const made = await ctx.client.tokens.create({ name: 'a', scope: 'exec' });
 
-  const first = createImpClient({
-    url: 'http://impd.test',
-    token: made.secret,
-    fetch: ctx.sendToImpd,
-  });
+    const first = createImpClient({
+      url: 'http://impd.test',
+      token: made.secret,
+      fetch: ctx.sendToImpd,
+    });
 
-  await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
-  await ctx.client.imps.sleep({ name: 'dev', force: true });
+    await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+    await ctx.client.imps[command]({ name: 'dev', force: true });
 
-  await expect(
-    first.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
-  ).rejects.toMatchObject({
-    code: 'LEASE_NOT_HELD',
-    cause: { response: { status: 409 } },
-  });
-});
+    await expect(
+      first.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+    ).rejects.toMatchObject({
+      code: 'LEASE_NOT_HELD',
+      cause: { response: { status: 409 } },
+    });
+  },
+);
 
 test('it sleeps a held imp on a sleep without force', async () => {
   const ctx = await setupTest();
@@ -2618,10 +2663,36 @@ test('it finishes the lease cleanup when a forced sleep resumes under a claim', 
 });
 
 test.each([
-  { command: 'stop', kind: 'imp.stop', state: 'stopped' },
-  { command: 'sleep', kind: 'vm.forced-sleep', state: 'sleeping' },
+  {
+    command: 'stop',
+    kind: 'imp.stop',
+    state: 'stopped',
+    moment: 'the delete of a lease',
+    failure: "BEFORE DELETE ON imp_leases WHEN old.label = 'build'",
+  },
+  {
+    command: 'sleep',
+    kind: 'vm.forced-sleep',
+    state: 'sleeping',
+    moment: 'the delete of a lease',
+    failure: "BEFORE DELETE ON imp_leases WHEN old.label = 'build'",
+  },
+  {
+    command: 'stop',
+    kind: 'imp.stop',
+    state: 'stopped',
+    moment: 'the write after its leases are deleted',
+    failure: 'BEFORE UPDATE ON imps WHEN new.hold_until <> old.hold_until',
+  },
+  {
+    command: 'sleep',
+    kind: 'vm.forced-sleep',
+    state: 'sleeping',
+    moment: 'the write after its leases are deleted',
+    failure: 'BEFORE UPDATE ON imps WHEN new.hold_until <> old.hold_until',
+  },
 ] as const)(
-  'it retries a forced $command after a lease write fails and publishes the release once',
+  'it retries a forced $command after $moment fails, and publishes the release once',
   async (row) => {
     const ctx = await setupTest();
 
@@ -2639,7 +2710,7 @@ test.each([
     const head = await ctx.db.log.readHead();
 
     ctx.db.sqlite.run(
-      "CREATE TRIGGER fail_lease_cleanup BEFORE DELETE ON imp_leases WHEN old.label = 'build' BEGIN SELECT RAISE(ABORT, 'lease cleanup failed'); END",
+      `CREATE TRIGGER fail_lease_cleanup ${row.failure} BEGIN SELECT RAISE(ABORT, 'lease cleanup failed'); END`,
     );
 
     await expect(ctx.client.imps[row.command]({ name: imp.id, force: true })).rejects.toMatchObject(
@@ -2682,6 +2753,154 @@ test.each([
     expect(ended.logs).toHaveLength(1);
   },
 );
+
+test('it refuses a renew with PARKED while a forced stop waits for its recovery', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+
+  const before = await ctx.readLeaseRows(imp.id);
+
+  ctx.db.sqlite.run(
+    "CREATE TRIGGER fail_lease_cleanup BEFORE DELETE ON imp_leases BEGIN SELECT RAISE(ABORT, 'lease cleanup failed'); END",
+  );
+
+  await toSettledResult(ctx.client.imps.stop({ name: imp.id, force: true }));
+
+  await expect(
+    ctx.client.leases.renew({ name: imp.id, label: 'build', ttlSeconds: 1800 }),
+  ).rejects.toMatchObject({ code: 'PARKED' });
+
+  const after = await ctx.readLeaseRows(imp.id);
+
+  expect(after).toStrictEqual(before);
+});
+
+test.each<{
+  title: string;
+  act: (ctx: Awaited<ReturnType<typeof setupTest>>) => Promise<unknown>;
+  untilS: number;
+}>([
+  {
+    title: 'an acquire',
+    act: (ctx) => ctx.client.leases.acquire({ name: 'willow', label: 'new', ttlSeconds: 1200 }),
+    untilS: 1200,
+  },
+  {
+    title: 'a renew',
+    act: (ctx) => ctx.client.leases.renew({ name: 'willow', label: 'build', ttlSeconds: 1800 }),
+    untilS: 1800,
+  },
+  {
+    title: 'a release',
+    act: (ctx) => ctx.client.leases.release({ name: 'willow', label: 'build' }),
+    untilS: 600,
+  },
+  {
+    title: 'a hold',
+    act: (ctx) => ctx.client.imps.hold({ name: 'willow', seconds: 1200 }),
+    untilS: 1200,
+  },
+  {
+    title: 'a hold of 0 seconds',
+    act: (ctx) => ctx.client.imps.hold({ name: 'willow', seconds: 0 }),
+    untilS: 900,
+  },
+  {
+    title: 'a forced sleep',
+    act: (ctx) => ctx.client.imps.sleep({ name: 'willow', force: true }),
+    untilS: 600,
+  },
+  {
+    title: 'a forced stop',
+    act: (ctx) => ctx.client.imps.stop({ name: 'willow', force: true }),
+    untilS: 600,
+  },
+  { title: 'the sleep of a shutdown', act: (ctx) => ctx.imps.sleepAllImps(), untilS: 900 },
+  {
+    title: 'a restart by the watchdog',
+    act: async (ctx) => {
+      const imp = await ctx.client.imps.get({ name: 'willow' });
+
+      await ctx.observeSilentAgent(imp.id);
+    },
+    untilS: 900,
+  },
+])('it keeps the time on the imp equal to the latest live row after $title', async (row) => {
+  const ctx = await setupTest({
+    env: { IMP_WATCHDOG_ACTION: 'restart', IMP_WATCHDOG_TIMEOUT_S: '10' },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  const startMs = ctx.now();
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+  await row.act(ctx);
+
+  const rows = await ctx.readLeaseRows(imp.id);
+  const [current] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+  expect({
+    onImp: current?.awakeUntilMs,
+    latestRow: Math.max(...rows.map((lease) => lease.until ?? Number.MAX_SAFE_INTEGER)),
+  }).toStrictEqual({
+    onImp: startMs + row.untilS * 1000,
+    latestRow: startMs + row.untilS * 1000,
+  });
+});
+
+test.each(['sleep', 'stop'] as const)(
+  'it keeps the time on the imp equal to its hold after an asked %s',
+  async (command) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+    await ctx.client.imps[command]({ name: imp.id });
+
+    const rows = await ctx.readLeaseRows(imp.id);
+    const [current] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+    expect({ onImp: current?.awakeUntilMs, rows }).toStrictEqual({
+      onImp: ctx.now() + 600_000,
+      rows: [{ label: 'hold', until: ctx.now() + 600_000 }],
+    });
+  },
+);
+
+test('it shows no time on the imp, and no live row, after an idle sleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 60 });
+
+  ctx.advance(300_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const current = await ctx.client.imps.get({ name: imp.id });
+  const leases = await ctx.client.leases.list({ name: imp.id });
+
+  expect({ state: current.state, holdUntil: current.holdUntil, leases }).toStrictEqual({
+    state: 'sleeping',
+    holdUntil: undefined,
+    leases: [],
+  });
+});
 
 test.each(['restart', 'snapshot'] as const)(
   'it keeps the lease and hold through a watchdog %s',

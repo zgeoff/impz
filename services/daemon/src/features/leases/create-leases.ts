@@ -7,10 +7,11 @@ import type { StopPart } from '../../core/life/stop/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import type { Imp } from '../../core/write-imp/imp';
 import { createLeaseStore, isBlockingLease } from './create-lease-store';
 import type { LeaseSchema, LeaseSummarySchema } from './lease-schema';
 import { leasesCopyPart } from './leases-copy-part';
-import type { LeaseDeps, LeaseRow } from './types';
+import type { HeldImp, LeaseDeps, LeaseRow } from './types';
 
 type LeaseSummary = z.infer<typeof LeaseSummarySchema>;
 
@@ -39,7 +40,7 @@ export function createLeases(deps: LeaseDeps) {
     };
   };
 
-  const withHolder = <T>(call: Call, work: (start: () => Promise<void>) => Promise<T>) => {
+  const withHolder = <T>(call: Call, work: (held: HeldImp) => Promise<T | Refused>) => {
     const principal = call.caller.principal;
 
     if (!principal.canOwn) {
@@ -51,28 +52,22 @@ export function createLeases(deps: LeaseDeps) {
       );
     }
 
-    return deps.withImp(call.impID, work);
+    return deps.withImp(call.caller, { id: call.impID, by: call.by }, work);
   };
 
-  const startHeld = async (call: Call, start: () => Promise<void>) => {
+  const startHeld = async (call: Call, held: HeldImp) => {
     const active = await deps.transact((trx, atMs) =>
       deps.writeImp(trx, { id: call.impID, by: call.by }, { lastActiveAtMs: atMs }),
     );
 
-    if (isRefused(active)) {
-      return active;
-    }
-
-    await start();
-
-    return null;
+    return isRefused(active) ? active : held.start();
   };
 
   const procedures: Handlers<'leases'> = {
     leases: {
       acquire: (input, call) =>
-        withHolder(call, async (start) => {
-          const refused = await startHeld(call, start);
+        withHolder(call, async (held) => {
+          const refused = await startHeld(call, held);
 
           if (refused) {
             return refused;
@@ -118,13 +113,14 @@ export function createLeases(deps: LeaseDeps) {
         const listVisible = (caller: PartCaller, nowMs: number) =>
           candidates.filter(
             (imp) =>
-              caller.access.canSee(imp, nowMs) && !caller.access.decideImp(imp, 'exec', nowMs),
+              caller.access.canSee({ ...imp, isHidden: isHidden(imp) }, nowMs) &&
+              !caller.access.decideImp(imp, 'exec', nowMs),
           );
 
         const initialNowMs = deps.nowMs();
         const initiallyVisible = listVisible(call.caller, initialNowMs);
 
-        const live = await store.listLive(initiallyVisible.map((imp) => toTagged<ImpID>(imp.id)));
+        const live = await store.listLive(initiallyVisible.map((imp) => imp.id));
         const refreshed = await call.readCaller();
 
         const caller = refreshed.caller;
@@ -141,7 +137,7 @@ export function createLeases(deps: LeaseDeps) {
             project: ref.kind === 'id' ? null : ref.project,
           };
 
-          if (named?.isHidden === true || caller.access.decideImp(target, 'read', nowMs)) {
+          if ((named && isHidden(named)) || caller.access.decideImp(target, 'read', nowMs)) {
             return absent;
           }
 
@@ -154,7 +150,7 @@ export function createLeases(deps: LeaseDeps) {
 
         const allowed = named ? [named] : listVisible(caller, nowMs);
 
-        const names = new Map(allowed.map((imp) => [toTagged<ImpID>(imp.id), imp.name]));
+        const names = new Map(allowed.map((imp) => [imp.id, imp.name]));
 
         const all =
           call.caller.access.isHostManager(initialNowMs) && caller.access.isHostManager(nowMs);
@@ -174,7 +170,7 @@ export function createLeases(deps: LeaseDeps) {
       hold: async (input, call) => {
         const seconds = input.seconds;
 
-        const result = await withHolder(call, async (start) => {
+        const result = await withHolder(call, async (held) => {
           if (seconds === 0) {
             return store.removeLeases(call.impID, call.by, {
               kind: 'hold',
@@ -189,7 +185,7 @@ export function createLeases(deps: LeaseDeps) {
             'hold',
           );
 
-          return isRefused(written) ? written : startHeld(call, start);
+          return isRefused(written) ? written : startHeld(call, held);
         });
 
         return isRefused(result) ? result : call.showImp(call.impID);
@@ -308,4 +304,8 @@ function toApiLease(name: string, row: LeaseRow): Lease {
     owner: { principal: row.holder, display: row.display, label: row.label },
     until: row.untilMs === null ? null : new Date(row.untilMs),
   };
+}
+
+function isHidden(imp: Imp) {
+  return imp.claim?.isHidden === true;
 }

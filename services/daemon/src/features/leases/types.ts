@@ -1,10 +1,10 @@
-import type { ImpAttributes } from '@impz/api';
 import type { Caller } from '../../api/types';
 import type { StopWrite } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { ImpID, Trx } from '../../core/tables/types';
-import type { WritableImp } from '../../core/write-imp/imp';
+import type { Ask } from '../../core/write-imp/ask';
+import type { Imp, WritableImp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { Rows } from './generated-tables';
 
@@ -12,7 +12,10 @@ export type LeaseRow = Rows['perImp']['imp_leases'];
 
 export type Principal = Caller['principal'];
 
-type Placement = ImpAttributes & { readonly isHidden: boolean };
+// an imp whose turn the caller holds
+export interface HeldImp {
+  readonly start: () => Promise<Refused | null>;
+}
 
 interface Released {
   readonly released: number;
@@ -37,11 +40,12 @@ export interface LeaseDeps {
     detail?: Released,
   ) => Promise<void>;
   readonly withImp: <T>(
-    id: ImpID,
-    work: (start: () => Promise<void>) => Promise<T>,
+    caller: Caller,
+    ask: Ask,
+    work: (held: HeldImp) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
   readonly nowMs: () => number;
-  readonly listImps: () => Promise<readonly Placement[]>;
+  readonly listImps: () => Promise<readonly Imp[]>;
   readonly toPrincipalSub: (stored: string) => string | null;
   readonly toLegacyPrincipal: (sub: string) => string;
   readonly logInfo: (

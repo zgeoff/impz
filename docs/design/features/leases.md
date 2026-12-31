@@ -299,19 +299,26 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] Only the leases that blocked the stop are shown, even after a release and another acquire:
       `it gives only counts in the refusal and tailors the original blockers after a release and another acquire`
       in `features/leases/create-lease-store.test.ts`
-- [ ] "it refuses idle sleep for a hold, and lets an asked stop through"
+- [x] "it refuses idle sleep for a hold, and lets an asked stop through":
+      `it keeps an idle imp awake for a live hold, and lets it sleep after hold 0` and
+      `it stops a held imp and keeps the hold` in `features/leases/create-leases.test.ts`
 - [x] The commit of a forced stop ends the leases and keeps the holds, also with a kill between the
       stop and its commit:
       `it commits lease cleanup once when a forced $command is interrupted $moment` in
       `features/leases/create-leases.test.ts`
-- [ ] A throw after lease deletion and a kill during commit each leave one `released` event after
-      recovery. A renewal gets `PARKED` while recovery is parked.
-- [x] A renewal after a forced sleep is answered with `LEASE_NOT_HELD`:
-      `it refuses a renew of a lease a forced sleep ended` in
+- [x] A throw after lease deletion and a kill during commit each leave one `released` event after
+      recovery. A renewal gets `PARKED` while recovery is parked:
+      `it retries a forced $command after $moment fails, and publishes the release once`,
+      `it commits lease cleanup once when a forced $command is interrupted $moment` and
+      `it refuses a renew with PARKED while a forced stop waits for its recovery` in
       `features/leases/create-leases.test.ts`
-- [ ] The same after a forced stop
-- [ ] "it shows a caller its own leases in LEASED, and counts the others", and names every holder to
-      one that manages the host
+- [x] A renewal after a forced sleep is answered with `LEASE_NOT_HELD`:
+      `it refuses a renew of a lease a forced %s ended` in `features/leases/create-leases.test.ts`
+- [x] The same after a forced stop: the same test
+- [x] "it shows a caller its own leases in LEASED, and counts the others", and names every holder to
+      one that manages the host: the test of that name and
+      `it names every holder in LEASED to a caller that manages the host` in
+      `features/leases/create-leases.test.ts`
 - [x] A hold past the last date is stored with no end:
       `it stores a hold past the last date with no end and gives older readers a valid date` in
       `features/leases/create-lease-store.test.ts`
@@ -320,7 +327,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/leases/create-leases.test.ts`
 - [x] Each stored form of a holder matches the same caller:
       `it maps $title to a principal of this host` in `platform/db/to-principal-id.test.ts`
-- [ ] "it brings no lease along in a fork, a move or a backup", and the answer of a move reports
-      them
-- [ ] "it keeps the time on the imp equal to the latest live row" after each call and each kind of
-      stop
+- [x] "it brings no lease along in a fork, a move or a backup":
+      `it leaves the leases and hold on the source when forking $kind`,
+      `it leaves active leases and holds on the original imp when restoring a backup` and
+      `it leaves live leases and holds behind when an already sleeping imp moves` in
+      `features/leases/create-leases.test.ts`
+- [ ] The answer of a move reports them
+- [x] "it keeps the time on the imp equal to the latest live row" after each call and each kind of
+      stop: `it keeps the time on the imp equal to the latest live row after $title`,
+      `it keeps the time on the imp equal to its hold after an asked %s` and
+      `it shows no time on the imp, and no live row, after an idle sleep` in
+      `features/leases/create-leases.test.ts`

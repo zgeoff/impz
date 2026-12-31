@@ -7,8 +7,8 @@ import type { StopHooks, StopPart } from '../core/life/stop/types';
 import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { UseRequest } from '../core/uses/types';
+import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
@@ -84,7 +84,10 @@ export interface GuestAssemblies {
 }
 
 export interface PartTurns {
-  readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
+  readonly withImp: <T>(
+    target: CheckedTarget,
+    work: (held: HeldRecord) => Promise<T>,
+  ) => Promise<T>;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 

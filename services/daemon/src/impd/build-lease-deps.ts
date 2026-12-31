@@ -1,18 +1,23 @@
+import { callerContract } from '@impz/api';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import { toHeldRecord } from '../core/turns/to-held-record';
-import { listImps, readImpById } from '../platform/db/list-imps';
+import type { HeldRecord } from '../core/turns/types';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { toClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { toCallerError } from '../services/access/to-caller-error';
 import type { LeaseDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
+import { makeDeclaredRefusal } from './make-declared-refusal';
 import type { PartTurns } from './types';
 
 interface LeaseCore extends Pick<
@@ -22,6 +27,8 @@ interface LeaseCore extends Pick<
   readonly db: ImpDatabase;
   readonly turns: PartTurns;
 }
+
+const toLeaseRefusal = makeDeclaredRefusal(callerContract.leases.acquire['~orpc'].errorMap);
 
 export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
   return {
@@ -46,34 +53,38 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
     nowMs: core.db.log.now,
     toPrincipalSub,
     toLegacyPrincipal,
-    listImps: async () => {
-      const imps = await listImps(core.db);
-
-      return imps.map((row) => ({
-        id: row.id,
-        name: row.name,
-        owner: row.owner,
-        labels: row.labels,
-        project: row.project,
-        isHidden: row.claim?.isHidden === true,
-      }));
-    },
-    withImp: async (id, work) => {
-      const imp = await readImpById(core.db, id);
+    listImps: () => core.imps.listImps('all'),
+    withImp: async (caller, ask, work) => {
+      const imp = await readImpById(core.db, ask.id);
 
       if (!imp) {
         return buildRefused('NOT_FOUND', 'The imp no longer exists.');
       }
 
-      return core.turns.withImp({ kind: 'resolved', imp }, (held) =>
-        work(async () => {
-          const updated = await readImpById(core.db, id);
+      const toRefused = (error: unknown) =>
+        toLeaseRefusal(
+          toCallerError(error, { principal: caller.principal, nowMs: core.db.log.now() }),
+        );
 
-          invariant(updated, 'The imp disappeared during its turn.');
+      const start = async (held: HeldRecord) => {
+        const updated = await readImpById(core.db, ask.id);
 
-          await core.turns.requireRunningImp(toHeldRecord(held, updated));
-        }),
+        invariant(updated, 'The imp disappeared during its turn.');
+
+        const started = await toSettledResult(
+          core.turns.requireRunningImp(toHeldRecord(held, updated)),
+        );
+
+        return started.status === 'fulfilled' ? null : toRefused(started.reason);
+      };
+
+      const target = { kind: 'resolved', imp, ...(ask.by !== 'impd' && { by: ask.by }) } as const;
+
+      const result = await toSettledResult(
+        core.turns.withImp(target, (held) => work({ start: () => start(held) })),
       );
+
+      return result.status === 'fulfilled' ? result.value : toRefused(result.reason);
     },
     logInfo: (name, message, fields, joined) => {
       const publish = () => {
