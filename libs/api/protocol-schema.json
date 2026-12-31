@@ -4645,29 +4645,45 @@
       "output": {
         "type": "object",
         "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "open",
-              "public",
-              "box",
-              "none"
-            ]
+          "policy": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "public",
+                  "box",
+                  "none"
+                ]
+              },
+              "allow": {
+                "default": [],
+                "readOnly": true,
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 253
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "allow"
+            ],
+            "additionalProperties": false
           },
-          "allow": {
-            "default": [],
-            "readOnly": true,
-            "maxItems": 256,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 253
-            }
+          "stillOpen": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "mode",
-          "allow"
+          "policy",
+          "stillOpen"
         ],
         "additionalProperties": false
       },
@@ -24846,10 +24862,6 @@
       "status": 409,
       "data": {}
     },
-    "POLICY_NOT_IN_FORCE": {
-      "status": 503,
-      "data": {}
-    },
     "FREEZE_LOST": {
       "status": 409,
       "data": {}
@@ -24966,6 +24978,14 @@
     },
     "LEASE_NOT_HELD": {
       "status": 409,
+      "data": {}
+    },
+    "FIREWALL_REFUSED": {
+      "status": 503,
+      "data": {}
+    },
+    "POLICY_NOT_IN_FORCE": {
+      "status": 503,
       "data": {}
     },
     "UNAUTHORIZED": {

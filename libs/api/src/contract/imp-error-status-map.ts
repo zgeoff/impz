@@ -18,6 +18,5 @@ export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {
   MINT_FAILED: 502,
   FILES_MISSING: 409,
   TOO_LATE: 409,
-  POLICY_NOT_IN_FORCE: 503,
   ...partStatuses,
 } satisfies Record<ImpOwnCode, number>;

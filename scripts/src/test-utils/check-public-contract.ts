@@ -4,7 +4,6 @@ import {
   COMMON_ERRORS,
   LEGACY_ERRORS,
   LegacyImpSchema,
-  POLICY_ERRORS,
   RESTORE_ERRORS,
   collectProcedureAccess,
   legacyCallerContract,
@@ -32,7 +31,6 @@ const LegacyErrorsSchema = z.object({
   CAPTURE_ERRORS: errorEntries,
   COMMON_ERRORS: errorEntries,
   LEGACY_ERRORS: errorEntries,
-  POLICY_ERRORS: errorEntries,
   RESTORE_ERRORS: errorEntries,
 });
 
@@ -49,7 +47,6 @@ const DEFAULT_LEGACY_ERRORS = {
   CAPTURE_ERRORS,
   COMMON_ERRORS,
   LEGACY_ERRORS,
-  POLICY_ERRORS,
   RESTORE_ERRORS,
 };
 
@@ -70,7 +67,6 @@ export function checkPublicContract(
     ...legacy.LEGACY_ERRORS,
     ...legacy.COMMON_ERRORS,
     ...legacy.RESTORE_ERRORS,
-    ...legacy.POLICY_ERRORS,
     ...legacy.CAPTURE_ERRORS,
   })) {
     invariant(!SHARED_ERROR_STATUSES.has(code), `Duplicate error: ${code}`);

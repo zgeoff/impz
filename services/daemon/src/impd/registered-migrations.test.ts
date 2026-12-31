@@ -169,7 +169,7 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-10)).toStrictEqual([
+  expect(expected.history.slice(-11)).toStrictEqual([
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
@@ -180,6 +180,7 @@ test.each([
     { name: '095_add_ended_sessions' },
     { name: '096_give_checkpoints_holds' },
     { name: '097_add_egress_policies' },
+    { name: '098_add_owed_flushes' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -260,6 +261,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
       { name: '095_add_ended_sessions' },
       { name: '096_give_checkpoints_holds' },
       { name: '097_add_egress_policies' },
+      { name: '098_add_owed_flushes' },
     ],
     schema: before.schema,
     violations: [],
@@ -273,6 +275,8 @@ test.each([
   { migration: '093_add_event_positions', table: 'event_positions', cut: 'commit' },
   { migration: '095_add_ended_sessions', table: 'ended_sessions', cut: 'marker' },
   { migration: '095_add_ended_sessions', table: 'ended_sessions', cut: 'commit' },
+  { migration: '098_add_owed_flushes', table: 'owed_flushes', cut: 'marker' },
+  { migration: '098_add_owed_flushes', table: 'owed_flushes', cut: 'commit' },
 ])('it adds $table alone, though SQLite loses the $cut reply of $migration', async (row) => {
   const ctx = await setupTest();
 

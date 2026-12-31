@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import type { Socket } from 'bun';
 import { startStubBrokerGuestSocket } from './start-stub-broker-guest-socket';
@@ -55,6 +56,23 @@ test('it resolves the reply with every byte sent before the close', async () => 
   socket.end('second');
 
   await expect(guest.reply).resolves.toBe('first second');
+});
+
+test('it lists what has arrived while the connection is open', async () => {
+  const ctx = setupTest();
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: ctx.port,
+    address: '127.0.0.2',
+  });
+
+  const socket = await ctx.accepted;
+
+  socket.write('first');
+
+  await waitFor(() => {
+    expect(guest.listReceived()).toStrictEqual(['first']);
+  });
 });
 
 test('it sends what the test writes', async () => {

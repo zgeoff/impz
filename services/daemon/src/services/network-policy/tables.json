@@ -5,6 +5,11 @@
     "columns": { "id": "id", "name": "name", "created_at": "created_at" }
   },
   {
+    "name": "owed_flushes",
+    "rule": true,
+    "columns": { "id": "id", "leaseID": "lease_id", "peerLeaseID": "peer_lease_id" }
+  },
+  {
     "name": "network_members",
     "rule": "right",
     "columns": { "impID": "imp_id", "network_id": "network_id" }

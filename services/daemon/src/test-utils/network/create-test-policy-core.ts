@@ -2,6 +2,7 @@ import { pick } from '@zgeoff/std';
 import { openTableCore } from '../../core/tables/open-table-core';
 import { createNewPolicyWriter } from '../../impd/create-new-policy-writer';
 import { createPolicyGuests } from '../../impd/create-policy-guests';
+import { createPolicyLeases } from '../../impd/create-policy-leases';
 import { PART_COLUMNS } from '../../impd/generated-parts/part-columns';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
@@ -14,7 +15,7 @@ import { openPolicyTables } from '../../services/network-policy/storage/open-pol
 export async function createTestPolicyCore(db: ImpDatabase) {
   const core = await openTableCore(db, {
     requireLiveCredential,
-    columns: pick(PART_COLUMNS, ['networks', 'network_members', 'egress_policies']),
+    columns: pick(PART_COLUMNS, ['networks', 'network_members', 'egress_policies', 'owed_flushes']),
     existing: [],
     reservedLabels: [],
     activity: { isBusy: () => false, uses: () => ({}) },
@@ -30,6 +31,7 @@ export async function createTestPolicyCore(db: ImpDatabase) {
     imps: core.imps,
     storage,
     guests,
+    leases: createPolicyLeases(db, core),
     store,
     writeNewPolicy: createNewPolicyWriter(core, writeNewImpPolicy),
   };

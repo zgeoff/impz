@@ -5,7 +5,6 @@ import {
   CAPTURE_ERRORS,
   COMMON_ERRORS,
   LEGACY_ERRORS,
-  POLICY_ERRORS,
   RESTORE_ERRORS,
 } from '../contract/imp-errors';
 import { ForkResultSchema, UpdateResultSchema } from '../schemas/imp-schema';
@@ -21,7 +20,6 @@ export function buildLegacyInventory() {
       ...Object.keys(LEGACY_ERRORS),
       ...Object.keys(COMMON_ERRORS),
       ...Object.keys(RESTORE_ERRORS),
-      ...Object.keys(POLICY_ERRORS),
       ...Object.keys(CAPTURE_ERRORS),
     ],
     reserved: Object.keys(COMMON_ERROR_STATUSES),
