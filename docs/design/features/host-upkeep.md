@@ -141,7 +141,7 @@ are in `system.info`.
 it for each answer. The feature looks at the disk in `afterImps`, and then every minute in the loop
 `host-warnings`.
 
-`system.info` gives the same warnings. To a caller who may manage the host, it also names the parked
+`system.info` gives the same warnings. To a caller who may read the host, it also names the parked
 operations. An agent reads each one with `operations.get`, which names the imp to remove.
 
 ## Cleaning up

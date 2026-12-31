@@ -11,12 +11,17 @@ export function createHostUpkeep(deps: HostUpkeepDeps) {
   const procedures: Handlers<'host-upkeep'> = {
     system: {
       info: async (_, call) => {
-        const live = await call.readCaller();
         const info = await host.readInfo();
 
-        const isHostManager = live.caller.access.isHostManager(live.nowMs);
+        // Read last, because the caller's access can end while the host is read.
+        const live = await call.readCaller();
 
-        return { ...info, warnings: warnings.listCallerWarnings(isHostManager) };
+        const own = warnings.listInfoWarnings({
+          isHostReader: live.caller.access.isHostReader(live.nowMs),
+          isDiskLow: info.storage.isLow,
+        });
+
+        return { ...info, warnings: own };
       },
 
       features: () => Promise.resolve({ version, features: host.readFlags() }),

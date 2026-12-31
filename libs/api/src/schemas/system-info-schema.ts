@@ -209,7 +209,7 @@ const HostWarningSchema = z.object({
   code: z.string(),
   message: z.string(),
 
-  // the parked operations it is about, for a caller who may manage the host
+  // the parked operations it is about, for a caller who may read the host
   operations: z.array(z.string()).readonly().optional(),
 });
 

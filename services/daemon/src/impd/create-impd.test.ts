@@ -2872,7 +2872,7 @@ test('it parks work of a kind it does not know, keeps its xfs stage and starts e
     status: 'ok',
     ready: true,
     warnings: [
-      'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
     ],
   });
 });
@@ -2968,7 +2968,7 @@ test('it parks work of a kind it does not know, keeps its zfs stage and starts e
     status: 'ok',
     ready: true,
     warnings: [
-      'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
     ],
   });
 });

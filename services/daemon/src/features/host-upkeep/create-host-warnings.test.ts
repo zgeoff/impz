@@ -25,24 +25,24 @@ function setupTest() {
   return { host, warnings };
 }
 
-test('it gives a caller the warnings of the other parts', () => {
+test('it gives the host info the warnings of the other parts', () => {
   const ctx = setupTest();
 
-  expect(ctx.warnings.listCallerWarnings(true)).toStrictEqual([
+  expect(ctx.warnings.listInfoWarnings({ isHostReader: true, isDiskLow: false })).toStrictEqual([
     { code: 'DRY', message: 'DRY: water the trees' },
   ]);
 });
 
-test('it names the parked operations to a caller who may manage the host', () => {
+test('it names the parked operations to a caller who may read the host', () => {
   const ctx = setupTest();
 
   ctx.host.parked = ['op-1', 'op-2'];
 
-  expect(ctx.warnings.listCallerWarnings(true)).toStrictEqual([
+  expect(ctx.warnings.listInfoWarnings({ isHostReader: true, isDiskLow: false })).toStrictEqual([
     {
       code: 'WORK_PARKED',
       message:
-        'WORK_PARKED: 2 operations are parked; `impz operations list` says why, and removing the imp ends its work',
+        'WORK_PARKED: 2 operations are parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
       operations: ['op-1', 'op-2'],
     },
     { code: 'DRY', message: 'DRY: water the trees' },
@@ -54,11 +54,24 @@ test('it only counts the parked operations for any other caller', () => {
 
   ctx.host.parked = ['op-1'];
 
-  expect(ctx.warnings.listCallerWarnings(false)).toStrictEqual([
+  expect(ctx.warnings.listInfoWarnings({ isHostReader: false, isDiskLow: false })).toStrictEqual([
     {
       code: 'WORK_PARKED',
       message:
-        'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+    },
+    { code: 'DRY', message: 'DRY: water the trees' },
+  ]);
+});
+
+test('it warns in the host info of the low disk that the info itself read', () => {
+  const ctx = setupTest();
+
+  expect(ctx.warnings.listInfoWarnings({ isHostReader: true, isDiskLow: true })).toStrictEqual([
+    {
+      code: 'DISK_LOW',
+      message:
+        'DISK_LOW: little disk space is left; run `impz system gc`, or remove checkpoints and images',
     },
     { code: 'DRY', message: 'DRY: water the trees' },
   ]);
@@ -73,12 +86,12 @@ test('it gives /health its own warnings, with no operation in them', () => {
     {
       code: 'WORK_PARKED',
       message:
-        'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
     },
   ]);
 });
 
-test('it warns of a disk that a check found low', async () => {
+test('it warns /health of a disk that a check found low', async () => {
   const ctx = setupTest();
 
   ctx.host.isLow = true;

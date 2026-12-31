@@ -11,7 +11,7 @@ read its imps, their sessions, how each one booted, the memory in use, the disk 
 A part also lists its warnings, the faults that stay until somebody acts. The feature itself warns
 of parked work and of a disk with little room left. `/health` gives every warning to anyone who
 reaches the API, so no message names an imp. `system.info` gives them too, and names the parked
-operations to a caller who may manage the host.
+operations to a caller who may read the host.
 
 The composition root supplies the clean-up, the database copy and the check of a new imp. They
 belong to the storage and the core, and the feature only decides who may ask for them.

@@ -105,7 +105,7 @@ test('it shows impd itself without a name', async () => {
 
 test('it shows each warning of the host on a line of its own', async () => {
   const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: { IMP_DISK_RESERVE_GIB: '900' } });
+  const box = await startImpdHost(ctx.stack, { env: { IMP_DISK_RESERVE_GIB: '1000000' } });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -114,9 +114,11 @@ test('it shows each warning of the host on a line of its own', async () => {
 
   const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
-  expect(shown.stdout.split('\n')).toContain(
+  const lines = shown.stdout.split('\n').filter((line) => line.startsWith('warning'));
+
+  expect(lines).toStrictEqual([
     'warning     DISK_LOW: little disk space is left; run `impz system gc`, or remove checkpoints and images',
-  );
+  ]);
 });
 
 test('it shows none bad on the artifacts line while every disk file is there', async () => {

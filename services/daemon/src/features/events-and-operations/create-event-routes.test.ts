@@ -1736,7 +1736,12 @@ test('it preserves the original inner status when a caller receives a view after
   const presented = await read([original, sleeping], current, {
     principal: buildMockPrincipal(),
     ended: new AbortController().signal,
-    access: { decideImp: () => null, canSee: () => true, isHostManager: () => true },
+    access: {
+      decideImp: () => null,
+      canSee: () => true,
+      isHostReader: () => true,
+      isHostManager: () => true,
+    },
   });
 
   expect(original.inner).toStrictEqual({ up: true, restarts: 4 });

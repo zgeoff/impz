@@ -160,41 +160,41 @@ test('it warns of parked work, and the warning goes when the imp is removed', as
   // what an agent does with the warning: read the operation that it names, and remove its imp
   const warned = await ctx.client.system.info();
 
-  const found = await Promise.all(
-    (warned.warnings ?? []).flatMap((warning) =>
-      (warning.operations ?? []).map((operation) => ctx.client.operations.get({ id: operation })),
-    ),
-  );
+  const [named] = (warned.warnings ?? []).flatMap((warning) => warning.operations ?? []);
 
-  await Promise.all(
-    found.map((operation) => ctx.client.imps.remove({ name: operation.impId ?? '' })),
-  );
+  invariant(named !== undefined);
+
+  const found = await ctx.client.operations.get({ id: named });
+
+  invariant(found.impId !== null);
+
+  await ctx.client.imps.remove({ name: found.impId });
 
   const cleared = await ctx.client.system.info();
 
   expect({
     warned: warned.warnings,
-    found: found.map((operation) => ({ id: operation.id, state: operation.state })),
+    found: { id: found.id, state: found.state },
     cleared: cleared.warnings,
   }).toStrictEqual({
     warned: [
       {
         code: 'WORK_PARKED',
         message:
-          'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+          'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
         operations: [id],
       },
     ],
-    found: [{ id, state: 'parked' }],
+    found: { id, state: 'parked' },
     cleared: [],
   });
 });
 
-test('it gives a caller who may only read no operation with the warning', async () => {
+test('it names the parked work to a token that may only read the host', async () => {
   const ctx = await setupTest();
   const made = await ctx.client.tokens.create({ name: 'watcher', scope: 'read' });
 
-  await seedOperation(ctx.db, {
+  const id = await seedOperation(ctx.db, {
     kind: 'shelf.build',
     params: {},
     targetId: null,
@@ -216,7 +216,39 @@ test('it gives a caller who may only read no operation with the warning', async 
     {
       code: 'WORK_PARKED',
       message:
-        'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
+      operations: [id],
+    },
+  ]);
+});
+
+test('it names no operation to a token that reaches only some imps', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'manage', imps: ['fern'] });
+
+  await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: null,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 2),
+  });
+
+  await ctx.restartImpd();
+
+  const agent = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  const info = await agent.system.info();
+
+  expect(info.warnings).toStrictEqual([
+    {
+      code: 'WORK_PARKED',
+      message:
+        'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
     },
   ]);
 });
@@ -248,7 +280,7 @@ test('it puts no name of an imp into the health answer', async () => {
     ready: true,
     warnings: [
       'FILES_MISSING: the files of 1 image are missing; `impz info` shows which to make again or remove',
-      'WORK_PARKED: 1 operation is parked; `impz operations list` says why, and removing the imp ends its work',
+      'WORK_PARKED: 1 operation is parked; `impz operations list` says why; remove the imp, or install a release that knows the work',
     ],
   });
 });
