@@ -280,7 +280,6 @@ function buildWakeParams(request: WakeRequest, lease: SlotLease): WakeParams {
     expectedAgentVersion: request.expectedAgentVersion ?? null,
     claim: request.claim,
     fork: request.fork ?? null,
-    isVsockOverridden: request.isVsockOverridden ?? false,
     template: template === null ? null : { placeholderPath: template.placeholderPath },
   };
 }

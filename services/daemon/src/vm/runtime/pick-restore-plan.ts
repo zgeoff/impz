@@ -18,11 +18,10 @@ interface RestorePlan {
   readonly load: Pick<LoadPlan, 'tap' | 'vsockPath' | 'hasDirtyTracking' | 'hugePages'>;
 }
 
-// What a restore's launch and load ask for. A memory fork's names the source's disk and socket. A
-// boot template's reaches the jail only as read-only files, names the template's own tap and
-// socket, and tracks no dirty pages; it restores only in a namespace.
+// Each load names the imp's own socket, because the memory of a fork, of a boot template and of an
+// imp that a move brought names another one.
 export function pickRestorePlan(
-  params: Pick<WakePlan, 'fork' | 'template' | 'hugePages' | 'isVsockOverridden'>,
+  params: Pick<WakePlan, 'fork' | 'template' | 'hugePages'>,
   memory: Readonly<{ vmstate: string; memFile: string }>,
   paths: Pick<ImpVmPaths, 'disk' | 'vsockSocket'>,
   nic: Readonly<{ tap: string; netns: string | null }>,
@@ -50,8 +49,7 @@ export function pickRestorePlan(
     launch: { purpose: 'wake', memory, ...fork.launch },
     load: {
       ...(nic.netns === null ? {} : { tap: nic.tap }),
-      ...(params.isVsockOverridden && { vsockPath: paths.vsockSocket }),
-      ...fork.load,
+      vsockPath: paths.vsockSocket,
       ...(params.hugePages !== null && { hugePages: params.hugePages }),
     },
   };

@@ -167,9 +167,6 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
       ...(hugePages !== null && { hugePages }),
       memory: meta === null || !canRestoreFork ? undefined : toMemoryIdentity(meta),
       fork: forkMeta === undefined ? null : { sourceDiskPath: forkMeta.sourceDiskPath },
-
-      // the first wake of a memory that a move brought
-      isVsockOverridden: imp.isTrustPending,
       memoryFiles:
         memory === null
           ? undefined

@@ -150,9 +150,6 @@ export interface WakePlan extends VmPlacement {
 
   // set for a boot template's memory, which names the placeholder in place of a disk
   readonly template: { readonly placeholderPath: string } | null;
-
-  // the load names the imp's own socket, whatever the memory holds
-  readonly isVsockOverridden: boolean;
 }
 
 type PlacedVm = VmPlacement & Pick<WakePlan, 'vmId'>;
