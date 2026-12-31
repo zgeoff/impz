@@ -11,6 +11,7 @@ import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
+import { runSettled } from '@impz/e2e-harness/run-settled';
 import {
   createInstanceClient,
   listCheckpoints,
@@ -255,7 +256,7 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   // Run one after the other, these steps brought this test to 58 s and past of its 60 s on a slow CI
   // runner. They share nothing, so the S3 server's start, about 4.5 s, runs while the imp is made.
-  await Promise.all([
+  await runSettled([
     (async () => {
       await runImp(
         'create',
@@ -374,7 +375,11 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
-  const [survivorState, log, gone] = await Promise.all([
+  const early = `${ctx.prefix}prune-early`;
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, early));
+
+  const [survivorState, log, gone] = await runSettled([
     readState(survivor),
     runCommand(['docker', 'logs', '--since', kept.time.toISOString(), instance.container]),
     tryImp([
@@ -382,7 +387,7 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
       'restore',
       idle,
       '--as',
-      `${ctx.prefix}prune-early`,
+      early,
       '--at',
       firstPoint.time.toISOString(),
       '--human',
