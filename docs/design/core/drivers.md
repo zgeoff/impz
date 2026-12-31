@@ -34,7 +34,6 @@ const plan = {
   fork: { sourceDiskPath: notes.diskPath }, // memory that another imp wrote
   hugePages: null,
   template: null,
-  isVsockOverridden: true,
 };
 await vm.wakes.launch(plan, lease);
 await vm.wakes.loadMemory(plan, lease);
