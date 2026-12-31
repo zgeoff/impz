@@ -15,20 +15,17 @@ import { formatOperationPrincipal } from '../../platform/db/format-operation-pri
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
-  buildConflictError,
   buildInvalidStateError,
   buildNotBackedUpError,
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
+import type { Images } from '../../services/images/types';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpsConfig } from '../imps-config';
 import type { ImpCheckpointHooks } from '../imps/imp-service';
-import { readHeldImage } from './read-held-image';
-import { requireClientImageName } from './require-client-image-name';
-import { requireUnaliasedName } from './require-unaliased-name';
 import { throwImageRefusal } from './throw-image-refusal';
 
 // No Docker image ID starts with this prefix, so a template's digest never collides with one.
@@ -49,6 +46,7 @@ interface TemplateServiceDeps {
   readonly transactions: Pick<Transactions, 'transact' | 'write' | 'read'>;
   readonly hold: Hold;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
+  readonly requireNewName: Images['requireNewName'];
   readonly runImageEviction: () => Promise<void>;
   readonly clock: Pick<Clock, 'now'>;
 }
@@ -71,10 +69,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
   };
 
   const writeTemplate = async (target: Readonly<ImpTarget>, name: string): Promise<ImageRecord> => {
-    requireClientImageName(name);
-
-    await requireUnaliasedName(deps.db, name);
-
+    await deps.requireNewName(name, 'imp');
     await deps.diskBudget.requireRoom(0);
 
     const id = toTagged<FilesID>(`tpl-${Bun.randomUUIDv7()}`);
@@ -95,16 +90,6 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
           throw buildNotBackedUpError(
             formatImpRef(imp),
             'a template of it would put its disk in every backup',
-          );
-        }
-
-        const existing = await readHeldImage(deps.db, name, clock.now());
-
-        if (existing !== undefined && existing.source !== 'imp') {
-          throw buildConflictError(
-            'image',
-            name,
-            `image ${name} is a docker image; give the template a name of its own`,
           );
         }
 

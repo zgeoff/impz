@@ -206,6 +206,7 @@ test('it opens SSH with its original settings after assembling another part list
       },
     },
     fitChecks: { images: () => Promise.resolve(null) },
+    images: {},
   };
 
   const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, () => Promise.resolve());

@@ -2,11 +2,8 @@ import { formatBytes, getErrorMessage } from '@impz/shared';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
-import {
-  listEvictableImages,
-  readEvictableImage,
-  updateHeldImageUse,
-} from '../storage/list-evictable-images';
+import { listEvictableImages, readEvictableImage } from '../storage/list-evictable-images';
+import { updateHeldImageUse } from '../storage/update-held-image-use';
 import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';

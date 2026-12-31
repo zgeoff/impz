@@ -1,8 +1,8 @@
-import { ImageRefSchema, NameSchema } from '@impz/api';
+import { ImageRefSchema } from '@impz/api';
 import type { ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { listImages, readImageByName } from '../../platform/db/create-image';
+import { listImages, readImageByName, updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { LiveGuard } from '../../platform/db/types';
@@ -10,19 +10,16 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../platform/process/single-flight';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { FALLBACK_DEFAULT_IMAGE } from '../../services/images/constants';
+import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../../services/images/constants';
+import type { Images } from '../../services/images/types';
 import { checkReferenceRegistry } from '../docker-contract/check-reference-registry';
 import { parseImageReference } from '../docker-contract/parse-image-reference';
 import type { ImpsConfig } from '../imps-config';
 import { createBuildEngine, toEngineRun } from './build/build-engine';
 import { loadGuestImage } from './build/run-guest-build';
-import { BUILDER_IMAGE } from './builders/create-builders';
 import type { Builders } from './builders/create-builders';
 import { deriveImageName } from './derive-image-name';
 import { readPlatformManifestDigest } from './pull/read-platform-manifest-digest';
-import { requireClientImageName } from './require-client-image-name';
-import { requireUnaliasedName } from './require-unaliased-name';
-import { requireDockerImage } from './rootfs/create-image-writer';
 import type { ImageWriter } from './rootfs/create-image-writer';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
@@ -58,6 +55,7 @@ export interface ImageAdds {
 interface ImageAddsDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
+  readonly requireNewName: Images['requireNewName'];
 
   readonly readBuilders: () => Builders | null;
 
@@ -151,7 +149,6 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
   const createImageFromRef = async (
     ref: string,
     name: string | undefined,
-    isImpds: boolean,
     options: Readonly<AddFromRefOptions>,
   ): Promise<ImageRecord> => {
     assertImageRef(ref);
@@ -164,14 +161,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
       throw new ImpdError('BAD_REQUEST', { message: `image ${ref}: ${registryProblem}` });
     }
 
-    const givenName = name ?? deriveImageName(ref);
-    const imageName = isImpds ? NameSchema.parse(givenName) : requireClientImageName(givenName);
-
-    await requireUnaliasedName(deps.db, imageName);
-
-    const taken = await readImageByName(deps.db, imageName);
-
-    requireDockerImage(taken);
+    const imageName = await deps.requireNewName(name ?? deriveImageName(ref), 'oci');
 
     return createImageInBuilder(ref, imageName, options);
   };
@@ -205,13 +195,15 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
   const loadBuilderImage = async (signal?: AbortSignal): Promise<void> => {
     const ref = deps.config.build.image;
 
+    // The use goes in before the read, so an eviction either sees it and keeps the image for the
+    // builder that boots from it, or took the image first and the read finds nothing.
+    await updateImageUse(deps.db, 'name', [BUILDER_IMAGE], deps.clock.now());
+
     const image = await readImageByName(deps.db, BUILDER_IMAGE);
 
     if (image?.ref === ref) {
       return;
     }
-
-    await requireUnaliasedName(deps.db, BUILDER_IMAGE);
 
     await waitForPull(
       builderImage.run(BUILDER_IMAGE, () => createBuilderImage(ref)),
@@ -221,7 +213,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
   return {
     addImage: (ref, name, options) =>
-      createImageFromRef(ref, name, false, {
+      createImageFromRef(ref, name, {
         ...options,
         signal: options?.signal ?? new AbortController().signal,
       }),
@@ -233,7 +225,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
       const seedRef = deps.seedRef === undefined ? SEED_REF : deps.seedRef;
 
       if (seedRef !== null && images.every((image) => image.name === BUILDER_IMAGE)) {
-        await createImageFromRef(seedRef, FALLBACK_DEFAULT_IMAGE, true, {
+        await createImageFromRef(seedRef, FALLBACK_DEFAULT_IMAGE, {
           signal: new AbortController().signal,
         });
       }

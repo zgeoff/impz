@@ -62,6 +62,8 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
             image,
           });
 
+          await deps.images.requireImageFiles(image);
+
           const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
 
           return {

@@ -654,6 +654,52 @@ test('#runBackup keeps the archived disk but drops the local copy if its imp is 
   expect({ archived: run.imps, kept }).toStrictEqual({ archived: ['maple'], kept: [] });
 });
 
+test('#runBackup keeps an idle image whose last imp is destroyed when an eviction reaches the upload', async () => {
+  updateEnv('IMP_IMAGE_EVICT_HIGH_PERCENT', '80');
+  updateEnv('IMP_IMAGE_EVICT_LOW_PERCENT', '60');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('web');
+
+  seedLegacyImageFiles(ctx.dataDir, 'web', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', image: 'web', start: false });
+
+  const uploading: string[] = [];
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    restic: {
+      ...ctx.restic.restic,
+      backup: async (directory, tags) => {
+        await ctx.imps.destroyImpId(imp.id);
+
+        await seedImageLastUsed(ctx, { atMs: 0 });
+
+        ctx.diskUsage.usedBytes = 90 * 1024 ** 3;
+        ctx.diskUsage.availableBytes = 10 * 1024 ** 3;
+
+        await ctx.images.runImageEviction();
+
+        const kept = await ctx.images.listImages();
+
+        uploading.push(...kept.map((image) => image.name));
+
+        return ctx.restic.restic.backup(directory, tags);
+      },
+    },
+  });
+
+  await backups.runBackup();
+  await ctx.images.runImageEviction();
+
+  const after = await ctx.images.listImages();
+
+  expect({ uploading, after }).toStrictEqual({ uploading: ['web'], after: [] });
+});
+
 test('#runBackup records a successful upload when closing its tree fails', async () => {
   const ctx = await setupTest();
 

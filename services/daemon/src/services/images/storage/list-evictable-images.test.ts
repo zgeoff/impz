@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test';
-import { createImage, readImageByName } from '../../../platform/db/create-image';
+import { createImage } from '../../../platform/db/create-image';
 import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
-import {
-  listEvictableImages,
-  readEvictableImage,
-  updateHeldImageUse,
-} from './list-evictable-images';
+import { listEvictableImages, readEvictableImage } from './list-evictable-images';
 import { updateImageAlias } from './update-image-alias';
 import { updateImagePin } from './update-image-pin';
 
@@ -42,21 +38,24 @@ test('#listEvictableImages leaves out a pinned image', async () => {
   expect(images).toStrictEqual([]);
 });
 
-test.each(['pin:owner', 'backups:archive'])(
-  '#listEvictableImages leaves out an image with a labelled hold from %s',
-  async (holder) => {
-    const ctx = await createTestDatabase();
-    const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+test.each([
+  { holder: 'pin:owner', label: 'reserved' },
+  { holder: 'backup:archive', label: 'reserved' },
+  { holder: 'backup:run' },
+  { holder: 'templates:pending' },
+  { holder: 'set:move/ticket-1' },
+  { holder: 'set:move-receive/ticket-1' },
+  { holder: 'files-open:reader-1' },
+])('#listEvictableImages leaves out an image that has a name and the hold %p', async (hold) => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
-    await ctx.db
-      .transaction()
-      .execute((trx) => writeArtifactHold(trx, image.id, { holder, label: 'reserved' }));
+  await ctx.db.transaction().execute((trx) => writeArtifactHold(trx, image.id, hold));
 
-    const images = await listEvictableImages(ctx.db);
+  const images = await listEvictableImages(ctx.db);
 
-    expect(images).toStrictEqual([]);
-  },
-);
+  expect(images).toStrictEqual([]);
+});
 
 test('#listEvictableImages keeps a legacy tag outside the image scope eligible for eviction', async () => {
   const ctx = await createTestDatabase();
@@ -134,44 +133,4 @@ test('#readEvictableImage reads nothing for an image used since the time it was 
   const read = await readEvictableImage(ctx.db, image.id, 1000);
 
   expect(read).toBeUndefined();
-});
-
-test('#updateHeldImageUse records the time as the use of an image that an imp holds', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
-
-  await seedImageLastUsed(ctx, { atMs: 1000 });
-
-  await runSql(ctx.db, 'INSERT INTO artifact_holders (artifact_id, holder) VALUES (?, ?)', [
-    image.id,
-    'imp:dev',
-  ]);
-
-  await updateHeldImageUse(ctx.db, 5000);
-
-  const artifact = await ctx.db
-    .selectFrom('artifacts')
-    .select('last_used_at')
-    .where('id', '=', image.id)
-    .executeTakeFirstOrThrow();
-
-  expect(artifact.last_used_at).toBe(5000);
-});
-
-test('#updateHeldImageUse leaves the use of an image that no imp holds', async () => {
-  const ctx = await createTestDatabase();
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
-  await seedImageLastUsed(ctx, { atMs: 1000 });
-  await updateHeldImageUse(ctx.db, 5000);
-
-  const image = await readImageByName(ctx.db, 'web');
-
-  const artifact = await ctx.db
-    .selectFrom('artifacts')
-    .select('last_used_at')
-    .where('id', '=', image?.id ?? '')
-    .executeTakeFirstOrThrow();
-
-  expect(artifact.last_used_at).toBe(1000);
 });

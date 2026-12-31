@@ -113,6 +113,7 @@ async function setupTest() {
       },
     },
     fitChecks: { images: () => Promise.resolve(null) },
+    images: {},
   };
 
   const createFeature = (

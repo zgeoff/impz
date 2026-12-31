@@ -25,6 +25,7 @@ interface FitCheckParts {
   readonly stored: {
     readonly images: {
       readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
+      readonly requireImageFiles: (image: ImageRecord) => Promise<void>;
     };
     readonly diskBudget: { readonly checkRoom: (bytes: number) => Promise<void> };
   };
@@ -49,7 +50,13 @@ export function createFitChecks(
   parts: FitCheckParts,
 ): FitChecks {
   const readImage = (ask: FitAsk) =>
-    withRefusal(() => parts.stored.images.resolveCallerImage(ask.image ?? undefined));
+    withRefusal(async () => {
+      const image = await parts.stored.images.resolveCallerImage(ask.image ?? undefined);
+
+      await parts.stored.images.requireImageFiles(image);
+
+      return image;
+    });
 
   const readImageDiskBytes = async (storageKey: string) => {
     const path = await deps.storage.openPart(storageKey, 'disk');

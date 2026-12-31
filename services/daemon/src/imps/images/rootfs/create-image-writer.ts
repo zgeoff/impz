@@ -228,7 +228,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   return { createBuilderImage, writeGuestImage };
 }
 
-export function requireDockerImage(existing: ImageRecord | undefined): void {
+function requireDockerImage(existing: ImageRecord | undefined): void {
   if (existing?.source === 'imp') {
     throw buildConflictError(
       'image',

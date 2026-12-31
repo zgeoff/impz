@@ -26,7 +26,7 @@ export type ImageService = Images & ImageAdds & ImageBuilds;
 export interface ImageServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'readUsage'>;
+  readonly storage: Pick<StorageBackend, 'readUsage' | 'readPartState'>;
 
   // built with the VM runtime, so the service reaches them late
   readonly findArtifacts: () => Pick<ArtifactService, 'releaseArtifact'>;
@@ -65,8 +65,9 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     clock,
   });
 
-  const builds = createImageBuilds({ ...deps, clock }, writer);
-  const adds = createImageAdds({ ...deps, clock }, writer);
+  const requireNewName = images.requireNewName;
+  const builds = createImageBuilds({ ...deps, clock, requireNewName }, writer);
+  const adds = createImageAdds({ ...deps, clock, requireNewName }, writer);
 
   const withEviction = async (write: () => Promise<ImageRecord>): Promise<ImageRecord> => {
     try {

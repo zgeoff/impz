@@ -33,6 +33,7 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
+import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -57,7 +58,6 @@ import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listFilesUnder } from '../../vm/storage/probe-holding-files';
-import { BUILDER_IMAGE } from './builders/create-builders';
 import { createImageService } from './image-service';
 import { createTarStarter } from './rootfs/create-tar-starter';
 
@@ -3273,14 +3273,14 @@ test('#addImage refuses a name derived from its ref when an alias holds it, befo
   await expect(ctx.images.addImage('busybox:1.37')).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
-test('#ensureBuilderImage refuses before any pull when an alias holds the builder image name', async () => {
+test('#updateImageAlias refuses the name imp-builder, which is impd’s', async () => {
   const ctx = await setupTest();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
 
-  await ctx.images.updateImageAlias(BUILDER_IMAGE, 'base-1');
-
-  await expect(ctx.images.ensureBuilderImage()).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.updateImageAlias(BUILDER_IMAGE, 'base-1')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
 });
 
 test('#runImageBuild refuses a name an alias holds before it reads the build context', async () => {
@@ -3329,3 +3329,191 @@ test('#removeImage answers CONFLICT when an alias is set after the first check',
 
   await expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({ code: 'CONFLICT' });
 });
+
+test("it says from the start that an image's files are gone, in the health warnings", async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.createTestImage('web');
+
+  await rm(join(saved.host.dataDir, 'images', 'web', 'rootfs.ext4'));
+
+  await saved.host.restartImpd();
+
+  const response = await fetch(`${saved.host.url}/health`);
+  const health: unknown = await response.json();
+
+  expect(health).toStrictEqual({
+    status: 'ok',
+    ready: true,
+    warnings: [expect.stringMatching(/^FILES_MISSING: the files of 1 image are missing;/u)],
+  });
+});
+
+test("it says within a minute that a running host's image lost its files", async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.createTestImage('web');
+
+  await rm(join(saved.host.dataDir, 'images', 'web', 'rootfs.ext4'));
+
+  const delayMs = saved.host.tickers.readDelays()['images.files'];
+
+  await saved.host.tickers.fire('images.files');
+
+  const response = await fetch(`${saved.host.url}/health`);
+  const health: unknown = await response.json();
+
+  expect({ delayMs, health }).toMatchObject({
+    delayMs: 60_000,
+    health: {
+      warnings: [expect.stringMatching(/^FILES_MISSING: the files of 1 image are missing;/u)],
+    },
+  });
+});
+
+test("it refuses a create from an image whose files are gone, and says that they're gone", async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.createTestImage('web');
+
+  await rm(join(saved.host.dataDir, 'images', 'web', 'rootfs.ext4'));
+
+  const creating = saved.host.client.imps.create({ name: 'dev', image: 'web' });
+
+  await expect(creating).rejects.toMatchObject({
+    code: 'FILES_MISSING',
+    message:
+      'the files of image web are missing from this host; make the image again under this name',
+  });
+
+  const imps = await saved.host.client.imps.list();
+
+  expect(imps).toStrictEqual([]);
+});
+
+test('it records the use of an image in the commit of the create', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const web = await saved.host.createTestImage('web');
+
+  await seedImageLastUsed(saved.host, { atMs: 1000 });
+
+  const before = Date.now();
+
+  await saved.host.client.imps.create({ name: 'dev', image: 'web' });
+
+  const artifact = await readImageArtifact(saved.host.db, web.id);
+
+  expect(artifact?.lastUsedAt.getTime()).toBeWithin(before, Date.now() + 1);
+});
+
+test('it records no use of an image for a create that its own commit refuses', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+  const web = await saved.host.createTestImage('web');
+
+  await seedImageLastUsed(saved.host, { atMs: 1000 });
+
+  const image = await saved.host.impd.images.resolveCallerImage('web');
+
+  // the hold on the disk's files comes after the use in the commit, and there are no such files
+  const creating = saved.host.impd.imps.createImp({
+    name: 'dev',
+    image,
+    diskFiles: { id: 'gone', diskBytes: 6 },
+  });
+
+  await expect(creating).rejects.toThrow('cannot hold gone');
+
+  const artifact = await readImageArtifact(saved.host.db, web.id);
+
+  expect(artifact?.lastUsedAt).toStrictEqual(new Date(1000));
+});
+
+test('it starts an imp whose image has gone', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost();
+
+  await saved.host.impd.imps.createImp({
+    name: 'dev',
+    image: {
+      kind: 'absent',
+      name: 'removed',
+      digest: 'sha256:vanished',
+      arch: readHostGuestArch(),
+    },
+    diskMib: 1,
+    prepareDisk: (id) => saved.host.storage.createImpDisk(id, { kind: 'empty' }),
+    start: false,
+  });
+
+  const started = await saved.host.client.imps.start({ name: 'dev' });
+
+  expect({ state: started.state, image: started.image }).toStrictEqual({
+    state: 'running',
+    image: 'removed',
+  });
+});
+
+test.each([
+  { taken: 'agent', holder: 'an alias', code: 'CONFLICT' },
+  { taken: 'tools', holder: 'a template', code: 'CONFLICT' },
+  { taken: BUILDER_IMAGE, holder: 'impd', code: 'BAD_REQUEST' },
+])(
+  '#addImage refuses the name $taken, which $holder has, before any builder boots',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const readBuilders = mock(() => null);
+    const images = ctx.createImagesUnderPressure({ readBuilders });
+
+    await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
+
+    await createImage(
+      ctx.db,
+      buildMockNewImage({ name: 'tools', source: 'imp', sourceImp: 'dev' }),
+    );
+
+    await images.updateImageAlias('agent', 'base-1');
+
+    await expect(images.addImage('busybox:1.37', row.taken)).rejects.toMatchObject({
+      code: row.code,
+    });
+
+    expect(readBuilders).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { taken: 'agent', holder: 'an alias', code: 'CONFLICT' },
+  { taken: 'tools', holder: 'a template', code: 'CONFLICT' },
+  { taken: BUILDER_IMAGE, holder: 'impd', code: 'BAD_REQUEST' },
+])(
+  '#buildImageFromContext refuses the name $taken, which $holder has, before any builder boots',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const readBuilders = mock(() => null);
+    const images = ctx.createImagesUnderPressure({ readBuilders });
+
+    await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
+
+    await createImage(
+      ctx.db,
+      buildMockNewImage({ name: 'tools', source: 'imp', sourceImp: 'dev' }),
+    );
+
+    await images.updateImageAlias('agent', 'base-1');
+
+    const building = images.buildImageFromContext('/nowhere.tar', row.taken, undefined, {
+      signal: new AbortController().signal,
+    });
+
+    await expect(building).rejects.toMatchObject({ code: row.code });
+
+    expect(readBuilders).not.toHaveBeenCalled();
+  },
+);

@@ -146,6 +146,7 @@ interface RuntimeWiring {
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
+  readonly images: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
 }
 
 type RuntimeParts = (
@@ -377,7 +378,7 @@ export function createParts(
   const createRuntimeParts: RuntimeParts = (config, host, wiring, applyGrants) => {
     const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
       assembleAccess(wiring, applyGrants),
-      { name: 'images', checkFit: wiring.fitChecks.images },
+      { ...wiring.images, name: 'images', checkFit: wiring.fitChecks.images },
       ...services,
       assembleSsh(config, host, wiring),
       ...features,

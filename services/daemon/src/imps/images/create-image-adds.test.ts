@@ -13,11 +13,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
 import { createClaims } from '../../core/claims/create-claims';
-import { createImage, readImageByName } from '../../platform/db/create-image';
+import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-checked';
 import { startRealTimer } from '../../platform/process/start-real-timer';
+import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
@@ -26,10 +27,12 @@ import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkf
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
-import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
+import { createBuilders } from './builders/create-builders';
 import { createImageService as createImages } from './image-service';
 import { createTarStarter } from './rootfs/create-tar-starter';
 
@@ -220,7 +223,7 @@ test('it logs the pull and image times of an add on its clock', async () => {
   const ctx = await setupTest();
 
   const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
-  const times = buildStubAnswerQueue([1000, 1300, 1600, 1900]);
+  const times = buildStubAnswerQueue([900, 1000, 1300, 1600, 1900]);
 
   await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
 
@@ -1319,6 +1322,118 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
     `config ${config.build.image}`,
     `export ${config.build.image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
   ]);
+});
+
+test('it boots its builder from an idle builder image that an eviction reaches before the builder has it', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+    IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+    IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  await ctx.createTestImage('idle');
+
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = ctx.createImages({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    ensureImage: async (signal) => {
+      await images.ensureBuilderImage(signal);
+      await images.runImageEviction();
+    },
+  });
+
+  await images.addImage('busybox', 'box');
+
+  const remaining = await listImages(ctx.db);
+
+  expect(remaining.map((image) => image.name).toSorted()).toStrictEqual(['box', BUILDER_IMAGE]);
+});
+
+test('it keeps the image of a builder that has run for longer than an hour', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+    IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
+    IMP_IMAGE_EVICT_LOW_PERCENT: '60',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  await ctx.createTestImage('idle');
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+
+  const images = ctx.createImages({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: { ...ctx.storage, ...buildStubStoragePressure({ usedBytes: 85, availableBytes: 15 }) },
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => null,
+  });
+
+  const builders = createBuilders({
+    openClaims: createClaims().openClaims,
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const signal = new AbortController().signal;
+
+  const remaining = await builders.withBuilder({ signal, imageName: 'box' }, async () => {
+    await seedImageLastUsed(ctx, { atMs: 0 });
+
+    await images.runImageEviction();
+
+    return listImages(ctx.db);
+  });
+
+  expect(remaining.map((image) => image.name)).toStrictEqual([BUILDER_IMAGE]);
 });
 
 test('it seeds the default image at first start through a builder', async () => {
