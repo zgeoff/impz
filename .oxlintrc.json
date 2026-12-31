@@ -996,7 +996,8 @@
             "ignore": [
               "**/*.test.ts",
               "**/test-utils/**",
-              // the exec and program types that sessions and commands still share
+              // the exec and program types that sessions and commands still share, until 2027-03-31:
+              // https://github.com/zgeoff/impz/pull/1886
               "services/daemon/src/vm/guest-channels/{broker-exec-env,types}.ts"
             ],
             "to": ["daemon-database"],
