@@ -185,6 +185,54 @@ check_refused() {
   echo "The refused upgrade changed no row and no imp file"
 }
 
+list_host() {
+  impz list | jq -c 'map({id,state}) | sort'
+  docker exec "$sender" find /var/lib/imp/db-copies
+}
+
+# Runs the candidate's upgrade.sh on the sender while the release runs there. Docker stands in for
+# the Podman of a host, under the container name that the script expects.
+check_script_refused() {
+  local line=$1 host=$root/host docker
+  docker=$(command -v docker)
+  mkdir "$host"
+  cat > "$host/docker" << STUB
+#!/bin/bash
+exec $docker "\${@/#imp-host/$sender}"
+STUB
+  cat > "$host/podman" << STUB
+#!/bin/bash
+case "\$1 \$2" in
+  'container exists') exit 1 ;;
+  'pull -q') ;;
+  *) exec $docker "\$@" ;;
+esac
+STUB
+  cat > "$host/systemctl" << STUB
+#!/bin/bash
+echo "\$*" >> "$host/systemctl-calls"
+STUB
+  chmod +x "$host/docker" "$host/podman" "$host/systemctl"
+  echo "IMP_HOST_IMAGE=$candidate" > "$host/imp-host.env"
+  list_host > "$root/before"
+  if PATH="$host:$PATH" IMP_HOST_ENV_FILE="$host/imp-host.env" \
+    IMP_HOST_UNIT_FILE="$host/imp-host.service" IMP_HOST_SECCOMP_FILE="$host/imp-host.seccomp.json" \
+    IMP_DOCKER_PROXY_UNIT_FILE="$host/imp-docker-proxy.service" \
+    bash deploy/upgrade.sh > "$root/upgrade.log" 2>&1; then
+    echo "::error::upgrade.sh went on while a move was open"
+    return 1
+  fi
+  cat "$root/upgrade.log"
+  grep -F "$line" "$root/upgrade.log" > /dev/null
+  list_host > "$root/after"
+  cmp "$root/before" "$root/after"
+  if [ -e "$host/systemctl-calls" ] || [ -e "$host/imp-host.service" ]; then
+    echo "::error::upgrade.sh changed the host before it refused"
+    return 1
+  fi
+  echo "The refused upgrade.sh put no imp to sleep, copied no database and installed no unit"
+}
+
 echo "Seed the released host"
 start_host "$sender" "$release"
 for name in active resting halted untouched; do
@@ -293,8 +341,13 @@ logs_exit() { docker logs "$sender" 2>&1 | grep -F 'entrypoint: impd exited with
 check_refused "imp halted ($halted) is moving to another host" logs_exit
 grep -q '^INSERT INTO move_send_tickets ' "$root/before"
 
-echo "Settle the move on the release"
+echo "Refuse upgrade.sh while the release runs with the move open"
 start_host "$sender" "$release"
+impz start active > /dev/null
+check_script_refused "imp halted ($halted) is moving to another host"
+impz stop active > /dev/null
+
+echo "Settle the move on the release"
 docker unpause "$receiver"
 has_halted() {
   docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id'

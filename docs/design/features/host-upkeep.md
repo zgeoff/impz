@@ -207,8 +207,8 @@ waits on operations through that CLI.
 - Both refusals name the imp and [how to settle it](../route.md#work-that-is-still-open) on the
   release that is running. They come before anything changes, and no flag gets past them. impd
   checks the same at its start, for a host that is upgraded without the script.
-- A host on `v9.0.0-rc.16` has no `moves.list`, so the script reads its open moves and open work
-  from the database.
+- A host on `v9.0.0-rc.16` has no `moves.list`, so the script reads its open moves from the
+  database, through the SQLite client in the container.
 - The script doesn't wait for other parked work. It prints why the work is parked.
 - When a sleep fails, the imps that are already asleep stay asleep, and nothing was replaced.
 - An older impd refuses a database that a newer one has migrated. To go back, put the copy in place
@@ -275,8 +275,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `impd/create-impd.test.ts`
 - [ ] Rollback names and refuses a handed-over imp, whether the move began before or after the copy,
       including after source removal, and whichever release's tables record the hand-over.
-- [ ] "it refuses an upgrade while a move is open" and "it refuses an upgrade while work of a
-      dropped kind is open" pass for `upgrade.sh` and for the start of impd, and change nothing.
+- [x] "it refuses an upgrade while a move is open" and "it refuses an upgrade while work of a
+      dropped kind is open" pass for `upgrade.sh` and for the start of impd, and change nothing. The
+      tests for `upgrade.sh` are
+      `it refuses an upgrade while a move is open, names the move and changes nothing` and
+      `it refuses, before any imp sleeps, a host with open work that the image cannot finish`, in
+      `deploy/upgrade.test.ts`. The tests for the start are
+      `it refuses $move, names it and leaves the released database as it was`, in
+      `platform/db/migrations/migration-090-claim-image-builders.test.ts`, and
+      `it refuses a released database with %s and an open imp.create, names its imp and leaves the files as they were`,
+      in `platform/db/require-compatible-database.test.ts`
 - [x] Automatic rollback refuses incomplete history and an unreadable current database:
       `it keeps the host stopped on $fault` and
       `it refuses an unreadable current database without replacing it` in

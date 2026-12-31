@@ -1,5 +1,6 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubBin } from '@zgeoff/testing/bin';
@@ -168,6 +169,43 @@ test('it fails to print the deploy file it is told cannot be read', () => {
     exitCode: 1,
     stdout: '',
   });
+});
+
+test('it runs the query of the pulled image on the database that it was given', () => {
+  const ctx = setupTest();
+  const queryPath = join(ctx.directoryPath, 'query.sql');
+  const databasePath = join(ctx.directoryPath, 'host.sqlite');
+
+  writeFileSync(queryPath, 'SELECT name FROM moving;\n');
+
+  using database = new Database(databasePath);
+
+  database.run("CREATE TABLE moving AS SELECT 'web' AS name");
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'unit',
+      openMoves: { queryPath, databasePath },
+    }),
+  });
+
+  const result = Bun.spawnSync(
+    [
+      'bash',
+      '-c',
+      'podman run --rm imp-host:next cat /deploy/lib/open-moves.sql | ' +
+        'podman exec -i imp-host sqlite3 -readonly -batch /var/lib/imp/db/imp.sqlite',
+    ],
+    { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
+  );
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({ exitCode: 0, stdout: 'web\n', stderr: '' });
 });
 
 test('it fails a call that upgrade.sh does not make', () => {

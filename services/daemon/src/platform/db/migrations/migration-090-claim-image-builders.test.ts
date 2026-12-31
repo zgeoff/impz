@@ -1,12 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
-import { durableMigrations } from '@impz/durable';
 import { createTempDir } from '@zgeoff/testing/fs';
-import { Migrator } from 'kysely/migration';
 import * as z from 'zod';
 import { openHostDatabase } from '../../../impd/open-host-database';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { runReleasedMigrations } from '../../../test-utils/platform/run-released-migrations';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import type { ImpQueries } from '../open-database';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
@@ -22,21 +21,7 @@ function setupTest() {
     directPath: join(directory.path, 'direct.sqlite'),
     migrate: () => runMigrations(db, REGISTERED_MIGRATIONS),
 
-    // the database that v9.0.0-rc.16 leaves
-    migrateToReleased: async () => {
-      await runMigrationsTo(db, '081_retain_handovers', REGISTERED_MIGRATIONS);
-
-      const durable = new Migrator({
-        db,
-        provider: { getMigrations: () => Promise.resolve(durableMigrations) },
-        migrationTableName: 'kysely_migration_durable',
-        migrationLockTableName: 'kysely_migration_durable_lock',
-      });
-
-      const result = await durable.migrateToLatest();
-
-      expect(result.error).toBeUndefined();
-    },
+    migrateToReleased: () => runReleasedMigrations(db),
     readTables: async () => {
       const entries = await runSql(db, 'SELECT type, name, sql FROM sqlite_schema ORDER BY name');
 
