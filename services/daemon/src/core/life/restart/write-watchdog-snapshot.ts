@@ -11,7 +11,6 @@ import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import { BootChildSchema } from '../../../vm/runtime/boot-params';
 import { SLEEP_KIND, SleepParamsSchema } from '../../../vm/runtime/sleep-params';
-import type { BootParent } from '../../../vm/runtime/types';
 import type { VmPlacement } from '../../../vm/runtime/vm-runtime';
 import { buildSnapshotIdentity, writeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
@@ -19,6 +18,7 @@ import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../../vm/storage/build-imp-paths';
 import type { ImpPaths, SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../../vm/storage/disk-full-error';
+import type { BootParent } from '../vms/types';
 
 interface WatchdogSnapshotDeps {
   readonly db: ImpDatabase;

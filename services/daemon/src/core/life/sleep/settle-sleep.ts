@@ -4,12 +4,12 @@ import { buildStoppingError } from '../../../platform/errors/build-not-found-err
 import { SleepOomKillError } from '../../../vm/imps-contract/sleep-oom-kill-error';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { FORCED_SLEEP_KIND } from '../../../vm/runtime/sleep-params';
-import type { VmSleeps } from '../../../vm/runtime/vm-runtime';
+import type { SleepVMs } from '../vms/types';
 import type { SleepCalls, SleepOperation } from './types';
 
 interface SettleDeps {
   readonly sleep: Pick<SleepOperation, 'findFailure' | 'findSurvivor' | 'readTimings'>;
-  readonly vms: Pick<VmSleeps, 'removeRecord'>;
+  readonly vms: Pick<SleepVMs, 'removeRecord'>;
   readonly calls: Pick<SleepCalls, 'readOomKills'>;
 }
 

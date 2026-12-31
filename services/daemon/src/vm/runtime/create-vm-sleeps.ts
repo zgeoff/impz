@@ -1,19 +1,15 @@
 import { rmSync } from 'node:fs';
-import { getErrorMessage } from '@impz/shared';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
 import type { createGroupFinder } from './create-group-finder';
-import { findSurvivor } from './find-survivor';
 import { readBaseLost } from './read-base-lost';
 import { removeDeadGroup } from './remove-dead-group';
 import { snapshotTypeFile } from './snapshot-type-file';
-import type { WakeDependencies } from './types';
-import type { SleepingVm, VmPlacement, VmSleeps } from './vm-runtime';
+import type { VmPlacement, VmSleeps } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VmSleepsDeps {
@@ -25,7 +21,6 @@ interface VmSleepsDeps {
     'findGroup' | 'probeSharedSocket' | 'requireGroup'
   >;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
-  readonly wake: Pick<WakeDependencies, 'limitGuestMemory'>;
 
   // sets up the cgroup of a VM that already runs
   readonly setUpLiveCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
@@ -38,18 +33,10 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
   // cgroup up again at each step that needs it.
   const cgroups = new Map<string, ImpCgroup | null>();
 
-  const takeCgroup = async (vm: SleepingVm): Promise<ImpCgroup | null> => {
+  const takeCgroup = (vm: Parameters<VmSleeps['applyLimit']>[0]): ImpCgroup | null => {
     const held = cgroups.get(vm.vmId);
 
-    if (held !== undefined) {
-      return held;
-    }
-
-    // the limit allows what the guest held plugged before the setup writes it, so no write sizes it
-    // to the base RAM of a guest that holds more
-    await deps.wake.limitGuestMemory(vm.impId, vm.vmId, vm.pluggedMib ?? undefined);
-
-    return deps.setUpLiveCgroup(vm, vm.vmId);
+    return held === undefined ? deps.setUpLiveCgroup(vm, vm.vmId) : held;
   };
 
   return {
@@ -70,16 +57,14 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
     },
     checkMemory: (vmID) => steps.checkMemory(buildFirecrackerHandle(vmID)),
     inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
-    liftLimits: async (vm) => {
-      const cgroup = await takeCgroup(vm);
+    liftLimits: (vm) => {
+      const cgroup = takeCgroup(vm);
 
       cgroup?.liftLimit();
       cgroup?.liftMemoryLimit();
     },
-    applyLimit: async (vm) => {
-      const cgroup = await takeCgroup(vm);
-
-      cgroup?.applyLimit();
+    applyLimit: (vm) => {
+      takeCgroup(vm)?.applyLimit();
     },
     copyMemoryBase: async (vm, target, base) => {
       const handle = buildFirecrackerHandle(vm.vmId);
@@ -120,20 +105,6 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
     loseBase: (impID, artifactId) => {
       baseLostFile.write(deps.findVmPaths(impID).snapshotDir, artifactId);
     },
-    stop: async (vmID) => {
-      try {
-        await steps.stop(buildFirecrackerHandle(vmID), { isGraceful: false, keepOutcome: true });
-      } catch (error) {
-        const survivor = findSurvivor(error);
-
-        throw new VmSurvivedError(
-          survivor?.pid ?? 0,
-          survivor?.message ?? getErrorMessage(error),
-          vmID,
-        );
-      }
-    },
-    probeStopped: (vmID) => deps.groups.readCurrent(vmID)?.stopped === true,
     commitMemory: async (vmID, target, stoppedImpID) => {
       const timings = await steps.commitMemory(buildFirecrackerHandle(vmID), target, stoppedImpID);
 
@@ -154,13 +125,6 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
 
       if (group !== null) {
         await removeDeadGroup(deps, group.record, group.paths);
-      }
-    },
-    removeRecord: (vmID) => {
-      const group = deps.finder.findGroup(buildFirecrackerHandle(vmID));
-
-      if (group !== null) {
-        deps.groups.remove(group.paths, group.record);
       }
     },
   };

@@ -16,11 +16,11 @@ import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createGroupFinder } from './create-group-finder';
-import { createLaunchSteps } from './create-launch-steps';
 import { createMemoryCapture } from './create-memory-capture';
 import { createVmBoots } from './create-vm-boots';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
+import { createVMRecords } from './create-vm-records';
 import { createVmSleeps } from './create-vm-sleeps';
 import { createVmWakes } from './create-vm-wakes';
 import { pickPhase } from './pick-phase';
@@ -29,14 +29,9 @@ import { removeDeadGroup } from './remove-dead-group';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { WakeDependencies } from './types';
-import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
+import type { CaptureCalls } from './types';
+import type { AdoptedVm, KnownImp, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
-
-interface ImpRow {
-  readonly name: string;
-  readonly jailUid: number | null;
-}
 
 export interface VmRuntimeDeps {
   readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
@@ -55,14 +50,6 @@ export interface VmRuntimeDeps {
     'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
   >;
 
-  // what the rows of the imps table add to a group record: the name that logs show in place of the
-  // ID, and the jail uid of a VM that an older impd started, whose record names neither
-  readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
-
-  // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
-  // match against the VM it finds: only this runtime reads it
-  readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
-
   // whether the host captures memory that another imp wakes with
   readonly hasMemoryCapture: boolean;
 
@@ -72,8 +59,8 @@ export interface VmRuntimeDeps {
   // the time that the VM runtime reads, and the sleep that its waits take
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 
-  // what the steps of a start, a sleep and a capture ask of impd
-  readonly wake: WakeDependencies;
+  // what the steps of a capture ask of impd
+  readonly wake: CaptureCalls;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -146,27 +133,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return prepared;
   };
 
-  const launch = {
-    clock: deps.clock,
-    steps,
-    findGroup,
-    groups: deps.groups,
-    wake: deps.wake,
-    probeVmGone,
-  };
-
-  const sleeps = createVmSleeps({
-    steps,
-    runner,
-    groups: deps.groups,
-    finder,
-    findVmPaths,
-    wake: deps.wake,
-    setUpLiveCgroup: cgroupSetup.setupLiveCgroup,
-  });
+  const records = createVMRecords({ steps, groups: deps.groups, finder });
 
   const memoryCapture = createMemoryCapture({
-    isStopped: sleeps.probeStopped,
+    isStopped: (vmID) => records.read(vmID)?.isStopped === true,
     steps,
     storage: deps.storage,
     findVmPaths,
@@ -190,14 +160,13 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const adoptImp = async (
     impId: string,
-    row: ImpRow | undefined,
-    legacyPid: number | undefined,
+    known: KnownImp | undefined,
     found: ReturnType<VmRunner['listVms']>,
   ) => {
-    const label = row?.name ?? impId;
+    const label = known?.name ?? impId;
     const paths = findVmPaths(impId);
     const record = readGroupRecord(paths);
-    const jailUid = record?.jailUid ?? row?.jailUid ?? null;
+    const jailUid = record?.jailUid ?? known?.jailUid ?? null;
 
     // impd can die before a start writes its pid file, and a retried start leaves two VMs, so the
     // socket's processes count as well.
@@ -277,7 +246,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       resume,
       hasStrays: strays.length > 0,
       hasLiveStrays: hasLiveStrays || pausedOnSharedSocket,
-      isNamedByLegacyRow: legacyPid === primary,
+      isNamedByLegacyRow: known?.legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(
           impId,
@@ -286,10 +255,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
           placement.memoryMib,
         );
       },
-      wake: async (admit) => {
-        await admit();
-
-        // the guest runs only after admission has its RAM
+      wake: async () => {
         if (adopted.phase === 'paused' && (await resume()) !== 'running') {
           throw new Error('it stays paused');
         }
@@ -314,10 +280,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       isRestoreStrict: false,
       hasMemoryCapture: deps.hasMemoryCapture,
     },
+    records,
     boots: createVmBoots({
-      launches: createLaunchSteps({ ...launch, kind: 'boot' }),
-      groups: deps.groups,
-      findGroup,
+      steps,
       firecrackerBin: deps.firecrackerBin,
       findVmPaths,
       findJail,
@@ -332,28 +297,33 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }),
     setupCgroup: prepareCgroup,
     wakes: createVmWakes({
-      launches: createLaunchSteps({ ...launch, kind: 'wake' }),
-      groups: deps.groups,
+      steps,
       findGroup,
       firecrackerBin: deps.firecrackerBin,
       findVmPaths,
       findJail,
       describeFailure: runner.describeFailure,
       templates: driver.templates,
-      wake: deps.wake,
       cgroups: { take: takeCgroup, setUpLive: cgroupSetup.setupLiveCgroup },
     }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
-    sleeps,
+    sleeps: createVmSleeps({
+      steps,
+      runner,
+      groups: deps.groups,
+      finder,
+      findVmPaths,
+      setUpLiveCgroup: cgroupSetup.setupLiveCgroup,
+    }),
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: driver.stopVm,
     listMemoryVMs: driver.listMemoryVMs,
-    adoptVms: async () => {
+    adoptVms: async (imps) => {
       const scan = driver.scan();
       const found = scan.processes;
 
-      // a VM whose imp has no row and no directory still shows in the process scan
+      // a VM of an unknown imp with no directory still shows in the process scan
       const impIds = new Set(readImpIds(deps.dataDir));
 
       for (const vm of scan.vms) {
@@ -362,18 +332,15 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         }
       }
 
-      const rows = await deps.readImpRows();
-      const legacyPids = await deps.readLegacyPids();
-
-      // a jail whose imp has no row is an orphan, whether or not the imp's directory remains
-      for (const impId of await runner.removeOrphanJails(new Set(rows.keys()))) {
+      // the jail of an unknown imp is an orphan, whether or not the imp's directory remains
+      for (const impId of await runner.removeOrphanJails(new Set(imps.keys()))) {
         getImpdLogger('jail').info('removed the jail of imp {impId}: no imp has that id', {
           impId,
         });
       }
 
       const adopted = await Promise.all(
-        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), legacyPids.get(impId), found)),
+        [...impIds].map((impId) => adoptImp(impId, imps.get(impId), found)),
       );
 
       return adopted.filter((vm) => vm !== null);

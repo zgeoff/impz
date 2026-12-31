@@ -13,6 +13,7 @@ import { collectMatchWork } from './collect-match-work';
 import { createPausedVMs } from './create-paused-vms';
 import { failCutCreate } from './fail-cut-create';
 import { matchImp } from './match-imp';
+import { readKnownImps } from './read-known-imps';
 import { readOperationVMs } from './read-operation-vms';
 import { removeLegacyVmPids } from './remove-legacy-vm-pids';
 import { stopOrphan } from './stop-orphan';
@@ -62,10 +63,11 @@ async function runMatch(deps: PassDependencies): Promise<void> {
 
   // a create that a restart cut goes on once impd can boot an imp
   const creating = await readOpenCreateImps(deps.db);
+  const known = await readKnownImps(deps.db);
 
   // The jail sweep kills every process of the uid, so the cgroups are empty
   // for their rmdir.
-  const adopted = await deps.vms.adoptVms();
+  const adopted = await deps.vms.adoptVms(known);
 
   for (const vm of adopted) {
     recordFoundVM(deps, imps, vm, { work, operationVMs });

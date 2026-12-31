@@ -6,6 +6,7 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import { admitRecoveredBoot } from '../core/life/start/admit-recovered-boot';
 import { createBoots } from '../core/life/start/create-boots';
 import type { Boots } from '../core/life/start/types';
+import type { LaunchCalls } from '../core/life/vms/types';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { SlotPlan } from '../host-net/net/derive-slot-address';
 import { readSlotLease } from '../platform/db/read-slot-lease';
@@ -17,6 +18,9 @@ import type { resolveImpBoundaries } from './resolve-imp-boundaries';
 interface BootParts extends Pick<StartHookCalls, 'requireStart'> {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly findRuntime: () => VmRuntime;
+
+  // the imp service, which is built after the boots
+  readonly findService: () => { readonly wakeDependencies: LaunchCalls };
   readonly admission: ReturnType<typeof buildDeferredAdmission>['admission'];
   readonly boundaries: Pick<ReturnType<typeof resolveImpBoundaries>, 'probeUffdDevice'>;
 }
@@ -37,11 +41,12 @@ export function createImpdBoots(
 
   return createBoots({
     findRunner: parts.findRunner,
-    findVMs: () => parts.findRuntime().boots,
+    findRuntime: parts.findRuntime,
+    findCalls: () => parts.findService().wakeDependencies,
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readLease: (by) => readSlotLease(deps.db, by),
     readOperation: (id) => readOperation(deps.db, id),
-    hasGrant: parts.admission.hasGrant,
     admitRecovered: (params, signal) => admitRecoveredBoot(recovered, params, signal),
+    now: deps.clock.now,
   });
 }

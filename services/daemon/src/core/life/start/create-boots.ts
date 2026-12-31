@@ -1,32 +1,35 @@
 import type { Operation, OperationRunner } from '@impz/durable';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { requireLeasePlacement } from '../leases/require-lease-placement';
+import { createBootVMs } from '../vms/create-boot-vms';
+import type { VMsDependencies } from '../vms/types';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createRestoreBoot } from './create-restore-boot';
 import { readBootOutcome } from './read-boot-outcome';
 import type { BootOperationDeps, Boots } from './types';
 
-interface BootsDependencies extends Omit<BootOperationDeps, 'awaitDisk'> {
+interface BootsDependencies
+  extends Omit<BootOperationDeps, 'awaitDisk' | 'findVMs'>, VMsDependencies<'boots'> {
   // the runner that is built from `definitions`
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly readOperation: (id: string) => Promise<Operation | null>;
-
-  // whether the governor holds a grant for the VM, which it alone knows
-  readonly hasGrant: (vmID: string) => boolean;
 }
 
 export function createBoots(deps: Readonly<BootsDependencies>): Boots {
+  const findVMs = createBootVMs(deps);
+
   // the disks that a live boot's caller is still creating, by imp ID. Nothing is pending after a
   // restart, which a boot cut by one fails anyway.
   const pendingDisks = new Map<string, Promise<unknown>>();
 
   const boot = createBootOperation({
     ...deps,
+    findVMs,
     awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
   });
 
-  const restoreBoot = createRestoreBoot(boot.definition, deps.hasGrant);
+  const restoreBoot = createRestoreBoot(boot.definition, (vmID) => deps.findCalls().hasGrant(vmID));
 
   return {
     definitions: [boot.definition, restoreBoot.definition],
@@ -58,7 +61,7 @@ export function createBoots(deps: Readonly<BootsDependencies>): Boots {
       }
 
       try {
-        return await deps.findVMs().runForCaller(plan, runQueued);
+        return await findVMs().runForCaller(plan, runQueued);
       } finally {
         pendingDisks.delete(plan.impId);
       }

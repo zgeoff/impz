@@ -6,9 +6,9 @@ import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admis
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
-import { readLegacyVmPids } from '../core/life/match/read-legacy-vm-pids';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
+import type { WakeDependencies } from '../core/life/vms/types';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
 import type { ArtifactSets } from '../features/moves/sets/types';
@@ -35,7 +35,6 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
-import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
@@ -286,9 +285,9 @@ export function createImpdImps(
   const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const admission = deferred.admission;
   const requireStart = parts.startHooks.requireStart;
-  const bootParts = { findRunner, findRuntime, admission, boundaries, requireStart };
-  const boots = createImpdBoots(config, deps, slotPlan, bootParts);
   const memoryParts = { findRunner, findRuntime, findService: requireService };
+  const bootParts = { ...memoryParts, admission, boundaries, requireStart };
+  const boots = createImpdBoots(config, deps, slotPlan, bootParts);
   const loads = createImpdLoads(deps, memoryParts);
 
   const saves = createImpdSaves(deps, {
@@ -309,22 +308,12 @@ export function createImpdImps(
     }),
     clock: deps.clock,
     wake: {
-      hasGrant: (vmID) => requireWake().hasGrant(vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
       limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
-      probeBootTemplate: (id, vmID) => requireWake().probeBootTemplate(id, vmID),
-      probeVmHeld: (id) => requireWake().probeVmHeld(id),
-      recordVmLaunch: (impID, vmID) => {
-        requireWake().recordVmLaunch(impID, vmID);
-      },
       writeVmEnd: (end) => requireWake().writeVmEnd(end),
-      sampleKernelFault: () => {
-        requireWake().sampleKernelFault();
-      },
-      readKernelFault: (recovered) => requireWake().readKernelFault(recovered),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
     },
@@ -337,12 +326,6 @@ export function createImpdImps(
     dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     storage: deps.storage,
-    readImpRows: async () => {
-      const rows = await listImps(deps.db);
-
-      return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
-    },
-    readLegacyPids: () => readLegacyVmPids(deps.db),
 
     // Another imp needs a jail and a namespace to reuse the drive and socket paths in the memory.
     hasMemoryCapture: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,

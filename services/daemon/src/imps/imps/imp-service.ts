@@ -15,6 +15,7 @@ import type {
   StopNotice,
   StopPart,
 } from '../../core/life/stop/types';
+import type { WakeDependencies } from '../../core/life/vms/types';
 import { isRefused } from '../../core/tables/refused';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
@@ -28,7 +29,6 @@ import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import type { WakeDependencies } from '../../vm/runtime/types';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';

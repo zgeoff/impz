@@ -11,8 +11,7 @@ import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../../vm/runtime';
 import type { BootParams } from '../../../vm/runtime/boot-params';
-import type { BootParent } from '../../../vm/runtime/types';
-import type { RunningVm, VmBoots, VmPlacement } from '../../../vm/runtime/vm-runtime';
+import type { RunningVm, VmPlacement } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmConfig } from '../../../vm/vm-config';
@@ -25,6 +24,7 @@ import type { SlotLeases } from '../leases/create-slot-leases';
 import type { ReadLease } from '../leases/read-step-lease';
 import type { MemoryLoads } from '../load/types';
 import type { BootTemplates, TemplateFiles } from '../templates/boot-templates';
+import type { BootParent, BootVMs } from '../vms/types';
 
 interface StartConfig extends Pick<
   VmConfig,
@@ -117,8 +117,8 @@ export interface BootPlan extends VmPlacement {
 }
 
 export interface BootOperationDeps {
-  // the boot steps of the VM runtime, which is built after this operation
-  readonly findVMs: () => VmBoots;
+  // the calls on the VM, whose runtime is built after this operation
+  readonly findVMs: () => BootVMs;
   readonly findAddress: (slot: number) => SlotAddress;
 
   // the lease that a step attaches its VM to, by its ID, or by slot for a boot that an older impd

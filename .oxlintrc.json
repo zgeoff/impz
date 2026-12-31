@@ -352,7 +352,7 @@
           "daemon-restart-dependencies": [
             "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
             "services/daemon/src/vm/imps-contract/vm-handle.ts",
-            "services/daemon/src/vm/runtime/{boot-params,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,sleep-params,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
           ],
@@ -365,16 +365,19 @@
             "services/daemon/src/vm/storage/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
-            "services/daemon/src/vm/runtime/{boot-params,wake-params,types}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
             "services/daemon/src/vm/{imps-contract/types,imps-contract/vm-handle,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
+          // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
+          "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
+          "daemon-vms-dependencies": ["services/daemon/src/vm/runtime/{types,vm-runtime}.ts"],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
             "services/daemon/src/vm/imps-contract/{types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,types,vm-runtime,wake-params,wrong-guest-error}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,vm-runtime,wake-params,wrong-guest-error}.ts",
             "services/daemon/src/vm/sleep/build-sleep-tag.ts",
             "services/daemon/src/vm/storage/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
@@ -386,7 +389,7 @@
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/{build-sleep-tag,require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
             "services/daemon/src/vm/storage/artifacts/types.ts"
@@ -397,7 +400,7 @@
             "services/daemon/src/host-net/net/derive-slot-address.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/imps-contract/{build-uffd-device-error,memory-admission,ram-budget-error,types,vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,types,vm-runtime}.ts",
+            "services/daemon/src/vm/runtime/{boot-params,find-survivor,index,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
@@ -1243,6 +1246,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-restart",
+              "daemon-core-vms",
               "daemon-restart-dependencies",
               "daemon-imp-operation-kinds",
               "daemon-core-hooks",
@@ -1272,6 +1276,7 @@
             "allow": [
               "daemon-core-boot",
               "daemon-core-saved-memory",
+              "daemon-core-vms",
               "daemon-boot-dependencies",
               "daemon-platform",
               "daemon-state-input",
@@ -1306,12 +1311,20 @@
             "reason": "Keep the lease of each slot, and reach its device through the network driver."
           },
           {
+            "name": "daemon-layer-core-vms",
+            "from": ["daemon-core-vms"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-core-vms", "daemon-vms-dependencies", "daemon-platform"],
+            "reason": "Ask for the memory of a VM, size its limits and write its end from here. The VM calls are passed in."
+          },
+          {
             "name": "daemon-layer-core-load",
             "from": ["daemon-core-load"],
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-vms",
               "daemon-load-dependencies",
               "daemon-platform",
               "daemon-state-input"
@@ -1327,6 +1340,7 @@
               "daemon-core-saved-memory",
               "daemon-core-sleep",
               "daemon-core-start",
+              "daemon-core-vms",
               "daemon-sleep-dependencies",
               "daemon-stop-input",
               "daemon-platform",
@@ -1346,6 +1360,7 @@
               "daemon-core-load",
               "daemon-core-start",
               "daemon-core-templates",
+              "daemon-core-vms",
               "daemon-claim-checks",
               "daemon-start-dependencies",
               "daemon-platform",
@@ -1453,6 +1468,7 @@
               "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-templates",
+              "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",
@@ -2621,6 +2637,7 @@
               "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-templates",
+              "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",

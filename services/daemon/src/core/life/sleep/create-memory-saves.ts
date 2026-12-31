@@ -3,12 +3,14 @@ import invariant from 'tiny-invariant';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { ForcedSleepParamsSchema, SleepParamsSchema } from '../../../vm/runtime/sleep-params';
 import type { SleepParams } from '../../../vm/runtime/sleep-params';
+import { createSleepVMs } from '../vms/create-sleep-vms';
 import { createSleepOperation } from './create-sleep-operation';
 import { settleSleep } from './settle-sleep';
 import type { MemorySaves, MemorySavesDeps, SleepPlan } from './types';
 
 export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves {
-  const sleep = createSleepOperation({ ...deps, findVMs: () => deps.findRuntime().sleeps });
+  const findVMs = createSleepVMs(deps);
+  const sleep = createSleepOperation({ ...deps, findVMs });
 
   const queueSleep = (params: SleepParams, plan: SleepPlan) => {
     const input = {
@@ -54,7 +56,7 @@ export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves 
     }
 
     return settleSleep(
-      { sleep, vms: deps.findRuntime().sleeps, calls: deps.findCalls() },
+      { sleep, vms: findVMs(), calls: deps.findCalls() },
       { operation, impID: plan.impId, vmID: params.vmId, pid },
     );
   };
@@ -64,7 +66,7 @@ export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves 
     sleepVM: async (handle, plan) => {
       const params = buildSleepParams(handle.vmId, plan);
 
-      const timings = await deps.findRuntime().sleeps.runForCaller(params, async (pid) => {
+      const timings = await findVMs().runForCaller(params, async (pid) => {
         sleep.markLive(plan.impId);
 
         try {
