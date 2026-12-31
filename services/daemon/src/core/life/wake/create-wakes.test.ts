@@ -7,12 +7,13 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { ignoreRejection } from '@zgeoff/std';
-import { updateEnv } from '@zgeoff/testing';
+import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { TapDevices } from '../../../host-net/net/tap-devices';
-import { readImpByName } from '../../../platform/db/list-imps';
+import { listImps, readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
@@ -36,7 +37,7 @@ interface TestOptions {
   readonly isJailed?: boolean;
   readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
-  readonly beforeStart?: NonNullable<StartHooks['beforeStart']>;
+  readonly hooks?: StartHooks;
 }
 
 async function setupTest(options: Readonly<TestOptions> = {}) {
@@ -54,12 +55,12 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     ...(hugePool !== undefined && { readHugePagePool: () => hugePool }),
     boundaries: {
       ...(options.taps !== undefined && { taps: options.taps }),
-      ...(options.beforeStart !== undefined && {
+      ...(options.hooks !== undefined && {
         startParts: [
           {
             name: 'traffic',
             hookCodes: { start: ['PRECONDITION_FAILED'] },
-            hooks: { beforeStart: options.beforeStart },
+            hooks: options.hooks,
           },
         ],
       }),
@@ -281,7 +282,7 @@ test.each([
     const answers: (() => ReturnType<NonNullable<StartHooks['beforeStart']>>)[] = [];
 
     const ctx = await setupTest({
-      beforeStart: () => answers.shift()?.() ?? Promise.resolve(null),
+      hooks: { beforeStart: () => answers.shift()?.() ?? Promise.resolve(null) },
     });
 
     await createReadyImp(ctx.client, { name: 'dev' });
@@ -310,6 +311,54 @@ test.each([
       awake: awake?.state,
       boots: ctx.fake.boots.length,
     }).toStrictEqual({ asleep: 'sleeping', reservedMib: 0, vms: 0, awake: 'running', boots: 1 });
+  },
+);
+
+test.each([
+  { how: 'woke from their memory', plans: [] },
+  { how: 'booted fresh', plans: ['fail', 'fail', 'fail', 'fail'] },
+] as const)(
+  'it wakes a fifth imp while the hooks of four imps that $how still wait for their guests',
+  async (row) => {
+    const stalled = new Set<string>();
+
+    const gate = Promise.withResolvers<void>();
+
+    const ctx = await setupTest({
+      hooks: {
+        afterStart: (guest) => (stalled.has(guest.name) ? gate.promise : Promise.resolve()),
+      },
+    });
+
+    const slow = ['a', 'b', 'c', 'd'];
+
+    await Promise.all([...slow, 'fifth'].map((name) => createReadyImp(ctx.client, { name })));
+    await Promise.all([...slow, 'fifth'].map((name) => ctx.client.imps.sleep({ name })));
+
+    for (const name of slow) {
+      stalled.add(name);
+    }
+
+    ctx.fake.queue('wake', ...row.plans);
+
+    const wakes = Promise.all(slow.map((name) => ctx.client.imps.wake({ name })));
+
+    await waitFor(async () => {
+      const imps = await listImps(ctx.db);
+
+      expect(imps.filter((imp) => imp.state === 'running')).toHaveLength(4);
+    });
+
+    const fifth = await waitForOutcome(ctx.client.imps.wake({ name: 'fifth' }), 2000);
+
+    gate.resolve();
+
+    const woken = await wakes;
+
+    expect({ fifth, slow: woken.map((imp) => imp.state) }).toStrictEqual({
+      fifth: 'done',
+      slow: ['running', 'running', 'running', 'running'],
+    });
   },
 );
 

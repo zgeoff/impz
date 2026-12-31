@@ -46,7 +46,9 @@ interface Wakes {
 export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
   const slots = createSemaphore(WAKE_CONCURRENCY);
 
-  const wakeInSlot = async (imp: HeldRecord): Promise<HeldRecord> => {
+  // Answers with the rest of the wake, to run once the slot is free: the hooks after a start wait for
+  // the guest, and one that stalls would hold up the wake of another imp.
+  const wakeInSlot = async (imp: HeldRecord): Promise<() => Promise<HeldRecord>> => {
     if (deps.isStopping()) {
       throw buildStoppingError();
     }
@@ -277,10 +279,11 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
     });
 
     if (outcome.kind === 'booted') {
-      return deps.writeFallback(current, outcome.vm, {
-        reason: formatFallbackReason(outcome.fallback),
-        fallback: outcome.fallback,
-      });
+      return () =>
+        deps.writeFallback(current, outcome.vm, {
+          reason: formatFallbackReason(outcome.fallback),
+          fallback: outcome.fallback,
+        });
     }
 
     const woken = outcome.vm;
@@ -307,24 +310,26 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
       await writeUnknownBoot(deps.db, imp.id, woken.bootId, new Date(deps.now()));
     }
 
-    // the wake committed the row as running, in the step that saw the guest answer
-    await deps.startHooks.runAfterStart({
-      id: imp.id,
-      name: imp.name,
-      vmId: woken.handle.vmId,
-    });
+    return async () => {
+      // the wake committed the row as running, in the step that saw the guest answer
+      await deps.startHooks.runAfterStart({
+        id: imp.id,
+        name: imp.name,
+        vmId: woken.handle.vmId,
+      });
 
-    const record = await readImpById(deps.db, imp.id);
+      const record = await readImpById(deps.db, imp.id);
 
-    invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
+      invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
 
-    const running = toHeldRecord(imp, record);
+      const running = toHeldRecord(imp, record);
 
-    if (!running.isDiskGrowPending) {
-      return running;
-    }
+      if (!running.isDiskGrowPending) {
+        return running;
+      }
 
-    return deps.growGuestDisk(running).catch(() => running);
+      return deps.growGuestDisk(running).catch(() => running);
+    };
   };
 
   // Never an elastic imp: a wake that admission refuses keeps its processes asleep.
@@ -341,7 +346,11 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
   return {
     // The stop is checked in the slot, so a wake that still waits for one when impd stops leaves its
     // memory untouched.
-    wakeImp: (imp) => slots.run(() => wakeInSlot(imp)),
+    wakeImp: async (imp) => {
+      const finish = await slots.run(() => wakeInSlot(imp));
+
+      return finish();
+    },
   };
 }
 
