@@ -1,5 +1,5 @@
+import type { ArtifactSets } from '../../features/moves/sets/types';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
-import type { ArtifactSets } from '../artifact-sets/types';
 import { countTicketLengths, readTicketWarm } from './move-ticket-warm';
 
 type FetchRequest = Parameters<ArtifactSets['fetchSet']>[0];

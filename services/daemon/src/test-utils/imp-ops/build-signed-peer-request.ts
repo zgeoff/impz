@@ -1,5 +1,5 @@
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
+import { signPeerRequest } from '../../features/moves/peers/sign-peer-request';
 
 interface SignedPeerRequestInit {
   readonly method?: 'GET' | 'POST';

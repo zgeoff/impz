@@ -2,8 +2,8 @@ import { onTestFinished } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRegistryRepository } from '../../imp-ops/artifact-sets/create-registry-repository';
-import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
+import { createRegistryRepository } from '../../features/moves/sets/create-registry-repository';
+import type { ArtifactRepository } from '../../features/moves/sets/types';
 
 interface Stall {
   readonly command: 'index-get' | 'blob-get';

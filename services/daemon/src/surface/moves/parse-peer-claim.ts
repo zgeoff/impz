@@ -1,9 +1,9 @@
+import { buildRequestComponents } from '../../features/moves/peers/build-request-components';
 import { SIGNATURE_ALG, SIGNATURE_LABEL } from '../../features/moves/trust/constants';
 import { findSignatureParam } from '../../features/moves/trust/find-signature-param';
 import { parseSignature } from '../../features/moves/trust/parse-signature';
 import { parseSignatureInput } from '../../features/moves/trust/parse-signature-input';
 import type { SignatureInput } from '../../features/moves/trust/types';
-import { buildRequestComponents } from '../../imp-ops/moves/build-request-components';
 
 // What a peer request says about its own signature, before any key checks it
 export interface PeerClaim {

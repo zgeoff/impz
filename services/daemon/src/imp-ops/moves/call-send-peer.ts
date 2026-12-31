@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import { sendToPeer } from '../../features/moves/peers/send-to-peer';
+import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
 import { NO_SUCH_TICKET_REASON } from './no-such-ticket-reason';
 import { readJsonBody } from './read-json-body';
-import { sendToPeer } from './send-to-peer';
-import type { PeerDeps } from './send-to-peer';
 
 export type SendPeerCall = 'accept' | 'abort' | 'ask' | 'done';
 

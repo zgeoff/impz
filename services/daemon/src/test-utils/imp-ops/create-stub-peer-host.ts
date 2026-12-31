@@ -2,7 +2,7 @@ import { createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:cr
 import { HostKeySchema } from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { exportJWK } from 'jose';
-import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 
 export interface StubPeerHost {

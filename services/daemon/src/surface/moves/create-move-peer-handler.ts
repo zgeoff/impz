@@ -1,13 +1,13 @@
 import { match } from 'ts-pattern';
+import { readTicketHeader } from '../../features/moves/peers/build-ticket-header';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
+import { signPeerAnswer } from '../../features/moves/peers/sign-peer-answer';
+import type { SetReads } from '../../features/moves/sets/create-set-reads';
 import { findSigningKey } from '../../features/moves/trust/find-signing-key';
 import type { PeerRead } from '../../features/moves/trust/types';
-import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
-import { readTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import type { SendCalls } from '../../imp-ops/moves/create-send-tickets';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
-import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
-import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
 import type { CheckedSendTicket, PeerCaller, SendCall, SetReader } from '../../imp-ops/moves/types';
 import { buildHostPrincipal } from '../../platform/caller/build-host-principal';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';

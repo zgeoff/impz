@@ -1,4 +1,4 @@
-import { DATA_BLOCK_BYTES } from './count-data-bytes';
+import { DATA_BLOCK_BYTES } from '../../features/moves/sets/count-data-bytes';
 
 // A fetch counts each 1 MiB block that a file touches as whole, so the room of a file that holds
 // this many bytes is the bytes rounded up to a block.

@@ -1,9 +1,9 @@
+import { MOVE_TICKET_PREFIX } from '../../features/moves/peers/build-ticket-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 
 // The id and the secret's hash of a ticket that a receiver answered, or a refusal when the token is
 // malformed or its id is one that this host uses already
