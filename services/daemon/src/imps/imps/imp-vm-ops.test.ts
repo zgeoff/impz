@@ -1650,7 +1650,7 @@ test.each([
 
                 const quiescent = await readBrokenInvariants(ctx, false);
 
-                // Each parked refusal names the removal of the imp that the call named.
+                // Each parked refusal gives the removal of the imp that the call named, if it named one.
                 // With the stand-in's failures cleared, the next remove resumes that removal and
                 // finishes it, unless a later destroy in the batch already has.
                 const strayParks: unknown[] = [];
