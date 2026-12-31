@@ -13,7 +13,9 @@ import { buildArtifactManifest } from '../core/files/artifacts/build-artifact-ma
 import { readLiveStorage } from '../core/files/read-live-storage';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
+import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { buildExitError } from '../platform/process/build-exit-error';
+import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockSendBegin } from '../test-utils/vm/build-mock-send-begin';
 import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
@@ -71,6 +73,16 @@ async function setupTest(
 
   return Object.assign(host, { stack, readDiskPath });
 }
+
+test('it reads no disk in use on a host whose first imps are on their way', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(ctx.db, buildMockMoveTicketRow({ kind: 'set', checkpoints: 2 }));
+
+  const use = await ctx.impd.files.readDiskUse();
+
+  expect(use.imps).toStrictEqual({ byImp: new Map(), isPartial: false });
+});
 
 test('it keeps a warm arrival’s older drive when no live imp uses it', async () => {
   const ctx = await setupTest();

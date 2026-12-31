@@ -86,10 +86,7 @@ export interface WatchdogAssembly extends ReturnType<typeof buildWatchdogDrivers
   readonly now: () => number;
 }
 
-export type TelemetryAssembly = Pick<
-  Parameters<typeof assembleTelemetry>[0]['telemetry'],
-  'readRam' | 'readDiskUse' | 'subscribeResources'
->;
+export type TelemetryAssembly = Parameters<typeof assembleTelemetry>[0]['telemetry'];
 
 // undefined where nothing runs a guest, so nothing is put to sleep, watched or named
 export interface GuestAssemblies {

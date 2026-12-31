@@ -12,12 +12,23 @@ interface MetricPoint {
   readonly value: unknown;
 }
 
-export function startInMemoryMetrics() {
+interface ReadSettings {
+  // how long one read of the gauges may take
+  readonly timeoutMs: number;
+}
+
+export function startInMemoryMetrics(settings?: ReadSettings) {
   const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
 
   // an hour, so the periodic reader never exports on its own during a test
   const meterProvider = new MeterProvider({
-    readers: [new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 3_600_000 })],
+    readers: [
+      new PeriodicExportingMetricReader({
+        exporter,
+        exportIntervalMillis: 3_600_000,
+        exportTimeoutMillis: settings?.timeoutMs ?? 30_000,
+      }),
+    ],
   });
 
   const isRegistered = metrics.setGlobalMeterProvider(meterProvider);

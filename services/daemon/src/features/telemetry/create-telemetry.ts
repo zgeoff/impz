@@ -71,8 +71,9 @@ export function createTelemetry(deps: TelemetryDeps) {
       }
     },
     open: async () => {
-      const stopExport = deps.flushSpans === null ? null : await startExport(deps.flushSpans);
+      // first, so a metric given twice leaves no reader of the log behind
       const stopMetrics = startMetrics(deps);
+      const stopExport = deps.flushSpans === null ? null : await startExport(deps.flushSpans);
 
       return async () => {
         stopMetrics();

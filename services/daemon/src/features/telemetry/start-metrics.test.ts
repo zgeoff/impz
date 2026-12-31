@@ -181,6 +181,18 @@ test('it sends the other gauges when one of them fails', async () => {
   });
 });
 
+test('it sends the other gauges when a read of one of them hangs', async () => {
+  const recorded = startInMemoryMetrics({ timeoutMs: 50 });
+
+  setupTest().start({ readDiskUse: () => new Promise(() => {}) });
+
+  const points = await recorded.listPoints();
+
+  expect(new Set(points.map((point) => point.name))).toStrictEqual(
+    new Set(['imp.imps', 'imp.ram.used', 'imp.ram.budget', 'imp.cpu.usage']),
+  );
+});
+
 test('it reads no gauge once stopped', async () => {
   const recorded = startInMemoryMetrics();
 

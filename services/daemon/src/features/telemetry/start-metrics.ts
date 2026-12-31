@@ -2,7 +2,7 @@ import { ImpStateSchema } from '@impz/api';
 import type { ImpState } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { metrics } from '@opentelemetry/api';
-import type { BatchObservableCallback, ObservableGauge } from '@opentelemetry/api';
+import type { BatchObservableCallback, MetricOptions, ObservableGauge } from '@opentelemetry/api';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ApiPart, Gauge } from '../../api/types';
@@ -38,30 +38,6 @@ export interface MetricsDeps {
   readonly subscribeResources: (listener: (uses: readonly ImpUse[]) => void) => () => void;
   readonly logFailure: (error: unknown) => void;
 }
-
-interface GaugeSource {
-  readonly name: string;
-  readonly read: () => readonly Gauge[] | Promise<readonly Gauge[]>;
-}
-
-const OWN_GAUGES = {
-  'imp.imps': { description: 'imps by state' },
-  'imp.ram.used': {
-    description: 'RAM the awake imps own, as the governor measures it',
-    unit: 'MiBy',
-  },
-  'imp.ram.budget': {
-    description: 'the RAM budget the governor keeps the imps under',
-    unit: 'MiBy',
-  },
-  'imp.disk.used': {
-    description: 'disk the imps take on their own, together, as of the last usage pass',
-    unit: 'By',
-  },
-  'imp.cpu.usage': {
-    description: 'cores the running imps used over the last sample, together',
-  },
-} as const;
 
 export function startMetrics(deps: MetricsDeps): () => void {
   const meter = metrics.getMeter(METER_SCOPE);
@@ -104,32 +80,65 @@ export function startMetrics(deps: MetricsDeps): () => void {
     lastPass.cores = cores;
   };
 
-  const gauges = new Map<string, ObservableGauge>(
-    Object.entries(OWN_GAUGES).map(([metric, options]) => [
-      metric,
-      meter.createObservableGauge(metric, options),
-    ]),
-  );
+  const sources = [
+    ...listOwnSources(deps, () => lastPass.cores),
+    ...listPartSources(deps.listParts()),
+  ];
 
-  const partSources = deps.listParts().flatMap((part): GaugeSource[] => {
-    const read = part.listGauges;
+  requireOneSourceEach(sources);
 
-    if (read === undefined) {
-      return [];
-    }
+  // The SDK gives each callback a deadline of its own, so a slow source holds back no other.
+  const observed = sources.map((source) => {
+    const gauges = new Map(
+      Object.entries(source.metrics).map(([metric, options]) => [
+        metric,
+        meter.createObservableGauge(metric, options),
+      ]),
+    );
 
-    for (const metric of new Set(read().map((gauge) => gauge.metric))) {
-      invariant(!gauges.has(metric), `${part.name} gives the metric ${metric} a second time`);
+    const observe: BatchObservableCallback = async (result) => {
+      const read = await toSettledResult(readPoints(source, gauges));
 
-      gauges.set(metric, meter.createObservableGauge(metric));
-    }
+      if (read.status === 'rejected') {
+        deps.logFailure(new Error(`no gauges of ${source.name}: ${getErrorMessage(read.reason)}`));
 
-    return [{ name: part.name, read }];
+        return;
+      }
+
+      for (const point of read.value) {
+        result.observe(point.instrument, point.gauge.value, point.gauge.labels);
+      }
+    };
+
+    return { observe, instruments: [...gauges.values()] };
   });
 
-  const sources: readonly GaugeSource[] = [
+  for (const each of observed) {
+    meter.addBatchObservableCallback(each.observe, each.instruments);
+  }
+
+  const unsubscribeResources = deps.subscribeResources(handlePass);
+
+  return () => {
+    unsubscribeResources();
+
+    for (const each of observed) {
+      meter.removeBatchObservableCallback(each.observe, each.instruments);
+    }
+  };
+}
+
+interface GaugeSource {
+  readonly name: string;
+  readonly metrics: Readonly<Record<string, MetricOptions>>;
+  readonly read: () => readonly Gauge[] | Promise<readonly Gauge[]>;
+}
+
+function listOwnSources(deps: MetricsDeps, readCores: () => number): GaugeSource[] {
+  return [
     {
       name: 'imps',
+      metrics: { 'imp.imps': { description: 'imps by state' } },
       read: async () => {
         const imps = await deps.imps.listImps('all');
 
@@ -138,6 +147,16 @@ export function startMetrics(deps: MetricsDeps): () => void {
     },
     {
       name: 'ram',
+      metrics: {
+        'imp.ram.used': {
+          description: 'RAM the awake imps own, as the governor measures it',
+          unit: 'MiBy',
+        },
+        'imp.ram.budget': {
+          description: 'the RAM budget the governor keeps the imps under',
+          unit: 'MiBy',
+        },
+      },
       read: async () => {
         const ram = await deps.readRam();
 
@@ -146,52 +165,28 @@ export function startMetrics(deps: MetricsDeps): () => void {
     },
     {
       name: 'disk',
+      metrics: {
+        'imp.disk.used': {
+          description: 'disk the imps take on their own, together, as of the last usage pass',
+          unit: 'By',
+        },
+      },
       read: async () => {
         const use = await deps.readDiskUse();
 
         return toDiskGauges(use);
       },
     },
-    { name: 'cpu', read: () => [{ metric: 'imp.cpu.usage', value: lastPass.cores, labels: {} }] },
-    ...partSources,
+    {
+      name: 'cpu',
+      metrics: {
+        'imp.cpu.usage': {
+          description: 'cores the running imps used over the last sample, together',
+        },
+      },
+      read: () => [{ metric: 'imp.cpu.usage', value: readCores(), labels: {} }],
+    },
   ];
-
-  // a source that fails leaves out its own gauges alone
-  const readGauges: BatchObservableCallback = async (result) => {
-    await Promise.all(
-      sources.map(async (source) => {
-        const read = await toSettledResult(Promise.try(source.read));
-
-        if (read.status === 'rejected') {
-          deps.logFailure(
-            new Error(`no gauges of ${source.name}: ${getErrorMessage(read.reason)}`),
-          );
-
-          return;
-        }
-
-        for (const gauge of read.value) {
-          const instrument = gauges.get(gauge.metric);
-
-          invariant(instrument, `${source.name} gave no ${gauge.metric} at the start`);
-
-          result.observe(instrument, gauge.value, gauge.labels);
-        }
-      }),
-    );
-  };
-
-  const observed = [...gauges.values()];
-
-  meter.addBatchObservableCallback(readGauges, observed);
-
-  const unsubscribeResources = deps.subscribeResources(handlePass);
-
-  return () => {
-    unsubscribeResources();
-
-    meter.removeBatchObservableCallback(readGauges, observed);
-  };
 }
 
 function countStates(imps: readonly { readonly state: ImpState }[]): Gauge[] {
@@ -217,4 +212,51 @@ function toDiskGauges(use: Readonly<{ imps: ImpDisks | null }>): Gauge[] {
   const bytes = [...use.imps.byImp.values()].reduce((sum, disk) => sum + disk.bytes, 0);
 
   return [{ metric: 'imp.disk.used', value: bytes, labels: {} }];
+}
+
+function listPartSources(parts: ReturnType<MetricsDeps['listParts']>): GaugeSource[] {
+  return parts.flatMap((part) => {
+    const read = part.listGauges;
+
+    if (read === undefined) {
+      return [];
+    }
+
+    const metricNames = new Set(read().map((gauge) => gauge.metric));
+
+    return [
+      {
+        name: part.name,
+        metrics: Object.fromEntries([...metricNames].map((metric) => [metric, {}])),
+        read,
+      },
+    ];
+  });
+}
+
+function requireOneSourceEach(sources: readonly GaugeSource[]): void {
+  const given = new Set<string>();
+
+  for (const source of sources) {
+    for (const metric of Object.keys(source.metrics)) {
+      invariant(!given.has(metric), `${source.name} gives the metric ${metric} a second time`);
+
+      given.add(metric);
+    }
+  }
+}
+
+async function readPoints(
+  source: GaugeSource,
+  gauges: ReadonlyMap<string, ObservableGauge>,
+): Promise<{ readonly instrument: ObservableGauge; readonly gauge: Gauge }[]> {
+  const read = await source.read();
+
+  return read.map((gauge) => {
+    const instrument = gauges.get(gauge.metric);
+
+    invariant(instrument, `${source.name} gave no ${gauge.metric} at the start`);
+
+    return { instrument, gauge };
+  });
 }
