@@ -8,7 +8,7 @@ export default defineRig({
 
   // A worker keeps the memory of each file it ran, under a 1.8 GB cap, and each bunfig gets a fresh
   // bun process once the main unit workers exit. The life trials alone reached the cap in one shard,
-  // so the heavy files, at 490 to 670 MB each, run in three processes.
+  // so the heavy files, at 490 to 930 MB each, run in three processes.
   bunfigs: [
     {
       path: 'bunfig.toml',
@@ -25,7 +25,7 @@ export default defineRig({
       path: 'bunfig.isolated.toml',
       files: [
         'services/daemon/src/core/capture/create-paused-capture.test.ts',
-        'services/daemon/src/features/forks/create-fork.test.ts',
+        'services/daemon/src/features/forks/create-forks.test.ts',
         'services/daemon/src/imp-ops/moves/create-set-move-receive.test.ts',
         'services/daemon/src/imps/imps/imp-vm-ops.test.ts',
         'services/daemon/src/vm/runtime/create-memory-capture.test.ts',
