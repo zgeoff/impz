@@ -149,8 +149,8 @@ export function createImpVmOps(
   };
 
   const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
-    await startCounting(context, imp, handle);
     await lookAtNewVM(context, imp.id, handle);
+    await startCounting(context, imp, handle);
   };
 
   // what a boot and a wake both ask of the imps
