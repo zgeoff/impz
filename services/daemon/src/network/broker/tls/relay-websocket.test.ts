@@ -57,7 +57,6 @@ test('it closes a guest that gets further ahead of the service than the limit', 
     leaseId: 'lease-1',
     impId: 'imp-1',
     impName: 'dev',
-    impProject: null,
     host: 'search.example.com',
   });
 
