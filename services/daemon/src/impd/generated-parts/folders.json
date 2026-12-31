@@ -1,5 +1,6 @@
 {
   "access": "services",
+  "checkpoints": "features",
   "commands": "features",
   "dashboard": "features",
   "events-and-operations": "features",

@@ -322,7 +322,7 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 
 | Behaviour                                                    |                                         | Held by the test                                                                                             |
 | ------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails" |
+| A failed copy leaves the guest running                       | kept                                    | `create-checkpoints.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails" |
 | A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"              |
 | A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `create-wakes.test.ts`: "it keeps the imp asleep while a fresh guest boots after a load that never resumed"  |
 | A guest that resumed never wakes from that memory again      | kept                                    | `create-sleeps.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it"    |

@@ -277,7 +277,7 @@ if (recovery) {
 
   await Bun.write(disk, 'springtime');
 
-  const checkpoint = await harness.impd.checkpoints.createCheckpoint(target, 'saved');
+  const checkpoint = await harness.client.checkpoints.create({ name: target.name, label: 'saved' });
 
   if (pending) {
     await harness.imps.startImp(target);
@@ -311,7 +311,7 @@ if (recovery) {
 
   points.arm();
 
-  await harness.impd.checkpoints.restoreCheckpoint(target, 'saved');
+  await harness.client.checkpoints.restore({ name: target.name, checkpoint: 'saved' });
 }
 
 throw new Error(`missed ${String(cut)} in ${trace.join(', ')}`);

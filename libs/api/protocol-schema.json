@@ -24301,6 +24301,9 @@
               "binding_changed",
               "id_changed"
             ]
+          },
+          "checkpointID": {
+            "type": "string"
           }
         },
         "required": [

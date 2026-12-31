@@ -305,7 +305,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A pinned checkpoint stays after its imp is removed:
       `it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept` and
       `it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept`
-      in `features/checkpoints/checkpoint-service.test.ts`
+      in `features/checkpoints/create-checkpoints.test.ts`
 - [ ] `it keeps the parent of a fork's disk on ZFS until the fork goes`
 - [x] A `createFiles` that is killed just before or just after the rename leaves no row and no file:
       `it recovers a saved-file writer killed at $cut when impd starts` in
@@ -319,7 +319,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it discards a copy with $proof thaw proof after $elapsedMs ms` in
       `core/capture/create-synced-disk-capture.test.ts` and
       `it thaws and leaves no checkpoint when the clone fails` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] A cut capture never runs again:
       `it never copies a live disk again after restart cuts its capture` in
       `core/capture/create-synced-disk-capture.test.ts`
@@ -336,7 +336,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and a rollback to the imp's own disk doesn't:
       `it requests a new identity when an imported checkpoint belongs to this imp but came from another`
       and `it records the settled identity on %s and preserves it only on its own disk` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] On real Firecracker, a rollback keeps the guest's identity, and each fork gets its own:
       `it restores synced bytes and keeps the same imp’s machine ID and SSH host key` and
       `it makes a fork from a checkpoint and a fork from the live disk independent imps with their own identity, which outlive their source`

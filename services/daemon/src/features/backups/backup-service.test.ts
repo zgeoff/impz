@@ -373,7 +373,7 @@ test('#runBackup uploads intact copies while a requested cleanup removes an orph
       expect(swept).toBeTrue();
     });
 
-    await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'cedar' }, 'before');
+    await ctx.client.checkpoints.remove({ name: 'cedar', checkpoint: 'before' });
 
     await runArtifactRetention(ctx);
 

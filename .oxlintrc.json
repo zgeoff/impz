@@ -568,9 +568,6 @@
           ],
           "daemon-forks": ["services/daemon/src/features/forks/**"],
           "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
-          "daemon-checkpoint-service": [
-            "services/daemon/src/features/checkpoints/checkpoint-service.ts"
-          ],
           "daemon-checkpoint-artifact": [
             "services/daemon/src/features/checkpoints/create-checkpoint-artifact.ts"
           ],
@@ -580,7 +577,6 @@
           "daemon-checkpoint-replays": [
             "services/daemon/src/features/checkpoints/{checkpoint-copies,checkpoints-copy-part}.ts"
           ],
-          "daemon-restore-tests": ["services/daemon/src/imp-ops/backup/run-restore.test.ts"],
           "daemon-checkpoint-tests": [
             "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
@@ -591,13 +587,9 @@
           ],
           "daemon-checkpoint-inputs": [
             "services/daemon/src/api/to-api-checkpoint.ts",
-            "services/daemon/src/core/capture/create-synced-disk-capture.ts",
             "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/core/turns/types.ts",
-            "services/daemon/src/platform/db/{append-imp-event,checkpoint-identity-schema,format-operation-principal,list-imps,observe-imp-writes,open-database,read-imp-by-target,types,with-imp-transaction,write-artifact-hold}.ts",
+            "services/daemon/src/platform/db/{append-imp-event,checkpoint-identity-schema,list-imps,observe-imp-writes,open-database,with-imp-transaction,write-artifact-hold}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/vm/storage/{disk-budget,storage-backend}.ts",
             "services/daemon/src/vm/storage/artifacts/{constants,types}.ts"
           ],
           "daemon-fork-source": ["services/daemon/src/features/forks/types.ts"],
@@ -1725,8 +1717,13 @@
             "name": "daemon-checkpoints-dependencies",
             "from": ["daemon-checkpoints"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-checkpoints", "daemon-checkpoint-inputs", "daemon-fork-source"],
-            "reason": "Checkpoints reads the platform tables and the storage contracts. The composition root supplies turns, captures, restores and forks."
+            "allow": [
+              "daemon-checkpoints",
+              "daemon-checkpoint-inputs",
+              "daemon-file-hold-contract",
+              "daemon-part-contracts"
+            ],
+            "reason": "Checkpoints reads the platform tables and the storage contracts. The composition root supplies turns, captures and restores."
           },
           {
             "name": "daemon-checkpoints-test-parts",
@@ -1830,8 +1827,8 @@
               "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
-              // passes a fork on to the forks feature, until the routes call that feature
-              "services/daemon/src/features/checkpoints/checkpoint-service.{test.,}ts",
+              // tests forks too, until the forks feature answers its own calls
+              "services/daemon/src/features/checkpoints/create-checkpoints.test.ts",
               // may import only the checkpoint record, by daemon-checkpoint-test-imports
               "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
@@ -1903,11 +1900,11 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-backup-entry",
-              "daemon-checkpoint-service",
+              "daemon-fork-source",
               "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, checkpoints, Access, network policy, and the backup service until backups answers its own calls."
+            "reason": "The router uses move trust, the types of a fork, Access, network policy, and the backup service until backups answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -2050,13 +2047,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-backups", "daemon-checkpoint-record", "daemon-secret-storage"],
             "reason": "The tests read the secrets and the checkpoints that a restore wrote."
-          },
-          {
-            "name": "daemon-restore-test-imports",
-            "from": ["daemon-restore-tests"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-backups", "daemon-checkpoint-record"],
-            "reason": "A test of a restore reads the checkpoints that it brought back."
           },
           {
             "name": "daemon-backups-dependencies",
@@ -2259,7 +2249,7 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-backup-entry",
-              "daemon-checkpoint-service",
+              "daemon-fork-source",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

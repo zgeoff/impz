@@ -74,6 +74,7 @@ async function setupTest() {
     const examples: Record<string, unknown> = {
       id: operationID,
       name: 'plot-7',
+      checkpoint: 'before',
       secret: 'gh',
       session: 'main',
       executionGeneration: '0'.repeat(32),
@@ -151,10 +152,6 @@ async function setupTest() {
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
       'moves.abort': { name: 'plot-7' },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
-      'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },
       'images.remove': { name: 'spare' },
       'images.pin': { name: 'spare' },
       'images.unpin': { name: 'spare' },
@@ -1473,7 +1470,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
-      'checkpoint-service.test.ts, #unpinKeptCheckpoint refuses a caller whose guard fails',
+      'create-checkpoints.test.ts, it reads the caller’s token before it writes, in the transaction that unpins a kept checkpoint',
     'moves.send':
       'create-move-routes.test.ts, #moves.send over a set refuses a credential that was removed after the access check',
   };

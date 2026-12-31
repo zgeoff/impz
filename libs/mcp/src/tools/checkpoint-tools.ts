@@ -1,4 +1,4 @@
-import { CheckpointCreateInputSchema } from '@impz/api';
+import { CheckpointLabelSchema } from '@impz/api';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool } from './define-tool';
@@ -18,7 +18,7 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
       'Saves an imp’s disk and returns a checkpoint reference. Use it before a risky change. Restore files with imp_restore or try a copy with imp_fork. Running processes are not saved.',
     input: z.strictObject({
       imp: ImpNameInput,
-      label: CheckpointCreateInputSchema.shape.label.describe(
+      label: CheckpointLabelSchema.optional().describe(
         'A label to find the checkpoint by, such as before-migration. Omit to receive an ID',
       ),
     }),

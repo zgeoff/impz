@@ -14,7 +14,7 @@ import {
   parseCheckpointMeta,
   readCheckpoint,
   readCheckpointDetails,
-  removeCheckpointPins,
+  readPinHolders,
 } from './checkpoint-record';
 
 test('#readCheckpointDetails reports a labelled pin on a live checkpoint', async () => {
@@ -54,25 +54,24 @@ test('#listKeptCheckpoints finds a labelled pin after the imp goes', async () =>
   expect(kept).toStrictEqual([{ checkpoint, isPinned: true, digest: null }]);
 });
 
-test('#removeCheckpointPins drops only the named owner’s labelled pin', async () => {
+test('#readPinHolders finds the pins of the checkpoint, and no hold of its imp or of another', async () => {
   const ctx = await createTestDatabase();
   const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
 
+  const other = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-other', impId: 'ash', label: 'other' }),
+  );
+
   await ctx.db.transaction().execute(async (trx) => {
     await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:owner', label: 'reserved' });
-    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:other', label: 'reserved' });
+    await writeArtifactHold(trx, checkpoint.id, { holder: 'pin:second' });
+    await writeArtifactHold(trx, other.id, { holder: 'pin:third' });
   });
 
-  await removeCheckpointPins(ctx.db, checkpoint.id, 'owner');
+  const holders = await readPinHolders(ctx.db, checkpoint.id);
 
-  const pins = await ctx.db
-    .selectFrom('file_holds')
-    .select('holder')
-    .where('artifact_id', '=', checkpoint.id)
-    .where('holder', 'like', 'pin:%')
-    .execute();
-
-  expect(pins).toStrictEqual([{ holder: 'pin:other' }]);
+  expect(holders).toIncludeSameMembers(['pin:owner', 'pin:second']);
 });
 
 test.each([

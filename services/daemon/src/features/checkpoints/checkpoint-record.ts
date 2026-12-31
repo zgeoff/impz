@@ -4,8 +4,7 @@ import { toApiCheckpoint } from '../../api/to-api-checkpoint';
 import { appendImpEvent } from '../../platform/db/append-imp-event';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { readImpById } from '../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveCheck } from '../../platform/db/types';
+import type { ImpQueries } from '../../platform/db/open-database';
 
 export interface CheckpointRecord {
   readonly id: string;
@@ -247,24 +246,16 @@ export async function listKeptCheckpoints(
   }));
 }
 
-// Drops the pins of a checkpoint: only `subject`'s own when one is named, and every pin otherwise.
-export async function removeCheckpointPins(
-  db: ImpDatabase,
-  checkpointId: string,
-  subject: string | null,
-  check?: LiveCheck,
-): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await check?.(trx);
+export async function readPinHolders(db: ImpQueries, checkpointID: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('file_holds')
+    .select('holder')
+    .distinct()
+    .where('artifact_id', '=', checkpointID)
+    .where('holder', 'like', 'pin:%')
+    .execute();
 
-    await trx
-      .deleteFrom('file_holds')
-      .where('artifact_id', '=', checkpointId)
-      .where((eb) =>
-        subject === null ? eb('holder', 'like', 'pin:%') : eb('holder', '=', `pin:${subject}`),
-      )
-      .execute();
-  });
+  return rows.map((row) => row.holder);
 }
 
 export function toApiCheckpointDetail(detail: Readonly<CheckpointDetailRecord>): CheckpointDetail {

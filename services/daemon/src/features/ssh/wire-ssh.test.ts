@@ -22,6 +22,7 @@ import { buildStubSignInAccess } from '../../test-utils/identity/build-stub-sign
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubCheckpointDeps } from '../../test-utils/imps/build-stub-checkpoint-deps';
 import { buildStubHostUpkeep } from '../../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../../test-utils/imps/build-stub-image-build-deps';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
@@ -122,6 +123,7 @@ async function setupTest() {
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},
+    checkpoints: buildStubCheckpointDeps(database.db),
     imageBuilds: buildStubImageBuildDeps(),
     buildUpkeepDeps: buildStubHostUpkeep,
   };

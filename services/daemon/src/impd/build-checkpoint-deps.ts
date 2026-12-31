@@ -1,0 +1,107 @@
+import type { Config } from '../config';
+import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
+import type { openTableCore } from '../core/tables/open-table-core';
+import type { HeldRecord } from '../core/turns/types';
+import type { CheckedTarget } from '../core/write-imp/ask';
+import type { Principal } from '../platform/caller/types';
+import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
+import type { ImpDatabase } from '../platform/db/open-database';
+import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { DiskBudget } from '../vm/storage/disk-budget';
+import type { StorageBackend } from '../vm/storage/storage-backend';
+import type { CheckpointDeps } from './create-parts';
+import type { PART_COLUMNS } from './generated-parts/part-columns';
+
+export type CheckpointCore = Pick<
+  Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
+  'imps' | 'readLegacyQueries' | 'transact' | 'transactions'
+>;
+
+interface RestoreSource {
+  readonly id: string;
+  readonly storageKey: string;
+  readonly identity?: Readonly<{ origin: string; wasPending: boolean }> | undefined;
+}
+
+interface CheckpointHost {
+  readonly db: ImpDatabase;
+  readonly now: () => number;
+  readonly files: CheckpointDeps['files'];
+  readonly withImp: <T>(
+    target: CheckedTarget,
+    work: (held: HeldRecord) => Promise<T>,
+  ) => Promise<T>;
+  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly startRestore: (
+    imp: HeldRecord,
+    source: RestoreSource,
+    caller: Principal,
+  ) => Promise<unknown>;
+  readonly storage: Pick<StorageBackend, 'readPartState'>;
+  readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
+
+  // runs the retention reconciler and waits for its pass to end
+  readonly readRetention: () => () => Promise<void>;
+}
+
+export function buildCheckpointDeps(
+  config: Pick<Config, 'checkpointMaxCount' | 'checkpointMaxBytes'>,
+  core: CheckpointCore,
+  host: CheckpointHost,
+): CheckpointDeps {
+  return {
+    db: host.db,
+    readQueries: core.readLegacyQueries,
+    transact: core.transact,
+    writeLegacy: (trx, write) =>
+      core.transactions.write(trx, async (active) => {
+        active.markMutation();
+
+        await write(active.db, active.atMs);
+      }),
+    writeImp: core.imps.writeImp,
+    files: host.files,
+    withImp: (call, work) =>
+      host.withImp({ kind: 'resolved', imp: call.imp, by: call.by }, (held) => {
+        const principal = call.caller.principal;
+
+        return work({
+          imp: { ...held, vmID: held.vmId },
+          capture: async (request) => {
+            await host.captureDisk(held, {
+              id: request.id,
+              kind: 'checkpoint',
+              holds: request.holds.map((hold) => ({
+                holder: hold.holder,
+                label: hold.label ?? null,
+              })),
+              principal: formatOperationPrincipal(principal.id),
+            });
+          },
+          restore: async (checkpoint) => {
+            await host.startRestore(held, checkpoint, principal);
+          },
+        });
+      }),
+    readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
+    requireRoom: () => host.diskBudget.requireRoom(0),
+    runRetention: () => host.readRetention()(),
+    limits: { maxCount: config.checkpointMaxCount, maxBytes: config.checkpointMaxBytes },
+    nowMs: host.now,
+    buildLog: (impName) => {
+      const logger = getImpdLogger('imps').with({ imp: impName });
+
+      return {
+        info: (message, fields) => {
+          logger.info(message, fields ?? {});
+        },
+        warn: (message, fields) => {
+          logger.warning(message, fields ?? {});
+        },
+        error: (message, fields) => {
+          logger.error(message, fields ?? {});
+        },
+      };
+    },
+  };
+}

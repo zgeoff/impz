@@ -360,7 +360,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it doesn't compile when a column of the imp row has no place" passes.
 - [x] An imp whose image has gone is forked, and keeps its main port:
       `it forks an imp whose image has gone and keeps its main port` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [ ] "it carries every carried field through a move and a backup" passes on an imp whose every
       field differs from its default.
 - [x] "it answers a repeated create after its image was removed" passes, in

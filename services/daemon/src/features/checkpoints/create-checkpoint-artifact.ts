@@ -1,18 +1,13 @@
-import type { PrincipalId } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
 import type { JsonValue, OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { toApiCheckpoint } from '../../api/to-api-checkpoint';
-import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
-import type { HeldRecord } from '../../core/turns/types';
-import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { OPERATION_HOLDER_PREFIX } from '../../vm/storage/artifacts/constants';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { appendCheckpointEvent, readCheckpointById } from './checkpoint-record';
@@ -81,49 +76,9 @@ export async function createCheckpointArtifact(
 }
 
 export const captureHooks = {
-  createCheckpointCapture,
   appendCapturedCheckpoint,
   withLegacyCheckpointRecovery,
 };
-
-function createCheckpointCapture(
-  deps: Readonly<{
-    db: ImpDatabase;
-    now: () => number;
-    capture: ReturnType<typeof createSyncedDiskCapture>;
-  }>,
-) {
-  return async (imp: HeldRecord, label: string | undefined, caller?: PrincipalId) => {
-    const id = `cp-${Bun.randomUUIDv7('hex', deps.now())}`;
-    const holder = `imp:${imp.id}`;
-
-    const holds =
-      label === undefined
-        ? [{ holder, label: null }]
-        : [
-            { holder, label: null },
-            { holder, label },
-          ];
-
-    try {
-      const principal = caller === undefined ? 'impd' : formatOperationPrincipal(caller);
-
-      await deps.capture(imp, { id, kind: 'checkpoint', holds, principal });
-    } catch (error) {
-      if (isImpdError(error, 'LABEL_TAKEN')) {
-        throw buildConflictError('checkpoint', label ?? '');
-      }
-
-      throw error;
-    }
-
-    const checkpoint = await readCheckpointById(deps.db, id);
-
-    invariant(checkpoint, `Capture ${id} succeeded without a checkpoint.`);
-
-    return toApiCheckpoint(checkpoint);
-  };
-}
 
 async function appendCapturedCheckpoint(trx: ImpTransaction, atMs: number, id: string) {
   const checkpoint = await readCheckpointById(trx, id);

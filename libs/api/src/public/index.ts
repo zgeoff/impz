@@ -2,6 +2,15 @@ export { procedure } from './procedure';
 export type { AnswerLimit, ProcedureAccess, ProcedureRules } from './procedure-rules';
 export type { PublicError, PublicPart, PublicProcedure, PublicProcedures } from './public-part';
 export { ApiCallSchema } from '../schemas/api-call-schema';
+export { CheckpointLabelSchema } from '../schemas/checkpoint-label-schema';
+export { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
+
+export {
+  CheckpointDetailSchema,
+  CheckpointSchema,
+  KeptCheckpointSchema,
+} from '../schemas/checkpoint-schema';
+
 export { EmptySchema } from '../schemas/empty-schema';
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 export { FitInputSchema, FitSchema } from '../schemas/fit-schema';

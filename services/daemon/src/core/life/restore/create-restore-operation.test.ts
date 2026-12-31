@@ -78,7 +78,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   await Bun.write(disk, 'winter');
 
-  const checkpoint = await harness.impd.checkpoints.createCheckpoint(target, 'saved');
+  const checkpoint = await harness.client.checkpoints.create({ name: target.name, label: 'saved' });
   const stored = await readCheckpointById(harness.db, checkpoint.id);
 
   invariant(stored);
@@ -313,7 +313,7 @@ test.each(['running', 'sleeping'] as const)(
 
     setup.release();
 
-    await harness.impd.checkpoints.restoreCheckpoint(target, 'saved');
+    await harness.client.checkpoints.restore({ name: target.name, checkpoint: 'saved' });
 
     const expected = before === 'running' ? 'stopped during halt' : 'stopped during swap';
 
@@ -732,7 +732,7 @@ test('it leaves the disk and the VM alone when a VM survives the halt', async ()
   expect(boots).toBeEmpty();
 
   await expect(
-    ctx.harness.impd.checkpoints.restoreCheckpoint(ctx.target, 'saved'),
+    ctx.harness.client.checkpoints.restore({ name: ctx.target.name, checkpoint: 'saved' }),
   ).rejects.toMatchObject({ code: 'VM_ALIVE' });
 });
 

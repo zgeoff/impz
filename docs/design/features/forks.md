@@ -274,19 +274,19 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#withImp refuses to wait for a second imp while it holds one` in
       `core/turns/create-turns.test.ts`, and
       `it holds service addresses while a disk fork copies its source, and frees them before the fork exists`
-      in `features/checkpoints/checkpoint-service.test.ts`
+      in `features/checkpoints/create-checkpoints.test.ts`
 - [x] A memory fork holds one imp at a time too, with the guard against nested turns on:
       `it takes only the expected source turn while forking with memory $memory` in
       `core/capture/create-paused-capture.test.ts`, and
       `it holds service addresses while a memory fork copies its source, and frees them before the fork exists`
-      in `features/checkpoints/checkpoint-service.test.ts`
+      in `features/checkpoints/create-checkpoints.test.ts`
 - [x] A live fork answers `BUSY` while an address of a guest service is changing, and works once it
       has settled:
       `it refuses a live $capture fork from $state while an address is unsettled ($former)` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] A fork of a checkpoint goes on while an address of its source is changing:
       `it forks a checkpoint while an address of its source is changing` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] A disk fork of a running or a stopped imp leaves its source as it was when impd is killed at
       each commit, write, copy and call to a guest, and so does a fork of a checkpoint:
       `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
@@ -312,7 +312,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       the first two tests of the line about its source
 - [x] A fork gets the ports, CPU settings and egress policy of its source:
       `it gives a fork of $from the HTTP port of its source` in
-      `features/checkpoints/checkpoint-service.test.ts`,
+      `features/checkpoints/create-checkpoints.test.ts`,
       `#imps.fork gives the fork an address for each service of its source that has one` in
       `surface/create-imp-routes.test.ts`, `it boots a fork with the limit and weight of its source`
       in `core/create/resolve-cpu-settings.test.ts`, and
@@ -328,7 +328,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it makes no memory fork when $loss during the copy, and drops what it saved` in
       `features/forks/create-fork.test.ts`
 - [x] `it forks a checkpoint while the source is busy, and the source notices nothing` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] "it gives a memory fork its own machine ID before its network opens", on real Firecracker: the
       test of that name in `services/daemon/e2e/enforce-memory-forks.test.ts`
 - [x] A disk fork leaves no hold of its own after each case above: the tests of those cases check it

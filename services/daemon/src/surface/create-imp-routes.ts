@@ -24,11 +24,11 @@ import {
 type ImpRouteDeps = Pick<
   RouterDeps,
   | 'access'
-  | 'checkpoints'
   | 'creates'
   | 'operations'
   | 'db'
   | 'egress'
+  | 'forkImp'
   | 'grantCopies'
   | 'images'
   | 'imps'
@@ -235,7 +235,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       const principal = context.context.principal;
       const grants: { report?: ForkGrantsReport } = {};
 
-      const forked = await deps.checkpoints.forkImp({
+      const forked = await deps.forkImp({
         ...context.input,
         source: {
           kind: 'resolved',

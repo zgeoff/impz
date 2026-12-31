@@ -139,12 +139,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       },
     });
 
-    const capture = captureHooks.createCheckpointCapture({
-      db,
-      now: harness.now,
-      capture: synced,
-    });
-
     return {
       runner,
       recover: async () => {
@@ -177,8 +171,23 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         await runner.run(queued.operationId);
         await cut.wrapCall('legacy-succeeded', () => Promise.resolve());
       },
-      capture: (name: string, label: string) =>
-        harness.imps.withImp({ kind: 'name', name }, (imp) => capture(imp, label)),
+      capture: async (name: string, label: string) => {
+        const id = `cp-${label}`;
+
+        await harness.imps.withImp({ kind: 'name', name }, (imp) =>
+          synced(imp, {
+            kind: 'checkpoint',
+            id,
+            principal: 'impd',
+            holds: [
+              { holder: `imp:${imp.id}`, label: null },
+              { holder: `imp:${imp.id}`, label },
+            ],
+          }),
+        );
+
+        return id;
+      },
       captureBackup: (name: string, onWarning?: CaptureDiskRequest['onWarning']) =>
         harness.imps.withImp({ kind: 'name', name }, (imp) =>
           synced(imp, {
@@ -767,13 +776,13 @@ test('it wakes the sleeping imp and reads its checkpoint by logical ID', async (
     return ctx.storage.captureArtifactDisk(key, impID);
   });
 
-  const captured = await ctx.createStack().capture(imp.name, 'clean');
+  const id = await ctx.createStack().capture(imp.name, 'clean');
   const [checkpoint] = await listCheckpoints(ctx.db, imp.id);
   const current = await readImpById(ctx.db, imp.id);
 
   invariant(checkpoint && current);
 
-  const [saved] = await ctx.impd.files.listFiles({ id: toTagged<FilesID>(captured.id) });
+  const [saved] = await ctx.impd.files.listFiles({ id: toTagged<FilesID>(id) });
 
   expect({
     state: current.state,
@@ -789,14 +798,14 @@ test('it wakes the sleeping imp and reads its checkpoint by logical ID', async (
     state: 'running',
     label: 'clean',
     storageKey: expect.stringMatching(/^saved-/u),
-    savedID: toTagged<FilesID>(captured.id),
+    savedID: toTagged<FilesID>(id),
     isMissing: false,
     identity: imp.id,
     guestCalls: ['freeze', 'thaw'],
   });
 });
 
-test('it translates a saved-file label conflict at the checkpoint boundary', async () => {
+test('it refuses a label that the holder has on other files, and keeps those files', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -805,8 +814,7 @@ test('it translates a saved-file label conflict at the checkpoint boundary', asy
   const checkpoint = await ctx.client.checkpoints.create({ name: imp.name, label: 'clean' });
 
   await expect(ctx.createStack().capture(imp.name, 'clean')).rejects.toMatchObject({
-    code: 'CONFLICT',
-    data: { kind: 'checkpoint', name: 'clean' },
+    code: 'LABEL_TAKEN',
   });
 
   const checkpoints = await ctx.client.checkpoints.list({ name: imp.name });
