@@ -69,8 +69,9 @@ for await (const event of client.events.stream({ after: position })) {
 - `allowedActions` on the imp decides which buttons show. A page works out no rule of its own.
 - The `reason` of an event says what happened, such as `booted` for a cold boot and `woke` for a
   wake.
-- A change shows as its operation until it ends. When the stream breaks, the page finds the
-  operation again by its ID.
+- A create shows as its operation until it ends. When the connection breaks, the page sends the
+  create again with the same retry key, and so finds the operation it started. Closing the dialog
+  ends that.
 - Any 401 leads to the login. Logging out clears every kept answer first.
 - After you remove an imp, the page leaves before it asks for that imp again.
 
@@ -89,12 +90,12 @@ An agent needs no page for any of this: each fault comes from a call that it can
 
 ## Behaviour kept and changed
 
-| Behaviour                                           | Here                                        | Test                                                 |
-| --------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------- |
-| a missing asset is 404, and nobody may frame a page | kept                                        | `create-dashboard-files.test.ts`                     |
-| any 401 leads to the login                          | kept                                        | `app-layout.test.tsx`, `login-page.test.tsx`         |
-| the page works out what a state allows              | dropped, for `allowedActions`               | `imp-page.test.tsx`, changed by the builder          |
-| a create that loses its connection shows as failed  | changed: the page finds its operation again | the builder writes "it finds a create after a break" |
+| Behaviour                                           | Here                                        | Test                                         |
+| --------------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
+| a missing asset is 404, and nobody may frame a page | kept                                        | `create-dashboard-files.test.ts`             |
+| any 401 leads to the login                          | kept                                        | `app-layout.test.tsx`, `login-page.test.tsx` |
+| the page works out what a state allows              | dropped, for `allowedActions`               | `imp-page.test.tsx`, changed by the builder  |
+| a create that loses its connection shows as failed  | changed: the page finds its operation again | `imps-page.test.tsx`                         |
 
 ## Builder decides
 
@@ -118,7 +119,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A change that another client made is shown with no reload:
       `it shows a change impd streams without waiting for the next poll` in
       `apps/dashboard/src/routes/imps-page.test.tsx`
-- [ ] "it finds a create again after impd restarts" passes
+- [x] `it finds a create again after impd restarts` in
+      `apps/dashboard/src/routes/imps-page.test.tsx`
 - [ ] "it shows only the actions that the caller may take" passes
 - [x] import lint refuses a planted import of the core from this folder: the
       `features/dashboard/use.ts` row of `it rejects an import from %s of %s` in

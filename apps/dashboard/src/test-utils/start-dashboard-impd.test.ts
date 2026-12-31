@@ -79,9 +79,43 @@ test('it fails the open event streams at a drop', async () => {
 
   await ctx.dashboardImpd.waitForEventStream();
 
-  ctx.dashboardImpd.dropEventStreams();
+  ctx.dashboardImpd.dropConnections();
 
   await expect(Array.fromAsync(events)).rejects.toThrow();
+});
+
+test('it leaves a waiting request with no answer at a drop', async () => {
+  const ctx = await setupTest();
+
+  await ctx.dashboardImpd.harness.createTestImage('base');
+
+  await createReadyImp(ctx.dashboardImpd.harness.client, { name: 'web' });
+
+  await ctx.dashboardImpd.logIn();
+
+  const held = ctx.dashboardImpd.harness.fake.hold('sleep');
+  const sleeping = ctx.client.imps.sleep({ name: 'web' });
+
+  await held.reached;
+
+  ctx.dashboardImpd.dropConnections();
+
+  await expect(sleeping).rejects.toThrow(TypeError);
+});
+
+test('it loses the answer of a request that impd did', async () => {
+  const ctx = await setupTest();
+
+  await ctx.dashboardImpd.harness.createTestImage('base');
+  await ctx.dashboardImpd.logIn();
+
+  ctx.dashboardImpd.loseNextAnswer('/rpc/imps/create');
+
+  await expect(ctx.client.imps.create({ name: 'web' })).rejects.toThrow(TypeError);
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['web']);
 });
 
 test('it refuses a login with a token impd does not know', async () => {

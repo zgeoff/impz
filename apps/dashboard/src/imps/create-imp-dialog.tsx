@@ -1,5 +1,6 @@
 import { waitForOperation } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import styles from '../forms/form.module.css';
@@ -13,17 +14,31 @@ interface CreateImpDialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
+interface CreateRequest {
+  readonly input: ReturnType<typeof readCreateInput>;
+  readonly signal: AbortSignal;
+}
+
+const RETRY_MS = 2000;
+
 export function CreateImpDialog(props: CreateImpDialogProps) {
   const impd = useImpd();
   const refresh = useRefresh();
   const images = useQuery({ ...impd.query.images.list.queryOptions(), enabled: props.open });
+  const attempt = useRef<AbortController | null>(null);
 
   const create = useMutation({
-    mutationFn: async (form: FormData) => {
-      const operation = await impd.client.imps.create(readCreateInput(form));
+    mutationFn: async (request: CreateRequest) => {
+      request.signal.throwIfAborted();
 
-      await waitForOperation(impd.client, operation.id);
+      const operation = await impd.client.imps.create(request.input, { signal: request.signal });
+
+      await waitForOperation(impd.client, operation.id, { signal: request.signal });
     },
+
+    // fetch throws a TypeError when no answer came; the same retry key finds the same create
+    retry: (_failures, error) => error instanceof TypeError,
+    retryDelay: RETRY_MS,
     onSuccess: async () => {
       await refresh();
 
@@ -31,12 +46,22 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
     },
   });
 
+  // a closed dialog must not send a create that never reached impd
+  const close = () => {
+    attempt.current?.abort();
+    create.reset();
+    props.onOpenChange(false);
+  };
+
   return (
     <Modal
       open={props.open}
       onOpenChange={(open) => {
-        create.reset();
-        props.onOpenChange(open);
+        if (open) {
+          props.onOpenChange(true);
+        } else {
+          close();
+        }
       }}
       title="New imp"
       description="Blank fields take impd's defaults."
@@ -45,7 +70,15 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
         className={styles['form']}
         onSubmit={(event) => {
           event.preventDefault();
-          create.mutate(new FormData(event.currentTarget));
+
+          const controller = new AbortController();
+
+          attempt.current = controller;
+
+          create.mutate({
+            input: readCreateInput(new FormData(event.currentTarget)),
+            signal: controller.signal,
+          });
         }}
       >
         <label className={styles['field']}>
@@ -78,14 +111,11 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
           </label>
         </div>
         <ErrorText error={create.error} />
+        {create.isPending && create.failureCount > 0 && (
+          <output>The connection to impd broke. This page asks again until it answers.</output>
+        )}
         <div className={styles['actions']}>
-          <Button
-            onClick={() => {
-              props.onOpenChange(false);
-            }}
-          >
-            Cancel
-          </Button>
+          <Button onClick={close}>Cancel</Button>
           <Button tone="primary" type="submit" disabled={create.isPending}>
             {create.isPending ? 'Creating…' : 'Create'}
           </Button>
@@ -110,5 +140,8 @@ function readCreateInput(form: FormData) {
     ...(memoryMib !== undefined && { memoryMib }),
     ...(vcpus !== undefined && { vcpus }),
     ...(httpPort !== undefined && { httpPort }),
+
+    // a page on plain http has no crypto.randomUUID
+    retryKey: crypto.getRandomValues(new BigUint64Array(2)).join('-'),
   };
 }
