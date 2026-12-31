@@ -606,6 +606,74 @@ test.each([true, false])(
   },
 );
 
+test('it claims the guest of the VM that the ID names, with the disk and the identity it was given', async () => {
+  const ctx = setupTest();
+  const claims: unknown[] = [];
+
+  await ctx.start();
+
+  const driver = ctx.createDriver({
+    claimParkedGuest: (group, paths, request) => {
+      claims.push({ vmID: group.vmId, apiSocket: paths.apiSocket, request });
+
+      return Promise.resolve({ patch: 1, claim: 2 });
+    },
+  });
+
+  const identity = {
+    id: 'reed',
+    hostname: 'reed',
+    ip: '10.100.0.2',
+    gw: '10.100.0.1',
+    ip6: null,
+    gw6: null,
+    dns: [],
+    mac: '06:00:0a:64:00:02',
+    seed: new Uint8Array(32),
+    isIdentityReset: true,
+  };
+
+  const timings = await driver.templates?.claim(
+    'v_reed',
+    { path: '/disks/reed.ext4', bytes: 4096 },
+    identity,
+  );
+
+  expect({ timings, claims }).toStrictEqual({
+    timings: { patch: 1, claim: 2 },
+    claims: [
+      {
+        vmID: 'v_reed',
+        apiSocket: ctx.paths.apiSocket,
+        request: { claim: identity, diskPath: '/disks/reed.ext4', diskBytes: 4096 },
+      },
+    ],
+  });
+});
+
+test('it refuses to claim a VM that no longer runs', async () => {
+  const ctx = setupTest();
+
+  const claiming = ctx.driver.templates?.claim(
+    'v_gone',
+    { path: '/disks/reed.ext4', bytes: 4096 },
+    {
+      id: 'reed',
+      hostname: 'reed',
+      ip: '10.100.0.2',
+      gw: '10.100.0.1',
+      ip6: null,
+      gw6: null,
+      dns: [],
+      mac: '06:00:0a:64:00:02',
+      seed: new Uint8Array(32),
+      isIdentityReset: true,
+    },
+  );
+
+  await expect(claiming).rejects.toThrow('v_gone');
+});
+
 test('it omits a VM that exits before its start time can be read', async () => {
   const ctx = setupTest();
 

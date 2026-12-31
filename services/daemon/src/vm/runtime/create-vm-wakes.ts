@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
+import type { VmDriver } from '../../core/drivers/vm/types';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
@@ -27,6 +29,7 @@ interface VmWakesDeps {
   readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly findJail: (placement: VmPlacement) => JailUser | null;
   readonly describeFailure: VmRunner['describeFailure'];
+  readonly templates: VmDriver['templates'];
   readonly wake: Pick<WakeDependencies, 'hasGrant' | 'limitGuestMemory'>;
 
   readonly cgroups: {
@@ -215,13 +218,18 @@ export function createVmWakes(deps: Readonly<VmWakesDeps>): VmWakes {
         return rethrowOutdatedAgentAsWrongGuest(error);
       }
     },
-    claimParkedGuest: (plan, request) =>
-      runStep(plan.impId, () =>
-        steps.claimParkedGuest(buildFirecrackerHandle(plan.vmId), {
-          ...request,
-          diskPath: resolve(deps.findVmPaths(plan.impId).disk),
-        }),
-      ),
+    claimParkedGuest: (plan, request) => {
+      const templates = deps.templates;
+
+      invariant(templates, 'a driver with no templates restored one');
+
+      const disk = {
+        path: resolve(deps.findVmPaths(plan.impId).disk),
+        bytes: request.diskBytes,
+      };
+
+      return runStep(plan.impId, () => templates.claim(plan.vmId, disk, request.claim));
+    },
     removeVM: async (vmID) => {
       const handle = buildFirecrackerHandle(vmID);
       const group = deps.findGroup(handle);

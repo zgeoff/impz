@@ -52,17 +52,43 @@ interface ElasticMemory {
   readonly readGuestMemory: (vmID: string) => Promise<GuestMemory>;
 }
 
-interface TemplatePlan extends Pick<VmPlan, 'vmID' | 'vcpus' | 'memoryMib' | 'pages'> {
+interface TemplatePlan extends Pick<VmPlan, 'vmID' | 'vcpus' | 'memoryMib'> {
+  readonly pages: VmPlan['pages'] | 'transparent';
   readonly folder: string;
 }
 
-// Guests that wait, booted, for a disk. A claim that was cut isn't repeated: the core stops that VM
-// and boots cold.
-interface VmTemplates {
+interface TemplateDisk {
+  readonly path: string;
+  readonly bytes: number;
+}
+
+// A waiting guest booted with a link of the driver's own, so it is given the imp's link too.
+interface TemplateIdentity {
+  readonly id: string;
+  readonly hostname: string;
+  readonly ip: string;
+  readonly gw: string;
+  readonly ip6: string | null;
+  readonly gw6: string | null;
+  readonly dns: readonly string[];
+  readonly mac: string;
+  readonly seed: Uint8Array;
+  readonly isIdentityReset: boolean;
+}
+
+// Guests that wait, booted, for a disk. Neither call is safe to repeat, so the core sends each once
+// for a VM. When one was cut, it stops that VM, and the work that asked decides what comes next.
+export interface VmTemplates {
   // Boots a guest with a link and a placeholder disk of the driver's own, writes its memory into the
-  // folder, and ends the VM. It leaves nothing behind when it fails.
+  // folder, and ends the VM. A failed build leaves a VM only when that VM won't die.
   readonly build: (plan: TemplatePlan) => Promise<void>;
-  readonly claim: (vmID: string, disk: string, identity: Identity) => Promise<void>;
+
+  // returns how long each part took, in milliseconds
+  readonly claim: (
+    vmID: string,
+    disk: TemplateDisk,
+    identity: TemplateIdentity,
+  ) => Promise<Readonly<Record<string, number>>>;
 }
 
 interface VmStopOptions {
@@ -80,7 +106,8 @@ export interface FoundMemoryVm extends FoundVm {
   readonly socketImpID?: ImpID;
 }
 
-// Each call names its VM by an ID that is never used twice, and is safe to repeat.
+// Each call names its VM by an ID that is never used twice, and all but those of `templates` are safe
+// to repeat.
 export interface VmDriver {
   readonly launch: (plan: VmPlan) => Promise<void>;
   readonly boot: (vmID: string) => Promise<void>;

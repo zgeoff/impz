@@ -30,7 +30,7 @@ interface ReadingSources {
   readonly host: HostResources;
   readonly vms: Pick<
     VmRuntime,
-    'listMemoryVMs' | 'probeDiskFree' | 'probeVmGone' | 'hotplug' | 'templates'
+    'listMemoryVMs' | 'probeDiskFree' | 'probeVmGone' | 'probeBuildGone' | 'hotplug'
   >;
   readonly readVmStartTicks: (pid: number) => number | null;
   readonly listParked?: OperationRunner<ImpTransaction>['listParked'];
@@ -54,7 +54,7 @@ export function createMemoryReadings(sources: ReadingSources) {
 
     return (
       !launch.launchUnreadable &&
-      vms.templates?.probeBuildGone(vmID, apiSocket, [...processes, ...launch.processes]) === true
+      vms.probeBuildGone(vmID, apiSocket, [...processes, ...launch.processes])
     );
   };
 

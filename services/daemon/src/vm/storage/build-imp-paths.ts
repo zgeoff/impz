@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { removePartialDatabaseCopies } from '../../platform/db/write-database-copy';
+import { TEMPLATE_PLACEHOLDER_NAME } from './constants';
 
 export interface ImpPaths {
   readonly impId: string;
@@ -52,6 +53,10 @@ export function buildArtifactsDir(dataDir: string): string {
 // older impd built, and a work folder for each build.
 export function buildTemplatesDir(dataDir: string): string {
   return join(dataDir, 'templates');
+}
+
+export function buildTemplatePlaceholderPath(dataDir: string): string {
+  return join(buildTemplatesDir(dataDir), TEMPLATE_PLACEHOLDER_NAME);
 }
 
 // the folder that a template build's work lives in, which holds its snapshot folder and its run folder

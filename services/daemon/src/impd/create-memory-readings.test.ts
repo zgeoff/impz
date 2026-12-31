@@ -194,11 +194,8 @@ function setupTest() {
             .processes.every((vm) => id !== paths.impId || vm.apiSocket !== paths.apiSocket),
         probeVmGone: (impID, vmID) => probeGone(vmID, impID, paths.apiSocket),
         hotplug: null,
-        templates: {
-          create: () => Promise.reject(new Error('this test does not create templates')),
-          probeBuildGone: (vmID, socket, processes) =>
-            probeGone(vmID, BUILD_JAIL_ID, socket, processes),
-        },
+        probeBuildGone: (vmID, socket, processes) =>
+          probeGone(vmID, BUILD_JAIL_ID, socket, processes),
       },
       findImpHandle: (imp) => (imp.vmId === null ? null : buildFirecrackerHandle(imp.vmId)),
       getPoolChargeMib: (imp) => imp.maxMemoryMib,
@@ -876,11 +873,7 @@ test('it retains the observed legacy identity when impd restarts before reaping 
 
   ctx.fake.alive.add(pid);
 
-  const runtime = recovered.governed.vms.templates;
-
-  invariant(runtime);
-
-  const laterGone = runtime.probeBuildGone(
+  const laterGone = recovered.governed.vms.probeBuildGone(
     'legacy-template:.build-legacy-restart',
     paths.apiSocket,
     [

@@ -335,7 +335,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     ]);
 
     built.vms = createVmRuntime({
-      createDriver: createVmDriver,
+      createDriver: (deps) =>
+        createVmDriver(deps, () => Promise.reject(new Error('this test builds no template'))),
       clock: systemClock,
       runner,
       backend: createFirecrackerBackend(hostIdentity),
