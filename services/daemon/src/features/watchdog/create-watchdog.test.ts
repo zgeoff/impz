@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
 import { createWatchdog } from './create-watchdog';
 import type { WatchdogSettings } from './read-watchdog-config';
 import { createLogRecorder } from './test-utils/create-log-recorder';
@@ -61,6 +62,9 @@ test('it reports a silent guest once, after a longer ping', async () => {
   await ctx.followSilenceAt(59_999);
 
   const looking = ctx.followSilenceAt(60_000);
+
+  // gives a report that doesn't wait for the ping its chance
+  await setImmediate();
 
   // the line gives the time at which the ping failed
   ctx.clock.nowMs = 65_000;

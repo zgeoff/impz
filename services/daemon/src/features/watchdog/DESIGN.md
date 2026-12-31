@@ -37,8 +37,8 @@ When the silence has lasted long enough, the watchdog checks twice before it res
 
 1. It sends a ping with 5 seconds to answer. When that fails, it reports the silence.
 2. It takes the imp's turn, if the imp is free, and sends a ping with 1 second to answer. It leaves
-   the imp alone when the guest answers or the imp has another VM. After an answer to this ping, the
-   imp still shows `agentSilentSince` until the next look.
+   the imp alone when the guest answers or the imp has another VM. An answer to this ping doesn't
+   end the silence, so the imp shows `agentSilentSince` until one of the events above does.
 
 Somebody can take the imp between the look and the restart. The watchdog then leaves the imp alone,
 and the silence goes on. The same holds for a restart that must wait for its 60 or 120 seconds. In
