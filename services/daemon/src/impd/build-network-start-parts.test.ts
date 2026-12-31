@@ -41,6 +41,9 @@ async function setupTest() {
     },
     broker: {
       readExecEnv: () => Promise.resolve(answers.env),
+      closeGuest: (impID) => {
+        calls.push(`connections of ${impID}`);
+      },
       endLease: (lease) => {
         calls.push(`end of ${lease.leaseId} at ${lease.outsideIp}`);
 
@@ -73,6 +76,19 @@ test('it refuses a start whose network policy is not in force', async () => {
   expect({ answer, codes: part?.hookCodes?.start }).toStrictEqual({
     answer: { kind: 'refused', code: 'POLICY_NOT_IN_FORCE', message: 'No default route.' },
     codes: ['POLICY_NOT_IN_FORCE'],
+  });
+});
+
+test('it closes the connections of an earlier guest before a start, and lets the start go on', async () => {
+  const ctx = await setupTest();
+
+  const answer = await ctx
+    .findPart('broker')
+    ?.hooks?.beforeStart?.({ id: 'imp-1', name: 'ash' }, new AbortController().signal);
+
+  expect({ answer, calls: ctx.calls }).toStrictEqual({
+    answer: null,
+    calls: ['connections of imp-1'],
   });
 });
 

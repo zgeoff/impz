@@ -3825,9 +3825,6 @@ test("it ends a sleeping guest's connections, and none of the guest that wakes",
   await before.established;
 
   await ctx.client.imps.sleep({ name: 'dev' });
-
-  await before.closed;
-
   await ctx.client.imps.wake({ name: 'dev' });
 
   const after = await startStubBrokerTunnel(ctx.stack, {
@@ -3839,13 +3836,67 @@ test("it ends a sleeping guest's connections, and none of the guest that wakes",
   after.sendHead();
 
   await after.established;
+  await before.closed;
 
   // a change to the imp, which the broker hears of while the VM stays the same
   await ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
 
+  // answered after a close that the change caused would have reached the guest
+  const last = await startStubBrokerTunnel(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+    target: `host.test:${String(target.port)}`,
+  });
+
+  last.sendHead();
+
+  await last.established;
+
   expect({ before: before.isOpen(), after: after.isOpen() }).toStrictEqual({
     before: false,
     after: true,
+  });
+});
+
+test('it sends nothing for a guest whose imp goes to sleep while its credential is read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+
+  ctx.frontGate.arm();
+
+  const held = ctx.guest.curl('https://api.github.com/before');
+
+  await ctx.frontGate.reached;
+
+  ctx.terminatorGate.arm();
+  ctx.frontGate.release();
+
+  await ctx.terminatorGate.reached;
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const cut = await held;
+
+  ctx.terminatorGate.release();
+
+  await ctx.client.imps.wake({ name: 'dev' });
+  await ctx.guest.curl('https://api.github.com/after');
+
+  expect({ stdout: cut.stdout, paths: ctx.seen.map((request) => request.path) }).toStrictEqual({
+    stdout: '',
+    paths: ['/after'],
   });
 });
 

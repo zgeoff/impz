@@ -15,6 +15,7 @@ import { admitRequest, isTokenRefusal, refuseToken } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
+import { buildGuestGoneAnswer } from './build-guest-gone-answer';
 import { findIdentityToken } from './find-identity-token';
 import { pickUpstream } from './pick-upstream';
 
@@ -71,6 +72,10 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
     const auditPath = admission.auditPath;
 
     const sendWith = async (sent: Completed): Promise<Response> => {
+      if (request.signal.aborted) {
+        return buildGuestGoneAnswer();
+      }
+
       const counts = { requestBytes: 0, responseBytes: 0 };
 
       const sendAudit = (status: number): void => {

@@ -80,33 +80,31 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
   const open = createCountedLimit(deps.maxConnectionsPerLease ?? MAX_CONNECTIONS_PER_LEASE);
   const tunnels = createTunnelRegistry(deps.resolveTunnelTarget);
 
-  // each open connection, with the imp whose guest opened it; null for an address with no open lease
-  const sockets = new Map<Socket, string | null>();
+  // each open connection, with the imp whose guest opened it
+  const sockets = new Map<Socket, string>();
 
   const fence = createAcceptFence();
 
   const server = createServer((socket) => {
     fence.noteAccepted(socket.remoteAddress, socket.remotePort);
-
-    // two pipelines and the bookkeeping here pass Node's default of 10
-    // close listeners, which would only warn
-    socket.setMaxListeners(32);
+    socket.on('error', () => {});
 
     const lease = deps.attribution.attributeConnection(socket);
-
-    sockets.set(socket, lease?.impId ?? null);
-
-    socket.once('close', () => {
-      sockets.delete(socket);
-    });
-
-    socket.on('error', () => {});
 
     if (lease === null) {
       socket.destroy();
 
       return;
     }
+
+    // two pipelines and the bookkeeping here pass Node's default of 10
+    // close listeners, which would only warn
+    socket.setMaxListeners(32);
+    sockets.set(socket, lease.impId);
+
+    socket.once('close', () => {
+      sockets.delete(socket);
+    });
 
     ignoreRejection(
       handleConnection({ socket, lease }, deps, open, tunnels),

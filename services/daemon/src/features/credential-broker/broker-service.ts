@@ -30,6 +30,9 @@ import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 export interface BrokerService {
   readonly readExecEnv: ReadBrokerExecEnv;
 
+  // Closes every connection that the imp's guest has open, in this call.
+  readonly closeGuest: (impID: string) => void;
+
   // Ends what the broker keeps for a lease, before its slot goes to another imp: the connections from
   // its address, the ones that wait to be accepted too, its servers, and its imp's trust; idempotent.
   readonly endLease: (lease: Pick<SlotLease, 'leaseId' | 'impId' | 'outsideIp'>) => Promise<void>;
@@ -208,6 +211,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return { kind: 'ready', env };
     },
 
+    closeGuest: proxy.closeGuest,
     endLease,
     hasRefusalCount: proxy.hasRefusalCount,
 

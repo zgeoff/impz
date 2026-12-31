@@ -145,3 +145,73 @@ test('it opens no connection to the service when the grant goes while its creden
   expect(statuses).toStrictEqual([403]);
   expect(openUpstream).not.toHaveBeenCalled();
 });
+
+test('it opens no connection to the service for a guest that left while its credential was read', async () => {
+  const ctx = await setupTest();
+
+  const openUpstream = mock<typeof openUpstreamSocket>(openUpstreamSocket);
+  const recordAudit = mock(() => {});
+  const reading = Promise.withResolvers<AbortSignal>();
+  const credential = Promise.withResolvers<ReturnType<typeof buildMockCredential>>();
+  const answered = Promise.withResolvers<number | undefined>();
+
+  const terminators = createTerminators({
+    socketDir: join(ctx.directory, 'run'),
+    issueLeaf: ctx.ca.issueLeaf,
+    isLeafDue: () => false,
+    createHandler: (_key, connections) => async (request, server) => {
+      const response = await relayWebSocket(
+        {
+          impId: 'imp-1',
+          impName: 'dev',
+          host: 'search.example.com',
+          now: Date.now,
+          findCredential: () => {
+            reading.resolve(request.signal);
+
+            return credential.promise;
+          },
+          resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+          recordAudit,
+          connections,
+          openUpstreamSocket: openUpstream,
+        },
+        request,
+        server,
+      );
+
+      answered.resolve(response?.status);
+
+      return response;
+    },
+  });
+
+  ctx.stack.defer(() => terminators.stop());
+
+  const path = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    host: 'search.example.com',
+  });
+
+  const socket = new WebSocket(`wss+unix://${path}:/`, {
+    headers: { host: 'search.example.com' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  const guest = await reading.promise;
+
+  socket.close();
+
+  await waitFor(() => {
+    expect(guest.aborted).toBeTrue();
+  });
+
+  credential.resolve(buildMockCredential());
+
+  const status = await answered.promise;
+
+  expect(status).toBe(499);
+  expect(openUpstream).not.toHaveBeenCalled();
+  expect(recordAudit).not.toHaveBeenCalled();
+});

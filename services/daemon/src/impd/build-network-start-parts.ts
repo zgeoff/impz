@@ -17,6 +17,7 @@ interface NetworkStartDeps {
   };
   readonly broker: {
     readonly readExecEnv: ReadBrokerExecEnv;
+    readonly closeGuest: (impID: string) => void;
     readonly endLease: (lease: SlotLease) => Promise<void>;
   };
   readonly dialImp: (imp: ImpRecord) => AgentDial;
@@ -47,6 +48,14 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
     {
       name: 'broker',
       hooks: {
+        // A VM that died before its imp's row named it ends with no news of its end, so what its
+        // guest left open closes here, before the next guest can connect.
+        beforeStart: (imp) => {
+          broker.closeGuest(imp.id);
+
+          return Promise.resolve(null);
+        },
+
         // the first start of an imp that a move brought, whose memory trusts another host
         afterStart: async (guest, signal) => {
           const imp = await readImpById(deps.db, guest.id);

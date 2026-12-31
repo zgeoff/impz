@@ -34,12 +34,16 @@ sent it.
 ## When the guest goes
 
 A VM that has ended closes none of its connections, and a sleeping imp keeps its lease. So the
-broker follows the imps, and when a VM ends it closes every connection that its guest had open.
+broker follows the imps, and closes every connection that a guest had open when its VM ends. A VM
+that dies in the middle of a start may never be named in the imp's row, so the broker closes what is
+open before each start too.
+
+A request that waits for its credential when its guest goes is never sent on. The broker checks that
+the guest is still there just before each send, and writes no audit row when it isn't.
 
 Before an address goes to another imp, `endLease` closes the connections from it. It then opens a
 connection of its own to the listener. The kernel hands connections over in the order they came, so
-once this one arrives, no earlier one is left waiting. The slot stays taken until `endLease` is
-done.
+once this one arrives, no earlier one is left waiting.
 
 ## Files on the host
 
