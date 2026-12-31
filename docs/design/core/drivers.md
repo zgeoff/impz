@@ -63,12 +63,14 @@ impd can die between a driver's work and the commit that records it. So for each
 
 - it names its target by an ID that is never used twice: a VM ID, a lease ID, a `WorkID`, a
   `FilesID`;
-- a second call with the same IDs finds the result of the first and succeeds;
+- a second call with the same IDs finds the result of the first and succeeds, except for the two
+  calls for [templates](#the-vm-driver);
 - an error says that the outcome is unknown, unless the interface has a value for it;
 - it ends. Each driver sets a limit for each call, and the core sets none on top. `waitForGuest` has
   15 s, a graceful stop 10 s, and a write of memory 120 s.
 
-The core sends each of the two calls for [templates](#the-vm-driver) once for a VM, and never again.
+The core sends each of the two calls for templates once for a VM, and so does the suite of driver
+tests.
 
 ## The VM driver
 
@@ -109,7 +111,8 @@ background, and holds its files. `listVMs` gives such a VM with no imp. Through
 own, and gives a waiting guest its disk and its identity. The guest booted with another link, so
 `claim` takes the imp's network settings too. Neither call may come twice, because a second `build`
 would write over the files of the first, and a guest takes one `claim`. When one was cut, the core
-stops that VM, and the work that asked decides what comes next.
+stops that VM, and the work that asked decides what comes next. When the
+[VM won't die](./life.md#the-kinds-of-work), nothing takes its place.
 
 ## The disk driver
 
@@ -288,7 +291,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] On a host with KVM: Firecracker passes the VM suite.
 - [ ] On a host with KVM: impd is killed after a real process starts and before the commit that
       records it. After the restart, each imp has at most one VM, a VM that resumed from its saved
-      memory has no sleep tag left, and a VM that no row names is stopped.
+      memory has no sleep tag left, and a VM that no row names is stopped, or kept with its record
+      when it won't die.
 - [ ] On a host with a pool, ZFS passes the disk suite.
 - [x] On a host with a pool, ZFS keeps the old disk when the first rename of a swap fails, and
       renames a disk file that came under another name:

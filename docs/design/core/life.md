@@ -83,13 +83,13 @@ no fact.
 
 Each other kind that impd keeps has the steps that it has today:
 
-| Kind                  | Steps                                                                            | After a kill                                                             |
-| --------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `vm.boot`             | launch, configureBoot, resume, waitForGuest                                      | the VM is stopped, and the work above it decides                         |
-| `vm.wake`             | launch, loadMemory, resume, waitForGuest                                         | goes on from its step; a failure boots cold, or leaves the imp asleep    |
-| `vm.claim-wake`       | the same, then claimGuest                                                        | the same; for memory that another imp wrote                              |
-| `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, and the caller decides; parked when the VM won't die |
-| `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends  |
+| Kind                  | Steps                                                                            | After a kill                                                            |
+| --------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `vm.boot`             | launch, configureBoot, resume, waitForGuest                                      | the VM is stopped, and the work above it decides                        |
+| `vm.wake`             | launch, loadMemory, resume, waitForGuest                                         | goes on from its step; a failure boots cold, or leaves the imp asleep   |
+| `vm.claim-wake`       | the same, then claimGuest                                                        | the same; for memory that another imp wrote                             |
+| `vm.template-restore` | the same as `vm.claim-wake`                                                      | undone at any step, or parked when the undo fails; the caller decides   |
+| `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends |
 
 `imp.create`, `vm.fork-memory`, `artifact-create`, `artifact-publish`, `artifact-fetch`,
 `move-start` and `move-receive` each go with the piece that replaces them.

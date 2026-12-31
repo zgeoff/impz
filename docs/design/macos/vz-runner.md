@@ -76,8 +76,8 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   phase or files. Read recovery state under the lock that serializes helper VM mutations.
 - Write each save into a fresh staging directory and keep the VM paused. Install `config` atomically
   after writing `mem`. Publish only when both parts are complete, including after a lost reply.
-- On a restore, when the helper reports `loaded`, verify its current attachment, then resume. After
-  a lost stop reply, check for surviving group members before retrying or cleaning up.
+- On a restore, when the helper reports `loaded` and its current attachment is the right one,
+  resume. After a lost stop reply, check for surviving group members before retrying or cleaning up.
 - Keep the guest's RAM charge until the runner verifies its exit. Use the verified identity and
   missing-reading rules in [macOS host resources](host-resources.md).
 - Before shipping macOS support, verify that you can identify the guest process during concurrent
@@ -120,5 +120,6 @@ the disk, thaw the guest and boot the clone in a second VM.
 ## Open questions
 
 - **For the spike, can the helper restore saved memory with the disk at another path?** Restore with
-  a cloned user disk and the saved machine identifier. Enable forks only after that check, the
-  [suite of driver tests and the check of a restart](../core/drivers.md#done-when) pass.
+  a cloned user disk and the saved machine identifier. Enable forks only after that check passes,
+  and the helper passes the
+  [suite of driver tests and the check of a restart](../core/drivers.md#done-when).
