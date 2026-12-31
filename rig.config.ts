@@ -6,9 +6,9 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
 
-  // The move receive and disk fork kill trials restart test daemons, and took a unit shard past its
-  // budget. Run them with the life trials, after the main unit workers release their memory, and
-  // the old-path checks too, so their TypeScript compilers start after that release.
+  // The move receive trials peak around 670 MB, and the disk fork kill trials took a main shard to
+  // its 1.8 GB cap. Run them with the life trials, after the main unit workers release their memory,
+  // and the old-path checks too, so their TypeScript compilers start after that release.
   bunfigs: [
     {
       path: 'bunfig.toml',
