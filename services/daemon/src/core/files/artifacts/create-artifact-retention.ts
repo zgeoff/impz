@@ -4,7 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { StorageBackend } from '../storage-backend';
+import type { StorageBackend } from '../../../vm/storage/storage-backend';
 
 const RETENTION_INTERVAL_MS = 30_000;
 

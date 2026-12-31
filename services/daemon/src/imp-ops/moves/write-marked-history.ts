@@ -1,6 +1,6 @@
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildHistoryName } from './build-history-name';

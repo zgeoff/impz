@@ -1,6 +1,5 @@
 import { existsSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {
   buildArtifactsDir,
   buildImagePaths,
@@ -10,6 +9,7 @@ import {
 } from './build-imp-paths';
 import { collectArtifactLeftovers } from './collect-artifact-leftovers';
 import { collectSleepStageLeftovers } from './collect-sleep-stage-leftovers';
+import { RETIRED_DIRECTORY } from './constants';
 import { listEntries } from './list-entries';
 import { parseStorageKey } from './parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';

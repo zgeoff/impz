@@ -13,7 +13,6 @@ import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-checked';
 import { writeToDisk } from '../../platform/process/write-file-durably';
-import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {
   buildArtifactsDir,
   buildBackupPaths,
@@ -23,6 +22,7 @@ import {
 } from './build-imp-paths';
 import { cloneIntoPlace } from './clone-into-place';
 import { cloneMemoryFile } from './clone-memory-file';
+import { RETIRED_DIRECTORY } from './constants';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';

@@ -1,6 +1,7 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { MoveClaims } from '../../features/moves/move-claims';
 import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import { removeStagedImp } from '../../features/moves/remove-staged-imp';
@@ -20,7 +21,6 @@ import { readStagedImp } from '../../platform/db/read-staged-imp';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
 import { commitReceivedImp, requireOwnStagedImp } from './commit-received-imp';

@@ -1,10 +1,10 @@
 import invariant from 'tiny-invariant';
+import { buildArtifactDocuments } from '../../../core/files/artifacts/build-artifact-documents';
+import { parsePartDigests } from '../../../core/files/artifacts/parse-part-digests';
+import { toArtifact } from '../../../core/files/artifacts/to-artifact';
+import { toPartMediaType } from '../../../core/files/artifacts/to-part-media-type';
 import type { ArtifactRow } from '../../../platform/db/artifact-row';
-import { buildArtifactDocuments } from '../../../vm/storage/artifacts/build-artifact-documents';
-import { parsePartDigests } from '../../../vm/storage/artifacts/parse-part-digests';
-import { toArtifact } from '../../../vm/storage/artifacts/to-artifact';
-import { toPartMediaType } from '../../../vm/storage/artifacts/to-part-media-type';
-import type { FilePart } from '../../../vm/storage/artifacts/types';
+import type { FilePart } from '../../../vm/storage/types';
 
 export interface ServedBlob {
   readonly digest: string;

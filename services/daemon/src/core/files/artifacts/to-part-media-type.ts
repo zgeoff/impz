@@ -1,5 +1,5 @@
-import { isDeltaPart } from './is-delta-part';
-import type { PartName } from './types';
+import { isDeltaPart } from '../../../vm/storage/is-delta-part';
+import type { PartName } from '../../../vm/storage/types';
 
 // every layer of a checkpoint history shares one type, whatever its number
 export function toPartMediaType(part: PartName): string {

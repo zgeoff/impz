@@ -1,7 +1,7 @@
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
-import { removeHold } from '../../../vm/storage/artifacts/remove-hold';
+import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
+import { removeHold } from '../../files/artifacts/remove-hold';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 import { writeImpFact } from '../../state/write-imp-fact';
 
 interface SpentMemory {

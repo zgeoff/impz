@@ -1,8 +1,8 @@
+import { buildOperationHolder } from '../../core/files/artifacts/build-operation-holder';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { toStageKey } from '../../vm/storage/to-stage-key';
 import { buildHistoryName } from './build-history-name';
 
 // Removes the history that a start's mark wrote, row and files, so its room is free for the history

@@ -1,13 +1,13 @@
 import type { ReconcilerDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
+import { readArtifact } from '../../core/files/artifacts/read-artifact';
 import type {
   Artifact,
   ArtifactService,
   CreateArtifactRequest,
-} from '../../vm/storage/artifacts/types';
+} from '../../core/files/artifacts/types';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
 interface RemovingArtifactDeps {
   readonly db: ImpDatabase;

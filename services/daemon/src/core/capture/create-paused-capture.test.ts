@@ -25,8 +25,8 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { PoolCap } from '../../vm/host/host-resources';
-import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { listSleepKeys } from '../files/artifacts/list-sleep-keys';
 
 interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {
   readonly guest?: TestImpdOptions['guest'];

@@ -1,8 +1,8 @@
 import { lstat } from 'node:fs/promises';
+import { parsePartDigests } from '../../core/files/artifacts/parse-part-digests';
+import { toArtifact } from '../../core/files/artifacts/to-artifact';
+import type { Artifact } from '../../core/files/artifacts/types';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
-import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
-import type { Artifact } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 export interface MoveDisk {

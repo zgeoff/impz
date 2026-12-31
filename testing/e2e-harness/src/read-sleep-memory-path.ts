@@ -3,8 +3,8 @@ import { runImpdScript } from './run-impd-script';
 
 export function buildSleepKeyScript(impId: string): string {
   return [
-    "const { readTaggedArtifact } = await load('vm/storage/artifacts/read-tagged-artifact');",
-    "const { buildSleepTag } = await load('vm/sleep/build-sleep-tag');",
+    "const { readTaggedArtifact } = await load('core/files/artifacts/read-tagged-artifact');",
+    "const { buildSleepTag } = await load('core/files/build-sleep-tag');",
     `const artifact = await readTaggedArtifact(db, buildSleepTag(${JSON.stringify(impId)}));`,
     "console.log(artifact?.storageKey ?? '');",
   ].join('\n');

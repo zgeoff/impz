@@ -274,8 +274,7 @@
           "daemon-disk-driver": ["services/daemon/src/drivers/disk/**"],
           "daemon-disk-dependencies": [
             "services/daemon/src/platform/process/command-runner.ts",
-            "services/daemon/src/vm/storage/{storage-backend,grow-disk-file,run-disk-call,run-disk-mutation,read-disk-size,constants}.ts",
-            "services/daemon/src/vm/storage/artifacts/{parse-stage-key,to-stage-key}.ts",
+            "services/daemon/src/vm/storage/{storage-backend,grow-disk-file,run-disk-call,run-disk-mutation,read-disk-size,constants,parse-stage-key,to-stage-key}.ts",
             "services/daemon/src/vm/sleep/used-memory-file.ts"
           ],
           "daemon-host-driver": ["services/daemon/src/drivers/host/**"],
@@ -297,13 +296,24 @@
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/runtime/{memory-capture-params,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/snapshot-meta.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,storage-backend}.ts",
-            "services/daemon/src/vm/storage/artifacts/build-staged-artifact-id.ts"
+            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,build-staged-artifact-id,storage-backend}.ts"
           ],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
+          ],
+          "daemon-core-files": ["services/daemon/src/core/files/**"],
+          // what the saved files take from the VM's folders: the storage contract and its names
+          "daemon-files-dependencies": [
+            "services/daemon/src/vm/files/write-regular-file.ts",
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-replay-disk-id,to-stage-key,types,vm-paths}.ts"
+          ],
+          // the saved-file store and its rows, which the layers above the core call
+          "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
+          // the saved files outside the store that the layers above the core call
+          "daemon-stored-files": [
+            "services/daemon/src/core/files/{build-sleep-tag,disk-usage-cache}.ts"
           ],
           "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
@@ -367,9 +377,10 @@
           "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
           "daemon-saved-memory-dependencies": [
             "services/daemon/src/vm/runtime/vm-runtime.ts",
-            "services/daemon/src/vm/sleep/{build-sleep-tag,snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/core/files/build-sleep-tag.ts",
+            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
-            "services/daemon/src/vm/storage/artifacts/{read-artifact,read-held-artifacts,types}.ts"
+            "services/daemon/src/core/files/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params}.ts",
@@ -389,8 +400,8 @@
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
             "services/daemon/src/vm/imps-contract/{types,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index,no-jail-cgroup-error,vm-runtime,wake-params,wrong-guest-error}.ts",
-            "services/daemon/src/vm/sleep/build-sleep-tag.ts",
-            "services/daemon/src/vm/storage/artifacts/{read-tagged-artifact,remove-hold}.ts"
+            "services/daemon/src/core/files/build-sleep-tag.ts",
+            "services/daemon/src/core/files/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
           "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
@@ -401,9 +412,10 @@
             "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
             "services/daemon/src/vm/memory/{plugged-sizes,shrink-guest,swap-activity}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index,memory-capture-params,sleep-params,vm-runtime}.ts",
-            "services/daemon/src/vm/sleep/{build-sleep-tag,require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
+            "services/daemon/src/core/files/build-sleep-tag.ts",
+            "services/daemon/src/vm/sleep/{require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
-            "services/daemon/src/vm/storage/artifacts/types.ts"
+            "services/daemon/src/core/files/artifacts/types.ts"
           ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
@@ -422,7 +434,7 @@
             "services/daemon/src/vm/runtime/{index,vm-runtime}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,disk-budget,storage-backend}.ts",
-            "services/daemon/src/vm/storage/artifacts/{read-boot-templates,types}.ts"
+            "services/daemon/src/core/files/artifacts/{read-boot-templates,types}.ts"
           ],
           "daemon-core-match": ["services/daemon/src/core/life/match/**"],
           "daemon-match-dependencies": [
@@ -442,8 +454,8 @@
           "daemon-restore-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,vm-runtime}.ts",
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
-            "services/daemon/src/vm/sleep/build-sleep-tag.ts",
-            "services/daemon/src/vm/storage/artifacts/{types,read-held-artifacts}.ts"
+            "services/daemon/src/core/files/build-sleep-tag.ts",
+            "services/daemon/src/core/files/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
             "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types,format-operation-principal,read-open-removals}.ts",
@@ -796,8 +808,8 @@
             "services/daemon/src/platform/build-arrival-keys.ts",
             "services/daemon/src/platform/db/{artifact-row,open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/process/{create-end-watched-stream,get-impd-logger,to-checked-stream,types}.ts",
-            "services/daemon/src/vm/storage/{disk-budget,is-storage-key,parse-storage-key,read-data-blocks,storage-backend}.ts",
-            "services/daemon/src/vm/storage/artifacts/{add-stream-digest,build-artifact-documents,build-artifact-manifest,build-operation-holder,build-part-digests,constants,fetch-publication-schema,is-artifact-holder,parse-part-digests,parse-stored-tag,part-name-schema,read-artifact,remove-operation-holder,require-file-parts,run-part-hashes,to-artifact,to-part-media-type,types,write-holder,write-tag}.ts"
+            "services/daemon/src/vm/storage/{constants,disk-budget,is-storage-key,parse-storage-key,read-data-blocks,storage-backend,types}.ts",
+            "services/daemon/src/core/files/artifacts/{add-stream-digest,build-artifact-documents,build-artifact-manifest,build-operation-holder,build-part-digests,constants,fetch-publication-schema,is-artifact-holder,parse-part-digests,parse-stored-tag,part-name-schema,read-artifact,remove-operation-holder,require-file-parts,run-part-hashes,to-artifact,to-part-media-type,types,write-holder,write-tag}.ts"
           ],
           "daemon-move-composers": [
             "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts"
@@ -820,7 +832,7 @@
           "daemon-move-set-types": ["services/daemon/src/features/moves/sets/types.ts"],
           "daemon-move-set-type-inputs": [
             "services/daemon/src/platform/db/with-imp-transaction.ts",
-            "services/daemon/src/vm/storage/artifacts/types.ts"
+            "services/daemon/src/core/files/artifacts/types.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
           "daemon-backup-runs": [
@@ -842,7 +854,7 @@
           ],
           "daemon-backup-storage": [
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts",
-            "services/daemon/src/vm/storage/artifacts/types.ts"
+            "services/daemon/src/core/files/artifacts/types.ts"
           ],
           "daemon-move-transfers": [
             "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
@@ -850,7 +862,7 @@
           ],
           "daemon-move-transfer-inputs": [
             "services/daemon/src/platform/process/get-impd-logger.ts",
-            "services/daemon/src/vm/storage/artifacts/types.ts",
+            "services/daemon/src/core/files/artifacts/types.ts",
             "services/daemon/src/vm/storage/storage-backend.ts"
           ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
@@ -868,7 +880,7 @@
             "services/daemon/src/platform/guest-link-schema.ts",
             "services/daemon/src/platform/db/{checkpoint-identity-schema,open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
-            "services/daemon/src/vm/storage/artifacts/constants.ts"
+            "services/daemon/src/core/files/artifacts/constants.ts"
           ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
           "daemon-surface": ["services/daemon/src/surface/**"],
@@ -1106,7 +1118,7 @@
           {
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": ["**/*.test.ts", "services/daemon/src/core/files/**"],
             "allow": [
               "daemon-core-data",
               "daemon-platform",
@@ -1114,6 +1126,19 @@
               "daemon-disk-contract"
             ],
             "reason": "The core reads the database through the platform. Pass other dependencies in."
+          },
+          {
+            "name": "daemon-layer-core-files",
+            "from": ["daemon-core-files"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-data",
+              "daemon-platform",
+              "daemon-held-record",
+              "daemon-disk-contract",
+              "daemon-files-dependencies"
+            ],
+            "reason": "Saved files read the database through the platform and reach disks through the storage contract. Pass other dependencies in."
           },
           {
             "name": "daemon-layer-core-uses",
@@ -1437,6 +1462,8 @@
               "daemon-state-input",
               "daemon-platform",
               "daemon-host-net",
+              "daemon-artifacts",
+              "daemon-stored-files",
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
@@ -2230,6 +2257,8 @@
               "daemon-state-move",
               "daemon-platform",
               "daemon-host-net",
+              "daemon-artifacts",
+              "daemon-stored-files",
               "daemon-vm",
               "daemon-imps",
               "daemon-network",
@@ -2462,6 +2491,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
               "services/daemon/src/vm/**",
+              "services/daemon/src/core/files/trim-imp-logs.ts",
               "testing/testing/src/stand-in/vm/**"
             ],
             "to": ["daemon-vm-paths"],

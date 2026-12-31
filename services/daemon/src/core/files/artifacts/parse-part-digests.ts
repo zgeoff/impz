@@ -1,6 +1,6 @@
 import * as z from 'zod';
+import type { PartName } from '../../../vm/storage/types';
 import { PartNameSchema } from './part-name-schema';
-import type { PartName } from './types';
 
 const PartDigestSchema = z.object({ digest: z.string(), sizeBytes: z.int().nonnegative() });
 

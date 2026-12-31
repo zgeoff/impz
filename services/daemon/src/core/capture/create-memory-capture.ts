@@ -12,9 +12,9 @@ import { MemoryCaptureParamsSchema } from '../../vm/runtime/memory-capture-param
 import type { MemoryCaptureParams } from '../../vm/runtime/memory-capture-params';
 import type { VmPlacement } from '../../vm/runtime/vm-runtime';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
-import { buildStagedArtifactId } from '../../vm/storage/artifacts/build-staged-artifact-id';
 import { buildSnapshotPaths } from '../../vm/storage/build-imp-paths';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { SleepVMs, WakeDependencies } from '../life/vms/types';
 

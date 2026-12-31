@@ -18,6 +18,9 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
+import { buildArtifactManifest } from '../core/files/artifacts/build-artifact-manifest';
+import { readArtifact } from '../core/files/artifacts/read-artifact';
+import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import {
@@ -59,9 +62,6 @@ import { createImageArtifactDeps } from '../test-utils/vm/create-image-artifact-
 import { readArtifacts } from '../test-utils/vm/read-artifacts';
 import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
-import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-manifest';
-import { readArtifact } from '../vm/storage/artifacts/read-artifact';
-import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';

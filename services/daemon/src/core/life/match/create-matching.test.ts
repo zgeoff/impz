@@ -38,9 +38,9 @@ import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecrac
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
 import { readLegacyVmPids } from './read-legacy-vm-pids';
 

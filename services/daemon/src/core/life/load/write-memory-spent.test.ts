@@ -4,8 +4,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
+import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 import { writeMemorySpent } from './write-memory-spent';
 
 async function setupTest() {

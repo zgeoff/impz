@@ -1,10 +1,10 @@
 import invariant from 'tiny-invariant';
+import type { Artifact, ArtifactHolder, ArtifactService } from '../../core/files/artifacts/types';
 import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { applyDiskDelta } from '../../vm/storage/apply-disk-delta';
-import type { Artifact, ArtifactHolder, ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toReplayDiskId } from '../../vm/storage/to-replay-disk-id';
 import { removeReplayDisk } from './remove-replay-disk';

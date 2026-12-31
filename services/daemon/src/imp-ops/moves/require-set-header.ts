@@ -1,10 +1,10 @@
+import type { Artifact } from '../../core/files/artifacts/types';
 import type { MoveHeader } from '../../features/moves/move-header';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImageInUse } from '../../platform/db/read-image-in-use';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { GuestLink } from '../../platform/db/slot-lease';
-import type { Artifact } from '../../vm/storage/artifacts/types';
 import { buildOfferedDigests } from './build-offered-digests';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import type { MoveReceiveProgress } from './move-receive-progress';

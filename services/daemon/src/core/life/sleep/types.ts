@@ -16,9 +16,9 @@ import type {
 } from '../../../vm/runtime/sleep-params';
 import type { VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
-import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { ArtifactService } from '../../files/artifacts/types';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 import type { BootParent, SleepVMs, WakeDependencies } from '../vms/types';

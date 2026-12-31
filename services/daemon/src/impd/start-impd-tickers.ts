@@ -1,11 +1,11 @@
 import type { Config } from '../config';
+import type { DiskUsageCache } from '../core/files/disk-usage-cache';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { Imps } from '../imps/imps/imp-service';
 import { startTicker } from '../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../platform/process/ticker';
 import type { MemoryController } from '../vm/memory/memory-controller';
-import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import type { ImpdServices } from './create-impd-services';
 
 export interface ImpdTickerParts {

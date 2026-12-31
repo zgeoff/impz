@@ -1,4 +1,4 @@
-import { parseStageKey } from './artifacts/parse-stage-key';
+import { parseStageKey } from './parse-stage-key';
 import type { LiveStorage } from './storage-backend';
 
 export interface ArtifactLeftovers {

@@ -13,8 +13,8 @@ import { buildTemplateKey } from '../../../vm/backends/firecracker/build-templat
 import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
 import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
+import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import { createRamGovernor } from '../../host-memory/ram-governor';
 import { createBootTemplates } from './boot-templates';
 import type { BootTemplateDeps } from './boot-templates';

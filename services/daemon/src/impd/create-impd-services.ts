@@ -1,4 +1,6 @@
 import type { Config } from '../config';
+import { createStorageGc } from '../core/files/create-storage-gc';
+import { trimImpLogs } from '../core/files/trim-imp-logs';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import type { Imps } from '../imps/imps/imp-service';
@@ -10,8 +12,6 @@ import type { PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
-import { createStorageGc } from '../vm/storage/create-storage-gc';
-import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildForkDeps } from './build-fork-deps';

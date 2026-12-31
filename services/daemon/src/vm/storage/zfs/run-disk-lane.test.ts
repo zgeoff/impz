@@ -6,7 +6,7 @@ import { createDiskDriver } from '../../../drivers/disk/create-disk-driver';
 import { CAPTURE_ID, DISK_ID, FILES_ID, WORK_ID } from '../../../test-utils/disk/constants';
 import { createDiskFixture } from '../../../test-utils/disk/create-disk-fixture';
 import { createFixtureStorage } from '../../../test-utils/disk/create-fixture-storage';
-import { toStageKey } from '../artifacts/to-stage-key';
+import { toStageKey } from '../to-stage-key';
 
 async function setupTest() {
   const ctx = await createDiskFixture('stub-zfs');

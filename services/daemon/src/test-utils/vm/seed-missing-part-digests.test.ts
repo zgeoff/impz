@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { runCommand } from '@impz/process-bun';
-import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import { runPartHashes } from '../../core/files/artifacts/run-part-hashes';
 import { createTestArtifacts } from './create-test-artifacts';
 import { seedMissingPartDigests } from './seed-missing-part-digests';
 

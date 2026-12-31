@@ -13,9 +13,9 @@ import { buildTransactionFailure } from '../../../test-utils/platform/build-tran
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
 import { buildImpVmPaths } from '../../../vm/storage/vm-paths';
+import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 
 async function setupTest(
   stack: AsyncDisposableStack,

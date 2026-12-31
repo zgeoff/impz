@@ -17,8 +17,8 @@ import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-me
 import { startStubSessionAgent } from '../../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
+import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 
 async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'wrapDatabase'> = {}) {
   const stack = new AsyncDisposableStack();

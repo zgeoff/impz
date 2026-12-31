@@ -10,7 +10,7 @@ import { createDiskFixture } from '../../test-utils/disk/create-disk-fixture';
 import { createFixtureStorage } from '../../test-utils/disk/create-fixture-storage';
 import { DISK_CALLS } from '../../test-utils/disk/disk-calls';
 import { diskContract } from '../../test-utils/disk/disk-contract';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
+import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { createDiskDriver } from './create-disk-driver';
 

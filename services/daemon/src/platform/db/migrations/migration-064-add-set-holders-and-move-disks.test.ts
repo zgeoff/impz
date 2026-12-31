@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { isArtifactHolder } from '../../../core/files/artifacts/is-artifact-holder';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { isArtifactHolder } from '../../../vm/storage/artifacts/is-artifact-holder';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {

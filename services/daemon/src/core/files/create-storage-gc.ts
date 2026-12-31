@@ -2,11 +2,11 @@ import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { LiveGuard } from '../../platform/db/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { KeptSecretFiles } from './kept-secret-files';
-import { printSweep } from './print-sweep';
-import type { OrphanLogging } from './print-sweep';
+import type { KeptSecretFiles } from '../../vm/storage/kept-secret-files';
+import { printSweep } from '../../vm/storage/print-sweep';
+import type { OrphanLogging } from '../../vm/storage/print-sweep';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { readLiveStorage } from './read-live-storage';
-import type { StorageBackend } from './storage-backend';
 
 interface StorageGcDeps {
   readonly db: ImpDatabase;

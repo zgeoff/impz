@@ -1,6 +1,6 @@
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { captureSetDrive } from './capture-set-drive';
 

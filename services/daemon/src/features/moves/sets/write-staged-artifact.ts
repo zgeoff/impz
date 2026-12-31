@@ -1,7 +1,8 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ArtifactKind, PartName } from '../../../vm/storage/artifacts/types';
+import type { ArtifactKind } from '../../../core/files/artifacts/types';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { PartName } from '../../../vm/storage/types';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectPartFiles } from './collect-part-files';
 import type { RoomWrite } from './make-room-counter';

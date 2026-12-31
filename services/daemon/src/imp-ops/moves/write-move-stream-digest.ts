@@ -1,7 +1,7 @@
+import { addStreamDigest } from '../../core/files/artifacts/add-stream-digest';
+import type { Artifact, ArtifactService } from '../../core/files/artifacts/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { toCheckedStream } from '../../platform/process/to-checked-stream';
-import { addStreamDigest } from '../../vm/storage/artifacts/add-stream-digest';
-import type { Artifact, ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 interface MoveStreamDeps {

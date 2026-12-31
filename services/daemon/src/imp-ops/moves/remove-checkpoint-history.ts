@@ -1,9 +1,9 @@
+import { buildOperationHolder } from '../../core/files/artifacts/build-operation-holder';
+import { readArtifact } from '../../core/files/artifacts/read-artifact';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
-import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { toStageKey } from '../../vm/storage/to-stage-key';
 
 // Removes what a start wrote of one history, all named for the operation and the history's name:
 // its staging, the operation's hold on the committed artifact, which retention then removes, or the

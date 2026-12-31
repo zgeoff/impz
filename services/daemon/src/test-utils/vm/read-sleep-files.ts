@@ -1,8 +1,8 @@
 import { runCommand } from '@impz/process-bun';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import { createSleepMemory } from '../../core/life/saved-memory/create-sleep-memory';
 import { createDiskDriver } from '../../drivers/disk/create-disk-driver';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 interface ReadMemoryDeps {

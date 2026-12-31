@@ -1,5 +1,5 @@
 import type { BadArtifact } from '@impz/api';
-import type { PartState } from '../storage-backend';
+import type { PartState } from '../../../vm/storage/storage-backend';
 import type { ArtifactKind } from './types';
 
 const MAX_BAD_ARTIFACTS = 50;

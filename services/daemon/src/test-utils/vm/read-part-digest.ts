@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
+import { parsePartDigests } from '../../core/files/artifacts/parse-part-digests';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
-import type { PartName } from '../../vm/storage/artifacts/types';
+import type { PartName } from '../../vm/storage/types';
 
 // the `sha256:` digest that the artifact's row stores for one of its parts
 export async function readPartDigest(

@@ -1,6 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
+import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
@@ -10,8 +12,6 @@ import {
   TEMPLATE_RESTORE_KIND,
   WakeParamsSchema,
 } from '../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 interface InvariantParts {

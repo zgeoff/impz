@@ -1,5 +1,5 @@
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { ArtifactService } from '../../core/files/artifacts/types';
+import { buildSleepTag } from '../../core/files/build-sleep-tag';
 
 // Takes the `sleep` tag off the memory that the imp sleeps on and holds it for the imp, as a wake
 // that resumed from it does, so no later wake loads it.

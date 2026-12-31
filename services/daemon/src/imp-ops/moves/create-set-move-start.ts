@@ -4,6 +4,7 @@ import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { SleepMemory } from '../../core/life/saved-memory/types';
 import { claimAndHalt } from '../../features/moves/claim-and-halt';
 import type { MoveClaims } from '../../features/moves/move-claims';
@@ -29,7 +30,6 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { PolicyStore } from '../../services/network-policy/types';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';

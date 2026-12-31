@@ -1,9 +1,9 @@
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import { checkpointsCopyPart } from '../../features/checkpoints/checkpoints-copy-part';
 import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { RoomHolds } from './create-room-holds';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { readMoveHistory } from './read-move-history';

@@ -18,9 +18,9 @@ import type { Fallback } from '../../../vm/imps-contract/types';
 import { buildFirecrackerHandle, buildVmId } from '../../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
 import { toMemoryIdentity } from '../../../vm/sleep/to-memory-identity';
-import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
+import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
+import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { WakeRequest } from './types';
 
 interface TestOptions {

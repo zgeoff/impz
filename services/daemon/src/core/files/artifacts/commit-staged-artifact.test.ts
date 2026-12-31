@@ -7,7 +7,7 @@ import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
-import { buildSleepStageKey } from '../build-sleep-stage-key';
+import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
 import { readLiveStorage } from '../read-live-storage';
 
 async function setupTest() {

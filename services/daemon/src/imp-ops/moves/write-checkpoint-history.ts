@@ -1,11 +1,12 @@
 import { join } from 'node:path';
+import { buildOperationHolder } from '../../core/files/artifacts/build-operation-holder';
+import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
-import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
-import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { toStageKey } from '../../vm/storage/to-stage-key';
+import type { DeltaPart } from '../../vm/storage/types';
 import { writeDiskDelta } from '../../vm/storage/write-disk-delta';
 import { closeMoveSource } from './close-move-source';
 import { roundToBlocks } from './round-to-blocks';

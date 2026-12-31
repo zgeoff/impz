@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import { toTagged } from '@zgeoff/std';
 import type { StageMark } from '../../core/drivers/disk/types';
 import type { FilesID } from '../../core/tables/types';
-import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { seedLegacyZfsCheckpoint } from '../vm/seed-legacy-zfs-checkpoint';
 import {

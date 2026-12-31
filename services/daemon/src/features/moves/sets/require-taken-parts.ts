@@ -1,4 +1,5 @@
-import type { ArtifactKind, PartName } from '../../../vm/storage/artifacts/types';
+import type { ArtifactKind } from '../../../core/files/artifacts/types';
+import type { PartName } from '../../../vm/storage/types';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectPartFiles } from './collect-part-files';
 
