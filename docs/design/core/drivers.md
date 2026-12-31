@@ -287,7 +287,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The network and host drivers can't import the database, a feature or the core's inside:
       `it refuses an import of $target from $file` in
       `scripts/src/test-utils/read-import-zone-failures.test.ts`
-- [ ] The same for the disk and VM drivers. The tests plant only an import of the database there.
+- [x] The disk and VM drivers can't import them either: `it refuses an import of $target from $file`
+      in `scripts/src/test-utils/read-import-zone-failures.test.ts`
 - [ ] On a host with KVM: Firecracker passes the VM suite.
 - [ ] On a host with KVM: impd is killed after a real process starts and before the commit that
       records it. After the restart, each imp has at most one VM, a VM that resumed from its saved

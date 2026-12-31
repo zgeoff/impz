@@ -16,7 +16,13 @@ function setupTest() {
   const snapshot: SnapshotPlan = { type: 'Diff', isOnBase: true };
 
   const sleeps: VmSleeps = {
-    runForCaller: (_vm, run) => run(42),
+    requireProcess: () => 42,
+    setupCgroup: (vm) => {
+      calls.push(`set up ${vm.vmId}`);
+    },
+    forgetCgroup: (vmID) => {
+      calls.push(`forget ${vmID}`);
+    },
     checkMemory: () => Promise.reject(new Error('the driver call is not stubbed')),
     inspect: () => Promise.reject(new Error('the driver call is not stubbed')),
     liftLimits: () => {
@@ -167,5 +173,32 @@ test('it sizes no limit for a sleep whose caller waits, and sizes it again after
   await ctx.findVMs().runForCaller(vm, () => ctx.findVMs().liftLimits(vm));
   await ctx.findVMs().applyLimit(vm);
 
-  expect(ctx.calls).toStrictEqual(['lift', 'size imp-1 to 256', 'apply']);
+  expect(ctx.calls).toStrictEqual([
+    'set up v_one',
+    'lift',
+    'forget v_one',
+    'size imp-1 to 256',
+    'apply',
+  ]);
+});
+
+test('#runForCaller gives the sleep its process, and forgets the cgroup of one that fails', async () => {
+  const ctx = setupTest();
+
+  const vm = {
+    vmId: 'v_one',
+    impId: 'imp-1',
+    slot: 1,
+    cpu: { limit: null, weight: 100 },
+    memoryMib: 512,
+    jailUid: null,
+  };
+
+  const slept = ctx
+    .findVMs()
+    .runForCaller(vm, (pid) => Promise.reject(new Error(`process ${pid} is stuck`)));
+
+  await expect(slept).rejects.toThrow('process 42 is stuck');
+
+  expect(ctx.calls).toStrictEqual(['set up v_one', 'forget v_one']);
 });

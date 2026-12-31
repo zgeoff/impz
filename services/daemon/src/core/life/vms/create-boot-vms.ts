@@ -24,8 +24,15 @@ export function createBootVMs(deps: Readonly<VMsDependencies<'boots'>>): () => B
         return guard.keepPhase(vmID, phase);
       },
       removeVM: guard.removeVM,
-      runForCaller: (boot, run) =>
-        boots.runForCaller(boot, () => guard.runForCaller(boot.vmId, boot.replacedVM, run)),
+      runForCaller: async (boot, run) => {
+        boots.setupCgroup(boot);
+
+        try {
+          return await guard.runForCaller(boot.vmId, boot.replacedVM, run);
+        } finally {
+          boots.forgetCgroup(boot.impId);
+        }
+      },
     };
   };
 }
