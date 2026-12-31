@@ -8,14 +8,14 @@ import type { VMSightings } from './create-vm-sightings';
 
 interface LookDependencies {
   readonly kernelOops: Pick<KernelOopsWatch, 'readFlag'>;
-  readonly sightings: Pick<VMSightings, 'lookAt'>;
+  readonly sightings: Pick<VMSightings, 'lookAtNew'>;
   readonly faults: Pick<ReturnType<typeof createKernelFaultReader>, 'rememberClearSample'>;
 }
 
 interface PassDependencies {
   readonly db: ImpDatabase;
   readonly kernelOops: Pick<KernelOopsWatch, 'readFlag'>;
-  readonly sightings: Pick<VMSightings, 'lookAt' | 'startPass'>;
+  readonly sightings: Pick<VMSightings, 'forgetGone' | 'lookAt'>;
   readonly faults: Pick<
     ReturnType<typeof createKernelFaultReader>,
     'sampleKernelFault' | 'startSample'
@@ -26,7 +26,6 @@ interface PassDependencies {
 // threads it had. A fault of the host's kernel names the threads that it killed.
 export async function lookAtRunningVMs(deps: PassDependencies): Promise<void> {
   const finishSample = deps.faults.startSample();
-  const finishPass = deps.sightings.startPass();
 
   const imps = await listImps(deps.db);
 
@@ -39,7 +38,7 @@ export async function lookAtRunningVMs(deps: PassDependencies): Promise<void> {
 
     running.add(imp.vmId);
 
-    await deps.sightings.lookAt(buildFirecrackerHandle(imp.vmId));
+    await deps.sightings.lookAt(imp.id, buildFirecrackerHandle(imp.vmId));
   }
 
   const flag = deps.kernelOops.readFlag();
@@ -50,7 +49,7 @@ export async function lookAtRunningVMs(deps: PassDependencies): Promise<void> {
     deps.faults.sampleKernelFault();
   }
 
-  finishPass(running);
+  await deps.sightings.forgetGone(running);
 }
 
 // The first look at a VM that impd started or took over
@@ -59,7 +58,7 @@ export async function lookAtNewVM(
   impID: string,
   handle: VmHandle,
 ): Promise<void> {
-  await deps.sightings.lookAt(handle);
+  await deps.sightings.lookAtNew(impID, handle);
 
   if (deps.kernelOops.readFlag() === 'clear') {
     deps.faults.rememberClearSample(impID, handle.vmId);

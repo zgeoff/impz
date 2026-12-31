@@ -1,3 +1,4 @@
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 
 interface SightingReaders {
@@ -11,7 +12,8 @@ interface SightingReaders {
 }
 
 interface Sighting {
-  readonly seenAtMs: number | null;
+  readonly impID: string;
+  readonly seenAtMs: number;
 
   // A thread that an oops killed leaves the task list before the process dies,
   // so the set keeps every thread seen at any look.
@@ -19,7 +21,10 @@ interface Sighting {
 }
 
 export interface VMSightings {
-  readonly lookAt: (handle: VmHandle) => Promise<void>;
+  // The first look at a VM. It forgets the imp's earlier VM, whose thread IDs the kernel may have
+  // given to another process since.
+  readonly lookAtNew: (impID: string, handle: VmHandle) => Promise<void>;
+  readonly lookAt: (impID: string, handle: VmHandle) => Promise<void>;
 
   // when a look last found the VM alive
   readonly readLastSeenAt: (vmID: string) => Date | null;
@@ -27,45 +32,61 @@ export interface VMSightings {
   // the VMs that had the thread at any look
   readonly listThreadOwners: (threadID: number) => readonly string[];
 
-  // Call it before the list of running VMs is read, and the answer with that list. It forgets each
-  // VM that is off the list, and keeps one that a start added in between.
-  readonly startPass: () => (running: ReadonlySet<string>) => void;
+  // Forgets each VM that is gone, but keeps the ones named. An imp may still count on those, until
+  // the check of the imp has read what became of its VM.
+  readonly forgetGone: (kept: ReadonlySet<string>) => Promise<void>;
 }
 
 export function createVMSightings(readers: SightingReaders): VMSightings {
   const sightings = new Map<string, Sighting>();
 
+  const lookAt = async (impID: string, handle: VmHandle): Promise<void> => {
+    const nowMs = readers.now();
+    const wasKnown = sightings.has(handle.vmId);
+
+    const isAlive = await readers.probeVm(handle);
+    const threadIDs = await readers.threads?.readThreadIds(handle);
+
+    const known = sightings.get(handle.vmId);
+
+    // a VM that is gone, or that the imp's next VM replaced during the look, isn't added again
+    if (known === undefined && (wasKnown || !isAlive)) {
+      return;
+    }
+
+    sightings.set(handle.vmId, {
+      impID,
+      seenAtMs: known === undefined || isAlive ? nowMs : known.seenAtMs,
+      threadIDs: new Set([...(known?.threadIDs ?? []), ...(threadIDs ?? [])]),
+    });
+  };
+
   return {
-    lookAt: async (handle) => {
-      const nowMs = readers.now();
+    lookAtNew: async (impID, handle) => {
+      for (const [vmID, seen] of sightings) {
+        if (seen.impID === impID && vmID !== handle.vmId) {
+          sightings.delete(vmID);
+        }
+      }
 
-      const isAlive = await readers.probeVm(handle);
-      const threadIDs = await readers.threads?.readThreadIds(handle);
-
-      const known = sightings.get(handle.vmId);
-
-      sightings.set(handle.vmId, {
-        seenAtMs: isAlive ? Math.max(nowMs, known?.seenAtMs ?? 0) : (known?.seenAtMs ?? null),
-        threadIDs: new Set([...(known?.threadIDs ?? []), ...(threadIDs ?? [])]),
-      });
+      await lookAt(impID, handle);
     },
+    lookAt,
     readLastSeenAt: (vmID) => {
-      const seenAtMs = sightings.get(vmID)?.seenAtMs ?? null;
+      const seen = sightings.get(vmID);
 
-      return seenAtMs === null ? null : new Date(seenAtMs);
+      return seen === undefined ? null : new Date(seen.seenAtMs);
     },
     listThreadOwners: (threadID) =>
       [...sightings].filter(([, seen]) => seen.threadIDs.has(threadID)).map(([vmID]) => vmID),
-    startPass: () => {
-      const before = new Set(sightings.keys());
+    forgetGone: async (kept) => {
+      for (const vmID of [...sightings.keys()].filter((id) => !kept.has(id))) {
+        const isAlive = await readers.probeVm(buildFirecrackerHandle(vmID));
 
-      return (running) => {
-        for (const vmID of before) {
-          if (!running.has(vmID)) {
-            sightings.delete(vmID);
-          }
+        if (!isAlive) {
+          sightings.delete(vmID);
         }
-      };
+      }
     },
   };
 }
