@@ -135,7 +135,10 @@ test.each([
     return ctx.lifecycle.runPhase('open', parts);
   });
 
-  const health = buildHealth(parts, ctx.lifecycle.isReady(example.image), []);
+  const health = buildHealth(parts, ctx.lifecycle.isReady(example.image), {
+    rebootReason: null,
+    storage: [],
+  });
 
   await ctx.lifecycle.stop({ sleepImps: false });
 

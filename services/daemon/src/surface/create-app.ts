@@ -127,11 +127,10 @@ export function createApp(deps: AppDeps) {
     .use(autoHead())
     .use(websocket(EXEC_SOCKET_OPTIONS))
     .get('/health', () =>
-      buildHealth(
-        deps.apiParts.parts,
-        deps.isReady(),
-        buildHealthWarnings(deps.imps.readRebootReason(), deps.storage.readWarnings()),
-      ),
+      buildHealth(deps.apiParts.parts, deps.isReady(), {
+        rebootReason: deps.imps.readRebootReason(),
+        storage: deps.storage.readWarnings(),
+      }),
     )
 
     // parse: 'none' leaves the body unread for oRPC.
@@ -213,13 +212,4 @@ export function createApp(deps: AppDeps) {
       }
     },
   };
-}
-
-function buildHealthWarnings(
-  rebootReason: string | null,
-  storageWarnings: readonly string[],
-): string[] {
-  const reboot = rebootReason === null ? [] : [`host needs a reboot: ${rebootReason}`];
-
-  return [...reboot, ...storageWarnings];
 }

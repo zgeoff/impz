@@ -28,26 +28,39 @@ silence belongs to one VM. It ends, and the next one counts from zero, when:
 
 - the guest answers a look, or the ping of 5 seconds below;
 - a look finds that an operation or a claim has the imp, which guest activity calls `skipped`;
+- somebody has the imp when the watchdog starts or ends the ping of 5 seconds, or when it wants to
+  restart it;
+- the guest answers the ping of 1 second below;
 - another VM replaces the silent one, or the VM has gone;
 - the watchdog has restarted the imp, or its restart failed.
 
-A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing.
+A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing. When the VM
+dies during the ping of 5 seconds, the watchdog can still log that the VM runs. That line stays in
+the log after the repair.
 
 When the silence has lasted long enough, the watchdog checks twice before it restarts an imp:
 
 1. It sends a ping with 5 seconds to answer. When that fails, it reports the silence.
 2. It takes the imp's turn, if the imp is free, and sends a ping with 1 second to answer. It leaves
-   the imp alone when the guest answers or the imp has another VM. An answer to this ping doesn't
-   end the silence, so the imp shows `agentSilentSince` until one of the events above does.
+   the imp alone when the guest answers or the imp has another VM.
 
-Somebody can take the imp between the look and the restart. The watchdog then leaves the imp alone,
-and the silence goes on. The same holds for a restart that must wait for its 60 or 120 seconds. In
-both cases a later look tries again.
+A restart that must wait for its 60 or 120 seconds leaves the silence open, so the first look after
+the wait restarts the imp.
 
 A guest that hangs serves neither its connections nor its leases, so neither stops a restart. The
 imp keeps its leases. Its cold boot has the cause `watchdog`, and `coldBootReason` on the imp says
 why. The core stores the restart as an `imp.restart` operation, and goes on with it after a restart
 of impd.
+
+## When the host's kernel fails
+
+A fault in the host's kernel can kill an imp's VM and keep its disk. The core then refuses to start
+that imp until the host reboots, as [life](../../../../../docs/design/core/life.md) says.
+
+While the core holds an imp back for this, `/health` lists the warning `HOST_NEEDS_REBOOT`: how many
+imps wait, and what to do. It takes the place of the general notice, which `/health` gives after any
+fault in the host's kernel. The gauge `imp.host.reboot_needed` is 1 after any such fault too, so an
+operator also hears of one that caught no imp.
 
 ## Keeping the memory
 
@@ -60,6 +73,15 @@ before it stops the VM. The log names the folder.
 - No procedure sends these files, and only impd's own user can read them, because memory holds the
   guest's secrets.
 
+## What an agent can read and do
+
+| It reads                                             | It means                         | It does                                                                                |
+| ---------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
+| `agentSilentSince` on an imp                         | the guest hangs, or is very busy | reads the CPU figures of the imp first, then `imps.stop` with `force` and `imps.start` |
+| `coldBoots` with the cause `watchdog`                | it was restarted                 | starts its work again                                                                  |
+| three such boots in an hour                          | a restart doesn't help           | rolls the imp back to a checkpoint, or looks into its memory                           |
+| the warning in `/health` that imps wait for a reboot | the host's kernel failed         | asks the operator for a reboot, or moves the other imps away first                     |
+
 ## Done when
 
 A ticked line names the test that proves it, with a path that starts in `services/daemon/`. An open
@@ -69,17 +91,24 @@ line in quotes is the title of a test to write, from the
 - [x] A silent guest is reported once, after a longer ping:
       `it reports a silent guest once, after a longer ping` in
       `src/features/watchdog/create-watchdog.test.ts`
-- [ ] "it starts to count again for an imp that somebody held"
+- [x] An imp that somebody held counts from zero:
+      `it starts to count again for an imp that somebody held` and
+      `it starts to count again for an imp that somebody took $title` in
+      `src/features/watchdog/create-watchdog.test.ts`
 - [x] A guest restarts as soon as its wait is over:
       `it restarts a guest as soon as its wait is over` in
       `src/features/watchdog/create-watchdog.test.ts`
-- [ ] "it restarts a guest cold and records why", with an open use and a lease on the imp
+- [x] A guest restarts cold, with an open use and a lease on the imp, and the imp says why:
+      `it keeps the lease and hold through a watchdog %s` in
+      `src/features/leases/create-leases.test.ts`
 - [x] The imp restarts though its memory could not be kept:
       `it boots the imp cold with no slot under snapshot when the disk has no room` in
       `src/impd/build-watchdog-drivers.test.ts`
 - [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
       right after the removal
-- [ ] "it warns while a kernel fault holds an imp back, and not after a reboot", with the gauge
+- [x] The host's fault shows in the warning and the gauge until the reboot:
+      `it warns while a kernel fault holds an imp back, and not after a reboot` in
+      `src/impd/build-watchdog-drivers.test.ts`
 - [x] End to end on real Firecracker: a paused VM whose agent stops answering comes back under
       `restart`: `it restarts a paused VM whose agent stops answering with the watchdog` in
       `e2e/recover-chaos-watchdog.test.ts`

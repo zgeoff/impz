@@ -2,6 +2,8 @@ import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type { ImpFieldSnapshot } from '../../api/types';
 import { createAgentWatchdog } from './create-agent-watchdog';
+import { createHostFaultWarnings } from './create-host-fault-warnings';
+import type { HostFaultWarningsDeps } from './create-host-fault-warnings';
 import type { WatchdogSettings } from './read-watchdog-config';
 import type { LogForImp, Recovery, WatchedImp } from './types';
 
@@ -14,13 +16,16 @@ interface HeldImp {
   readonly restart: (action: Recovery) => Promise<void>;
 }
 
-interface WatchdogDeps {
+interface WatchdogDeps extends HostFaultWarningsDeps {
   readonly settings: WatchdogSettings;
   readonly now: () => number;
   readonly log: LogForImp;
 
   // one ping: false when the agent gives no answer in time, or the imp has no VM
   readonly probeAgent: (vmId: string | null, limitMs: number) => Promise<boolean>;
+
+  // whether somebody has the imp's turn now
+  readonly probeHeld: (id: string) => boolean;
 
   // Never waits. Runs the work with the imp held, and answers false without it when somebody else
   // has the imp or it doesn't run.
@@ -41,9 +46,13 @@ export function createWatchdog(deps: WatchdogDeps) {
     now: deps.now,
     log: deps.log,
     confirmSilent: async (imp) => {
+      if (deps.probeHeld(imp.id)) {
+        return false;
+      }
+
       const answered = await deps.probeAgent(imp.vmId, CONFIRM_MS);
 
-      return !answered;
+      return !answered && !deps.probeHeld(imp.id);
     },
     recover: (imp, action) =>
       deps.tryWithRunning(imp.id, async (held) => {
@@ -73,6 +82,7 @@ export function createWatchdog(deps: WatchdogDeps) {
 
   return {
     name: 'watchdog' as const,
+    ...createHostFaultWarnings(deps),
     follow: (imp: WatchedImp, seen: Seen) => {
       match(seen.kind)
         .with('answered', () => {

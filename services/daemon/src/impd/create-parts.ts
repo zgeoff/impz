@@ -348,7 +348,12 @@ export function createParts(
   const sessions = createSessions(createSessionDeps(core, { programs, now }, sessionOptions));
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
   const checkpointPins = createCheckpointPins(core);
-  const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
+
+  const watchdog =
+    core.watchdog === undefined
+      ? null
+      : createWatchdog({ ...core.watchdog, imps: core.imps, stopping: core.stopping });
+
   const endedSessions = createEndedSessions({ ...core, revocations, now });
 
   const idleSleep =

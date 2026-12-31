@@ -200,7 +200,7 @@ test('it backs off restarts, then stops at three an hour', async () => {
   ]);
 });
 
-test('it tries a restart another operation held off again at the next look', async () => {
+test('it counts from zero again after a restart that another operation held off', async () => {
   const ctx = setupTest();
   const imp = { id: 'dev-id', name: 'dev', vmId: 'first' };
   const recover = mock(() => Promise.resolve(true)).mockResolvedValueOnce(false);
@@ -225,9 +225,14 @@ test('it tries a restart another operation held off again at the next look', asy
 
   watchdog.observe(imp, false);
 
+  ctx.clock.nowMs = 121_999;
+
+  watchdog.observe(imp, false);
+
   await watchdog.settle();
 
-  expect(recover).toHaveBeenCalledTimes(2);
+  expect(recover).toHaveBeenCalledOnce();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
 });
 
 test('it starts the silence of an imp that is held or gone over', async () => {
