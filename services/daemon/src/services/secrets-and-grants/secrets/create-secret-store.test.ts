@@ -1417,6 +1417,9 @@ test('it keeps aside a new file whose row never came, on the next start', async 
   const before = await readSecret(ctx.db, 'api');
 
   invariant(before);
+
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
+
   createSecretFiles(ctx.dataDir).write(buildValueFile('api'), 'v2');
 
   await writeFile(join(ctx.dataDir, 'secrets', '.api.half-written'), 'v');
@@ -1436,6 +1439,8 @@ test('it removes the old file of a committed replace, on the next start', async 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
 
   const next = buildValueFile('api');
+
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   createSecretFiles(ctx.dataDir).write(next, 'v3');
 
@@ -1504,6 +1509,7 @@ test('it removes on the next start the old file a replace could not, not keeping
   await writeFile(join(oldFile, 'held'), 'x');
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v2', rules, replace: true });
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await rm(oldFile, { recursive: true });
   await writeFile(oldFile, 'v1');

@@ -58,15 +58,17 @@ test('it keeps aside a value no row of an older database names', async () => {
   expect(value).toBe('npm_LATE');
   expect(left).toIncludeSameMembers(['.orphaned', expect.toStartWith('early.')]);
 
-  expect(restored.logs).toContain(
+  expect(restored.logs.filter((line) => line.includes('secret'))).toStrictEqual([
     `INFO impd.broker kept secret value file ${late.valueFile}, which no database row names, in ${kept}`,
-  );
+  ]);
 });
 
 test('it keeps aside a github-app value file no row names without its installation token', async () => {
   const ctx = await setupTest();
 
   const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await writeFile(
     join(ctx.dataDir, 'secrets', 'app.0123'),
@@ -119,6 +121,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   await writeFile(join(oldFile, 'held'), 'x');
 
   await ctx.impd.broker.deleteSecret('gone');
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await rm(oldFile, { recursive: true });
   await writeFile(oldFile, 'ghp_OLD');
@@ -149,6 +152,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
   await writeFile(join(oldFile, 'held'), 'x');
 
   await ctx.client.secrets.add({ name: 'gone', kind: 'github', value: 'ghp_NEW', replace: true });
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await rm(oldFile, { recursive: true });
   await writeFile(oldFile, 'ghp_OLD');
@@ -194,9 +198,9 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   expect(files).toStrictEqual([saved.valueFile]);
   expect(recorded).toStrictEqual([saved.valueFile]);
 
-  expect(ctx.logs.slice(logged)).toContainEqual(
+  expect(ctx.logs.slice(logged).filter((line) => line.includes('secret'))).toStrictEqual([
     expect.toStartWith('WARNING impd.broker could not remove an old secret value file: '),
-  );
+  ]);
 });
 
 test('it never removes a recorded file that a row still names', async () => {
@@ -207,6 +211,8 @@ test('it never removes a recorded file that a row still names', async () => {
   const saved = await readSecret(ctx.db, 'kept');
 
   invariant(saved);
+
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   await createFileRemoval(ctx.db, saved.valueFile, Date.now());
 

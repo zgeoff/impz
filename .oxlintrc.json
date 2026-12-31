@@ -446,8 +446,13 @@
             "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/storage/kept-secret-files.ts"
           ],
-          "daemon-legacy-secret-consumers": [
-            "services/daemon/src/network/broker/broker-service.ts",
+          "daemon-legacy-secret-builder": ["services/daemon/src/network/broker/broker-service.ts"],
+          "daemon-legacy-secret-values": [
+            "services/daemon/src/services/secrets-and-grants/github-app/{create-installation-tokens,installation-tokens,sign-app-jwt}.ts",
+            "services/daemon/src/services/secrets-and-grants/oauth/parse-oauth-state.ts",
+            "services/daemon/src/services/secrets-and-grants/secrets/{render-credential,secret-files,secret-kinds}.ts"
+          ],
+          "daemon-legacy-secret-readers": [
             "services/daemon/src/network/broker/proxy/create-broker-proxy.ts",
             "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
             "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts"
@@ -1284,10 +1289,28 @@
           },
           {
             "name": "daemon-legacy-secret-imports",
-            "from": ["daemon-legacy-secret-consumers"],
+            "from": ["daemon-legacy-secret-builder"],
             "to": ["daemon-parts"],
             "allow": ["daemon-access-entries", "daemon-secrets"],
-            "reason": "The broker builds the secret store and reads its values until it takes a finished credential from the service."
+            "reason": "The broker builds the secret store until it takes a finished credential from the service."
+          },
+          {
+            "name": "daemon-legacy-secret-reads",
+            "from": ["daemon-legacy-secret-readers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-legacy-secret-values"],
+            "reason": "The broker's proxy fills in a credential until it takes a finished one from the service."
+          },
+          {
+            "name": "daemon-secret-callers",
+            "from": ["daemon-network"],
+            "ignore": [
+              "**/*.test.ts",
+              "services/daemon/src/network/broker/broker-service.ts",
+              "services/daemon/src/network/broker/proxy/create-broker-proxy.ts"
+            ],
+            "to": ["daemon-secrets"],
+            "reason": "Only the broker and its proxy read secrets. Pass a credential in from one of them."
           },
           {
             "name": "daemon-programs-drivers",
