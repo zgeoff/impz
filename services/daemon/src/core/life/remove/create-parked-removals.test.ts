@@ -100,6 +100,9 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
         expect(result.work).toMatchObject([{ id, targetId: imp.id, state: 'succeeded' }]);
 
+        // the slot comes free after the removal, which does not wait for it
+        expect(result.slots).toStrictEqual([kept]);
+
         return result;
       });
 
@@ -113,7 +116,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
       expect(done.row).toBeUndefined();
       expect(done.alive).toBeFalse();
       expect(done.exists).toBeFalse();
-      expect(done.slots).toStrictEqual([kept]);
       expect(done.removed).toStrictEqual([imp.id]);
 
       const remaining = await readImpById(ctx.db, peer.id);
@@ -192,7 +194,11 @@ test.each(
 
     expect(before.work).toHaveLength(Number(queued));
     expect(before.alive).toBe(!stopped);
-    expect(before.slots.some((lease) => lease.impId === ctx.imp.id)).toBe(!released);
+
+    expect(
+      before.slots.some((lease) => lease.impId === ctx.imp.id && lease.state !== 'retiring'),
+    ).toBe(!released);
+
     expect(before.exists).toBe(!removed);
     expect(before.row === undefined).toBe(deleted);
     expect(before.removed).toHaveLength(Number(deleted));

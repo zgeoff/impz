@@ -13,6 +13,8 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildBoot } from '../boot/build-child-boot';
+import { runAfterBoot } from '../hooks/run-after-boot';
+import type { StartHookCalls } from '../hooks/types';
 
 export { RESTART_KIND, RESTART_RECOVERY } from '../../../platform/db/operations/constants';
 
@@ -24,6 +26,7 @@ const Params = z.strictObject({
 
 interface RestartCalls extends ChildBoot {
   readonly db: ImpDatabase;
+  readonly startHooks: Pick<StartHookCalls, 'runAfterStart'>;
   readonly rememberStartup: (imp: HeldRecord) => void;
   readonly hasStrays: (imp: HeldRecord) => boolean;
   readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<void>>;
@@ -216,6 +219,8 @@ export function createRestartOperation() {
 
     try {
       await runner.run(id);
+
+      await runAfterBoot(turn.calls, turn.imp);
 
       const work = await readOperation(turn.calls.db, id);
 

@@ -5,6 +5,7 @@ import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
 import { createNetnsDevices } from '../../host-net/net/netns-devices';
 import { wireGuestNetwork } from '../../impd/wire-guest-network';
+import { createTestBackground } from '../platform/create-test-background';
 import { captureGuestFrames } from './capture-guest-frames';
 
 // Runs inside `unshare -rnm` with a tmpfs /run, as the host lane's namespace scenario: builds a
@@ -29,7 +30,8 @@ const network = wireGuestNetwork({
   },
   findAddress,
   isJailed: false,
-  startTimer: () => () => {},
+  runAfterSlotFreed: () => Promise.resolve([]),
+  background: createTestBackground(),
   mintLeaseId: () => 'lease-1',
   namespace: {
     devices: createNetnsDevices(runCommand),

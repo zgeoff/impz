@@ -2,6 +2,7 @@ import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import type { Repeat } from '../api/run-image-op';
 import type { DiskOperations } from '../core/drivers/disk/types';
+import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
@@ -152,6 +153,7 @@ export type ImpdBoundaries = Omit<
       parts?: 'none',
     ) => ReturnType<OpenImpDatabase>;
     readonly parts?: 'none';
+    readonly startParts?: readonly StartPart[];
     readonly stopParts?: readonly StopPart[];
     readonly extraTablePart?: ExtraTablePart;
     readonly claimOwners?: readonly ClaimsSpec[];

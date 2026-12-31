@@ -13,15 +13,6 @@ export interface SlotClaim {
   readonly state: 'open' | 'claiming';
 }
 
-// Each network service registers one at composition, so releaseSlot never imports a layer above
-// host-net.
-export interface LeaseDrain {
-  readonly name: string;
-
-  // idempotent
-  readonly drain: (lease: SlotLease) => Promise<void>;
-}
-
 export interface GuestNetwork {
   // idempotent for the same impId; fails when the slot holds a lease of another imp
   readonly setupSlot: (claim: SlotClaim) => Promise<SlotLease>;

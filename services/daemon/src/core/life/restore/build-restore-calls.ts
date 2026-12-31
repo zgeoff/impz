@@ -12,7 +12,8 @@ import type { BootDependencies, ChildVmOps } from '../boot/build-child-boot';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { RestoreCalls } from './create-restore-operation';
 
-interface RestoreDependencies extends Pick<RestoreCalls, 'now'>, BootDependencies {
+interface RestoreDependencies extends Pick<RestoreCalls, 'now' | 'startHooks'>, BootDependencies {
+  readonly findPaths: (id: string) => { readonly snapshotDir: string };
   readonly disk: DiskOperations;
   readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
 }
@@ -26,6 +27,7 @@ export function buildRestoreCalls(
 
   return {
     db: context.db,
+    startHooks: context.startHooks,
     disk: context.disk,
     now: context.now,
     prepareRestart,

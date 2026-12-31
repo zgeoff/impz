@@ -4,7 +4,7 @@ import type { WakeDependencies } from './types';
 import type { WakeParams } from './wake-params';
 
 export async function admitRecoveredWake(
-  wake: Pick<WakeDependencies, 'admitImp' | 'restoreMemory' | 'spendMemory'>,
+  wake: Pick<WakeDependencies, 'admitImp' | 'requireStart' | 'restoreMemory' | 'spendMemory'>,
   params: WakeParams,
   signal: AbortSignal,
   step: 'launch' | 'loadMemory' | 'resume',
@@ -24,6 +24,8 @@ export async function admitRecoveredWake(
       ...(step === 'launch' && { isBeforeLaunch: true }),
       signal,
     });
+
+    await wake.requireStart(params.impId, signal);
   } catch (error) {
     if (artifactId !== null) {
       await wake.restoreMemory(params.impId, artifactId);

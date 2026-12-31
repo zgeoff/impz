@@ -1,6 +1,8 @@
 import type { EgressPolicy } from '@impz/api';
+import type { Selectable } from 'kysely';
 import { defineCopyPart } from '../../core/definition/define-copy-part';
 import type { CopyPath } from '../../core/definition/define-copy-part';
+import type { DB } from './db';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { parseEgressPolicy } from './parse-egress-policy';
 import type { ImpTransaction } from './with-imp-transaction';
@@ -71,28 +73,45 @@ export async function writeEgressPolicy(
     .execute();
 }
 
-export async function listEgressSlots(db: ImpDatabase): Promise<EgressSlot[]> {
-  const rows = await db
-    .selectFrom('imps')
-    .select([
-      'id',
-      'name',
-      'slot',
-      'ip',
-      'egress_policy',
-      'egress_allow',
-      'claim_feature',
-      'claim_key',
-    ])
-    .orderBy('slot')
-    .execute();
+const EGRESS_COLUMNS = [
+  'id',
+  'name',
+  'slot',
+  'ip',
+  'egress_policy',
+  'egress_allow',
+  'claim_feature',
+  'claim_key',
+] as const;
 
-  return rows.map((row) => ({
+export async function readEgressSlot(
+  db: ImpQueries,
+  impId: string,
+): Promise<EgressSlot | undefined> {
+  const row = await db
+    .selectFrom('imps')
+    .select(EGRESS_COLUMNS)
+    .where('id', '=', impId)
+    .executeTakeFirst();
+
+  return row === undefined ? undefined : toEgressSlot(row);
+}
+
+export async function listEgressSlots(db: ImpDatabase): Promise<EgressSlot[]> {
+  const rows = await db.selectFrom('imps').select(EGRESS_COLUMNS).orderBy('slot').execute();
+
+  return rows.map((row) => toEgressSlot(row));
+}
+
+function toEgressSlot(
+  row: Readonly<Pick<Selectable<DB['imps']>, (typeof EGRESS_COLUMNS)[number]>>,
+): EgressSlot {
+  return {
     impId: row.id,
     name: row.name,
     slot: row.slot,
     guestIp: row.ip,
     policy: parseStoredPolicy(row.egress_policy, row.egress_allow),
     isBuilder: row.claim_feature === 'images' && row.claim_key === `builder/${row.id}`,
-  }));
+  };
 }

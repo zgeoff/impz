@@ -1,6 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import { pickColdBootLink } from '../../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import {
@@ -14,12 +15,14 @@ import type { HugePages } from '../../../vm/runtime';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import type { BootParent } from '../../../vm/runtime/types';
 import type { RunningVm } from '../../../vm/runtime/vm-runtime';
+import type { TemplateFiles } from '../../../vm/templates/boot-templates';
 import { requireHeldClaim } from '../../claims/require-held-claim';
 import { requireTransition } from '../../state/require-transition';
 import type { ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import { writeBootIdentity } from '../boot/write-boot-identity';
 import type { ColdBootRecord } from '../boot/write-boot-identity';
+import { runAfterBoot } from '../hooks/run-after-boot';
 import { admitColdVm } from './admit-cold-vm';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
@@ -88,23 +91,98 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     };
   };
 
-  const runAdmitted = async (
+  // Records the lease of an admitted start and asks the parts, and returns the launch. A start that
+  // a part refuses gives its RAM back and changes nothing of the imp. The caller records any other
+  // failure of the set-up, so the launch throws it.
+  const prepareLaunch = async (
     imp: HeldRecord,
     admitted: Readonly<AdmittedStart>,
     options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string }> = {},
     parent?: BootParent & { skipTemplate: boolean },
-  ): Promise<RunningVm> => {
+  ): Promise<() => Promise<RunningVm>> => {
     const setupStarted = performance.now();
     const loadBefore = deps.host.hostLoad?.read() ?? null;
 
-    await deps.egress.requireImp(imp.id);
+    // A memory snapshot loads only with the disk it was taken with, and the fresh guest writes that
+    // disk. The memory goes last before the launch, so an imp whose start is refused keeps it, and
+    // no later wake can load it. The boot of a restore has no memory left to drop.
+    const dropMemory = async (template: TemplateFiles | null): Promise<void> => {
+      if (parent === undefined || parent.step === 'halt') {
+        await deps.dropMemory(imp.id, template);
+      }
+    };
 
+    const setup = await toSettledResult(setUpNetwork(imp, admitted, parent?.skipTemplate === true));
+
+    if (setup.status === 'rejected') {
+      return async () => {
+        await dropMemory(null);
+
+        throw setup.reason;
+      };
+    }
+
+    const booting = setup.value;
+
+    try {
+      await deps.startHooks.requireStart(imp, admitted.signal);
+    } catch (error) {
+      if (booting.template !== null) {
+        await deps.templates?.release(booting.template, imp.id);
+      }
+
+      deps.admission.endStart(admitted.vmId);
+      throw error;
+    }
+
+    const hostSteps = {
+      admit: Math.round(setupStarted - admitted.admitStarted),
+      setup: Math.round(performance.now() - setupStarted),
+    };
+
+    return async () => {
+      await dropMemory(booting.template);
+
+      return startColdVm(deps, {
+        vmId: admitted.vmId,
+        ...(parent && { parent }),
+        ...(options.replacedVM !== undefined && { replacedVM: options.replacedVM }),
+        imp,
+        paths: deps.findPaths(imp.id),
+        lease: booting.lease,
+        template: booting.template,
+        admitKernel: (vmID) => admitPages(imp, vmID, !admitted.isResumed, admitted.signal),
+        setUpKernelLease: async () => {
+          if (deps.faults.findEnd(imp.id)?.kind === 'boot') {
+            throw buildRebootNeededError(formatImpRef(imp));
+          }
+
+          const lease = await booting.setUpLease('kernel');
+
+          // the new lease may have replaced the one that the parts agreed to
+          await deps.startHooks.requireStart(imp, admitted.signal);
+
+          return lease;
+        },
+        runRestore: templateSlots.run,
+        hugePages: admitted.hugePages,
+        hostSteps,
+        loadBefore,
+        diskReady: options.diskReady ?? Promise.resolve(),
+      });
+    };
+  };
+
+  const setUpNetwork = async (
+    imp: HeldRecord,
+    admitted: Readonly<AdmittedStart>,
+    skipTemplate: boolean,
+  ) => {
     const isNetnsOn = deps.config.guestNetns !== null;
     const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
 
     // the template is chosen before the lease, because a restore needs a `claiming` one
-    const template =
-      parent?.skipTemplate === true ? null : await holdColdTemplate(deps, imp, admitted.hugePages);
+    const template = skipTemplate ? null : await holdColdTemplate(deps, imp, admitted.hugePages);
 
     const setUpLease = (purpose: ColdBootLeasePurpose) =>
       setUpColdBootLease(deps, imp, { purpose, link, address: admitted.address });
@@ -121,33 +199,7 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
       setUpLease,
     );
 
-    const hostSteps = {
-      admit: Math.round(setupStarted - admitted.admitStarted),
-      setup: Math.round(performance.now() - setupStarted),
-    };
-
-    return startColdVm(deps, {
-      vmId: admitted.vmId,
-      ...(parent && { parent }),
-      ...(options.replacedVM !== undefined && { replacedVM: options.replacedVM }),
-      imp,
-      paths: deps.findPaths(imp.id),
-      lease: booting.lease,
-      template: booting.template,
-      admitKernel: (vmID) => admitPages(imp, vmID, !admitted.isResumed, admitted.signal),
-      setUpKernelLease: () => {
-        if (deps.faults.findEnd(imp.id)?.kind === 'boot') {
-          throw buildRebootNeededError(formatImpRef(imp));
-        }
-
-        return setUpLease('kernel');
-      },
-      runRestore: templateSlots.run,
-      hugePages: admitted.hugePages,
-      hostSteps,
-      loadBefore,
-      diskReady: options.diskReady ?? Promise.resolve(),
-    });
+    return { ...booting, setUpLease };
   };
 
   const prepareFact = async (
@@ -176,7 +228,7 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
         });
     }
 
-    return running;
+    return runAfterBoot(deps, imp);
   };
 
   const writeFailure = async (
@@ -210,15 +262,12 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string } & NewStartOptions> = {},
   ): Promise<HeldRecord> => {
     const admitted = await admitStart(imp, options);
+    const launch = await prepareLaunch(imp, admitted, options);
 
     let started: RunningVm | null = null;
 
     try {
-      // A memory snapshot loads only with the disk it was taken with. It goes
-      // after admission, so an imp the budget turns away keeps it.
-      await deps.dropMemory(imp.id);
-
-      started = await runAdmitted(imp, admitted, options);
+      started = await launch();
 
       return await writeStarted(imp, started, buildBootRecord(deps.config, 'start'));
     } catch (error) {
@@ -272,14 +321,10 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     startNewImp: (imp, diskReady, options) => runStart(imp, { ...options, diskReady }),
     startFallback: async (imp) => {
       const admitted = await admitStart(imp);
+      const launch = await prepareLaunch(imp, admitted);
 
       try {
-        // The fresh guest writes the disk, so the memory goes before it launches, and a stop that
-        // ends it can never leave a memory that a later wake loads. A boot that admission refused
-        // never gets here, so its imp keeps the memory.
-        await deps.dropMemory(imp.id);
-
-        return await runAdmitted(imp, admitted);
+        return await launch();
       } catch (error) {
         await writeFailure(imp, error, { vmID: admitted.vmId });
 
@@ -297,11 +342,9 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
     },
     prepareChildBoot: async (imp, parent, skipTemplate, options) => {
       const admitted = await admitStart(imp, options);
+      const launch = await prepareLaunch(imp, admitted, {}, { ...parent, skipTemplate });
 
-      return {
-        vmID: admitted.vmId,
-        launch: () => runAdmitted(imp, admitted, {}, { ...parent, skipTemplate }),
-      };
+      return { vmID: admitted.vmId, launch };
     },
     finishChildBoot: (imp, vm, cause, reason) =>
       prepareFact(imp, vm, buildBootRecord(deps.config, cause, reason)),

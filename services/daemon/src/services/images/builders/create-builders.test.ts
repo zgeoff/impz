@@ -1534,8 +1534,12 @@ test.each([
 
     await waitFor(async () => {
       const imps = await listImps(ctx.db);
+      const leases = await listSlotLeases(ctx.db);
 
-      expect(imps.map((imp) => imp.id)).toStrictEqual([twin.id]);
+      expect([imps.map((imp) => imp.id), leases.map((lease) => lease.impId)]).toStrictEqual([
+        [twin.id],
+        [twin.id],
+      ]);
     });
 
     const left = atCut.find((imp) => imp.id !== twin.id);
@@ -1543,14 +1547,12 @@ test.each([
     invariant(left);
 
     const creates = await readOperationsOfKind(ctx.db, 'imp.new');
-    const leases = await listSlotLeases(ctx.db);
     const broken = await readBrokenInvariants(ctx, true);
 
     expect({
       name: left.name,
       isHidden: left.claim?.isHidden,
       creates: creates.map((create) => [create.targetId, create.state]),
-      leases: leases.map((lease) => lease.impId),
       disk: existsSync(ctx.storage.resolveImpPaths(left.id).disk),
       broken,
     }).toStrictEqual({
@@ -1560,7 +1562,6 @@ test.each([
         [twin.id, 'succeeded'],
         [left.id, 'succeeded'],
       ],
-      leases: [twin.id],
       disk: false,
       broken: [],
     });
@@ -1669,6 +1670,12 @@ test('it recovers claimed builders at startup and leaves other imps and their im
 
   await ctx.restartImpd();
 
+  await waitFor(async () => {
+    const lease = await ctx.imps.guestNetwork.readImpLease(helper.id);
+
+    expect(lease).toBeNull();
+  });
+
   const imps = await listImps(ctx.db);
   const image = await ctx.impd.images.resolveImage('base');
 
@@ -1678,7 +1685,6 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     legacyDisk: existsSync(legacyDisk),
     helperDisk: existsSync(helperDisk),
     userDisk: existsSync(userDisk),
-    helperLease: await ctx.imps.guestNetwork.readImpLease(helper.id),
     helperPolicy: await readEgressPolicy(ctx.db, helper.id),
     image: image.name,
   }).toStrictEqual({
@@ -1692,7 +1698,6 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     legacyDisk: false,
     helperDisk: false,
     userDisk: true,
-    helperLease: null,
     helperPolicy: undefined,
     image: 'base',
   });

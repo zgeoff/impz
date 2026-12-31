@@ -1,12 +1,13 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
@@ -240,23 +241,66 @@ test('it keeps the lease of an imp through a sleep and a wake, and writes no sec
   expect(after).toStrictEqual(before);
 });
 
-test('it runs each drain once when it destroys an imp, and frees the slot', async () => {
-  const ctx = await setupTest();
+test('it destroys an imp without waiting for a part that is slow to let its slot go, and frees the slot when the part has', async () => {
+  const slow = Promise.withResolvers<void>();
+  const freeSlot = mock(() => slow.promise);
 
-  const egress = buildStubLeaseDrain('test-egress');
-  const broker = buildStubLeaseDrain('test-broker');
+  const ctx = await setupTest({
+    startParts: [{ name: 'traffic', hooks: { afterSlotFreed: freeSlot } }],
+  });
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-
-  ctx.imps.guestNetwork.registerDrain(egress);
-  ctx.imps.guestNetwork.registerDrain(broker);
-
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  const leases = await listSlotLeases(ctx.db);
+  const held = await listSlotLeases(ctx.db);
 
-  expect([egress.calls, broker.calls, leases]).toStrictEqual([1, 1, []]);
+  slow.resolve();
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toStrictEqual([]);
+  });
+
+  expect([held.map((lease) => lease.state), freeSlot.mock.calls.length]).toStrictEqual([
+    ['retiring'],
+    1,
+  ]);
+});
+
+test('it undoes a create that a feature refuses', async () => {
+  const ctx = await setupTest({
+    startParts: [
+      {
+        name: 'traffic',
+        hookCodes: { start: ['PRECONDITION_FAILED'] },
+        hooks: {
+          beforeStart: (imp) =>
+            Promise.resolve(buildRefused('PRECONDITION_FAILED', `no traffic for ${imp.name}`)),
+        },
+      },
+    ],
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const refused = createReadyImp(ctx.client, { name: 'dev' });
+
+  await expect(refused).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: 'no traffic for dev',
+  });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toStrictEqual([]);
+  });
+
+  expect([imp, ctx.fake.alive.size]).toStrictEqual([undefined, 0]);
 });
 
 test('it removes the tap and the lease of an imp when a refusal comes after its tap was set up', async () => {
@@ -280,12 +324,16 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
 
   await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  const leases = await listSlotLeases(ctx.db);
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
 
-  expect([leases, ctx.taps, ctx.removedTaps]).toStrictEqual([[], ['imp0'], ['imp0']]);
+    expect(leases).toStrictEqual([]);
+  });
+
+  expect([ctx.taps, ctx.removedTaps]).toStrictEqual([['imp0'], ['imp0']]);
 });
 
-test('it runs the egress, conntrack, broker and wake proxy drains when it releases a lease', async () => {
+test('it lets the egress rules, connections, broker state and wake proxy listeners go when it releases a lease', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');

@@ -158,11 +158,10 @@ core stops that VM and boots cold.
   `null`.
 - The core calls `openLease` and then stores `open`. It stores `shut` and then calls `shutLease`. So
   a kill between the two leaves the guest shut.
-- The lease of a start that was refused stays with the imp, shut.
-- A sleeping or stopped imp keeps its lease. `removeDevice` comes after the VM is gone. The core
-  stores `leaving` before it calls `removeDevice`. It deletes the row, and the slot is free, only
-  when every feature's `afterSlotFreed` has returned. Each start of impd asks that hook again for
-  every `leaving` row.
+- An imp keeps its lease while it sleeps, while it is stopped, and when its start is refused.
+  `removeDevice` comes after the VM is gone. The core stores `leaving` before it calls
+  `removeDevice`. It deletes the row, and the slot is free, only when every feature's
+  `afterSlotFreed` has returned. Each start of impd asks that hook again for every `leaving` row.
 - `Imps.findLease` answers from the core's memory: by address only for an open lease, by imp for
   any.
 - `restoreAll` gets the saved leases at start, before any cut wake goes on. It may be repeated.

@@ -6,7 +6,7 @@ export interface RetiringReleases {
   readonly failures: readonly string[];
 }
 
-// Finishes each release that a restart or a failed drain left half done. A lease whose release
+// Finishes each release that a restart or a silent part left half done. A lease whose release
 // fails stays retiring, and its slot stays taken.
 export async function releaseRetiringLeases(
   network: Pick<SlotLeases, 'listRetiringLeases' | 'releaseSlot'>,

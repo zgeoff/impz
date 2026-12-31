@@ -114,7 +114,6 @@ export type ImpService = ImpCommands &
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
     readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
 
-    // the network services register a drain of their own on it
     readonly guestNetwork: ImpVms['guestNetwork'];
 
     readonly isUnmergeable: (id: string) => boolean;

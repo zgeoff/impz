@@ -6,8 +6,8 @@ import { releaseRetiringLeases } from './release-retiring-leases';
 
 const RELEASE_INTERVAL_MS = 30_000;
 
-// retries each release that failed, such as a drain that took over its limit: the slot stays
-// unusable until a retry succeeds
+// Retries each release that failed, such as when a part gave no answer in time. The slot stays
+// taken until a retry succeeds.
 export function createLeaseReleaser(
   network: Pick<SlotLeases, 'listRetiringLeases' | 'releaseSlot'>,
 ): ReconcilerDefinition<ImpTransaction> {

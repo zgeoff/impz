@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
 import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
@@ -7,8 +7,10 @@ import type { TapDevices } from '../../../host-net/net/tap-devices';
 import { wireGuestNetwork } from '../../../impd/wire-guest-network';
 import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { listTakenSlots } from '../../../platform/db/list-taken-slots';
-import { buildStubLeaseDrain } from '../../../test-utils/host-net/build-stub-lease-drain';
+import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { createStartHooks } from '../hooks/create-start-hooks';
+import type { StartPart } from '../hooks/types';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -22,7 +24,22 @@ async function setupTest() {
   const setups: string[] = [];
   const removals: string[] = [];
   const timers: (() => void)[] = [];
+  const parts: StartPart[] = [];
+  const failures: unknown[] = [];
   let leaseCount = 0;
+
+  const startHooks = createStartHooks({
+    parts,
+    startTimer: (fire) => {
+      timers.push(fire);
+
+      return () => {};
+    },
+  });
+
+  const background = createTestBackground((failure) => {
+    failures.push(failure);
+  });
 
   const taps: TapDevices = {
     setupTap: (address) => {
@@ -45,11 +62,8 @@ async function setupTest() {
       taps,
       findAddress: (slot) => deriveSlotAddress(slot, plan),
       isJailed: false,
-      startTimer: (fire) => {
-        timers.push(fire);
-
-        return () => {};
-      },
+      runAfterSlotFreed: startHooks.runAfterSlotFreed,
+      background,
       mintLeaseId: () => {
         leaseCount += 1;
 
@@ -64,6 +78,8 @@ async function setupTest() {
     setups,
     removals,
     timers,
+    parts,
+    failures,
     slotLink: (slot: number) => buildHostTapLink(deriveSlotAddress(slot, plan)),
   };
 }
@@ -130,7 +146,10 @@ test('#findLease skips a lease that is retiring', async () => {
     state: 'open',
   });
 
-  ctx.network.registerDrain(buildStubLeaseDrain('stuck', () => Promise.reject(new Error('stuck'))));
+  ctx.parts.push({
+    name: 'broker',
+    hooks: { afterSlotFreed: () => Promise.reject(new Error('stuck')) },
+  });
 
   await ctx.network.releaseSlot(lease).catch(() => {});
 
@@ -209,11 +228,11 @@ test('#openLease throws for a lease that is gone', async () => {
   await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
-test('#releaseSlot removes the tap, runs each drain once and deletes the row', async () => {
+test('#releaseSlot removes the tap, tells each part once and deletes the row', async () => {
   const ctx = await setupTest();
 
-  const egress = buildStubLeaseDrain('egress');
-  const broker = buildStubLeaseDrain('broker');
+  const freeEgress = mock(() => Promise.resolve());
+  const freeBroker = mock(() => Promise.resolve());
 
   const lease = await ctx.network.setupSlot({
     slot: 1,
@@ -222,17 +241,24 @@ test('#releaseSlot removes the tap, runs each drain once and deletes the row', a
     state: 'open',
   });
 
-  ctx.network.registerDrain(egress);
-  ctx.network.registerDrain(broker);
+  ctx.parts.push(
+    { name: 'network-policy', hooks: { afterSlotFreed: freeEgress } },
+    { name: 'broker', hooks: { afterSlotFreed: freeBroker } },
+  );
 
   await ctx.network.releaseSlot(lease);
 
   const rows = await listSlotLeases(ctx.db);
 
-  expect([ctx.removals, egress.calls, broker.calls, rows]).toStrictEqual([['imp1'], 1, 1, []]);
+  expect([
+    ctx.removals,
+    freeEgress.mock.calls.length,
+    freeBroker.mock.calls.length,
+    rows,
+  ]).toStrictEqual([['imp1'], 1, 1, []]);
 });
 
-test('#releaseSlot keeps a lease retiring and its slot taken when a drain fails, and frees the slot on a retry that succeeds', async () => {
+test('#releaseSlot keeps a lease retiring and its slot taken when a part fails, and frees the slot on a retry that succeeds', async () => {
   const ctx = await setupTest();
 
   let isBroken = true;
@@ -244,11 +270,12 @@ test('#releaseSlot keeps a lease retiring and its slot taken when a drain fails,
     state: 'open',
   });
 
-  ctx.network.registerDrain(
-    buildStubLeaseDrain('broker', () =>
-      isBroken ? Promise.reject(new Error('down')) : Promise.resolve(),
-    ),
-  );
+  ctx.parts.push({
+    name: 'broker',
+    hooks: {
+      afterSlotFreed: () => (isBroken ? Promise.reject(new Error('down')) : Promise.resolve()),
+    },
+  });
 
   const failed = ctx.network.releaseSlot(lease);
 
@@ -262,12 +289,12 @@ test('#releaseSlot keeps a lease retiring and its slot taken when a drain fails,
 
   const takenAfterRetry = await listTakenSlots(ctx.db, 0);
 
-  await expect(failed).rejects.toThrow(/stays retiring: drain broker failed/u);
+  await expect(failed).rejects.toThrow('slot 1 stays taken: no answer from broker');
 
   expect([takenAfterFailure, takenAfterRetry]).toStrictEqual([new Set([1]), new Set()]);
 });
 
-test('#releaseSlot fails and keeps the lease retiring when a drain runs over its limit', async () => {
+test('#releaseSlot fails and keeps the lease retiring when a part runs over its limit', async () => {
   const ctx = await setupTest();
 
   const lease = await ctx.network.setupSlot({
@@ -277,7 +304,10 @@ test('#releaseSlot fails and keeps the lease retiring when a drain runs over its
     state: 'open',
   });
 
-  ctx.network.registerDrain(buildStubLeaseDrain('conntrack', () => new Promise(() => {})));
+  ctx.parts.push({
+    name: 'network-policy',
+    hooks: { afterSlotFreed: () => new Promise(() => {}) },
+  });
 
   const releasing = ctx.network.releaseSlot(lease);
 
@@ -292,7 +322,7 @@ test('#releaseSlot fails and keeps the lease retiring when a drain runs over its
   const rows = await listSlotLeases(ctx.db);
   const taken = await listTakenSlots(ctx.db, 0);
 
-  await expect(releasing).rejects.toThrow(/drain conntrack timed-out/u);
+  await expect(releasing).rejects.toThrow('slot 1 stays taken: no answer from network-policy');
 
   expect([rows, taken]).toStrictEqual([[{ ...lease, state: 'retiring' }], new Set([1])]);
 });
@@ -325,7 +355,10 @@ test('#listRetiringLeases lists only the leases whose release is not finished', 
     state: 'open',
   });
 
-  ctx.network.registerDrain(buildStubLeaseDrain('stuck', () => Promise.reject(new Error('stuck'))));
+  ctx.parts.push({
+    name: 'broker',
+    hooks: { afterSlotFreed: () => Promise.reject(new Error('stuck')) },
+  });
 
   await ctx.network.releaseSlot(stuck).catch(() => {});
 
@@ -334,11 +367,11 @@ test('#listRetiringLeases lists only the leases whose release is not finished', 
   expect(retiring).toStrictEqual([{ ...stuck, state: 'retiring' }]);
 });
 
-test('#releaseSlot joins the attempt in flight when a retry comes, and frees the slot only when its drain finishes', async () => {
+test('#releaseSlot joins the attempt in flight when a retry comes, and frees the slot only when its part finishes', async () => {
   const ctx = await setupTest();
 
   const held = Promise.withResolvers<void>();
-  const broker = buildStubLeaseDrain('broker', () => held.promise);
+  const freeBroker = mock(() => held.promise);
 
   const lease = await ctx.network.setupSlot({
     slot: 1,
@@ -347,12 +380,12 @@ test('#releaseSlot joins the attempt in flight when a retry comes, and frees the
     state: 'open',
   });
 
-  ctx.network.registerDrain(broker);
+  ctx.parts.push({ name: 'broker', hooks: { afterSlotFreed: freeBroker } });
 
   const first = ctx.network.releaseSlot(lease);
 
   await waitFor(() => {
-    expect(broker.calls).toBe(1);
+    expect(freeBroker).toHaveBeenCalledTimes(1);
   });
 
   const retry = ctx.network.releaseSlot(lease);
@@ -365,7 +398,7 @@ test('#releaseSlot joins the attempt in flight when a retry comes, and frees the
 
   const rows = await listSlotLeases(ctx.db);
 
-  expect([takenWhileHeld, broker.calls, ctx.removals, rows]).toStrictEqual([
+  expect([takenWhileHeld, freeBroker.mock.calls.length, ctx.removals, rows]).toStrictEqual([
     new Set([1]),
     1,
     ['imp1'],
@@ -373,11 +406,11 @@ test('#releaseSlot joins the attempt in flight when a retry comes, and frees the
   ]);
 });
 
-test('#releaseSlot makes a retry wait for a drain that ran over its limit, so the slot is not freed while the drain still works', async () => {
+test('#releaseSlot makes a retry wait for a part that ran over its limit, so the slot is not freed while the part still works', async () => {
   const ctx = await setupTest();
 
   const slow = Promise.withResolvers<void>();
-  const conntrack = buildStubLeaseDrain('conntrack', () => slow.promise);
+  const freeEgress = mock(() => slow.promise);
 
   const lease = await ctx.network.setupSlot({
     slot: 1,
@@ -386,7 +419,7 @@ test('#releaseSlot makes a retry wait for a drain that ran over its limit, so th
     state: 'open',
   });
 
-  ctx.network.registerDrain(conntrack);
+  ctx.parts.push({ name: 'network-policy', hooks: { afterSlotFreed: freeEgress } });
 
   const first = ctx.network.releaseSlot(lease);
 
@@ -412,7 +445,65 @@ test('#releaseSlot makes a retry wait for a drain that ran over its limit, so th
 
   const rows = await listSlotLeases(ctx.db);
 
-  expect([takenWhileSlow, conntrack.calls, rows]).toStrictEqual([new Set([1]), 1, []]);
+  expect([takenWhileSlow, freeEgress.mock.calls.length, rows]).toStrictEqual([new Set([1]), 1, []]);
+});
+
+test('#leaveSlot returns once the device is gone, and frees the slot when its part finishes', async () => {
+  const ctx = await setupTest();
+
+  const slow = Promise.withResolvers<void>();
+
+  await ctx.network.setupSlot({ slot: 1, impId: 'imp-a', link: ctx.slotLink(1), state: 'open' });
+
+  ctx.parts.push({ name: 'broker', hooks: { afterSlotFreed: () => slow.promise } });
+
+  await ctx.network.leaveSlot('imp-a');
+
+  const takenAfterLeave = await listTakenSlots(ctx.db, 0);
+
+  slow.resolve();
+
+  await waitFor(async () => {
+    const rows = await listSlotLeases(ctx.db);
+
+    expect(rows).toStrictEqual([]);
+  });
+
+  expect([takenAfterLeave, ctx.removals]).toStrictEqual([new Set([1]), ['imp1']]);
+});
+
+test('#leaveSlot leaves the slot taken and reports the part when the part gives no answer', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  ctx.parts.push({
+    name: 'broker',
+    hooks: { afterSlotFreed: () => Promise.reject(new Error('stuck')) },
+  });
+
+  await ctx.network.leaveSlot('imp-a');
+
+  await waitFor(() => {
+    expect(ctx.failures).toStrictEqual([new Error('slot 1 stays taken: no answer from broker')]);
+  });
+
+  const retiring = await ctx.network.listRetiringLeases();
+
+  expect(retiring).toStrictEqual([{ ...lease, state: 'retiring' }]);
+});
+
+test('#leaveSlot returns for an imp with no lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.leaveSlot('imp-a');
+
+  expect([ctx.removals, ctx.failures]).toStrictEqual([[], []]);
 });
 
 test('#ensureSlots loads the open leases that #findLease returns after a restart', async () => {

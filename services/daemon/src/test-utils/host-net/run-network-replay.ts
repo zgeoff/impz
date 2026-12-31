@@ -18,6 +18,7 @@ import { createTapDevices } from '../../host-net/net/tap-devices';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import { createImp, removeImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createTestBackground } from '../platform/create-test-background';
 import { captureGuestFrames } from './capture-guest-frames';
 
 const root = z.string().parse(process.argv[2]);
@@ -196,7 +197,8 @@ function createNetwork(kind: 'tap' | 'namespace') {
     taps,
     findAddress,
     isJailed: true,
-    startTimer: () => () => {},
+    runAfterSlotFreed: () => Promise.resolve([]),
+    background: createTestBackground(),
     mintLeaseId: () => Bun.randomUUIDv7(),
     driver: {
       ...driver,

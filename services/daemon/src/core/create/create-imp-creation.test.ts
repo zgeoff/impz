@@ -7,6 +7,7 @@ import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
@@ -200,23 +201,26 @@ test.each([
   const ended = await toSettledResult(waitForOperation(ctx.client, created.id));
   const operation = await ctx.client.operations.get({ id: created.id });
   const imps = await listImps(ctx.db);
-  const leases = await listSlotLeases(ctx.db);
   const broken = await readBrokenInvariants(ctx, true);
 
   expect({
     wait: ended.status,
     operation: [operation.state, operation.error],
     imps,
-    leases,
     broken,
     clones: clones.count,
   }).toStrictEqual({
     wait: 'rejected',
     operation: ['failed', { code: 'CREATE_FAILED', message: 'the disk went bad' }],
     imps: [],
-    leases: [],
     broken: [],
     clones: 1,
+  });
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toBeEmpty();
   });
 });
 

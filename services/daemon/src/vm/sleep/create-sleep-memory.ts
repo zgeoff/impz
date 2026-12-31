@@ -50,8 +50,10 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
   };
 
   // the boot template that the imp's restored guest maps
-  const releaseTemplates = async (impId: string): Promise<void> => {
-    for (const held of await readHeldArtifacts(deps.db, `imp:${impId}`, 'boot-template')) {
+  const releaseTemplates = async (impId: string, keptID?: string): Promise<void> => {
+    const templates = await readHeldArtifacts(deps.db, `imp:${impId}`, 'boot-template');
+
+    for (const held of templates.filter((template) => template.id !== keptID)) {
       await deps.artifacts.releaseArtifact(held.id, { holder: `imp:${impId}` });
     }
   };
@@ -116,9 +118,9 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
 
     release,
 
-    releaseTemplates,
+    releaseTemplates: (impId) => releaseTemplates(impId),
 
-    drop: async (impId) => {
+    drop: async (impId, keptTemplateID) => {
       const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
       const record = await read(impId);
 
@@ -136,7 +138,7 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
       }
 
       await release(impId);
-      await releaseTemplates(impId);
+      await releaseTemplates(impId, keptTemplateID);
     },
   };
 }

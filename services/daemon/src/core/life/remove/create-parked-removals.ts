@@ -42,7 +42,7 @@ interface RemovalSteps {
     }>,
   ) => Promise<readonly string[]>;
   readonly writeStopped: (trx: ImpTransaction, vmIDs: readonly string[]) => Promise<void>;
-  readonly releaseSlot: (id: string, slot: number) => Promise<void>;
+  readonly leaveSlot: (id: string) => Promise<void>;
   readonly dropStage: (id: WorkID) => Promise<void>;
   readonly removeDisk: (id: string) => Promise<void>;
   readonly findAdoptedVmId: (id: string) => string | undefined;
@@ -122,7 +122,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await getContext().releaseSlot(ctx.targetId, ctx.params.slot);
+          await getContext().leaveSlot(ctx.targetId);
 
           return {};
         },

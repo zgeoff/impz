@@ -1,4 +1,5 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { defineCreateOperation } from '../core/create/define-create-operation';
 import type { CreateOperation } from '../core/create/types';
@@ -38,7 +39,7 @@ interface CreatesLink {
 
 // The steps of a create run in the imp service, which is built from the runner that runs them
 export function createCreatesLink(
-  source: Readonly<{ db: ImpDatabase; operationIds: OperationIdSource }>,
+  source: Readonly<{ db: ImpDatabase; operationIds: OperationIdSource; clock: Clock }>,
   findRunner: CreatesLinkDeps['findRunner'],
   parts: Readonly<{
     impParts: { readonly stop: readonly StopPart[] };
@@ -62,6 +63,7 @@ export function createCreatesLink(
     ...deps,
     requireLiveCredential,
     parts: parts.impParts.stop,
+    startTimer: source.clock.schedule,
     db: source.db,
     readGuest: (imp, signal) => {
       invariant(holder.guest);

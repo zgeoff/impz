@@ -328,6 +328,7 @@ test('it accepts cancellation before the final stop starts and records nothing i
     db: ctx.db,
     ids,
     parts: ctx.impd.parts,
+    startTimer: () => () => {},
     findRunner: () => runner,
     observeStop: ctx.impd.imps.observeStop,
     readGuest: ctx.impd.imps.readStopGuest,
@@ -460,6 +461,81 @@ test('it leaves an imp untouched when a stop hook refuses and keeps an already s
   const work = await readOperationsOfKind(ctx.db, 'imp.stop');
 
   expect(work).toHaveLength(1);
+});
+
+test('it stops an imp whose optional hook never answers, when the stop is forced', async () => {
+  const asked = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: {
+            beforeStop: () => {
+              asked.resolve();
+
+              return new Promise(() => {});
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  const stopping = ctx.client.imps.stop({ name: ctx.name, force: true });
+
+  await asked.promise;
+
+  ctx.advance(10_000);
+
+  await stopping;
+
+  const done = await ctx.read();
+
+  expect({ work: done.work?.state, state: done.row?.state, catalog: done.catalog }).toStrictEqual({
+    work: 'succeeded',
+    state: 'stopped',
+    catalog: 'recorded',
+  });
+});
+
+test('it refuses an asked stop whose hook never answers', async () => {
+  const asked = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: {
+            beforeStop: () => {
+              asked.resolve();
+
+              return new Promise(() => {});
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  const refused = expect(ctx.client.imps.stop({ name: ctx.name })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  await asked.promise;
+
+  ctx.advance(10_000);
+
+  await refused;
+
+  const kept = await ctx.read();
+
+  expect({ work: kept.work, state: kept.row?.state }).toStrictEqual({
+    work: undefined,
+    state: 'running',
+  });
 });
 
 test.each(['queued', 'running'] as const)(

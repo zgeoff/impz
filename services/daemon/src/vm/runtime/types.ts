@@ -139,6 +139,10 @@ export interface WakeDependencies {
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
 
+  // Asks every part of impd again whether the imp may start, before its guest can send. A refusal
+  // throws.
+  readonly requireStart: (impId: string, signal: AbortSignal) => Promise<void>;
+
   // charges an elastic imp on the pool for all that a Full snapshot of it can read; a refusal throws
   readonly commitSnapshotPool: (impId: string, vmID: string) => Promise<void>;
 

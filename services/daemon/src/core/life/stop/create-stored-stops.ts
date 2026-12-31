@@ -13,6 +13,7 @@ import { withImpSavepoint, withImpTransaction } from '../../../platform/db/with-
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import type { StartTimer } from '../../../platform/process/start-timer';
 import type { KernelFault, ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
 import { isRefused } from '../../tables/refused';
@@ -48,6 +49,7 @@ interface StopDeps {
   readonly db: ImpDatabase;
   readonly ids: OperationIdSource;
   readonly parts: readonly StopPart[];
+  readonly startTimer: StartTimer;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly observeStop: (imp: ImpRecord, recovering: boolean) => Promise<ObservedImpFact>;
   readonly readGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
@@ -122,7 +124,10 @@ export function createStoredStops(deps: StopDeps) {
     names: readonly string[],
     recovery: boolean,
   ): Promise<StopRows | Refused> => {
-    const finish = await prepareStop(imp, deps.parts, notice, { required: names, recovery });
+    const finish = await prepareStop(imp, deps.parts, notice, {
+      startTimer: deps.startTimer,
+      stored: { required: names, recovery },
+    });
 
     if (isRefused(finish)) {
       return finish;

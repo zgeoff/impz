@@ -32,7 +32,7 @@ interface RuntimePorts extends Pick<
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
   readonly boundaries: Pick<
     ImpdBoundaries,
-    'parts' | 'stopParts' | 'extraTablePart' | 'claimOwners'
+    'parts' | 'startParts' | 'stopParts' | 'extraTablePart' | 'claimOwners'
   >;
 }
 
@@ -43,6 +43,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
   return createImpdTables(deps.db, counters, findHttpsLabel(config.https), {
     ...registration,
     parts: boundaries.parts,
+    startParts: boundaries.startParts ?? [],
     stopParts: boundaries.stopParts ?? [],
     extraTablePart: boundaries.extraTablePart,
     claimOwners: boundaries.claimOwners,

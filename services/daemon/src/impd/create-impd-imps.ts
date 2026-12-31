@@ -6,6 +6,7 @@ import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
+import type { StartHookCalls } from '../core/life/hooks/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
@@ -71,6 +72,7 @@ import { resolveImpBoundaries } from './resolve-imp-boundaries';
 export interface GovernedParts extends Required<
   Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl' | 'formatHttpsUrl'>
 > {
+  readonly startHooks: StartHookCalls;
   readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
   readonly encodeClaim: ImpServiceDeps['encodeClaim'];
@@ -79,7 +81,7 @@ export interface GovernedParts extends Required<
   readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
-  readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
+  readonly programs: Pick<ImpServiceDeps, 'createPrograms'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
   readonly readTailnetHostname: NonNullable<ImpServiceDeps['readTailnetHostname']>;
@@ -281,7 +283,8 @@ export function createImpdImps(
   const deferred = buildDeferredAdmission();
   const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const admission = deferred.admission;
-  const bootParts = { findRunner, findRuntime, admission, boundaries };
+  const requireStart = parts.startHooks.requireStart;
+  const bootParts = { findRunner, findRuntime, admission, boundaries, requireStart };
   const boots = createImpdBoots(config, deps, slotPlan, bootParts);
 
   const vms = createVmRuntime({
@@ -294,6 +297,7 @@ export function createImpdImps(
       hasGrant: (vmID) => requireWake().hasGrant(vmID),
       releaseGrant: (impID, vmID) => requireWake().releaseGrant(impID, vmID),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
+      requireStart: (impId, signal) => requireWake().requireStart(impId, signal),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
       limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
@@ -391,7 +395,8 @@ export function createImpdImps(
     featureKinds: [moveStart.definition.kind, capture.legacy.kind],
     config,
     db: deps.db,
-    ...createImpdNetwork(config, deps, slotPlan),
+    startHooks: parts.startHooks,
+    ...createImpdNetwork(config, deps, slotPlan, parts.startHooks),
     boots,
     vms,
     storage: deps.storage,

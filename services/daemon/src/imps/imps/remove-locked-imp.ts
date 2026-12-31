@@ -7,7 +7,6 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { ImpContext } from './imp-context';
-import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 
 // Removes the imp and all it uses: its VM, jail, cgroup, slot, files, RAM and row. It takes an imp
@@ -15,7 +14,9 @@ import { removeImpFiles } from './remove-imp-files';
 export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
   await requireHeldClaim(context.db, imp, 'remove');
   await stopLockedImp(context, imp);
-  await releaseImpSlot(context, imp);
+
+  await context.guestNetwork.leaveSlot(imp.id);
+
   await removeImpDisk(context, imp.id);
 
   await withImpTransaction(context.db, async (trx, at) => {

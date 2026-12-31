@@ -46,6 +46,7 @@ import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
+import { createImpdStartHooks } from './create-impd-start-hooks';
 import { createImpdStorage } from './create-impd-storage';
 import { startOtlpExport } from './create-parts';
 import { createTailnetAccess } from './create-tailnet-access';
@@ -56,7 +57,6 @@ import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
 import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
-import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
 import { setupDefaultImage } from './setup-default-image';
@@ -219,8 +219,16 @@ async function startImpdParts(
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
+  const startHooks = createImpdStartHooks(deps, parts.startParts, {
+    egress,
+    broker,
+    dialImp: (imp) => imps.dialImp(imp),
+    proxyHolder,
+  });
+
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
+    startHooks,
     storage: stored,
     host: hostParts,
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
@@ -263,8 +271,6 @@ async function startImpdParts(
   plan.operations = governed.operations;
   plan.background = background;
   leaseView.network = imps.guestNetwork;
-
-  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
 
   const writeWork = createWriteWork();
 

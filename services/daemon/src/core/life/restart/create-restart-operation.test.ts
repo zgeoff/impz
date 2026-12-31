@@ -224,6 +224,36 @@ test('it asks the restart hook before a failed stop and keeps a surviving VM and
   expect(done.causes).toStrictEqual(['start']);
 });
 
+test('it tells each part once of the guest that a restart booted', async () => {
+  const vmIDs: string[] = [];
+
+  const ctx = await setupTest(
+    {
+      boundaries: {
+        startParts: [
+          {
+            name: 'traffic',
+            hooks: {
+              afterStart: (guest) => {
+                vmIDs.push(guest.vmId);
+
+                return Promise.resolve();
+              },
+            },
+          },
+        ],
+      },
+    },
+    'restart',
+  );
+
+  await ctx.trigger();
+
+  const done = await ctx.read();
+
+  expect(vmIDs).toStrictEqual([String(ctx.original.vmId), String(done.row?.vmId)]);
+});
+
 test('it asks the restart hook before capture and commits its rows with the checked stop', async () => {
   const events: string[] = [];
 

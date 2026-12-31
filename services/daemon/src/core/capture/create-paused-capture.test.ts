@@ -10,6 +10,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -833,8 +834,14 @@ test('it boots a fork fresh on its first wake once namespaces are off, and never
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  // impd starts without namespaces only when no guest holds one
+  // impd starts without namespaces only when no slot holds one
   await ctx.client.imps.remove({ name: 'dev' });
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toBeEmpty();
+  });
 
   const loadsBefore = ctx.fake.loads.length;
 

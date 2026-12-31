@@ -14,7 +14,7 @@ import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
 import { listNetworkMembers, listNetworkNames } from '../../platform/db/list-networks';
 import type { NetworkMember } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { listEgressSlots, readEgressPolicy } from '../../platform/db/read-egress-policy';
+import { listEgressSlots, readEgressSlot } from '../../platform/db/read-egress-policy';
 import type { EgressSlot } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -93,9 +93,10 @@ export interface EgressService {
 
   readonly requirePolicy: (policy: EgressPolicy) => void;
   readonly isEnforced: () => boolean;
-  readonly requireImp: (impId: string) => Promise<void>;
 
-  readonly addSlot: (slot: number) => Promise<void>;
+  // Puts the imp's rules on its slot, and writes no table when they are there already. Throws when
+  // impd can't enforce the imp's policy.
+  readonly prepareSlot: (impId: string) => Promise<void>;
 
   // Rebuilds the table and the network members from the database, so the private DNS answers with
   // the names of imps that moved to another project. A failure is logged, not thrown.
@@ -539,31 +540,34 @@ export function createEgressService(deps: EgressDeps): EgressService {
     requirePolicy,
     isEnforced: () => state.unenforced === null,
 
-    requireImp: async (impId) => {
-      const policy = await readEgressPolicy(deps.db, impId);
+    prepareSlot: async (impId) => {
+      const imp = await readEgressSlot(deps.db, impId);
 
-      if (
-        policy !== undefined &&
-        EGRESS_MODE_TRAITS[policy.mode].isPublic &&
-        state.publicUnenforced !== null
-      ) {
+      if (imp === undefined) {
+        return;
+      }
+
+      if (EGRESS_MODE_TRAITS[imp.policy.mode].isPublic && state.publicUnenforced !== null) {
         await mutex.runExclusive('policy', tryApplyTable);
       }
 
-      if (policy !== undefined) {
-        requirePolicy(policy);
-      }
-    },
+      requirePolicy(imp.policy);
 
-    addSlot: (slot) =>
-      mutex.runExclusive('policy', async () => {
-        released.delete(slot);
-        sets.clear(slot);
+      const held = state.slots.get(imp.slot)?.entry;
+
+      if (!released.has(imp.slot) && held?.impId === impId && held.guestIp === imp.guestIp) {
+        return;
+      }
+
+      await mutex.runExclusive('policy', async () => {
+        released.delete(imp.slot);
+        sets.clear(imp.slot);
 
         await applyTable();
 
-        ignoreRejection(resolveExactNames(slot), 'resolveExactNames logs each failure');
-      }),
+        ignoreRejection(resolveExactNames(imp.slot), 'resolveExactNames logs each failure');
+      });
+    },
 
     refreshTable: tryApplyTable,
 
@@ -589,13 +593,13 @@ export function createEgressService(deps: EgressDeps): EgressService {
     readPolicy: async (name) => {
       const imp = await readImpByTarget(deps.db, name);
 
-      const policy = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
+      const held = imp === undefined ? undefined : await readEgressSlot(deps.db, imp.id);
 
-      if (policy === undefined) {
+      if (held === undefined) {
         throw buildNotFoundError('imp', formatImpTarget(name));
       }
 
-      return policy;
+      return held.policy;
     },
 
     setPolicy,

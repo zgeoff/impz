@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildPlacement } from '../../core/life/start/build-placement';
 import { formatTimings } from '../../core/life/start/format-timings';
@@ -13,7 +14,7 @@ import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
+import { readImpById, updateImpActivity } from '../../platform/db/list-imps';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
@@ -29,7 +30,6 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
-import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { formatPageHandler } from './format-page-handler';
@@ -229,7 +229,25 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
       const admission = await ask();
 
-      return context.vms.wakeVm({ ...request, admission });
+      if (admission.kind === 'no-room') {
+        return context.vms.wakeVm({ ...request, admission });
+      }
+
+      // a lease that can't be set up is a failed load, which the runtime boots fresh for
+      const lease = await toSettledResult(request.setUpLease());
+
+      if (lease.status === 'fulfilled') {
+        await context.startHooks.requireStart(imp);
+      }
+
+      return context.vms.wakeVm({
+        ...request,
+        admission,
+        setUpLease: () =>
+          lease.status === 'fulfilled'
+            ? Promise.resolve(lease.value)
+            : Promise.reject(lease.reason),
+      });
     };
 
     const outcome = await wake().catch(async (error: unknown) => {
@@ -304,38 +322,23 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     }
 
     // the wake committed the row as running, in the step that saw the guest answer
+    await context.startHooks.runAfterStart({
+      id: imp.id,
+      name: imp.name,
+      vmId: woken.handle.vmId,
+    });
+
     const record = await readImpById(context.db, imp.id);
 
     invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
 
     const running = toHeldRecord(imp, record);
-    const trusted = running.isTrustPending ? await applyPendingTrust(running) : running;
 
-    if (!trusted.isDiskGrowPending) {
-      return trusted;
+    if (!running.isDiskGrowPending) {
+      return running;
     }
 
-    return growGuestDisk(trusted).catch(() => trusted);
-  };
-
-  const applyPendingTrust = async (imp: HeldRecord): Promise<HeldRecord> => {
-    try {
-      const env = await context.readExecEnv(imp, dialImpAgent(context.vms, imp));
-
-      if (env.kind === 'untrusted') {
-        logTrustFailure(imp, env.detail);
-
-        return imp;
-      }
-
-      const trusted = await removeTrustPending(context.db, imp.id);
-
-      return toHeldRecord(imp, trusted);
-    } catch (error) {
-      logTrustFailure(imp, getErrorMessage(error));
-
-      return imp;
-    }
+    return growGuestDisk(running).catch(() => running);
   };
 
   // Never an elastic imp: a wake that admission refuses keeps its processes asleep.
@@ -376,10 +379,4 @@ function formatFallbackReason(fallback: Readonly<Fallback>): string {
   }
 
   return formatUnusableMemory(reason);
-}
-
-function logTrustFailure(imp: HeldRecord, error: string): void {
-  getImpdLogger('imps')
-    .with({ imp: imp.name })
-    .warning('broker CA after the wake: {error}', { error });
 }

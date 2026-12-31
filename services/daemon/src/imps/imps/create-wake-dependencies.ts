@@ -73,6 +73,11 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         ...(options.signal !== undefined && { signal: options.signal }),
       });
     },
+    requireStart: async (impId, signal) => {
+      const imp = await requireImp(impId);
+
+      await context.startHooks.requireStart(imp, signal);
+    },
     readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,
     limitGuestMemory: async (impId, vmID, pluggedMib, isStart) => {
       const imp = await requireImp(impId);
