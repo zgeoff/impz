@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
@@ -31,8 +30,6 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
-import { createJails } from '../vm/backends/firecracker/create-jails';
-import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
 import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
@@ -57,6 +54,7 @@ import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
+import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
@@ -148,31 +146,7 @@ export function createImpdImps(
   };
 
   const groups = parts.host.groups;
-
-  // a VM adopted from a start with the jailer on still needs its jail cleaned up
-  const runner =
-    deps.vms ??
-    createVmRunner(
-      createJails({
-        jailerBin: config.jailerBin ?? 'jailer',
-        firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
-        chrootBase: config.jailDir,
-        run: deps.runCommand,
-        killCgroup: parts.host.cgroups.kill,
-      }),
-      {
-        mergeWrapper: config.ksm?.execBin ?? null,
-        firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
-        uffdHandlerBin: config.hugePages?.handlerBin ?? null,
-        readFile: readFileSync,
-        groups,
-        clock: deps.clock,
-        fetch: deps.fetch,
-        run: deps.runCommand,
-        spawn: deps.spawn,
-      },
-    );
-
+  const runner = deps.vms ?? createImpdVmRunner(config, deps, parts.host);
   const prefix6 = parts.ipv6?.prefix ?? null;
   const slotPlan = { subnet: config.subnet, portBase: config.portBase, prefix6 };
   const now = deps.clock.now;
