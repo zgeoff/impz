@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { GrantScope } from '@impz/api';
-import { MoveHeaderSchema } from './move-header';
+import invariant from 'tiny-invariant';
+import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
+import { parseSetHeader } from './parse-set-header';
 
 test('it fills the defaults of a cold header from a source before boots, warm moves, grant filters, grant scopes or received digests', () => {
   const result = MoveHeaderSchema.safeParse({
@@ -791,4 +793,145 @@ test.each([
   });
 
   expect(result.success).toBeFalse();
+});
+
+test.each([
+  ['a one-character label', { label: 'Q', remainingMs: 0 }],
+  ['a 64-character label', { label: 'w4.:-_Z1'.repeat(8), remainingMs: 1 }],
+  ['a hold with no end', { label: 'hold', remainingMs: null }],
+  ['a lease with the longest time left', { label: 'job', remainingMs: 3_153_600_000_000 }],
+  ['a lease dated in milliseconds', { label: 'job', remainingMs: 60_000, createdAt: 0 }],
+])('it reads %s from the header of a set', (_lease, fields) => {
+  const lease = {
+    principal: 'tailnet:n1',
+    display: 'laptop',
+    createdAt: '2026-10-03T00:00:00.000Z',
+    ...fields,
+  };
+
+  const header = JSON.stringify({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+      leases: [lease],
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  const parsed = parseSetHeader({ [MOVE_HEADER_ANNOTATION]: header }, false);
+
+  invariant('header' in parsed);
+
+  expect(parsed.header.imp.leases).toStrictEqual([
+    { ...lease, createdAt: new Date(lease.createdAt) },
+  ]);
+});
+
+test('it rejects a legacy move header with 1025 leases', () => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+      leases: Array.from({ length: 1025 }, () => ({
+        principal: 'tailnet:n1',
+        label: 'job',
+        display: 'laptop',
+        remainingMs: 60_000,
+        createdAt: '2026-10-03T00:00:00.000Z',
+      })),
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['imp', 'leases'], code: 'too_big' });
+});
+
+test.each([
+  ['a negative time left', { remainingMs: -1 }, 'remainingMs', 'too_small'],
+  ['a fractional time left', { remainingMs: 1.5 }, 'remainingMs', 'invalid_type'],
+  ['over a century left', { remainingMs: 3_153_600_000_001 }, 'remainingMs', 'too_big'],
+  ['an empty label', { label: '' }, 'label', 'invalid_format'],
+  ['a non-ASCII label', { label: 'café' }, 'label', 'invalid_format'],
+  ['a label with a space', { label: 'a b' }, 'label', 'invalid_format'],
+  ['a 65-character label', { label: 'x'.repeat(65) }, 'label', 'invalid_format'],
+  ['an empty owner', { principal: '' }, 'principal', 'too_small'],
+  ['a 257-character owner', { principal: 'x'.repeat(257) }, 'principal', 'too_big'],
+  ['a 257-character display name', { display: 'x'.repeat(257) }, 'display', 'too_big'],
+])('it rejects a lease with %s', (_change, fields, field, code) => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+      leases: [
+        {
+          principal: 'tailnet:n1',
+          label: 'job',
+          display: 'laptop',
+          remainingMs: 60_000,
+          createdAt: '2026-10-03T00:00:00.000Z',
+          ...fields,
+        },
+      ],
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['imp', 'leases', 0, field], code });
 });

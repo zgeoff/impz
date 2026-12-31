@@ -447,14 +447,6 @@
             "services/daemon/src/core/files/types.ts",
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
           ],
-          "daemon-lease-integration-test": [
-            "services/daemon/src/features/leases/create-leases.test.ts"
-          ],
-          "daemon-part-recovery-harness": [
-            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim,seed-move-claim}.ts",
-            "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
-            "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
-          ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
@@ -756,7 +748,7 @@
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
-            "services/daemon/src/core/definition/{host-part,types}.ts",
+            "services/daemon/src/core/definition/{define-copy-part,host-part,types}.ts",
             "services/daemon/src/core/fits/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
@@ -772,15 +764,6 @@
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
-          "daemon-lease-copy-part": ["services/daemon/src/features/leases/leases-copy-part.ts"],
-          "daemon-legacy-move-leases-test": [
-            "services/daemon/src/features/leases/leases-copy-part.test.ts"
-          ],
-          "daemon-legacy-lease-test-inputs": [
-            "services/daemon/src/core/definition/parse-copy.ts",
-            "services/daemon/src/features/moves/{move-header,parse-set-header}.ts",
-            "services/daemon/src/test-utils/imps/released-copies.json"
-          ],
           "daemon-legacy-move-consumers": [
             "services/daemon/src/imp-ops/moves/**",
             "services/daemon/src/impd/create-impd.test.ts"
@@ -1511,10 +1494,7 @@
             "name": "daemon-part-dependencies",
             "from": ["daemon-parts"],
             "ignore": [
-              "services/daemon/src/features/leases/create-leases.test.ts",
-              "services/daemon/src/features/leases/leases-copy-part.ts",
-              "services/daemon/src/features/leases/leases-copy-part.test.ts",
-              "services/daemon/src/features/{commands,mcp}/*.test.ts",
+              "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
@@ -1559,19 +1539,6 @@
             "reason": "A tool calls the public API as its caller, and asks nothing of the core, a service or a feature. Call the published client, which create-parts.ts passes in."
           },
           {
-            "name": "daemon-lease-copy-part-dependencies",
-            "from": ["daemon-lease-copy-part"],
-            "allow": ["daemon-copy-part-contract"],
-            "reason": "Leases declares its own rules through the common copy contract."
-          },
-          {
-            "name": "daemon-legacy-move-leases-test-dependencies",
-            "from": ["daemon-legacy-move-leases-test"],
-            "allowWithin": "services/daemon/src/features/*",
-            "allow": ["daemon-legacy-lease-test-inputs"],
-            "reason": "Leases tests the retired lease fields through the retained move and copy readers."
-          },
-          {
             "name": "daemon-tunnel-access-dependencies",
             "from": ["daemon-tunnel-access"],
             "ignore": ["services/daemon/src/features/tunnels/create-tunnel-access.test.ts"],
@@ -1589,13 +1556,6 @@
               "daemon-tunnel-test-fixtures"
             ],
             "reason": "The tunnel access tests use the existing Access hooks, imp fixtures and socket transport."
-          },
-          {
-            "name": "daemon-lease-integration-test-dependencies",
-            "from": ["daemon-lease-integration-test"],
-            "allowWithin": "services/daemon/src/features/*",
-            "allow": ["daemon-part-contracts", "daemon-part-recovery-harness"],
-            "reason": "The lease integration tests exercise recovery, copying, and moves through stand-in hosts."
           },
           {
             "name": "daemon-sign-in-dependencies",
@@ -1879,7 +1839,6 @@
               "services/daemon/src/test-utils/network/{build-mock-stored-public-auth,create-stub-tailscale-api}.ts",
               // serve public imps over HTTPS, until public exposure opens its own listeners
               "services/daemon/src/features/https/{https-listeners,wire-https-service}.test.ts",
-              "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
               // may import only the checkpoint record, by daemon-checkpoint-test-imports
               "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
