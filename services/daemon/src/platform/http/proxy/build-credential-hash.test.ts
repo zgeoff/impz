@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
 import { buildMockPublicImp } from '../../../test-utils/network/build-mock-public-imp';
 import { buildMockStoredPublicAuth } from '../../../test-utils/network/build-mock-stored-public-auth';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -448,9 +449,7 @@ test('#createPublicRoute frees one open slot for a release, however often it run
 
   const [first] = held;
 
-  if (first?.kind !== 'imp' || first.release === undefined) {
-    throw new Error('the first request was not routed to the imp');
-  }
+  invariant(first?.kind === 'imp' && first.release !== undefined);
 
   first.release();
   first.release();

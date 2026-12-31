@@ -36,6 +36,7 @@ export interface ProxyImps {
 }
 
 export interface ForwardOptions {
+  // called once the connection to the target has ended, and maybe again after that
   readonly release: () => void;
   readonly signal: AbortSignal;
 

@@ -26,22 +26,23 @@ test('it finds an imp by its own label and by the label of each service', async 
   });
 });
 
-test('it finds no imp by a label that two imps hold, and finds the other once one leaves it', () => {
+test('it finds no imp by a label that two imps hold', () => {
   const labels = createLabelMap();
-  const inProject = buildMockCoreImp({ id: 'imp-1', name: 'web', project: 'shop' });
-  const plain = buildMockCoreImp({ id: 'imp-2', name: 'web--shop', project: null });
 
-  labels.followImp('imp-1', inProject);
-  labels.followImp('imp-2', plain);
+  labels.followImp('imp-1', buildMockCoreImp({ id: 'imp-1', name: 'web', project: 'shop' }));
+  labels.followImp('imp-2', buildMockCoreImp({ id: 'imp-2', name: 'web--shop', project: null }));
 
-  const shared = labels.findHolder('web--shop');
+  expect(labels.findHolder('web--shop')).toBeNull();
+});
 
+test('it finds the imp that still holds a shared label once the other left it', () => {
+  const labels = createLabelMap();
+
+  labels.followImp('imp-1', buildMockCoreImp({ id: 'imp-1', name: 'web', project: 'shop' }));
+  labels.followImp('imp-2', buildMockCoreImp({ id: 'imp-2', name: 'web--shop', project: null }));
   labels.followImp('imp-1', null);
 
-  expect({ shared, left: labels.findHolder('web--shop') }).toStrictEqual({
-    shared: null,
-    left: { id: 'imp-2', service: null },
-  });
+  expect(labels.findHolder('web--shop')).toStrictEqual({ id: 'imp-2', service: null });
 });
 
 test('it forgets the labels that an imp had before a change', () => {

@@ -1,4 +1,4 @@
-import { toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { createImpFollowers } from '../../core/state/create-imp-followers';
 import { listCoreImps, readImpSnapshot } from '../../core/write-imp/read-core-imp';
 import { buildWakeProxyAssembly } from '../../impd/build-wake-proxy-assembly';
@@ -46,7 +46,10 @@ export function startTestWakeProxy(options: TestWakeProxyOptions) {
   });
 
   const main = proxy.startMain();
-  const following = toSettledResult(proxy.afterImps());
+  const following = proxy.afterImps();
+
+  ignoreRejection(following, 'a sync throws it');
+
   const state: { opened: Promise<unknown> | null } = { opened: null };
 
   return {
@@ -62,7 +65,7 @@ export function startTestWakeProxy(options: TestWakeProxyOptions) {
       await state.opened;
     },
     stop: async () => {
-      await following;
+      await toSettledResult(following);
 
       await proxy.stop();
     },

@@ -9,7 +9,6 @@ export function createConnections() {
   const open = new Map<Connection, Promise<void>>();
 
   return {
-    // returns the call for when the request has ended
     addConnection: (connection: Connection): (() => void) => {
       const ended = Promise.withResolvers<void>();
 

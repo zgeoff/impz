@@ -13,11 +13,12 @@ and hand each request to this service:
 | [Tailscale names](../features/tailnet-names.md)   | `listen` on a socket                         |
 | [public exposure](../features/public-exposure.md) | `findLabel` for a public host name           |
 
-The types of a way in are in
-[`platform/http/proxy/types.ts`](../../../services/daemon/src/platform/http/proxy/types.ts), and the
-proxy's own are in
-[`services/wake-proxy`](../../../services/daemon/src/services/wake-proxy/types.ts). A way in hands
-the proxy a `ProxyRoute` for each request: an imp, impd's own API, or an answer that is ready.
+A way in uses the types in
+[`platform/http/proxy/types.ts`](../../../services/daemon/src/platform/http/proxy/types.ts). The
+proxy's own types are in
+[`services/wake-proxy`](../../../services/daemon/src/services/wake-proxy/types.ts). For each
+request, a way in hands the proxy a `ProxyRoute`: an imp, impd's own API, or an answer that is
+ready.
 
 `listen`, `findLabel` and `redeemPeer` go to other parts through the
 [feature list](../core/features-and-wiring.md#the-list). A route has no case for passwords or
@@ -266,19 +267,28 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] `it ends every connection to a freed slot` passes for a name, a port and a Unix socket, in
       `services/wake-proxy/create-wake-proxy.test.ts`
-- [x] `it keeps an imp’s port open while its lease is replaced` passes, in
-      `services/wake-proxy/create-wake-proxy.test.ts`
-- [x] `it names a taken port in host info` passes, and the port opens once it is free, in
+- [x] `afterSlotFreed` returns only when the connections have ended:
+      `it frees a slot only once the connection of a request it cut has closed` in
+      `services/wake-proxy/create-imp-sender.test.ts`
+- [x] `it keeps an imp’s port open while its lease is replaced` passes in
+      `services/wake-proxy/create-wake-proxy.test.ts`. In `imps/imps/imp-commands.test.ts`,
+      `it lets the egress rules, connections and broker state go when it releases a lease, and keeps the port of the imp`
+      passes too, and there the imp wakes with a lease in place of the old one.
+- [x] `it names a taken port in host info` passes, and the 30-second loop opens the port once it is
+      free, in `services/wake-proxy/create-wake-proxy.test.ts`
+- [x] The proxy's closing ends every connection:
+      `it ends the connections of every way in when it stops` in
       `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] The listed tests that are kept pass against the new folder, in
       `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] A request whose wake throws is released: `it releases a public request whose wake throws` in
       `services/wake-proxy/create-imp-sender.test.ts`
-- [x] `it sends nothing to an imp whose route ended during the wake`, and
-      `it cuts a request whose route ended while the port was awaited`, in
+- [x] `it sends nothing to an imp whose route ended during the wake` and
+      `it cuts a request whose route ended while the port was awaited` pass in
       `services/wake-proxy/create-imp-sender.test.ts`
-- [x] `it gives the API the address of the socket, whatever the client’s headers say` in
+- [x] `it gives the API the address of the socket, whatever the client’s headers say` passes in
       `services/wake-proxy/create-wake-proxy.test.ts`
 - [ ] "it gives the URLs of each service that has a port"
+- [ ] This part gives the imp's own port and its plain URL through `impFields`.
 - [ ] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
       was closed before the sleep. It never hangs.

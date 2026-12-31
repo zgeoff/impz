@@ -65,6 +65,8 @@ export function createWakeProxy(deps: WakeProxyDeps) {
   const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
   const reading = createSemaphore(1);
 
+  const listeners = new Set<ProxyListener>();
+
   const state: {
     main: ProxyServer | null;
     unfollow: (() => void) | null;
@@ -165,10 +167,13 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
   // A caller that comes during a read waits for the next one, which starts after its request.
   const readImpsAgain = (): Promise<void> => {
-    state.nextRead ??= reading.run(() => {
+    state.nextRead ??= reading.run(async () => {
+      // An idle queue calls this before it returns, so the line above has stored no promise yet.
+      await Promise.resolve();
+
       state.nextRead = null;
 
-      return labels.runPass(() => deps.imps.listImps('shown'));
+      await labels.runPass(() => deps.imps.listImps('shown'));
     });
 
     return state.nextRead;
@@ -259,7 +264,11 @@ export function createWakeProxy(deps: WakeProxyDeps) {
     state.stopped ??= (async () => {
       state.unfollow?.();
 
-      await Promise.all([state.main?.stop(true), ports.closePorts()]);
+      await Promise.all([
+        state.main?.stop(true),
+        ports.closePorts(),
+        ...[...listeners].map((listener) => listener.close('now')),
+      ]);
     })();
 
     return state.stopped;
@@ -272,16 +281,22 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
       const server = startServer(options, until.signal);
 
-      return {
+      const listener: ProxyListener = {
         port: server.port ?? null,
-        close: (how) => {
+        close: async (how) => {
           if (how === 'now') {
             until.abort();
           }
 
-          return server.stop(how === 'now');
+          await server.stop(how === 'now');
+
+          listeners.delete(listener);
         },
       };
+
+      listeners.add(listener);
+
+      return listener;
     },
   };
 

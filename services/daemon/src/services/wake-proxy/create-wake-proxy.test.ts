@@ -1,6 +1,7 @@
 import { expect, jest, mock, onTestFinished, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -2247,6 +2248,140 @@ test('it finds an imp that was created a moment ago', async () => {
   expect(response.status).toBe(200);
 });
 
+test('it reads the imps again for each label it does not know', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startTestWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    followImps: () => () => {},
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await proxy.syncListeners();
+  await proxy.findLabel('typo');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'fresh' });
+  const found = await proxy.findLabel('fresh');
+
+  expect(found?.id).toBe(imp.id);
+});
+
+test('it ends the connections of every way in when it stops', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  const imp = await seedLoopbackImp(ctx, { name: 'web', httpPort: upstream.port });
+
+  const proxy = startTestWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const path = join(ctx.dataDir, 'web.sock');
+
+  proxy.listen({ unix: path, route: () => buildMockImpRoute({ id: imp.id, label: 'web' }) });
+
+  const socket = new WebSocket(`ws+unix://${path}:/`);
+
+  const closed = Promise.withResolvers<void>();
+
+  socket.addEventListener('close', () => {
+    closed.resolve();
+  });
+
+  await waitFor(() => {
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  await proxy.stop();
+
+  await closed.promise;
+
+  await expect(fetch('http://localhost/', { unix: path })).rejects.toThrow();
+});
+
+test('it frees a slot whose client has stopped reading', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const chunks = { sent: 0, seen: 0 };
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () =>
+      new Response(
+        new ReadableStream({
+          pull: async (stream) => {
+            chunks.sent += 1;
+
+            stream.enqueue(new Uint8Array(64 * 1024));
+
+            await setImmediate();
+          },
+        }),
+      ),
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(ctx, { name: 'web', httpPort: upstream.port });
+
+  const client = await Bun.connect({
+    hostname: '127.0.0.1',
+    port: ctx.impd.proxy.port ?? 0,
+    socket: {
+      open: (socket) => {
+        socket.write('GET / HTTP/1.1\r\nHost: web.imp.localhost\r\n\r\n');
+      },
+      data: (socket) => {
+        socket.pause();
+      },
+    },
+  });
+
+  ctx.stack.defer(() => {
+    client.terminate();
+  });
+
+  // every buffer on the way is full once the imp's app sends no more between two looks
+  await waitFor(
+    () => {
+      const seen = chunks.seen;
+
+      chunks.seen = chunks.sent;
+
+      expect(chunks.sent).toBeGreaterThan(0);
+      expect(seen).toBe(chunks.sent);
+    },
+    { intervalMs: 100 },
+  );
+
+  const [lease] = await listSlotLeases(ctx.db);
+
+  invariant(lease !== undefined);
+
+  await ctx.impd.imps.guestNetwork.releaseSlot(lease);
+
+  expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
+});
+
 test('it ends every connection to a freed slot', async () => {
   const ctx = await setupTest();
 
@@ -2377,7 +2512,7 @@ test('it names a taken port in host info', async () => {
   });
 
   await squatter.stop(true);
-  await ctx.impd.proxy.syncListeners();
+  await ctx.tickers.fire('wake-proxy.ports');
 
   const freed = await ctx.client.system.info();
 

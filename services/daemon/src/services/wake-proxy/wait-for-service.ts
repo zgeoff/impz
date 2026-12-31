@@ -1,6 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { ImpRoute } from '../../platform/http/proxy/types';
 import { buildRoutePage } from './build-route-page';
+import { findServicePort } from './find-service-port';
 import type { OpenedGuest, ProxyImps } from './types';
 
 interface ServiceWait {
@@ -13,7 +14,6 @@ interface ServiceWait {
   readonly waitForPort: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
 }
 
-// null once the service listens, or when the request ended first
 export async function waitForService(wait: Readonly<ServiceWait>): Promise<Response | null> {
   const imp = wait.imp;
   const service = wait.service;
@@ -39,7 +39,9 @@ export async function waitForService(wait: Readonly<ServiceWait>): Promise<Respo
   // the address may have gone to another program during the wait
   const current = await wait.readImp(imp.id);
 
-  return current !== null && current.servicePorts[service] === port && wait.route.isStill(current)
+  return current !== null &&
+    findServicePort(current, service) === port &&
+    wait.route.isStill(current)
     ? null
     : buildRoutePage(
         wait.route,

@@ -96,6 +96,10 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
       });
     }
 
+    // fetch closes its socket on an abort, but the body tells of it only on a read, and a client that
+    // has stopped reading asks for none
+    signal.addEventListener('abort', release, { once: true });
+
     try {
       const upstream = await readWithoutIdleLimit(`http://${target}`, {
         method: request.method,

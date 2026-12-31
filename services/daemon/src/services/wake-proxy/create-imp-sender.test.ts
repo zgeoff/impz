@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { buildMockImpRoute } from '../../test-utils/network/build-mock-imp-route';
 import { createConnections } from './create-connections';
@@ -47,7 +48,11 @@ function setupTest() {
     connections,
     request: new Request('http://orchard.imp.localhost/', { signal: abort.signal }),
     route: buildMockImpRoute({ id: 'guest-1', label: 'orchard', release }),
-    forward: mock<Forward>(() => Promise.resolve(new Response(null, { status: 204 }))),
+    forward: mock<Forward>((_address, options) => {
+      options.signal.addEventListener('abort', options.release, { once: true });
+
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }),
   };
 }
 
@@ -235,6 +240,34 @@ test('it sends nothing to an imp that the route no longer names', async () => {
     ends: ctx.end.mock.calls.length,
     forwards: ctx.forward.mock.calls.length,
   }).toStrictEqual({ status: 404, ends: 1, forwards: 0 });
+});
+
+test('it frees a slot only once the connection of a request it cut has closed', async () => {
+  const ctx = setupTest();
+
+  ctx.forward.mockImplementationOnce(() => Promise.resolve(undefined));
+
+  await ctx.send(ctx.request, ctx.route, ctx.forward);
+
+  const events: string[] = [];
+
+  const freeSlot = async () => {
+    await ctx.connections.cutLease({ impID: 'guest-1', slot: 4 });
+
+    events.push('slot freed');
+  };
+
+  const freeing = freeSlot();
+
+  // a turn of the event loop, for a cut that waits for nothing
+  await setImmediate();
+
+  events.push('connection closed');
+  ctx.forward.mock.calls[0]?.[1].release();
+
+  await freeing;
+
+  expect(events).toStrictEqual(['connection closed', 'slot freed']);
 });
 
 test.each([

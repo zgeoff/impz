@@ -5,6 +5,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildNotFoundPage, buildRoutePage } from './build-route-page';
 import { buildWakeErrorPage } from './build-wake-error-page';
 import type { createConnections } from './create-connections';
+import { findServicePort } from './find-service-port';
 import type { Forward, OpenedGuest, ProxyImps } from './types';
 import { waitForService } from './wait-for-service';
 
@@ -31,6 +32,7 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
     const signal = AbortSignal.any([request.signal, until]);
     const hasEnded = () => route.until?.aborted === true;
     let endUse: (() => void) | undefined;
+    let endConnection: (() => void) | undefined;
     let released = false;
     let forwarded = false;
 
@@ -48,6 +50,12 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       } finally {
         route.release?.();
       }
+    };
+
+    // An abort ends the use at once. Its connection ends later, when the transport has closed it.
+    const finish = () => {
+      endConnection?.();
+      release();
     };
 
     const openGuest = async (): Promise<OpenedGuest | Response> => {
@@ -77,7 +85,9 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
 
       const imp = guest.imp;
 
-      const endConnection = deps.addConnection({
+      endUse = guest.end;
+
+      endConnection = deps.addConnection({
         impID: imp.id,
         slot: imp.slot,
         cut: () => {
@@ -85,18 +95,12 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
         },
       });
 
-      endUse = () => {
-        endConnection();
-
-        guest.end();
-      };
-
       if (guest.wokeMs !== null) {
         logWake(route.label, request, guest.wokeMs);
       }
 
       const service = route.service;
-      const port = service === null ? imp.httpPort : imp.servicePorts[service];
+      const port = service === null ? imp.httpPort : findServicePort(imp, service);
 
       if (imp.id !== route.id || port === undefined || !route.isStill(imp)) {
         return buildNotFoundPage(route);
@@ -137,7 +141,7 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       }
 
       const response = await forward(`${imp.ip}:${String(port)}`, {
-        release,
+        release: finish,
         signal,
         until,
         wokeMs: guest.wokeMs,
@@ -150,7 +154,7 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       return response;
     } finally {
       if (!forwarded) {
-        release();
+        finish();
       }
     }
   };
