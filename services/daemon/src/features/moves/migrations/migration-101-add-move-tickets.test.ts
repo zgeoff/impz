@@ -2,11 +2,13 @@ import { expect, test } from 'bun:test';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { runMigrationsTo } from '../../../platform/db/run-migrations';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { runReleasedMigrations } from '../../../test-utils/platform/run-released-migrations';
 import { runSql } from '../../../test-utils/platform/run-sql';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
 
+  await runReleasedMigrations(db);
   await runMigrationsTo(db, '100_move_prepared_sessions', REGISTERED_MIGRATIONS);
 
   return {
@@ -149,14 +151,22 @@ test('it gives each ended ticket its last phase, and keeps each hand-over on rec
   });
 });
 
-test('it stops on an open ticket and an imp in a move, names both and changes nothing', async () => {
+test('it stops on each open ticket and an imp in a move, names them and changes nothing', async () => {
   const ctx = await setupTest();
 
   await ctx.writeSend('t_open', null);
   await ctx.writeClaimedImp();
+  await ctx.writeReceive('t_arrived', 'i_arrived', 6);
+
+  await runSql(
+    ctx.db,
+    `INSERT INTO operations (id, kind, principal, params, state, cancel_requested, revision,
+       created_at)
+     VALUES ('o_arrived', 'move-receive', 'impd', '{"ticketId":"t_arrived"}', 'running', 0, 0, 1)`,
+  );
 
   await expect(ctx.migrate()).rejects.toThrow(
-    'settle each of these, then upgrade: imp ash (i_ash) is moving between hosts; ticket t_open still offers imp web (i_t_open) to another host',
+    'settle each of these, then upgrade: imp ash (i_ash) is moving between hosts; ticket t_arrived brought imp inbound (i_arrived), and the host that sent it has not heard yet; ticket t_open still offers imp web (i_t_open) to another host',
   );
 
   const state = await runSql(

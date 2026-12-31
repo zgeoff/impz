@@ -27,6 +27,14 @@ WITH
           AND o.state NOT IN ('queued', 'running')
       )
   ),
+  arrivals AS (
+    SELECT t.id, t.name FROM move_tickets t
+    WHERE t.committed_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM operations o
+      WHERE o.kind = 'move-receive' AND o.params ->> 'ticketId' = t.id
+        AND o.state IN ('queued', 'running')
+    )
+  ),
   starts AS (
     SELECT id, target_id AS imp_id FROM operations
     WHERE kind = 'move-start' AND state IN ('queued', 'running')
@@ -62,5 +70,9 @@ WITH
     FROM starts
     WHERE NOT EXISTS (SELECT 1 FROM marks WHERE marks.id = starts.imp_id)
       AND NOT EXISTS (SELECT 1 FROM sends WHERE sends.imp_id = starts.imp_id)
+    UNION ALL
+    SELECT 5, id, 'ticket ' || id || ' brought imp ' || name
+      || ', and the host that sent it has not heard yet: keep both hosts up until it has'
+    FROM arrivals
   )
 SELECT problem FROM problems ORDER BY part, id;

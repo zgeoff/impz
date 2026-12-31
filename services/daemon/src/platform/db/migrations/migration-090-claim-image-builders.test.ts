@@ -250,6 +250,15 @@ test.each([
       'ticket t_in waits for imp inbound from another host: wait until it arrives or the ticket ends',
   },
   {
+    move: 'a receive whose sender has yet to hear that the imp arrived',
+    writeMove: async (ctx: ReturnType<typeof setupTest>) => {
+      await ctx.writeReceive('t_in', 'i_in', 6);
+      await ctx.writeOperation('o_in', 'move-receive', 'running', 't_in');
+    },
+    problem:
+      'ticket t_in brought imp inbound, and the host that sent it has not heard yet: keep both hosts up until it has',
+  },
+  {
     move: 'an imp with a mark that no release writes',
     writeMove: (ctx: ReturnType<typeof setupTest>) =>
       ctx.writeImps(

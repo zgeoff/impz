@@ -3,8 +3,7 @@ import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
 import * as z from 'zod';
 
-// Adds the tickets of a move with their phases, and gives each ended ticket of the older tables its
-// last phase. No reference to the imp: a ticket stays when its imp goes.
+// The tables reference no imp, because a ticket stays when its imp goes.
 export const MIGRATION_101_ADD_MOVE_TICKETS: Migration = {
   async up(db) {
     await requireNoOpenTicket(db);
@@ -74,6 +73,15 @@ export const MIGRATION_101_ADD_MOVE_TICKETS: Migration = {
 const ProblemsSchema = z.array(z.object({ problem: z.string() }));
 
 async function requireNoOpenTicket(db: Kysely<unknown>): Promise<void> {
+  const journal = await sql`
+    SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'operations'
+  `.execute(db);
+
+  // a new database gets its journal after these migrations, and has no ticket yet
+  if (journal.rows.length === 0) {
+    return;
+  }
+
   const open = await sql`
     SELECT 'ticket ' || ticket.id || ' still offers imp ' || ticket.imp_name || ' ('
       || ticket.imp_id || ') to another host' AS problem
@@ -83,8 +91,14 @@ async function requireNoOpenTicket(db: Kysely<unknown>): Promise<void> {
     SELECT 'imp ' || name || ' (' || id || ') is moving between hosts' FROM imps
     WHERE claim_feature = 'moves'
     UNION ALL
-    SELECT 'ticket ' || id || ' for imp ' || name || ' names no host that sent it'
-    FROM move_tickets WHERE imp_id IS NOT NULL AND peer_issuer IS NULL
+    SELECT 'ticket ' || ticket.id || ' brought imp ' || ticket.name || ' (' || ticket.imp_id
+      || '), and the host that sent it has not heard yet'
+    FROM move_tickets ticket
+    WHERE ticket.committed_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM operations
+      WHERE kind = 'move-receive' AND params ->> 'ticketId' = ticket.id
+        AND operations.state IN ('queued', 'running')
+    )
     ORDER BY problem
   `.execute(db);
 
