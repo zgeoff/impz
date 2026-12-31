@@ -1413,7 +1413,7 @@ jobs:
 
   # The chaos suite (scripts/test-e2e.sh --only chaos) on a KVM runner, which kills Firecracker and
   # impd at random and freezes a guest agent for the watchdog to find. It runs only when a dispatch
-  # names it: gh workflow run main.yml --ref <branch> -f tests='host-image e2e-chaos'.
+  # names it.
   e2e-chaos:
     name: e2e (chaos)
     needs: [pick-tests, checks, host-image]
