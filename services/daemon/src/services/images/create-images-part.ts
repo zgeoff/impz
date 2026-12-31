@@ -97,9 +97,18 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
     const guard = buildGuard(caller);
 
     if ('ref' in input) {
-      const image = await images.addImage(input.ref, input.name, { ...options, guard });
+      try {
+        const image = await images.addImage(input.ref, input.name, { ...options, guard });
 
-      return readApiImage(image);
+        return await readApiImage(image);
+      } catch (error) {
+        // The end of the credential stops the pull, which fails with an error that says nothing of it.
+        if (call.caller.ended.aborted) {
+          await deps.requireLive(caller);
+        }
+
+        throw error;
+      }
     }
 
     invariant(call.source, 'The access check found the source of the template.');
