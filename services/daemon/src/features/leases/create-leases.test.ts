@@ -1754,6 +1754,58 @@ test('it stamps the activity of a hold with the clock', async () => {
   expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
 });
 
+test('it keeps an idle imp awake for a live lease, and lets it sleep after the release', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 3600 });
+
+  ctx.advance(300_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const leased = await ctx.client.imps.get({ name: 'dev' });
+
+  await ctx.client.leases.release({ name: 'dev', label: 'job' });
+
+  ctx.advance(60_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const released = await ctx.client.imps.get({ name: 'dev' });
+
+  expect([leased.state, released.state]).toStrictEqual(['running', 'sleeping']);
+});
+
+test('it keeps an idle imp awake for a live hold, and lets it sleep after hold 0', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 3600 });
+
+  ctx.advance(300_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const held = await ctx.client.imps.get({ name: 'dev' });
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 0 });
+
+  ctx.advance(60_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const released = await ctx.client.imps.get({ name: 'dev' });
+
+  expect([held.state, released.state]).toStrictEqual(['running', 'sleeping']);
+});
+
 test('it gives the caller ten seconds after a wake that took twelve seconds', async () => {
   const ctx = await setupTest();
 

@@ -51,7 +51,10 @@ A ticked line names the test that proves it, with a path that starts in `service
 
 - [x] An imp sleeps 60 seconds after its last use, and not before, for a use of each kind:
       `it sleeps an imp 60 s after its last use, and not before: $use` in
-      `src/features/idle-sleep/create-idle-sleep.test.ts`
+      `src/features/idle-sleep/create-idle-sleep.test.ts`. For the calls that take a lease and a
+      hold, `it keeps an idle imp awake for a live lease, and lets it sleep after the release` and
+      `it keeps an idle imp awake for a live hold, and lets it sleep after hold 0` in
+      `src/features/leases/create-leases.test.ts`
 - [x] Idle sleep gives way to a request that opened after the look, to one that also ended, and to a
       lease: `it gives way to $arrival that opened after the look` and
       `it gives way to a request that opened after the look and also ended` in

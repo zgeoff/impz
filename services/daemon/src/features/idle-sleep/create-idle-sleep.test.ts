@@ -1,9 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { StopPart } from '../../core/life/stop/types';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 
 interface Signs {
   readonly tcpConnections?: number;
@@ -68,21 +70,22 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
     return idleSleep.explainAwake(imp);
   };
 
+  // leases and holds reach idle sleep as this one time on the imp
+  const setAwakeUntil = async (awakeUntilMs: number | null) => {
+    const core = harness.impd.tableCore;
+    const ask = { id: toTagged<ImpID>(created.id), by: 'impd' } as const;
+
+    const written = await core.transact((trx) => core.imps.writeImp(trx, ask, { awakeUntilMs }));
+
+    invariant(!isRefused(written));
+  };
+
   // each opens one thing that keeps the imp awake, and returns what ends it
   const openers = {
     hold: async () => {
-      await harness.client.imps.hold({ name: 'cedar', seconds: 3600 });
+      await setAwakeUntil(harness.now() + 3_600_000);
 
-      return async () => {
-        await harness.client.imps.hold({ name: 'cedar', seconds: 0 });
-      };
-    },
-    lease: async () => {
-      await harness.client.leases.acquire({ name: 'cedar', label: 'job', ttlSeconds: 3600 });
-
-      return async () => {
-        await harness.client.leases.release({ name: 'cedar', label: 'job' });
-      };
+      return () => setAwakeUntil(null);
     },
     exec: async () => {
       const guest = await harness.imps.openGuest(target, { countAs: 'exec', mode: 'wake' });
@@ -116,8 +119,7 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
 }
 
 test.each([
-  { use: 'a hold', open: 'hold' },
-  { use: 'a lease', open: 'lease' },
+  { use: 'a lease or a hold', open: 'hold' },
   { use: 'a connection through impd', open: 'exec' },
 ] as const)('it sleeps an imp 60 s after its last use, and not before: $use', async (row) => {
   const ctx = await setupTest();
@@ -163,7 +165,7 @@ test.each([
   expect([used.state, waiting.state, left.state]).toStrictEqual(['running', 'running', 'sleeping']);
 });
 
-test.each(['hold', 'lease', 'exec'] as const)(
+test.each(['hold', 'exec'] as const)(
   'it moves only the last active time at each look at an imp with an open %s',
   async (open) => {
     const ctx = await setupTest();
@@ -182,7 +184,7 @@ test.each(['hold', 'lease', 'exec'] as const)(
 
 test.each([
   { arrival: 'a request', open: 'exec' },
-  { arrival: 'a lease', open: 'lease' },
+  { arrival: 'a lease or a hold', open: 'hold' },
 ] as const)('it gives way to $arrival that opened after the look', async (row) => {
   const ctx = await setupTest();
 
