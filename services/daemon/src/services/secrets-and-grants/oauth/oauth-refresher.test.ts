@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
+import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -202,10 +203,7 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
     respond: () => Response.json({ access_token: 'fake-access-1', expires_in: 3600 }),
   });
 
-  const other = await startStubBrokerTlsUpstream(ctx.stack, {
-    directory: join(ctx.dataDir, 'other'),
-    respond: () => new Response(null, { status: 500 }),
-  });
+  const other = await createTestCertificates();
 
   const valueFile = buildValueFile('codex');
 

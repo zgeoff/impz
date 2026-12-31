@@ -58,8 +58,9 @@ test('it keeps aside a value no row of an older database names', async () => {
   expect(value).toBe('npm_LATE');
   expect(left).toIncludeSameMembers(['.orphaned', expect.toStartWith('early.')]);
 
-  expect(restored.logs.filter((line) => line.includes('secret'))).toStrictEqual([
+  expect(restored.logs.filter((line) => line.includes('impd.broker'))).toStrictEqual([
     `INFO impd.broker kept secret value file ${late.valueFile}, which no database row names, in ${kept}`,
+    expect.toStartWith('INFO impd.broker credential broker on :'),
   ]);
 });
 
@@ -187,6 +188,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   await writeFile(join(oldFile, 'held'), 'x');
 
   await ctx.impd.broker.deleteSecret('gone');
+  await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
   const logged = ctx.logs.length;
 
@@ -198,8 +200,9 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   expect(files).toStrictEqual([saved.valueFile]);
   expect(recorded).toStrictEqual([saved.valueFile]);
 
-  expect(ctx.logs.slice(logged).filter((line) => line.includes('secret'))).toStrictEqual([
+  expect(ctx.logs.slice(logged).filter((line) => line.includes('impd.broker'))).toStrictEqual([
     expect.toStartWith('WARNING impd.broker could not remove an old secret value file: '),
+    expect.toStartWith('INFO impd.broker credential broker on :'),
   ]);
 });
 
