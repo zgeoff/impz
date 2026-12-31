@@ -29,7 +29,7 @@ export async function readSetMoveHeader(
 
   const warm = await readSetWarmHeader(deps, parts, imp, progress);
 
-  return readMoveHeader({ db: deps.db, grants: parts.grants, egress: parts.egress }, imp, {
+  return readMoveHeader({ db: deps.db, grants: parts.grants, policies: parts.policies }, imp, {
     isImageIncluded: false,
     streams: null,
     warm: warm?.header ?? null,

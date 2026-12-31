@@ -30,10 +30,8 @@ interface FitCheckParts {
     readonly diskBudget: { readonly checkRoom: (bytes: number) => Promise<void> };
   };
   readonly egress: { readonly requirePolicy: (policy: EgressPolicy) => void };
-  readonly services: {
-    readonly networks: {
-      readonly resolveNetworkIds: (names: readonly string[]) => Promise<unknown>;
-    };
+  readonly networks: {
+    readonly requireNetworks: (names: readonly string[]) => Promise<void>;
   };
 }
 
@@ -75,9 +73,7 @@ export function createFitChecks(
       return isRefused(image) ? image : null;
     },
     others: [
-      makeCheckFit(async (ask) => {
-        await parts.services.networks.resolveNetworkIds(ask.networks);
-      }),
+      makeCheckFit((ask) => parts.networks.requireNetworks(ask.networks)),
       makeCheckFit((ask) => {
         requireValidName(config.https, ask);
       }),

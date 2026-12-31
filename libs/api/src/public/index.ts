@@ -11,6 +11,7 @@ export {
   KeptCheckpointSchema,
 } from '../schemas/checkpoint-schema';
 
+export { EgressPolicyInputSchema, EgressPolicySchema } from '../schemas/egress-policy-schema';
 export { EmptySchema } from '../schemas/empty-schema';
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 export { FitInputSchema, FitSchema } from '../schemas/fit-schema';
@@ -24,6 +25,7 @@ export { ImpRefSchema } from '../schemas/imp-ref-schema';
 export { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 export { NameInputSchema } from '../schemas/name-input-schema';
 export { NameSchema } from '../schemas/name-schema';
+export { NetworkJoinSchema, NetworkSchema } from '../schemas/network-schema';
 export { NewTokenSchema } from '../schemas/new-token-schema';
 export { NoInputSchema } from '../schemas/no-input-schema';
 

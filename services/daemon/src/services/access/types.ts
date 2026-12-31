@@ -112,7 +112,6 @@ export interface Access {
   readonly isHostManager: typeof isHostManager;
   readonly isImpVisible: typeof isImpVisible;
   readonly isOperationVisible: typeof isOperationVisible;
-  readonly readImpSight: (sight: LiveCredential) => Promise<(impID: string) => boolean>;
 
   // the imp that an audit list is about, and which rows of the list the caller may see
   readonly readAuditView: (sight: LiveCredential, name: string | undefined) => Promise<AuditView>;

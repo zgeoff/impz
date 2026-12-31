@@ -1,7 +1,7 @@
 import { formatHostLabel } from '@impz/api';
 import { parseIpv4 } from '../../host-net/net/derive-slot-address';
 import type { Subnet } from '../../host-net/net/derive-slot-address';
-import type { NetworkMember } from '../../platform/db/list-networks';
+import type { NetworkMember } from './types';
 
 const INTERNAL = 'internal';
 

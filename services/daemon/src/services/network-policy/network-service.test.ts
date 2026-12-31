@@ -1,18 +1,18 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { ImpID } from '../../core/tables/types';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import { writeTokenRecord } from '../../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
-import { createNetworkService } from './network-service';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 
-async function setupTest() {
+async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) => db) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -22,6 +22,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     runNft: nft.runNft,
+    wrapDatabase,
     boundaries: { egress: { flushPair } },
   });
 
@@ -382,6 +383,107 @@ test('it puts back every member, the latest join included, when nft refuses a de
   ]);
 });
 
+test('it puts back a network with no imps when nft refuses its delete', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.networks.create({ name: 'lab' });
+
+  ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
+
+  await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  const networks = await ctx.client.networks.list();
+
+  expect(networks.map((network) => [network.name, network.imps])).toStrictEqual([['lab', []]]);
+});
+
+test('it puts back every member but one that moves when nft refuses a delete', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
+  const web = await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
+  await updateImpMove(ctx.db, web.id, 'sending');
+
+  ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
+
+  await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  const networks = await ctx.client.networks.list();
+
+  expect(networks.map((network) => [network.name, network.imps])).toStrictEqual([['lab', ['db']]]);
+
+  expect(ctx.logs).toContainEqual(
+    expect.stringMatching(new RegExp(`^WARNING impd.egress .*${web.id} stays off lab: `, 'u')),
+  );
+});
+
+test('it takes back a new network when nft refuses its table', async () => {
+  const ctx = await setupTest();
+
+  ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
+
+  await expect(ctx.client.networks.create({ name: 'lab' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  const networks = await ctx.client.networks.list();
+
+  expect(networks).toStrictEqual([]);
+});
+
+test('it takes a moving imp that left out of the set on a later sweep when nft refused twice', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
+  const db = await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
+  await updateImpMove(ctx.db, db.id, 'sending');
+
+  ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 2 });
+
+  await expect(ctx.client.networks.leave({ network: 'lab', name: 'db' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  await ctx.impd.egress.runSweep();
+
+  expect(ctx.nft.readTable()).toInclude('elements = { "imp0" . 10.66.0.2 }');
+});
+
+test('it keeps a new network that an imp joined before nft refused its table', async () => {
+  const ctx = await setupTest();
+
+  const hold = ctx.nft.hold(() => true);
+
+  ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
+
+  const creating = ctx.client.networks.create({ name: 'lab' });
+
+  await hold.reached;
+  await seedProjectImp(ctx, { name: 'web', network: 'lab' });
+
+  hold.release();
+
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+
+  const networks = await ctx.client.networks.list();
+
+  expect(networks.map((network) => [network.name, network.imps])).toStrictEqual([['lab', ['web']]]);
+});
+
 test('it takes a destroyed imp out of its networks’ sets', async () => {
   const ctx = await setupTest();
 
@@ -645,6 +747,26 @@ test('it warns once for each of the networks a policy change mixes', async () =>
   ]);
 });
 
+test('#readTrustWarnings names an imp that left the caller’s sight in no warning', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
+  const db = await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
+  await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'box', allow: [] } });
+
+  const warnings = await ctx.impd.networks.readTrustWarnings(
+    toTagged<ImpID>(db.id),
+    (imp) => imp.name !== 'db',
+  );
+
+  expect(warnings).toStrictEqual([]);
+});
+
 test('it refuses warnings for an imp that does not exist with NOT_FOUND', async () => {
   const ctx = await setupTest();
 
@@ -654,43 +776,45 @@ test('it refuses warnings for an imp that does not exist with NOT_FOUND', async 
   });
 });
 
-test('it makes a restore’s missing networks and names the ones it made', async () => {
-  const ctx = await setupTest();
-
-  await ctx.client.networks.create({ name: 'lab' });
-
-  const written = await ctx.impd.networks.writeMissingNetworks(['lab', 'new']);
-  const networks = await ctx.client.networks.list();
-
-  expect(written.created).toStrictEqual(['new']);
-  expect(networks.map((network) => network.name)).toStrictEqual(['lab', 'new']);
-});
-
-test('it removes the networks a failed restore made once they are empty', async () => {
-  const ctx = await setupTest();
-
-  await ctx.client.networks.create({ name: 'lab' });
-  await ctx.impd.networks.writeMissingNetworks(['lab', 'new']);
-  await ctx.impd.networks.removeEmptyNetworks(['new']);
-
-  const networks = await ctx.client.networks.list();
-
-  expect(networks.map((network) => network.name)).toStrictEqual(['lab']);
-});
-
-test('it keeps a network with members that a failed restore names', async () => {
+test('#removeNetwork takes its memberships with it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
 
-  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  const web = await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
 
-  await ctx.impd.networks.removeEmptyNetworks(['lab']);
+  await ctx.client.networks.remove({ name: 'lab' });
+  await ctx.client.networks.create({ name: 'lab' });
 
   const networks = await ctx.client.networks.list();
+  const joined = await ctx.impd.policies.readNetworks(web.id);
 
-  expect(networks.map((network) => network.name)).toStrictEqual(['lab']);
+  expect(networks.map((network) => network.imps)).toStrictEqual([[]]);
+  expect(joined).toStrictEqual([]);
+});
+
+test('it takes a moving imp off a network, and refuses to put one on', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.networks.create({ name: 'shop' });
+
+  const web = await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
+  await updateImpMove(ctx.db, web.id, 'sending');
+
+  const left = await ctx.client.networks.leave({ network: 'lab', name: 'web' });
+
+  const joining = ctx.client.networks.join({ network: 'shop', name: 'web' });
+
+  await expect(joining).rejects.toMatchObject({ code: 'MOVING' });
+
+  const joined = await ctx.impd.policies.readNetworks(web.id);
+
+  expect(left.imps).toStrictEqual([]);
+  expect(joined).toStrictEqual([]);
 });
 
 test('it refuses a join of an imp a move marked with MOVING', async () => {
@@ -743,21 +867,20 @@ test('it names no imp the caller cannot see in a join or a leave of a limited to
 });
 
 test('#createNetwork refuses a caller whose token row is gone, and makes no network', async () => {
-  const ctx = await setupTest();
+  const gate = buildQueryGate('tokens');
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
+  const ctx = await setupTest(gate.wrap);
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  gate.arm();
 
-  const creating = networks.createNetwork('lab', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  const creating = ctx.buildClient(token.secret).networks.create({ name: 'lab' });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'agent' });
+
+  gate.release();
 
   await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -768,25 +891,11 @@ test('#createNetwork refuses a caller whose token row is gone, and makes no netw
 
 test('#createNetwork reads the caller first in the transaction that writes the network', async () => {
   const ctx = await setupTest();
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
-
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await networks.createNetwork('lab', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  await ctx.buildClient(token.secret).networks.create({ name: 'lab' });
 
   expect(log.readWriteTransaction('networks').slice(0, 2)).toStrictEqual([
     'begin',
@@ -795,23 +904,23 @@ test('#createNetwork reads the caller first in the transaction that writes the n
 });
 
 test('#removeNetwork refuses a caller whose token row is gone, and keeps the network', async () => {
-  const ctx = await setupTest();
+  const gate = buildQueryGate('tokens');
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
+  const ctx = await setupTest(gate.wrap);
 
-  await networks.createNetwork('lab');
+  await ctx.client.networks.create({ name: 'lab' });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  const removing = networks.removeNetwork('lab', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  gate.arm();
+
+  const removing = ctx.buildClient(token.secret).networks.remove({ name: 'lab' });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'agent' });
+
+  gate.release();
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -823,26 +932,13 @@ test('#removeNetwork refuses a caller whose token row is gone, and keeps the net
 test('#removeNetwork reads the caller first in the transaction that removes the network', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
+  await ctx.client.networks.create({ name: 'lab' });
 
-  await networks.createNetwork('lab');
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await networks.removeNetwork('lab', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  await ctx.buildClient(token.secret).networks.remove({ name: 'lab' });
 
   expect(log.readWriteTransaction('networks').slice(0, 2)).toStrictEqual([
     'begin',
@@ -850,86 +946,75 @@ test('#removeNetwork reads the caller first in the transaction that removes the 
   ]);
 });
 
-test('#joinNetwork reads the caller first in the transaction that adds the member', async () => {
+test('#joinNetwork reads the caller in the transaction that adds the member, before the write', async () => {
   const ctx = await setupTest();
-
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
 
   await createReadyImp(ctx.client, { name: 'db' });
 
-  const token = buildMockTokenRecord();
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await networks.joinNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+  await ctx.buildClient(token.secret).networks.join({ network: 'lab', name: 'db' });
 
-  expect(log.readWriteTransaction('network_members').slice(0, 2)).toStrictEqual([
-    'begin',
+  const statements = log.readWriteTransaction('network_members');
+
+  expect(
+    statements.filter((statement) => /"tokens"|into "network_members"/u.test(statement)),
+  ).toStrictEqual([
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+    expect.stringMatching(/^insert into "network_members"/u),
   ]);
 });
 
-test('#leaveNetwork reads the caller first in the transaction that removes the member', async () => {
+test('#leaveNetwork reads the caller in the transaction that removes the member, before the write', async () => {
   const ctx = await setupTest();
-
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
 
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
-  const token = buildMockTokenRecord();
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
 
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+  await ctx.buildClient(token.secret).networks.leave({ network: 'lab', name: 'db' });
 
-  expect(log.readWriteTransaction('network_members').slice(0, 2)).toStrictEqual([
-    'begin',
+  const statements = log.readWriteTransaction('network_members');
+
+  expect(
+    statements.filter((statement) => /"tokens"|delete from "network_members"/u.test(statement)),
+  ).toStrictEqual([
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+    expect.stringMatching(/^delete from "network_members"/u),
   ]);
 });
 
 test('#joinNetwork refuses a caller whose token was removed, and adds no member', async () => {
-  const ctx = await setupTest();
+  const gate = buildQueryGate('tokens');
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
+  const ctx = await setupTest(gate.wrap);
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
 
   await createReadyImp(ctx.client, { name: 'db' });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-  const joining = networks.joinNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
+
+  gate.arm();
+
+  const joining = ctx.buildClient(token.secret).networks.join({ network: 'lab', name: 'db' });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'agent' });
+
+  gate.release();
 
   await expect(joining).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -939,23 +1024,26 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
 });
 
 test('#leaveNetwork refuses a caller whose token was removed, and keeps the member', async () => {
-  const ctx = await setupTest();
+  const gate = buildQueryGate('tokens');
 
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
+  const ctx = await setupTest(gate.wrap);
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
 
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-  const leaving = networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+  const token = await ctx.client.tokens.create({ name: 'agent', scope: 'manage' });
+
+  gate.arm();
+
+  const leaving = ctx.buildClient(token.secret).networks.leave({ network: 'lab', name: 'db' });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'agent' });
+
+  gate.release();
 
   await expect(leaving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 

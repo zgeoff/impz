@@ -862,7 +862,7 @@ test('it shows a moved source in its move status alone, and lets no call start o
   });
 
   await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);
-  await expect(client.imps.policy(target)).resolves.toStrictEqual({ mode: 'open', allow: [] });
+  await expect(client.imps.policy(target)).rejects.toMatchObject(missing);
   await expect(reader.moves.status({ name: id })).resolves.toStrictEqual({ state: 'moved' });
   await expect(reader.moves.abort(target)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   await expect(stranger.moves.status(target)).rejects.toMatchObject(missing);

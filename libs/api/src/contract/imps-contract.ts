@@ -2,7 +2,6 @@ import * as z from 'zod';
 import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
 import { CpuLimitSchema } from '../schemas/cpu-limit-schema';
 import { CpuWeightSchema } from '../schemas/cpu-weight-schema';
-import { EgressPolicyInputSchema, EgressPolicySchema } from '../schemas/egress-policy-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import { ExposeInputSchema, ExposeResultSchema } from '../schemas/exposure-schema';
 import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
@@ -19,7 +18,7 @@ import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
-import { IMP_ERRORS, POLICY_ERRORS } from './imp-errors';
+import { IMP_ERRORS } from './imp-errors';
 
 const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
@@ -90,14 +89,6 @@ export const impsContract = {
         services: z.array(ServiceUrlsSchema).readonly().optional(),
       }),
     ),
-
-  policy: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(EgressPolicySchema),
-
-  setPolicy: base
-    .errors(POLICY_ERRORS)
-    .meta(ACCESS.manageImp)
-    .input(z.strictObject({ name: ImpRefSchema, policy: EgressPolicyInputSchema }))
-    .output(EgressPolicySchema),
 
   // a caller publishes only an imp it may manage, so the grants that reach an
   // imp also decide who reaches it from the internet

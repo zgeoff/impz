@@ -1,4 +1,3 @@
-import { formatImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpCopy } from '../../core/definition/export-imp';
@@ -9,7 +8,6 @@ import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
-import { pickCopyPolicy, readEgressPolicy } from '../../platform/db/read-egress-policy';
 import type { SavedCheckpoint } from './types';
 
 const DiskBytesSchema = z.int().positive();
@@ -30,28 +28,18 @@ export interface BackupImp {
 export async function readBackupImp(
   db: ImpQueries,
   imp: ImpRecord,
-  copied: Readonly<{
-    grants: BackupImp['parts']['grants'] | null;
-    checkpoints: BackupImp['checkpoints'];
-  }>,
+  copied: Pick<BackupImp, 'checkpoints'> & {
+    readonly [Part in keyof BackupImp['parts']]: BackupImp['parts'][Part] | null;
+  },
 ): Promise<BackupImp> {
   const grants = copied.grants;
+  const policy = copied['network-policy'];
 
-  invariant(grants, 'a backup keeps the grants of each imp');
+  invariant(grants && policy, 'a backup keeps the grants and the policy of each imp');
 
   for (const checkpoint of copied.checkpoints) {
     DiskBytesSchema.parse(checkpoint.diskBytes);
   }
-
-  const policy = await readEgressPolicy(db, imp.id);
-
-  invariant(policy, `imp ${formatImpRef(imp)} lost its egress policy under its turn`);
-
-  const networks = await listImpNetworks(db, imp.id);
-
-  const network = pickCopyPolicy('kept', { ...policy, networks });
-
-  invariant(network);
 
   const exposure = pickCopyExposure('kept', imp.publicAuth !== null);
 
@@ -60,24 +48,12 @@ export async function readBackupImp(
       ...toImpDefinition(imp, []),
       servicePorts: await readSettledPorts(db, imp),
     },
-    parts: { grants, 'network-policy': network },
+    parts: { grants, 'network-policy': policy },
     left: exposure.left === null ? [] : [exposure.left],
     checkpoints: copied.checkpoints,
     image:
       imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId),
   };
-}
-
-async function listImpNetworks(db: ImpQueries, id: string): Promise<string[]> {
-  const rows = await db
-    .selectFrom('network_members')
-    .innerJoin('networks', 'networks.id', 'network_members.network_id')
-    .select('networks.name')
-    .where('network_members.imp_id', '=', id)
-    .orderBy('networks.name')
-    .execute();
-
-  return rows.map((row) => row.name);
 }
 
 // Leaves out a service whose address is still changing, because another host can't finish it.

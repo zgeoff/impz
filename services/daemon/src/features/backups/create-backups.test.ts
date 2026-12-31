@@ -44,7 +44,6 @@ async function setupTest() {
         db: host.db,
         openDatabase: openDatabaseFile,
         imps: host.imps,
-        networks: host.impd.networks,
         storage: host.storage,
         diskBudget: host.diskBudget,
         restic: restic.restic,

@@ -1,4 +1,4 @@
-import type { NetworkMember } from '../../platform/db/list-networks';
+import type { NetworkMember } from './types';
 
 // the members that stay in the same network at the same slot and address, with their names from
 // the rows; a member that joins or leaves is left out

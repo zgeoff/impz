@@ -1,5 +1,4 @@
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
-import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { DefinitionSchema } from './definition-schema';
 import type { CopyParts } from './types';
 
@@ -84,14 +83,19 @@ export function toLegacyCopy(source: LegacyCopy) {
     scopedGrants: imp.scopedGrants,
   };
 
+  // a move's header names no network, because an imp leaves its networks behind
   const policy =
     'header' in source
-      ? pickCopyPolicy(path, source.header.imp.egress)
-      : pickCopyPolicy(path, {
+      ? {
+          mode: source.header.imp.egress.mode,
+          allow: source.header.imp.egress.allow,
+          networks: [],
+        }
+      : {
           mode: source.imp.egressPolicy,
           allow: source.imp.egressAllow,
           networks: source.imp.networks,
-        });
+        };
 
   const checkpoints =
     'header' in source
@@ -118,7 +122,7 @@ export function toLegacyCopy(source: LegacyCopy) {
     definition: definition.data,
     parts: {
       grants,
-      ...(policy !== null && { 'network-policy': policy }),
+      'network-policy': policy,
       checkpoints: { pins: 0, list: checkpoints },
       leases: 0,
     },

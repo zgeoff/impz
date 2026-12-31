@@ -27,7 +27,6 @@ type ImpRouteDeps = Pick<
   | 'creates'
   | 'operations'
   | 'db'
-  | 'egress'
   | 'forkImp'
   | 'grantCopies'
   | 'images'
@@ -64,13 +63,12 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           });
 
           await deps.images.requireImageFiles(image);
-
-          const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
+          await deps.networks.requireNetworks(networks ?? []);
 
           return {
             ...input,
             image,
-            networkIds,
+            networks,
             isBackedUp: backup,
             owner: toImpOwner(principal),
             caller: principal,
@@ -207,17 +205,6 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
 
       return deps.imps.readUrls(target);
     }),
-    policy: os.imps.policy.handler((context) => {
-      const target = readNamedTarget(context);
-
-      return deps.egress.readPolicy(target);
-    }),
-    setPolicy: os.imps.setPolicy.handler((context) => {
-      const target = readWriteTarget(context);
-
-      return deps.egress.setPolicy(target, context.input.policy);
-    }),
-
     expose: os.imps.expose.handler((context) => {
       const target = readWriteTarget(context);
 

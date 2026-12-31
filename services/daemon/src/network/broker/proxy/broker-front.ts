@@ -1,7 +1,7 @@
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { pipeline } from 'node:stream';
-import type { AuditRefusal, EgressMode } from '@impz/api';
+import type { AuditRefusal, EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
@@ -27,13 +27,18 @@ export interface AuditedLease {
   readonly imp: AuditedImpFields | null;
 }
 
+// the imp behind a connection, with what it may reach now
+interface TunnelPeer extends BrokerPeer {
+  readonly egress: EgressPolicy;
+}
+
 export interface BrokerFrontDeps {
   readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
 
   // 'open' leases only
   readonly findLease: GuestNetwork['findLease'];
 
-  readonly readPeer: (impId: string) => Promise<BrokerPeer | undefined>;
+  readonly readPeer: (impId: string) => Promise<TunnelPeer | undefined>;
   readonly isGranted: (leaseId: string, host: string) => Promise<boolean>;
   readonly openTerminator: (key: TerminatorKey) => Promise<string>;
 

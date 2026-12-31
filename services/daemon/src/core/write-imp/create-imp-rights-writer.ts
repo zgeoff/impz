@@ -1,13 +1,11 @@
 import { formatImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
 import type {
   ImpRightsCaller,
   ImpRightsTarget,
   ImpRightsWriter,
 } from '../../platform/db/imp-rights-writer';
 import { readImpById, writeImpExposure } from '../../platform/db/list-imps';
-import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpClaimError } from '../claims/imp-claim-error';
@@ -98,20 +96,6 @@ export function createImpRightsWriter(
   };
 
   return {
-    writePolicy: (target, policy, caller) =>
-      write(
-        target,
-        async (active, id) => {
-          const previous = await readEgressPolicy(active.db, id);
-
-          invariant(previous, 'Expected the imp whose policy is changing.');
-
-          await writeEgressPolicy(active.db, id, policy);
-
-          return previous;
-        },
-        caller,
-      ),
     writeExposure: (target, exposure, caller) =>
       write(target, (active, id) => writeImpExposure(active.db, id, active.atMs, exposure), caller),
   };

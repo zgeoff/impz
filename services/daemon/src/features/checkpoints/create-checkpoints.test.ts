@@ -151,6 +151,7 @@ async function setupTest(options: SetupOptions) {
 
   const forkGated = createFork({
     db: harness.db,
+    readPolicy: (id) => harness.impd.policies.readCopied('twin', id),
     withImp: harness.impd.imps.withImp,
     toApi: harness.impd.imps.toApi,
     requireCreatable: creates.requireCreatable,

@@ -18,6 +18,7 @@ import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../test-utils/imps/build-stub-image-calls';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
+import { buildStubPolicyCalls } from '../test-utils/network/build-stub-policy-calls';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
@@ -229,13 +230,17 @@ test('it opens SSH with its original settings after assembling another part list
 
   const grants = await resolveTestGrants({ db: ctx.db });
 
-  const secrets = { ...grants, ...buildStubSecretStore() };
-  const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, secrets);
+  const rights = {
+    secrets: { ...grants, ...buildStubSecretStore() },
+    policy: buildStubPolicyCalls(),
+  };
+
+  const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, rights);
   const ssh = runtime.parts.find((part) => part.name === 'ssh');
 
   invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
 
-  assembly.createRuntimeParts({ ...config, sshPort: null }, host, runtimeWiring, secrets);
+  assembly.createRuntimeParts({ ...config, sshPort: null }, host, runtimeWiring, rights);
 
   const close = await ssh.open();
 

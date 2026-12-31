@@ -504,14 +504,14 @@
           ],
           "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
-            "services/daemon/src/services/network-policy/{egress-service,network-service}.ts"
+            "services/daemon/src/services/network-policy/{egress-service,network-service,types}.ts"
           ],
           "daemon-tunnel-rules": [
             "services/daemon/src/services/network-policy/build-allow-rules.ts"
           ],
           "daemon-network-policy-inputs": [
             "services/daemon/src/host-net/**",
-            "services/daemon/src/platform/db/{imp-rights-writer,list-imps,list-networks,open-database,read-egress-policy,read-imp-by-target,read-open-removals,types}.ts",
+            "services/daemon/src/platform/db/{open-database,parse-egress-policy,read-open-removals}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer,types}.ts"
           ],
@@ -1639,8 +1639,13 @@
             "name": "daemon-network-policy-dependencies",
             "from": ["daemon-network-policy"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-network-policy", "daemon-network-policy-inputs"],
-            "reason": "Network policy reads its rows through the platform tables, and the host's routes and addresses through host-net. The composition root passes the firewall commands, the grants and the open tunnels in."
+            "allow": [
+              "daemon-network-policy",
+              "daemon-network-policy-inputs",
+              "daemon-part-contracts",
+              "daemon-copy-part-contract"
+            ],
+            "reason": "Network policy keeps its rows in tables of its own, and reads the host's routes and addresses through host-net. The composition root passes the firewall commands, the grants and the open tunnels in."
           },
           {
             "name": "daemon-secret-callers",
@@ -1845,7 +1850,7 @@
               "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
-              "services/daemon/src/test-utils/network/{build-host-ports-table,build-mock-firewall-slot,build-stub-nft,create-stub-egress-service}.ts",
+              "services/daemon/src/test-utils/network/{build-host-ports-table,build-mock-firewall-slot,build-stub-nft,build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",

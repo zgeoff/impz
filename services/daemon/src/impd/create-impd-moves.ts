@@ -15,7 +15,7 @@ import type { Imps } from '../imps/imps/imp-service';
 import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { ApiAudit } from '../services/access/audit/api-audit';
-import type { EgressService } from '../services/network-policy/egress-service';
+import type { PolicyStore } from '../services/network-policy/types';
 import type { ImpGrants } from '../services/secrets-and-grants/grants/types';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
@@ -84,7 +84,7 @@ export function createImpdMoves(
     storage: Pick<ImpdStorage, 'diskBudget'>;
     imps: Imps;
     grants: ImpGrants;
-    egress: EgressService;
+    policies: PolicyStore;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
@@ -158,7 +158,7 @@ export function createImpdMoves(
     ranges: buildPeerRanges(config.moves.testCidr),
     requirePeerUrl: service.requirePeerUrl,
     grants: parts.grants,
-    egress: parts.egress,
+    policies: parts.policies,
     record: service.recordSendTicketHash,
     config,
     dataDir: config.dataDir,

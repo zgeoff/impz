@@ -1,142 +1,98 @@
 import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
-import type { EgressMode, Network, NetworkJoin } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import {
-  listNetworkMembers,
-  listNetworks,
-  readNetworkByName,
-  removeMember,
-  removeNetwork,
-  writeMember,
-  writeNetwork,
-  writeNetworkWithMembers,
-} from '../../platform/db/list-networks';
-import type { NetworkMember, NetworkRecord } from '../../platform/db/list-networks';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { listEgressSlots } from '../../platform/db/read-egress-policy';
-import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { LiveGuard, RequireLiveCredential } from '../../platform/db/types';
-import {
-  buildConflictError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import type { EgressMode, ImpAttributes, Network, NetworkJoin } from '@impz/api';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { ImpID, Trx } from '../../core/tables/types';
+import type { Check, HostCheck } from '../../core/write-imp/ask';
+import type { WritableImp } from '../../core/write-imp/imp';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { buildGoneRefusal } from './build-gone-refusal';
+import { buildNoNetworkRefusal } from './build-no-network-refusal';
 import type { EgressService } from './egress-service';
+import type { PolicyTables } from './storage/open-policy-tables';
+import type { NetworkRow, PolicyGuest, PolicyGuests, PolicyImps, PolicyStore } from './types';
 
 export interface NetworkDeps {
-  readonly requireLiveCredential: RequireLiveCredential;
-  readonly db: ImpDatabase;
-  readonly now: () => number;
+  readonly storage: PolicyTables;
+  readonly store: PolicyStore;
+  readonly guests: Pick<PolicyGuests, 'readGuest'>;
+  readonly imps: PolicyImps;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
-
-  readonly imps: {
-    readonly withImp: <T>(target: ImpTarget, work: (imp: ImpRecord) => Promise<T>) => Promise<T>;
-  };
 }
 
-// An imp is told by its ID, because imps in different projects share a name.
-type CanSeeImp = (impId: string) => boolean;
+type CanSeeImp = (imp: ImpAttributes & { readonly isHidden: boolean }) => boolean;
 
-type Member = Pick<NetworkMember, 'impId' | 'name'>;
+interface MemberChange {
+  readonly network: string;
+  readonly by: Check;
+
+  // says which imps the caller may see; the answer names no other imp
+  readonly canSee: CanSeeImp;
+}
 
 export interface NetworkService {
   readonly listNetworks: (canSee: CanSeeImp) => Promise<Network[]>;
-  readonly createNetwork: (name: string, guard?: LiveGuard) => Promise<Network>;
-  readonly removeNetwork: (name: string, guard?: LiveGuard) => Promise<void>;
+  readonly createNetwork: (name: string, by: HostCheck) => Promise<Network | Refused>;
+  readonly removeNetwork: (name: string, by: HostCheck) => Promise<Refused | null>;
+  readonly joinNetwork: (id: ImpID, change: MemberChange) => Promise<NetworkJoin | Refused>;
+  readonly leaveNetwork: (id: ImpID, change: MemberChange) => Promise<Network | Refused>;
+  readonly readTrustWarnings: (id: ImpID, canSee: CanSeeImp) => Promise<string[] | Refused>;
 
-  // `canSee` says by ID which imps the caller may see; the answer names no other imp
-  readonly joinNetwork: (
-    network: string,
-    imp: ImpTarget,
-    canSee: CanSeeImp,
-  ) => Promise<NetworkJoin>;
-  readonly leaveNetwork: (network: string, imp: ImpTarget, canSee: CanSeeImp) => Promise<Network>;
-
-  readonly readTrustWarnings: (imp: ImpTarget, canSee: CanSeeImp) => Promise<string[]>;
-
-  readonly resolveNetworkIds: (names: readonly string[]) => Promise<string[]>;
-
-  readonly writeMissingNetworks: (
-    names: readonly string[],
-  ) => Promise<{ readonly ids: readonly string[]; readonly created: readonly string[] }>;
-
-  readonly removeEmptyNetworks: (names: readonly string[]) => Promise<void>;
+  // throws NOT_FOUND for a name that no network has, before a create makes anything
+  readonly requireNetworks: (names: readonly string[]) => Promise<void>;
 }
 
 const TRUSTS_OPEN = 'a public, box or none imp trusts its open peers';
 const TRUSTS_PUBLIC = 'a box or none imp trusts its public peers';
 
 export function createNetworkService(deps: NetworkDeps): NetworkService {
-  const db = deps.db;
+  const store = deps.store;
+  const tables = deps.storage.tables;
+  const transact = deps.storage.transact;
 
-  // impd's own work names no caller
-  const requireLive = async (trx: ImpQueries, caller: ImpTarget['caller']) => {
-    if (caller !== undefined) {
-      await deps.requireLiveCredential(trx, caller, deps.now());
-    }
+  const readMembers = async (networkName: string): Promise<PolicyGuest[]> => {
+    const members = await store.listNetworkGuests();
+
+    return members.filter((member) => member.network === networkName).map((member) => member.guest);
   };
 
-  const requireNetwork = async (name: string): Promise<NetworkRecord> => {
-    const network = await readNetworkByName(db, name);
+  const readNetwork = async (name: string, canSee: CanSeeImp): Promise<Network | Refused> => {
+    const network = await store.readNetworkByName(name);
+    const members = await readMembers(name);
 
-    if (network === undefined) {
-      throw buildNotFoundError('network', name);
-    }
-
-    return network;
-  };
-
-  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
-    const imp = await readImpByTarget(db, target);
-
-    if (imp === undefined) {
-      throw buildNotFoundError('imp', formatImpTarget(target));
-    }
-
-    return imp;
-  };
-
-  const requireWritten = async (name: string): Promise<NetworkRecord> => {
-    const network = await writeNetwork(db, name);
-
-    if (network === null) {
-      throw buildConflictError('network', name);
-    }
-
-    return network;
-  };
-
-  const removeEmpty = async (names: readonly string[]): Promise<void> => {
-    for (const name of names) {
-      const network = await readNetworkByName(db, name);
-
-      if (network !== undefined && network.imps.length === 0) {
-        await removeNetwork(db, network.id);
-      }
-    }
+    return network === undefined
+      ? buildNoNetworkRefusal(name)
+      : toAPINetwork(
+          network,
+          members.filter((member) => canSee(member)),
+        );
   };
 
   const readTrustWarning = async (
     networkName: string,
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
+    imp: PolicyGuest,
     canSee: CanSeeImp,
   ): Promise<string | null> => {
+    // a rename or a project change can take the imp out of the caller's sight during the call
+    if (!canSee(imp)) {
+      return null;
+    }
+
     const impName = formatImpRef(imp);
 
-    await requireNetwork(networkName);
-
-    const slots = await listEgressSlots(db);
+    const slots = await store.listSlots();
 
     const modes = new Map(slots.map((slot) => [slot.impId, slot.policy.mode]));
 
     const members = await readMembers(networkName);
 
-    const others = members.filter((member) => member.impId !== imp.id);
+    const others = members.filter((member) => member.id !== imp.id);
     const mode = modes.get(imp.id);
-    const open = others.filter((member) => isOpen(modes.get(member.impId)));
-    const closed = others.filter((member) => !isOpen(modes.get(member.impId)));
-    const publics = others.filter((member) => isPublic(modes.get(member.impId)));
-    const boxed = others.filter((member) => isBoxOrNone(modes.get(member.impId)));
+    const open = others.filter((member) => isOpen(modes.get(member.id)));
+    const closed = others.filter((member) => !isOpen(modes.get(member.id)));
+    const publics = others.filter((member) => isPublic(modes.get(member.id)));
+    const boxed = others.filter((member) => isBoxOrNone(modes.get(member.id)));
 
     if (!isOpen(mode) && open.length > 0) {
       return `${impName} is ${String(mode)}, but ${nameImps(open, canSee)} on ${networkName} ${open.length === 1 ? 'is' : 'are'} open and can relay for it: ${TRUSTS_OPEN}`;
@@ -157,116 +113,255 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     return null;
   };
 
-  const readMembers = async (networkName: string): Promise<Member[]> => {
-    const members = await listNetworkMembers(db);
+  const addMember = (trx: Trx, imp: WritableImp, networkID: string): Promise<void> =>
+    tables.putFor(trx, imp, 'network_members', { network_id: networkID });
 
-    return members.filter((member) => member.network === networkName);
+  // for a change that the firewall refused: a claim that landed since then refuses this too
+  const restoreMember = async (trx: Trx, id: ImpID, networkID: string): Promise<Refused | null> => {
+    const imp = await deps.imps.writeImp(trx, { id, by: 'impd' }, {});
+
+    if (isRefused(imp)) {
+      return imp;
+    }
+
+    await addMember(trx, imp, networkID);
+
+    return null;
   };
 
-  const readNetwork = async (name: string, canSee: CanSeeImp): Promise<Network> => {
-    const network = await requireNetwork(name);
-    const members = await readMembers(name);
+  const readMembership = async (trx: Trx, id: ImpID, networkID: string): Promise<boolean> => {
+    const rows = await tables
+      .select(trx)
+      .from('network_members')
+      .where('impID', '=', id)
+      .where('network_id', '=', networkID)
+      .list();
 
-    return toApiNetwork(
-      network,
-      members.filter((member) => canSee(member.impId)),
-    );
+    return rows.length > 0;
   };
 
   return {
     listNetworks: async (canSee) => {
-      const networks = await listNetworks(db);
-      const members = await listNetworkMembers(db);
+      const networks = await store.listNetworks();
+      const members = await store.listNetworkGuests();
 
       return networks.map((network) =>
-        toApiNetwork(
+        toAPINetwork(
           network,
-          members.filter((member) => member.network === network.name && canSee(member.impId)),
+          members
+            .filter((member) => member.network === network.name && canSee(member.guest))
+            .map((member) => member.guest),
         ),
       );
     },
 
-    createNetwork: async (name, guard) => {
-      const network = await deps.egress.changeNetworks({
-        write: () => writeNetwork(db, name, guard),
-        undo: async (created) => {
-          if (created !== null) {
-            await removeNetwork(db, created.id);
-          }
-        },
+    createNetwork: async (name, by) => {
+      const created = await deps.egress.changeNetworks<NetworkRow>({
+        write: () =>
+          transact(async (trx, atMs) => {
+            const denied = await by(trx);
+
+            if (denied !== null) {
+              return denied;
+            }
+
+            const taken = await store.readNetworkByName(name, trx);
+
+            if (taken !== undefined) {
+              return buildRefused('CONFLICT', `network ${name} already exists`, {
+                kind: 'network',
+                name,
+              });
+            }
+
+            const network = { id: Bun.randomUUIDv7(), name, created_at: atMs };
+
+            await tables.insert(trx, 'networks', network);
+
+            return network;
+          }),
+        undo: (network) =>
+          transact(async (trx) => {
+            const joined = await tables
+              .select(trx)
+              .from('network_members')
+              .where('network_id', '=', network.id)
+              .list();
+
+            // a create put its imp on the network since the write, and was told so
+            if (joined.length === 0) {
+              await tables.remove(trx, 'networks', { id: network.id });
+            }
+
+            return null;
+          }),
       });
 
-      if (network === null) {
-        throw buildConflictError('network', name);
+      return isRefused(created) ? created : toAPINetwork(created, []);
+    },
+
+    removeNetwork: async (name, by) => {
+      const removed = await deps.egress.changeNetworks({
+        write: () =>
+          transact(async (trx) => {
+            const denied = await by(trx);
+
+            if (denied !== null) {
+              return denied;
+            }
+
+            const network = await store.readNetworkByName(name, trx);
+
+            if (network === undefined) {
+              return buildNoNetworkRefusal(name);
+            }
+
+            const members = await tables
+              .select(trx)
+              .from('network_members')
+              .where('network_id', '=', network.id)
+              .list();
+
+            for (const member of members) {
+              await tables.revokeFor(trx, member.impID, 'network_members', {
+                network_id: network.id,
+              });
+            }
+
+            await tables.remove(trx, 'networks', { id: network.id });
+
+            return { network, impIDs: members.map((member) => member.impID) };
+          }),
+        undo: (written) =>
+          transact(async (trx) => {
+            await tables.insert(trx, 'networks', written.network);
+
+            for (const impID of written.impIDs) {
+              const refused = await restoreMember(trx, impID, written.network.id);
+
+              // an imp that moves or is gone keeps none of the others off the network
+              if (refused !== null) {
+                getImpdLogger('egress').warning('{imp} stays off {network}: {error}', {
+                  imp: impID,
+                  network: name,
+                  error: refused.message,
+                });
+              }
+            }
+
+            return null;
+          }),
+      });
+
+      return isRefused(removed) ? removed : null;
+    },
+
+    joinNetwork: async (id, change) => {
+      const written = await deps.egress.changeNetworks({
+        write: () =>
+          transact(async (trx) => {
+            const imp = await deps.imps.writeImp(trx, { id, by: change.by }, {});
+
+            if (isRefused(imp)) {
+              return imp;
+            }
+
+            const network = await store.readNetworkByName(change.network, trx);
+
+            if (network === undefined) {
+              return buildNoNetworkRefusal(change.network);
+            }
+
+            const isMember = await readMembership(trx, id, network.id);
+
+            if (!isMember) {
+              await addMember(trx, imp, network.id);
+            }
+
+            return { networkID: network.id, isChanged: !isMember };
+          }),
+        undo: (added) =>
+          transact(async (trx) => {
+            if (added.isChanged) {
+              await tables.revokeFor(trx, id, 'network_members', { network_id: added.networkID });
+            }
+
+            return null;
+          }),
+      });
+
+      if (isRefused(written)) {
+        return written;
       }
 
-      return toApiNetwork(network, []);
-    },
+      const imp = await deps.guests.readGuest(id);
 
-    removeNetwork: async (name, guard) => {
-      const network = await requireNetwork(name);
+      if (imp === undefined) {
+        return buildGoneRefusal();
+      }
 
-      await deps.egress.changeNetworks({
-        write: async () => {
-          const members = await listNetworkMembers(db);
+      const joined = await readNetwork(change.network, change.canSee);
 
-          await removeNetwork(db, network.id, guard);
+      if (isRefused(joined)) {
+        return joined;
+      }
 
-          return members.filter((member) => member.network === name).map((member) => member.impId);
-        },
-        undo: (impIds) => writeNetworkWithMembers(db, network, impIds),
-      });
-    },
-
-    joinNetwork: async (networkName, target, canSee) => {
-      const network = await requireNetwork(networkName);
-
-      const joinedImp = await deps.imps.withImp(target, async (imp) => {
-        await deps.egress.changeNetworks({
-          write: () =>
-            writeMember(db, network.id, imp.id, (trx) => requireLive(trx, target.caller)),
-          undo: async (added) => {
-            if (added) {
-              await removeMember(db, network.id, imp.id);
-            }
-          },
-        });
-
-        return { id: imp.id, project: imp.project, name: imp.name };
-      });
-
-      const joined = await readNetwork(networkName, canSee);
-      const warning = await readTrustWarning(networkName, joinedImp, canSee);
+      const warning = await readTrustWarning(change.network, imp, change.canSee);
 
       return { ...joined, warning };
     },
 
-    leaveNetwork: async (networkName, target, canSee) => {
-      const network = await requireNetwork(networkName);
-      const imp = await requireImp(target);
+    // An imp that is claimed, such as one that moves, may still leave, so this reads the imp and
+    // asks for no proof that it may be written.
+    leaveNetwork: async (id, change) => {
+      const written = await deps.egress.changeNetworks({
+        write: () =>
+          transact(async (trx) => {
+            const imp = await deps.imps.readImp(id, trx);
 
-      const impId = imp.id;
+            if (imp === null) {
+              return buildGoneRefusal();
+            }
 
-      await deps.egress.changeNetworks({
-        write: () => removeMember(db, network.id, impId, (trx) => requireLive(trx, target.caller)),
-        undo: async (removed) => {
-          if (removed) {
-            await writeMember(db, network.id, impId);
-          }
-        },
+            const denied = await change.by(trx, imp);
+
+            if (denied !== null) {
+              return denied;
+            }
+
+            const network = await store.readNetworkByName(change.network, trx);
+
+            if (network === undefined) {
+              return buildNoNetworkRefusal(change.network);
+            }
+
+            const isMember = await readMembership(trx, id, network.id);
+
+            await tables.revokeFor(trx, id, 'network_members', { network_id: network.id });
+
+            return { networkID: network.id, isChanged: isMember };
+          }),
+        undo: (left) =>
+          left.isChanged
+            ? transact((trx) => restoreMember(trx, id, left.networkID))
+            : Promise.resolve(null),
       });
 
-      return readNetwork(networkName, canSee);
+      return isRefused(written) ? written : readNetwork(change.network, change.canSee);
     },
 
-    readTrustWarnings: async (target, canSee) => {
-      const imp = await requireImp(target);
-      const members = await listNetworkMembers(db);
+    readTrustWarnings: async (id, canSee) => {
+      const imp = await deps.guests.readGuest(id);
+
+      if (imp === undefined) {
+        return buildGoneRefusal();
+      }
+
+      const joined = await store.readNetworks(id);
 
       const warnings: string[] = [];
-      const joined = members.filter((member) => member.impId === imp.id);
 
-      for (const networkName of new Set(joined.map((member) => member.network))) {
+      for (const networkName of joined) {
         const warning = await readTrustWarning(networkName, imp, canSee);
 
         if (warning !== null) {
@@ -277,46 +372,23 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       return warnings;
     },
 
-    resolveNetworkIds: async (names) => {
-      const ids: string[] = [];
-
+    requireNetworks: async (names) => {
       for (const name of new Set(names)) {
-        const network = await requireNetwork(name);
+        const network = await store.readNetworkByName(name);
 
-        ids.push(network.id);
+        if (network === undefined) {
+          throw buildNotFoundError('network', name);
+        }
       }
-
-      return ids;
     },
+  };
+}
 
-    writeMissingNetworks: (names) =>
-      deps.egress.changeNetworks({
-        write: async () => {
-          const ids: string[] = [];
-          const created: string[] = [];
-
-          for (const name of new Set(names)) {
-            const found = await readNetworkByName(db, name);
-
-            if (found !== undefined) {
-              ids.push(found.id);
-              continue;
-            }
-
-            const network = await requireWritten(name);
-
-            ids.push(network.id);
-            created.push(name);
-          }
-
-          return { ids, created };
-        },
-        undo: (written) => removeEmpty(written.created),
-      }),
-
-    removeEmptyNetworks: async (names) => {
-      await deps.egress.changeNetworks({ write: () => removeEmpty(names), undo: async () => {} });
-    },
+function toAPINetwork(network: NetworkRow, members: readonly PolicyGuest[]): Network {
+  return {
+    name: network.name,
+    imps: members.map((member) => member.name),
+    createdAt: new Date(network.created_at),
   };
 }
 
@@ -336,8 +408,8 @@ function isBoxOrNone(mode: EgressMode | undefined): boolean {
 
 // The imps the caller may see by name, then the number of the others, so a hidden imp is counted
 // and never named.
-function nameImps(members: readonly Member[], canSee: CanSeeImp): string {
-  const seen = members.filter((member) => canSee(member.impId)).map((member) => member.name);
+function nameImps(members: readonly PolicyGuest[], canSee: CanSeeImp): string {
+  const seen = members.filter((member) => canSee(member)).map((member) => member.name);
   const hidden = members.length - seen.length;
 
   if (hidden === 0) {
@@ -347,12 +419,4 @@ function nameImps(members: readonly Member[], canSee: CanSeeImp): string {
   const others = `${String(hidden)} other ${hidden === 1 ? 'imp' : 'imps'}`;
 
   return seen.length === 0 ? others : `${seen.join(', ')} and ${others}`;
-}
-
-function toApiNetwork(network: Readonly<NetworkRecord>, members: readonly Member[]): Network {
-  return {
-    name: network.name,
-    imps: members.map((member) => member.name),
-    createdAt: network.createdAt,
-  };
 }

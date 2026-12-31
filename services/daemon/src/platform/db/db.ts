@@ -133,6 +133,12 @@ export interface Checkpoints {
   size_bytes: number | null;
 }
 
+export interface EgressPolicies {
+  allow: string;
+  imp_id: string;
+  mode: string;
+}
+
 export interface EndedSessions {
   expires_at_ms: number;
   id: string;
@@ -686,6 +692,7 @@ export interface DB {
   broker_sessions: BrokerSessions;
   checkpoint_pins: CheckpointPins;
   checkpoints: Checkpoints;
+  egress_policies: EgressPolicies;
   ended_sessions: EndedSessions;
   event_log: EventLog;
   event_log_outside_writes: EventLogOutsideWrites;

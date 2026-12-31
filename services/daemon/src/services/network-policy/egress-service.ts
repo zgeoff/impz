@@ -2,6 +2,7 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import type { Refused } from '../../core/tables/refused';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { HostNetConfig } from '../../host-net/host-net-config';
 import type { SlotLease } from '../../host-net/leases/types';
@@ -11,16 +12,8 @@ import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address'
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { HostRoutes, ReachPolicy, ReachRanges } from '../../host-net/net/reach-policy';
-import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
-import { listNetworkMembers, listNetworkNames } from '../../platform/db/list-networks';
-import type { NetworkMember } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { listEgressSlots, readEgressSlot } from '../../platform/db/read-egress-policy';
-import type { EgressSlot } from '../../platform/db/read-egress-policy';
-import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readReleasedSlots } from '../../platform/db/read-open-removals';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -46,8 +39,11 @@ import { listPeerGroups } from './list-peer-groups';
 import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeSetPolicy } from './make-set-policy';
+import type { SetPolicy } from './make-set-policy';
 import { pickRenamedMembers } from './pick-renamed-members';
 import { resolveNetworkName } from './resolve-network-name';
+import type { PolicyTables } from './storage/open-policy-tables';
+import type { EgressSlot, NetworkMember, PolicyGuests, PolicyImps, PolicyStore } from './types';
 
 const MIN_TTL_S = 300;
 const MAX_TTL_S = 86_400;
@@ -62,7 +58,10 @@ export interface EgressDeps {
     readonly hostTcpPorts: readonly number[];
   };
   readonly db: ImpDatabase;
-  readonly writeImpRights: ImpRightsWriter;
+  readonly storage: PolicyTables;
+  readonly store: PolicyStore;
+  readonly guests: Pick<PolicyGuests, 'readGuest'>;
+  readonly imps: Pick<PolicyImps, 'writeImp'>;
 
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
@@ -112,9 +111,8 @@ export interface EgressService {
   // are read; then drops the resolver's state for the lease. None when the resolver is not running.
   readonly drainResolver: (lease: Pick<SlotLease, 'leaseId' | 'outsideIp'>) => Promise<void>;
 
-  readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
-  readonly readPolicy: (name: ImpTarget) => Promise<EgressPolicy>;
-  readonly setPolicy: (name: ImpTarget, policy: EgressPolicy) => Promise<EgressPolicy>;
+  readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T | Refused>;
+  readonly setPolicy: SetPolicy;
 
   readonly checkName: (slot: number, name: string) => Promise<QueryVerdict | null>;
   readonly writeAnswers: (
@@ -193,6 +191,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     publicUnenforced: string | null;
     denyListMissing: boolean;
+
+    // the last table was refused, so the one in force may allow what the database no longer does
+    isTableOwed: boolean;
   } = {
     slots: new Map(),
     restrictions: new Map(),
@@ -206,6 +207,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     isScreened: buildRangeMatcher([...startRanges.public4, ...startRanges.public6]),
     publicUnenforced: null,
     denyListMissing: false,
+    isTableOwed: false,
   };
 
   const findGuestIp6 = (guestIp: string): string | null => {
@@ -248,7 +250,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const applyTable = (): Promise<void> =>
     mutex.runExclusive('table', async () => {
-      const rows = await listEgressSlots(deps.db);
+      const rows = await deps.store.listSlots();
 
       const slots = new Map<number, SlotView>();
 
@@ -258,11 +260,11 @@ export function createEgressService(deps: EgressDeps): EgressService {
         }
       }
 
-      const allMembers = await listNetworkMembers(deps.db);
+      const allMembers = await deps.store.listMembers();
 
       const members = allMembers.filter((member) => slots.has(member.slot));
 
-      const networkNames = await listNetworkNames(deps.db);
+      const networks = await deps.store.listNetworks();
 
       // A renamed member takes its new name before the write, which can wait on nft; a member that
       // joins waits for it, so no name resolves to a pair the table does not yet connect.
@@ -279,8 +281,11 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
           const host = await readHostRanges(hasPublic);
 
+          state.isTableOwed = true;
+
           await write(buildScript(slots, host, members));
 
+          state.isTableOwed = false;
           state.isScreened = buildRangeMatcher([...host.ranges.public4, ...host.ranges.public6]);
           state.publicUnenforced = host.error;
 
@@ -297,7 +302,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       } finally {
         state.members = members;
 
-        state.networkNames = new Set(networkNames);
+        state.networkNames = new Set(networks.map((network) => network.name));
       }
 
       for (const slot of state.slots.keys()) {
@@ -411,6 +416,10 @@ export function createEgressService(deps: EgressDeps): EgressService {
   };
 
   const runSweep = async (): Promise<void> => {
+    if (state.isTableOwed) {
+      await mutex.runExclusive('policy', tryApplyTable);
+    }
+
     const due = sets.sweep(now());
 
     const scripts = [...due].flatMap(([slot, addresses]) =>
@@ -457,9 +466,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
   });
 
   const setPolicy = makeSetPolicy({
-    db: deps.db,
-    writeImpRights: deps.writeImpRights,
-    now,
+    storage: deps.storage,
+    guests: deps.guests,
+    imps: deps.imps,
     mutex,
     sets,
     requireFirewall,
@@ -541,7 +550,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     isEnforced: () => state.unenforced === null,
 
     prepareSlot: async (impId) => {
-      const imp = await readEgressSlot(deps.db, impId);
+      const imp = await deps.store.readSlot(impId);
 
       if (imp === undefined) {
         return;
@@ -589,18 +598,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     },
 
     changeNetworks,
-
-    readPolicy: async (name) => {
-      const imp = await readImpByTarget(deps.db, name);
-
-      const held = imp === undefined ? undefined : await readEgressSlot(deps.db, imp.id);
-
-      if (held === undefined) {
-        throw buildNotFoundError('imp', formatImpTarget(name));
-      }
-
-      return held.policy;
-    },
 
     setPolicy,
 

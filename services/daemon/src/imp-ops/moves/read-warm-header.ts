@@ -4,12 +4,11 @@ import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { readTapMac } from '../../host-net/net/tap-devices';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listNetworkMembers } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { readSlotLease } from '../../platform/db/read-slot-lease';
 import type { SlotLease } from '../../platform/db/slot-lease';
-import type { EgressService } from '../../services/network-policy/egress-service';
+import type { PolicyStore } from '../../services/network-policy/types';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -21,7 +20,7 @@ interface WarmSendDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet'>;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
-  readonly egress: Pick<EgressService, 'readPolicy'>;
+  readonly policies: Pick<PolicyStore, 'readNetworks' | 'readPolicy'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac: (netns: string, tap: string) => Promise<string | null>;
@@ -41,12 +40,12 @@ export async function readWarmHeader(
   imp: ImpRecord,
   warm: WarmParts,
 ): Promise<NonNullable<MoveHeader['warm']>> {
-  const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
+  const policy = await deps.policies.readPolicy(imp.id);
   const lease = await readSlotLease(deps.db, { impId: imp.id });
   const storedLink = await readGuestLink(deps.db, imp.id);
 
   return {
-    move: buildWarmMove(imp.slot, egress.mode, warm.meta, deps.readWarmHost()),
+    move: buildWarmMove(imp.slot, policy.mode, warm.meta, deps.readWarmHost()),
     meta: warm.meta,
     vm: readVmIdentity(deps.storage.resolveImpPaths(imp.id)),
     isDriveIncluded: warm.isDriveIncluded,
@@ -60,7 +59,7 @@ export async function readWarmHeader(
 // What stops this host from sending the imp's memory, whatever the target: the gateway tap, a fork's
 // memory, and the private networks.
 export async function readLocalWarmMismatches(
-  deps: Pick<WarmSendDeps, 'config' | 'db' | 'readTapMac' | 'readNetnsTapMac'>,
+  deps: Pick<WarmSendDeps, 'config' | 'db' | 'policies' | 'readTapMac' | 'readNetnsTapMac'>,
   imp: ImpRecord,
   meta: SnapshotMeta,
 ): Promise<string[]> {
@@ -85,11 +84,7 @@ export async function readLocalWarmMismatches(
     mismatches.push('its memory is a fork whose first wake has not run');
   }
 
-  const members = await listNetworkMembers(deps.db);
-
-  const networks = members
-    .filter((member) => member.impId === imp.id)
-    .map((member) => member.network);
+  const networks = await deps.policies.readNetworks(imp.id);
 
   if (networks.length > 0) {
     mismatches.push(

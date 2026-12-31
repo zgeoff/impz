@@ -17,24 +17,33 @@ import { createBroker } from '../network/broker/broker-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
-import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
+import type { NetworkPolicyCalls } from '../services/network-policy/create-network-policy-part';
 import { createNftRunner } from '../services/network-policy/create-nft-writer';
 import { createEgressService } from '../services/network-policy/egress-service';
 import type { EgressService } from '../services/network-policy/egress-service';
+import { makeWriteNewImpPolicy } from '../services/network-policy/make-write-new-imp-policy';
+import { createNetworkService } from '../services/network-policy/network-service';
+import type { NetworkService } from '../services/network-policy/network-service';
 import {
   runConntrackFlush,
   runForwardRulesList,
   runPairFlush,
 } from '../services/network-policy/run-forward-rules-list';
+import { createPolicyStore } from '../services/network-policy/storage/create-policy-store';
+import type { PolicyTables } from '../services/network-policy/storage/open-policy-tables';
+import type { PolicyImps, PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
+import { createNewPolicyWriter } from './create-new-policy-writer';
+import type { NewPolicyCore } from './create-new-policy-writer';
 import { createSecretsAndGrants } from './create-parts';
 import type { SecretsAndGrantsDeps } from './create-parts';
+import { createPolicyGuests } from './create-policy-guests';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
 
@@ -54,6 +63,10 @@ export interface ImpdFirewall {
   readonly secrets: SecretsAndGrants;
   readonly broker: BrokerService;
   readonly egress: EgressService;
+  readonly policies: PolicyStore;
+  readonly networks: NetworkService;
+  readonly policy: NetworkPolicyCalls;
+  readonly writeNewPolicy: ReturnType<typeof createNewPolicyWriter>;
   readonly testRegistry: BuilderTestRegistry | null;
 }
 
@@ -62,9 +75,11 @@ export async function createImpdFirewall(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<FirewallParts>,
   core: Readonly<
-    Pick<SecretsAndGrantsDeps, 'secretTables' | 'imps'> & {
-      readonly writeImpRights: ImpRightsWriter;
-    }
+    Pick<SecretsAndGrantsDeps, 'secretTables'> &
+      Pick<NewPolicyCore, 'transact'> & {
+        readonly policyTables: PolicyTables;
+        readonly imps: PolicyImps;
+      }
   >,
 ): Promise<ImpdFirewall> {
   const plan = parts.plan;
@@ -127,10 +142,15 @@ export async function createImpdFirewall(
 
   plan.secrets = secrets;
 
+  const guests = createPolicyGuests(deps.db);
+  const policies = createPolicyStore(core.policyTables, guests);
+  const policyDeps = { storage: core.policyTables, store: policies, guests, imps: core.imps };
+
   const broker = await createBroker({
     config,
     db: deps.db,
     secrets,
+    readPolicy: policies.readPolicy,
     reach,
     resolveUpstream,
     timer: deps.tickerTimer,
@@ -159,7 +179,7 @@ export async function createImpdFirewall(
   const egress = createEgressService({
     config,
     db: deps.db,
-    writeImpRights: core.writeImpRights,
+    ...policyDeps,
     ipv6,
     reach,
     testRegistry,
@@ -180,5 +200,22 @@ export async function createImpdFirewall(
 
   await egress.start();
 
-  return { ipv6, secrets, broker, egress, testRegistry };
+  const networks = createNetworkService({ ...policyDeps, egress });
+
+  const writeNewPolicy = createNewPolicyWriter(
+    core,
+    makeWriteNewImpPolicy(core.policyTables, policies, deps.clock.now),
+  );
+
+  return {
+    ipv6,
+    secrets,
+    broker,
+    egress,
+    policies,
+    networks,
+    policy: { egress, networks, store: policies, nowMs: deps.clock.now },
+    writeNewPolicy,
+    testRegistry,
+  };
 }

@@ -1,11 +1,14 @@
 import { getErrorMessage } from '@impz/shared';
-import type { NetworkMember } from '../../platform/db/list-networks';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
+import type { NetworkMember } from './types';
 
 export interface NetworkChange<T> {
-  readonly write: () => Promise<T>;
-  readonly undo: (written: T) => Promise<void>;
+  // a refused write changes nothing
+  readonly write: () => Promise<T | Refused>;
+  readonly undo: (written: T) => Promise<Refused | null>;
 }
 
 interface ChangeNetworksDeps {
@@ -19,12 +22,16 @@ interface ChangeNetworksDeps {
 
 export function makeChangeNetworks(
   deps: ChangeNetworksDeps,
-): <T>(change: NetworkChange<T>) => Promise<T> {
+): <T>(change: NetworkChange<T>) => Promise<T | Refused> {
   return (change) =>
     deps.mutex.runExclusive('policy', async () => {
       const before = listPeerPairs(deps.readMembers());
 
       const result = await change.write();
+
+      if (isRefused(result)) {
+        return result;
+      }
 
       try {
         await deps.applyTable();
@@ -80,19 +87,29 @@ function listPeerPairs(members: readonly NetworkMember[]): Set<string> {
   return pairs;
 }
 
-async function tryUndo(undo: () => Promise<void>): Promise<boolean> {
+async function tryUndo(undo: () => Promise<Refused | null>): Promise<boolean> {
   for (const attempt of [1, 2]) {
-    try {
-      await undo();
+    const failure = await readFailure(undo);
 
+    if (failure === null) {
       return true;
-    } catch (error) {
-      getImpdLogger('egress').warning('undoing a network change (try {attempt}): {error}', {
-        attempt: String(attempt),
-        error: getErrorMessage(error),
-      });
     }
+
+    getImpdLogger('egress').warning('undoing a network change (try {attempt}): {error}', {
+      attempt: String(attempt),
+      error: failure,
+    });
   }
 
   return false;
+}
+
+async function readFailure(undo: () => Promise<Refused | null>): Promise<string | null> {
+  try {
+    const refused = await undo();
+
+    return refused === null ? null : refused.message;
+  } catch (error) {
+    return getErrorMessage(error);
+  }
 }

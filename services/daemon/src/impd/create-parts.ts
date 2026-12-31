@@ -68,11 +68,12 @@ import { createImagesPart } from '../services/images/create-images-part';
 import type { ImagesPartDeps } from '../services/images/create-images-part';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
+import { createNetworkPolicyPart } from '../services/network-policy/create-network-policy-part';
+import { openPolicyTables } from '../services/network-policy/storage/open-policy-tables';
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
-import type { SecretsAndGrantsCalls } from '../services/secrets-and-grants/types';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
@@ -163,8 +164,6 @@ interface PartCore
   readonly dataDir?: string | undefined;
 }
 
-type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
-
 interface RuntimeWiring {
   readonly buildUpkeepDeps: (others: readonly Part[]) => HostUpkeepDeps;
   readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
@@ -190,6 +189,11 @@ interface RuntimeWiring {
   readonly mcp: McpDeps;
 }
 
+interface RightsCalls {
+  readonly secrets: Parameters<typeof createSecretsAndGrantsPart>[0];
+  readonly policy: Parameters<typeof createNetworkPolicyPart>[0];
+}
+
 type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 };
@@ -200,7 +204,7 @@ type RuntimeParts = (
   config: SshConfig & Pick<Config, 'dashboardDir'>,
   host: RuntimeHost,
   wiring: RuntimeWiring,
-  secrets: SecretsAndGrantsCalls,
+  rights: RightsCalls,
 ) => readonly Part[];
 
 export function createParts(
@@ -210,10 +214,11 @@ export function createParts(
   sessionOptions?: SessionsAssembly,
 ) {
   const secretTables = openSecretTables(core);
+  const policyTables = openPolicyTables(core);
   const access = openAccessTables({ ...core, ...createTokenSecrets(secretTables) });
   const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
 
-  const writeImageMetadata: WriteImageMetadata = (trx, row) =>
+  const writeImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) =>
     imageTables.insert(trx, 'image_file_metadata', row);
 
   const revocations = createRevocations();
@@ -232,14 +237,15 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
-  const assembleRights = (wiring: RuntimeWiring, secrets: SecretsAndGrantsCalls) => [
+  const assembleRights = (wiring: RuntimeWiring, rights: RightsCalls) => [
     createAccessProcedures({
       tokens: wiring.access.tokens,
       imps: wiring.imps,
       audit,
-      applyGrants: secrets.applyGrants,
+      applyGrants: rights.secrets.applyGrants,
     }),
-    createSecretsAndGrantsPart(secrets),
+    createSecretsAndGrantsPart(rights.secrets),
+    createNetworkPolicyPart(rights.policy),
   ];
 
   const wakeProxy = createWakeProxy(core.wakeProxy);
@@ -267,11 +273,10 @@ export function createParts(
   });
 
   if (selection === 'none') {
-    const createRuntimeParts: RuntimeParts = (_config, _host, wiring, grants) =>
-      assembleRights(wiring, grants);
+    const createRuntimeParts: RuntimeParts = (_config, _host, ...args) => assembleRights(...args);
 
     core.checkList();
-    core.requireOwners(new Set(['access', 'images', 'secrets-and-grants']));
+    core.requireOwners(new Set(['access', 'images', 'network-policy', 'secrets-and-grants']));
 
     return {
       earlyParts: [],
@@ -285,6 +290,7 @@ export function createParts(
       sessions: null,
       access,
       secretTables,
+      policyTables,
       writeImageMetadata,
       wakeProxy,
       wirePrograms,
@@ -313,7 +319,6 @@ export function createParts(
     activity,
     programs,
     wakeProxy,
-    { name: 'network-policy' },
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
@@ -375,6 +380,7 @@ export function createParts(
   const earlyParts: readonly Part[] = [
     ...['images', 'dashboard', 'mcp', 'secrets-and-grants'].map((name) => ({ name })),
     { name: 'checkpoints', hooks: createCheckpointRemoval(core) },
+    { name: 'network-policy' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
     {
@@ -404,9 +410,9 @@ export function createParts(
 
   core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
 
-  const createRuntimeParts: RuntimeParts = (config, host, wiring, grants) => {
+  const createRuntimeParts: RuntimeParts = (config, host, wiring, rights) => {
     const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
-      ...assembleRights(wiring, grants),
+      ...assembleRights(wiring, rights),
       {
         ...wiring.images,
         ...createImagesPart({ ...wiring.imageCalls, requireLive }),
@@ -451,6 +457,7 @@ export function createParts(
     sessions,
     access,
     secretTables,
+    policyTables,
     writeImageMetadata,
     wakeProxy,
     wirePrograms,
@@ -472,8 +479,7 @@ function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring
       }),
       couldReach: (principal, user, ref, nowMs) =>
         isImpVisible(principal, buildNamedAttributes(user, ref, undefined), 'exec', nowMs),
-      canExec: (principal, imp, nowMs) =>
-        isImpVisible(principal, toImpAttributes(imp), 'exec', nowMs),
+      canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),
       readRevocation: wiring.access.revocations.readSignal,
     },
     background: host.background,

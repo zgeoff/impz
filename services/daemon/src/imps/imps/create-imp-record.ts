@@ -1,6 +1,7 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import type { Claim } from '../../core/write-imp/claim';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { Principal } from '../../platform/caller/types';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
@@ -21,12 +22,14 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import type { Hold } from '../../vm/storage/artifacts/types';
-import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpNetwork, ImpVms } from './imp-context';
 import { resolveImpName } from './resolve-imp-name';
 
 const CREATE_TRIES = 3;
+const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
 
 interface NewImpInput {
+  readonly claim?: Pick<Claim, 'token'>;
   readonly claimColumns?: ImpClaimColumns;
   readonly name?: string | undefined;
   readonly imageDigest?: string | undefined;
@@ -47,7 +50,8 @@ interface NewImpInput {
 
   readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
   readonly isBackedUp?: boolean | undefined;
-  readonly networkIds?: readonly string[] | undefined;
+  readonly networks?: readonly string[] | undefined;
+  readonly makesNetworks?: boolean;
 
   readonly owner?: PrincipalId | null | undefined;
   readonly project?: string | null | undefined;
@@ -103,7 +107,7 @@ export async function requireCreateCaller(
 }
 
 export async function createImpRecord(
-  context: ImpHost & ImpClock & ImpVms & Pick<ImpDisk, 'artifacts'>,
+  context: ImpHost & ImpClock & ImpVms & Pick<ImpDisk, 'artifacts'> & Pick<ImpNetwork, 'egress'>,
   id: string,
   input: NewImpInput,
   image: ImageRecord | AbsentImage,
@@ -134,8 +138,6 @@ export async function createImpRecord(
         memoryMib: input.memoryMib ?? context.config.defaultMemoryMib,
         ...(input.maxMemoryMib !== undefined && { maxMemoryMib: input.maxMemoryMib }),
         ...(input.httpPort !== undefined && { httpPort: input.httpPort }),
-        ...(input.policy !== undefined && { egress: input.policy }),
-        ...(input.networkIds !== undefined && { networkIds: input.networkIds }),
         ...(input.diskBytes !== undefined && { diskBytes: input.diskBytes }),
         ...(input.claimColumns !== undefined && { claimColumns: input.claimColumns }),
         ...(input.owner !== undefined && { owner: input.owner }),
@@ -194,6 +196,17 @@ export async function createImpRecord(
             await hold(input.memoryFiles.id, { tag: buildSleepTag(created.id) });
             await writeGuestLink(trx, created.id, input.memoryFiles.link);
           }
+
+          await context.egress.writeNewPolicy(
+            trx,
+            created.id,
+            {
+              policy: input.policy ?? OPEN_POLICY,
+              networks: input.networks ?? [],
+              makesNetworks: input.makesNetworks === true,
+            },
+            input.claim?.token,
+          );
 
           await input.onInserted?.(trx, created);
         },

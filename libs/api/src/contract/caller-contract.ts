@@ -1,19 +1,14 @@
 import * as z from 'zod';
-import { EmptySchema } from '../schemas/empty-schema';
 import {
   IdentityStageKeyInputSchema,
   IdentityTrustDocumentSchema,
 } from '../schemas/identity-trust-document-schema';
-import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import {
   MoveSendInputSchema,
   MoveSetSentSchema,
   MoveStatusSchema,
 } from '../schemas/move-status-schema';
-import { NameInputSchema } from '../schemas/name-input-schema';
-import { NameSchema } from '../schemas/name-schema';
-import { NetworkJoinSchema, NetworkSchema } from '../schemas/network-schema';
 import { NoInputSchema } from '../schemas/no-input-schema';
 import { AuditEntrySchema, RefusedRequestSchema } from '../schemas/secret-schema';
 import { ACCESS } from './access';
@@ -42,27 +37,6 @@ export const callerContract = {
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
-  },
-
-  // list shows the caller's imps only
-  networks: {
-    list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(NetworkSchema)),
-
-    create: base.meta(ACCESS.manageHost).input(NameInputSchema).output(NetworkSchema),
-
-    remove: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
-
-    join: base
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ network: NameSchema, name: ImpRefSchema }))
-      .output(NetworkJoinSchema),
-
-    warnings: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(z.string())),
-
-    leave: base
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ network: NameSchema, name: ImpRefSchema }))
-      .output(NetworkSchema),
   },
 
   audit: {

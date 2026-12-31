@@ -65,8 +65,6 @@ export async function createRestoredImp(
 
   await deps.requireCreatable(wanted.input);
 
-  const networks = await deps.networks.writeMissingNetworks(wanted.networks);
-
   const skipped: SkippedGrant[] = [];
 
   try {
@@ -91,7 +89,8 @@ export async function createRestoredImp(
         return {
           ...wanted.input,
           ...(image !== undefined && { image }),
-          networkIds: networks.ids,
+          networks: wanted.networks,
+          makesNetworks: true,
           diskFiles: files.disk,
           onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
             for (const checkpoint of files.checkpoints) {
@@ -114,10 +113,6 @@ export async function createRestoredImp(
         : { imp: formatImpRef({ project: imp.project, name: target.name }), ...wanted.loweredCpu };
 
     return { imp: await deps.imps.toApi(restored), skippedGrants: skipped, loweredCpuLimit };
-  } catch (error) {
-    await deps.networks.removeEmptyNetworks(networks.created);
-
-    throw error;
   } finally {
     const dropped = await toSettledResult(
       deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.restoreHold)),

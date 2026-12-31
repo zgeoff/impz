@@ -21,7 +21,6 @@ import invariant from 'tiny-invariant';
 import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listNetworks } from '../../platform/db/list-networks';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeImageName } from '../../platform/db/write-image-name';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -78,7 +77,6 @@ async function setupTest() {
       db: host.db,
       openDatabase: openDatabaseFile,
       imps: host.imps,
-      networks: host.impd.networks,
       storage: host.storage,
       diskBudget: host.diskBudget,
       restic: stub.restic,
@@ -233,6 +231,38 @@ test.each<{ at: string; directory: string; back: string[] }>([
   },
 );
 
+test("it makes a restored imp's missing network, and leaves none when the restore is refused", async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+  await ctx.source.client.networks.create({ name: 'lab' });
+  await ctx.source.client.networks.join({ network: 'lab', name: 'one' });
+  await ctx.openBackups(ctx.source).runBackup();
+
+  await runSql(
+    ctx.fresh.db,
+    "CREATE TRIGGER refuse_member BEFORE INSERT ON network_members BEGIN SELECT RAISE(ABORT, 'no member'); END",
+  );
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  await expect(backups.restoreBackup({ name: 'one' })).rejects.toThrow('no member');
+
+  const refused = await ctx.fresh.client.networks.list();
+
+  await runSql(ctx.fresh.db, 'DROP TRIGGER refuse_member');
+
+  await backups.restoreBackup({ name: 'one' });
+
+  const restored = await ctx.fresh.client.networks.list();
+
+  expect(refused).toStrictEqual([]);
+
+  expect(restored).toStrictEqual([
+    { name: 'lab', imps: ['one'], createdAt: expect.toBeValidDate() },
+  ]);
+});
+
 // Each release's own code wrote its sample. A manifest had no CPU limit or weight before rc.11.
 test.each([
   { release: 'v9.0.0-rc', cpu: { limit: null, weight: 100 } },
@@ -269,8 +299,8 @@ test.each([
   invariant(checkpoint);
 
   const checkpointDisk = await ctx.fresh.storage.openPart(checkpoint.storageKey, 'disk');
-  const networks = await listNetworks(ctx.fresh.db);
-  const policy = await ctx.fresh.egress.readPolicy({ kind: 'name', name: 'rowan' });
+  const networks = await ctx.fresh.client.networks.list();
+  const policy = await ctx.fresh.client.imps.policy({ name: 'rowan' });
   const hazel = await readImpByName(ctx.fresh.db, 'hazel');
 
   expect({
@@ -351,14 +381,14 @@ test('#restoreBackup says that no token or secret came back when the backup of a
 
 // The imp's row comes in the one commit that also has its checkpoint and grant.
 test.each([
-  ...Array.from({ length: 15 }, (_, index) => ({
+  ...Array.from({ length: 14 }, (_, index) => ({
     title: 'no imp and no files',
     point: 1 + index,
     left: { imp: null, files: [] },
   })),
   ...Array.from({ length: 11 }, (_, index) => ({
     title: 'the whole imp',
-    point: 16 + index,
+    point: 15 + index,
     left: {
       imp: { state: 'stopped' as const, grants: ['gh'], disk: 'rowan when the backup ran' },
       files: ['checkpoint' as const],
@@ -376,7 +406,6 @@ test.each([
         db: host.db,
         openDatabase: openDatabaseFile,
         imps: host.impd.imps,
-        networks: host.impd.networks,
         restic,
         now: host.now,
       }).restoreBackup({ name }),

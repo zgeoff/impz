@@ -26,7 +26,6 @@ import { buildRefused, isRefused } from '../../../core/tables/refused';
 import { createImage } from '../../../platform/db/create-image';
 import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { listSlotLeases } from '../../../platform/db/list-slot-leases';
-import { readEgressPolicy } from '../../../platform/db/read-egress-policy';
 import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -155,7 +154,7 @@ test('it holds the public egress policy for the builder while the build runs', a
 
       invariant(builder);
 
-      return ctx.impd.egress.readPolicy({ kind: 'name', name: builder.name });
+      return ctx.impd.policies.readPolicy(builder.id);
     },
   );
 
@@ -182,25 +181,15 @@ test('it removes the builder and its egress policy when the build ends', async (
     },
   });
 
-  const name = await builders.withBuilder(
-    { signal: new AbortController().signal, imageName: 'box' },
-    async () => {
-      const [builder] = await listImps(ctx.db);
-
-      invariant(builder);
-
-      return builder.name;
-    },
+  await builders.withBuilder({ signal: new AbortController().signal, imageName: 'box' }, () =>
+    Promise.resolve(),
   );
 
   const imps = await listImps(ctx.db);
+  const policies = await runSql(ctx.db, 'SELECT imp_id FROM egress_policies');
 
   expect(imps).toStrictEqual([]);
-
-  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name })).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-    message: `imp ${name} not found`,
-  });
+  expect(policies).toStrictEqual([]);
 });
 
 test('it adds the builder image before the builder starts', async () => {
@@ -1665,7 +1654,7 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     legacyDisk: existsSync(legacyDisk),
     helperDisk: existsSync(helperDisk),
     helperLease: await ctx.imps.guestNetwork.readImpLease(helper.id),
-    helperPolicy: await readEgressPolicy(ctx.db, helper.id),
+    helperPolicy: await ctx.impd.policies.readPolicy(helper.id),
   };
 
   await ctx.restartImpd();
@@ -1685,7 +1674,9 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     legacyDisk: existsSync(legacyDisk),
     helperDisk: existsSync(helperDisk),
     userDisk: existsSync(userDisk),
-    helperPolicy: await readEgressPolicy(ctx.db, helper.id),
+    helperPolicies: await runSql(ctx.db, 'SELECT mode FROM egress_policies WHERE imp_id = ?', [
+      helper.id,
+    ]),
     image: image.name,
   }).toStrictEqual({
     before: {
@@ -1698,7 +1689,7 @@ test('it recovers claimed builders at startup and leaves other imps and their im
     legacyDisk: false,
     helperDisk: false,
     userDisk: true,
-    helperPolicy: undefined,
+    helperPolicies: [],
     image: 'base',
   });
 });
