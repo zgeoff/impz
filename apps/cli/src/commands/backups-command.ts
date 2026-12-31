@@ -152,10 +152,11 @@ const restoreCommand = defineCommand({
         );
       }
 
-      if (failed.length > 0) {
+      // a restore of one imp that comes back without its image is done: running it again is refused
+      if (result.backup !== undefined && failed.length > 0) {
         throw new RefusedError(
           'RESTORE_INCOMPLETE',
-          'some imps were not restored; fix the causes above, then run it again',
+          'some of the backup was not restored; fix the causes above, then run it again',
         );
       }
     }),

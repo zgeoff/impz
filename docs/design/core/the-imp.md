@@ -371,5 +371,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A late sleep of a VM that another VM replaced is refused:
       `it refuses a late sleep of a VM that another VM replaced` in
       `core/state/write-imp-fact.test.ts`
-- [ ] "it reads the backup written by" passes for each release since 9.0.0.
+- [x] The backup of each release since 9.0.0 is read, from `v9.0.0-rc` to `v9.0.0-rc.16`:
+      `#restoreBackup reads the backup written by v9.0.0-rc.16`, and the same for each release, in
+      `imp-ops/backup/run-restore.test.ts`
 - [ ] A search finds one insert into `imps`.

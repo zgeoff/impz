@@ -15,18 +15,24 @@ import { runCommand } from '@impz/process-bun';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listImps } from '../../platform/db/list-imps';
+import { createImage } from '../../platform/db/create-image';
+import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { listNetworks } from '../../platform/db/list-networks';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
+import { createSampleRepository } from '../../test-utils/imp-ops/create-sample-repository';
+import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-trial';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createBackupService } from './backup-service';
 
@@ -51,7 +57,7 @@ async function setupTest() {
     const stub = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
 
     // resolves once a restore waits on the hold, which never ends, as when a crash stops it there
-    const hold = { grants: false, removal: false, reached: false };
+    const hold = { reached: false };
 
     const park = (): Promise<never> => {
       hold.reached = true;
@@ -66,13 +72,7 @@ async function setupTest() {
       backup: buildMockBackupConfig({ database: true }),
       db: host.db,
       openDatabase: openDatabaseFile,
-      imps: {
-        ...host.imps,
-        destroyImp: (...args) => (hold.removal ? park() : host.imps.destroyImp(...args)),
-      },
-      grants: {
-        addGrant: (...args) => (hold.grants ? park() : host.broker.addGrant(...args)),
-      },
+      imps: host.imps,
       tokens: host.tokens,
       networks: createNetworkService({
         requireLiveCredential,
@@ -83,7 +83,6 @@ async function setupTest() {
       }),
       storage: host.storage,
       artifacts: host.artifacts,
-      images: host.images,
       diskBudget: host.diskBudget,
       restic: stub.restic,
       now: host.now,
@@ -213,30 +212,164 @@ test.each<{ at: string; directory: string; back: string[] }>([
   },
 );
 
-test('#restoreBackup restores an imp again when a restart cut its restore off before it had its grants', async () => {
+// Each release's own code wrote its sample. A manifest had no CPU limit or weight before rc.11.
+test.each([
+  { release: 'v9.0.0-rc', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.1', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.2', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.3', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.4', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.5', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.6', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.7', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.8', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.9', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.10', cpu: { limit: null, weight: 100 } },
+  { release: 'v9.0.0-rc.11', cpu: { limit: 0.5, weight: 20 } },
+  { release: 'v9.0.0-rc.12', cpu: { limit: 0.5, weight: 20 } },
+  { release: 'v9.0.0-rc.13', cpu: { limit: 0.5, weight: 20 } },
+  { release: 'v9.0.0-rc.14', cpu: { limit: 0.5, weight: 20 } },
+  { release: 'v9.0.0-rc.15', cpu: { limit: 0.5, weight: 20 } },
+  { release: 'v9.0.0-rc.16', cpu: { limit: 0.5, weight: 20 } },
+])('#restoreBackup reads the backup written by $release', async (row) => {
   const ctx = await setupTest();
 
-  await ctx.createBackup();
+  await createSampleRepository({ release: row.release, repoDir: ctx.repoDir });
 
-  const cut = ctx.openBackups(ctx.fresh);
-
-  cut.hold.grants = true;
-
-  ignoreRejection(cut.restoreBackup({ all: true }), 'the restore never settles');
-
-  await waitFor(() => {
-    expect(cut.hold.reached).toBe(true);
-  });
-
-  await ctx.fresh.restartImpd();
-  await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
-
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
   const host = await ctx.readHost();
 
-  expect(host.map((imp) => [imp.name, imp.state, imp.grants])).toStrictEqual([
-    ['one', 'stopped', ['gh']],
-    ['two', 'stopped', []],
+  const rowan = result.imps.find((imp) => imp.name === 'rowan');
+
+  invariant(rowan);
+
+  const [checkpoint] = await listCheckpoints(ctx.fresh.db, rowan.id);
+
+  invariant(checkpoint);
+
+  const checkpointDisk = await ctx.fresh.storage.openPart(checkpoint.storageKey, 'disk');
+  const networks = await listNetworks(ctx.fresh.db);
+  const policy = await ctx.fresh.egress.readPolicy({ kind: 'name', name: 'rowan' });
+  const hazel = await readImpByName(ctx.fresh.db, 'hazel');
+
+  expect({
+    failed: result.failed,
+    skippedGrants: result.skippedGrants,
+    database: result.database,
+  }).toStrictEqual({
+    failed: [],
+    skippedGrants: [],
+    database: { tokens: ['agent'], secrets: ['gh', 'npm'], skipped: [] },
+  });
+
+  expect(result.imps.map((imp) => [imp.name, imp.state, imp.image])).toStrictEqual([
+    ['hazel', 'stopped', 'tools'],
+    ['maple', 'stopped', 'base'],
+    ['rowan', 'stopped', 'base'],
   ]);
+
+  expect(host.map((imp) => [imp.name, imp.disk, imp.grants])).toStrictEqual([
+    ['hazel', 'hazel, made from a template', []],
+    ['maple', 'rootfs', ['npm']],
+    ['rowan', 'rowan when the backup ran', ['gh']],
+  ]);
+
+  expect(rowan).toMatchObject({
+    httpPort: 3000,
+    memoryMib: 256,
+    labels: { team: 'garden' },
+    cpu: row.cpu,
+  });
+
+  expect(checkpoint).toMatchObject({
+    label: 'before',
+    createdAt: new Date('2026-09-01T00:00:00Z'),
+    diskBytes: 32 * 1024 ** 3,
+  });
+
+  expect(readFileSync(checkpointDisk, 'utf8')).toBe('rowan when the checkpoint was made');
+
+  expect(networks.map((network) => [network.name, network.imps])).toStrictEqual([
+    ['lab', ['rowan']],
+  ]);
+
+  expect(policy).toMatchObject({ mode: 'box', allow: ['github.com', '*.npmjs.org'] });
+
+  // the source's identity is still in a disk that never booted
+  expect(hazel?.isIdentityResetPending).toBeTrue();
+});
+
+test('#restoreBackup says that no token or secret came back when the backup of an old release has no database copy', async () => {
+  const ctx = await setupTest();
+
+  await createSampleRepository({ release: 'v9.0.0-rc', repoDir: ctx.repoDir });
+
+  const manifestPath = join(ctx.repoDir, 'v9.0.0-rc', 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, database: null }));
+  rmSync(join(ctx.repoDir, 'v9.0.0-rc', 'database'), { recursive: true });
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['hazel', 'maple', 'rowan']);
+  expect(result.skippedGrants.map((grant) => grant.secret)).toStrictEqual(['npm', 'gh']);
+
+  expect(result.database).toStrictEqual({
+    tokens: [],
+    secrets: [],
+    skipped: [
+      {
+        name: 'tokens and secrets',
+        reason:
+          'the backup has no copy of the database, which is where they are; make each one again',
+      },
+    ],
+  });
+});
+
+// The imp's row comes in the one commit that also has its checkpoint and grant.
+test.each([
+  ...Array.from({ length: 21 }, (_, index) => ({
+    title: 'no imp and no files',
+    point: 1 + index,
+    left: { imp: null, files: [] },
+  })),
+  ...Array.from({ length: 11 }, (_, index) => ({
+    title: 'the whole imp',
+    point: 22 + index,
+    left: {
+      imp: { state: 'stopped' as const, grants: ['gh'], disk: 'rowan when the backup ran' },
+      files: ['checkpoint' as const],
+    },
+  })),
+])('#restoreBackup leaves $title when impd is killed at point $point', async (row) => {
+  const trial = await runRestoreKillTrial({
+    point: row.point,
+    restore: (host, restic, name) =>
+      createBackupService({
+        ...host.impd.backupWork,
+        runCommand,
+        dataDir: host.dataDir,
+        backup: buildMockBackupConfig(),
+        db: host.db,
+        openDatabase: openDatabaseFile,
+        imps: host.impd.imps,
+        tokens: host.tokens,
+        networks: createNetworkService({
+          requireLiveCredential,
+          now: Date.now,
+          db: host.db,
+          egress: host.egress,
+          imps: host.impd.imps,
+        }),
+        artifacts: host.artifacts,
+        restic,
+        now: host.now,
+      }).restoreBackup({ name }),
+  });
+
+  expect(trial).toStrictEqual({ killed: true, points: row.point, left: row.left });
 });
 
 test('#restoreBackup leaves an imp as it is when it has been used since the cut-off restore brought it back', async () => {
@@ -348,7 +481,140 @@ test('#restoreBackup restores the imp that failed when it runs again', async () 
   expect(result.failed).toStrictEqual([]);
 });
 
-test('#restoreBackup restores the imps whose image it has when another image fails', async () => {
+test('#restoreBackup holds no files after a restore was refused', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+  await ctx.fresh.createTestImage('base');
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  // another caller takes the name while the last file of `one` downloads
+  backups.stub.state.onRestore = async (path) => {
+    if (path.endsWith('/disk')) {
+      await ctx.fresh.imps.createImp({ name: 'one' });
+    }
+  };
+
+  const refused = await toSettledResult(backups.restoreBackup({ name: 'one' }));
+
+  await ctx.fresh.impd.files.sweep({ isDryRun: false, removesUnknown: false, onlyTracked: true });
+
+  const saved = await ctx.fresh.db
+    .selectFrom('artifacts')
+    .select('id')
+    .where('kind', 'in', ['backup', 'checkpoint'])
+    .execute();
+
+  const imps = await listImps(ctx.fresh.db);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
+  expect({ saved, downloads: ctx.listRestoreFiles() }).toStrictEqual({ saved: [], downloads: [] });
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['one', 'running']]);
+});
+
+test('#restoreBackup makes no imp when the write of its grant fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  await runSql(
+    ctx.fresh.db,
+    `CREATE TRIGGER fail_grant BEFORE INSERT ON grants
+      BEGIN SELECT RAISE(ABORT, 'the grant write failed'); END`,
+  );
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+  const imps = await listImps(ctx.fresh.db);
+
+  expect(result.failed).toStrictEqual([{ imp: 'one', reason: 'the grant write failed' }]);
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['two']);
+});
+
+test('#restoreBackup restores an imp without its image when another image takes the name during the download', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = async (path) => {
+    if (path.endsWith('/disk')) {
+      await ctx.fresh.images.removeImage('base');
+
+      await createImage(ctx.fresh.db, {
+        name: 'base',
+        ref: 'base:2',
+        digest: 'sha256:other',
+        sizeBytes: 1,
+      });
+    }
+  };
+
+  await backups.restoreBackup({ name: 'one' });
+
+  const imp = await readImpByName(ctx.fresh.db, 'one');
+  const [restored] = await ctx.readHost();
+
+  expect(imp).toMatchObject({ imageArtifactId: null, imageDigest: 'sha256:base' });
+  expect(restored?.disk).toBe('disk of one');
+});
+
+test('#restoreBackup finds an imp that the newest backup skipped in an older one', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const release = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const holding = ctx.source.imps.withImp({ kind: 'name', name: 'one' }, () => release.promise);
+
+  await waitFor(() => {
+    expect(ctx.source.imps.isImpBusy(seeded.one.id)).toBeTrue();
+  });
+
+  const newest = await ctx.openBackups(ctx.source).runBackup();
+
+  release.resolve();
+
+  await holding;
+
+  await ctx.openBackups(ctx.fresh).restoreBackup({ name: 'one' });
+
+  const host = await ctx.readHost();
+
+  expect(newest.skipped.map((imp) => imp.name)).toStrictEqual(['one']);
+  expect(host.map((imp) => [imp.id, imp.disk])).toStrictEqual([[seeded.one.id, 'disk of one']]);
+});
+
+test('#restoreBackup gives a fork that never woke an identity of its own on another host', async () => {
+  const ctx = await setupTest();
+
+  await ctx.source.createTestImage('base');
+
+  writeFileSync(join(ctx.source.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  // its disk still has the identity of the imp that it was forked from
+  await ctx.source.imps.createImp({ name: 'fork', start: false, isIdentityResetPending: true });
+  await ctx.openBackups(ctx.source).runBackup();
+  await ctx.openBackups(ctx.fresh).restoreBackup({ name: 'fork' });
+
+  const restored = await readImpByName(ctx.fresh.db, 'fork');
+
+  await ctx.fresh.client.imps.start({ name: 'fork' });
+
+  const started = await readImpByName(ctx.fresh.db, 'fork');
+
+  expect([restored?.isIdentityResetPending, started?.isIdentityResetPending]).toStrictEqual([
+    true,
+    false,
+  ]);
+});
+
+test('#restoreBackup restores every imp when an image fails, and says which image is not here', async () => {
   const ctx = await setupTest();
 
   await ctx.createBackup();
@@ -369,14 +635,18 @@ test('#restoreBackup restores the imps whose image it has when another image fai
 
   const result = await backups.restoreBackup({ all: true });
 
-  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'two']);
+  expect(result.imps.map((imp) => [imp.name, imp.image])).toStrictEqual([
+    ['one', 'base'],
+    ['three', 'tools'],
+    ['two', 'base'],
+  ]);
 
   expect(result.failed).toStrictEqual([
-    { imp: 'three', reason: 'image tools: Fatal: a pack is damaged' },
+    { imp: 'tools', reason: 'image tools: Fatal: a pack is damaged' },
   ]);
 });
 
-test('#restoreBackup restores the other imps when the backup holds no copy of one imp’s image', async () => {
+test('#restoreBackup restores every imp when the backup holds no copy of one imp’s image', async () => {
   const ctx = await setupTest();
 
   await ctx.createBackup();
@@ -402,8 +672,11 @@ test('#restoreBackup restores the other imps when the backup holds no copy of on
 
   const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
 
-  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'two']);
-  expect(result.failed?.map((left) => left.imp)).toStrictEqual(['three']);
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'three', 'two']);
+
+  expect(result.failed).toStrictEqual([
+    { imp: tools.digest, reason: `the backup holds no image ${tools.digest}` },
+  ]);
 });
 
 test('#runBackup forgets old backups again after a merged restore of the newest one ends a restore that cannot finish', async () => {
@@ -511,32 +784,6 @@ test.each([
     resumed: seeded.snapshotId,
     names: ['two'],
   });
-});
-
-test('#removeCutOffRestore removes a partly restored imp at its start when it stopped after the restore failed', async () => {
-  const ctx = await setupTest();
-  const seeded = await ctx.createBackup();
-
-  const cut = ctx.openBackups(ctx.fresh);
-
-  cut.hold.removal = true;
-
-  cut.stub.state.onRestore = (path) =>
-    path === `imps/${seeded.one.id}/disk`
-      ? Promise.reject(new Error('Fatal: the bucket timed out'))
-      : Promise.resolve();
-
-  ignoreRejection(cut.restoreBackup({ all: true }), 'the restore never settles');
-
-  await waitFor(() => {
-    expect(cut.hold.reached).toBe(true);
-  });
-
-  await ctx.fresh.restartImpd();
-
-  const left = await listImps(ctx.fresh.db);
-
-  expect(left).toStrictEqual([]);
 });
 
 test('#restoreBackup restores one imp by name again after a restart cut that restore off', async () => {

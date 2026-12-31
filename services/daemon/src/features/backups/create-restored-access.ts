@@ -10,7 +10,7 @@ import {
   listTokenSshKeyRecords,
 } from '../../services/access/storage/list-token-records';
 
-type RestoredAccess = NonNullable<BackupRestore['database']>;
+export type RestoredAccess = NonNullable<BackupRestore['database']>;
 
 export async function createRestoredAccess(
   db: ImpDatabase,

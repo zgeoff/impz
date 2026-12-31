@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
@@ -14,6 +15,7 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { toCreateParams } from './to-create-params';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -68,6 +70,29 @@ test.each(
       ['finish', 'succeeded'],
     ],
     imps: [[created.impId ?? '', 'running']],
+    broken: [],
+  });
+});
+
+test('it makes an imp that starts stopped, with its disk and no VM', async () => {
+  const ctx = await setupTest();
+
+  const created = await ctx.impd.backupWork.runCreate({
+    params: toCreateParams({ name: 'web' }),
+    principal: null,
+    start: 'stopped',
+    readInput: async () => ({ name: 'web', image: await ctx.images.resolveImage('ubuntu') }),
+  });
+
+  const [imp] = await listImps(ctx.db);
+  const operations = await readOperationsOfKind(ctx.db, 'imp.new');
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect(imp).toMatchObject({ id: created.id, state: 'stopped', awakeMs: 0, awakeSince: null });
+  expect(existsSync(ctx.storage.resolveImpPaths(created.id).disk)).toBeTrue();
+
+  expect({ operations: operations.map((operation) => operation.state), broken }).toStrictEqual({
+    operations: ['succeeded'],
     broken: [],
   });
 });

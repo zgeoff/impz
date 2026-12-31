@@ -6,8 +6,12 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
-import type { BackupManifest, ManifestImage } from '../../features/backups/backup-manifest';
+import type { BackupManifest } from '../../features/backups/backup-manifest';
 import { createRestoredAccess } from '../../features/backups/create-restored-access';
+import type { RestoredAccess } from '../../features/backups/create-restored-access';
+import { createRestoredImages } from '../../features/backups/create-restored-images';
+import type { RestoredImagesDeps } from '../../features/backups/create-restored-images';
+import { createRestoredImp } from '../../features/backups/create-restored-imp';
 import { pickRestoreStep } from '../../features/backups/pick-restore-step';
 import type {
   ManifestExcluded,
@@ -16,8 +20,12 @@ import type {
 } from '../../features/backups/pick-restore-step';
 import { pickRestoreWork } from '../../features/backups/pick-restore-work';
 import type { FailedImp } from '../../features/backups/pick-restore-work';
+import { pickRestoredImage } from '../../features/backups/pick-restored-image';
+import { removeRestoreFiles } from '../../features/backups/remove-restore-files';
 import { requireRestorableName } from '../../features/backups/require-restorable-name';
 import type { ResticSnapshot } from '../../features/backups/restic';
+import type { LoweredCpuLimit, SkippedGrant } from '../../features/backups/types';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -32,9 +40,7 @@ import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { createImageFromFile } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { resolveImportedImageName } from '../imp-import/resolve-imported-image-name';
-import { createRestoredImp } from './create-restored-imp';
-import { removeCutOffRestore } from './remove-cut-off-restore';
-import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
+import type { RestoreDeps } from './types';
 
 export interface RestoreInput {
   readonly name?: string | undefined;
@@ -106,7 +112,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
       : [];
 
-  await removeCutOffRestore(deps);
+  removeRestoreFiles(deps.dataDir);
 
   const present = await listImps(deps.db);
 
@@ -139,6 +145,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const loweredCpuLimits: LoweredCpuLimit[] = [];
   const wasPublic: string[] = [];
   const failed: FailedImp[] = [...work.failed];
+  const readImage = (digest: string) => readImageInUse(deps.db, [digest], deps.now().getTime());
 
   if (all === true) {
     deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
@@ -146,7 +153,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   try {
     const database =
-      all === true && manifest.database !== null
+      all === true
         ? await createRestoredDatabase(deps, {
             point,
             base,
@@ -155,60 +162,29 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
           })
         : undefined;
 
-    const imageNames = new Map<string, string>();
-    const imageFailures = new Map<string, string>();
+    const images = await createRestoredImages(buildImageCalls(deps), {
+      point,
+      base,
+      workDir,
+      images: manifest.images,
+      imps: work.missing,
+      isEveryImage: all === true,
+    });
 
-    const templates = manifest.images.filter((image) => image.source === 'imp');
-
-    const digests = new Set([
-      ...work.missing.flatMap((imp) =>
-        imp.absentImageName === undefined ? [imp.imageDigest] : [],
-      ),
-      ...(all === true ? templates.map((image) => image.digest) : []),
-    ]);
-
-    for (const digest of digests) {
-      const image = manifest.images.find((candidate) => candidate.digest === digest);
-
-      const making =
-        image === undefined
-          ? Promise.reject(new Error(`the backup holds no image ${digest}`))
-          : createRestoredImage(deps, { point, base, image, workDir });
-
-      const made = await toSettledResult(making);
-
-      if (made.status === 'fulfilled') {
-        imageNames.set(digest, made.value);
-        continue;
-      }
-
-      if (all !== true) {
-        throw made.reason;
-      }
-
-      const name = image?.name ?? digest;
-      const reason = `image ${name}: ${getErrorMessage(made.reason)}`;
-
-      imageFailures.set(digest, reason);
-
-      // the imps on the image report its failure, and an unused template has none
-      if (!work.missing.some((imp) => imp.imageDigest === digest)) {
-        failed.push({ imp: name, reason });
-      }
-    }
+    failed.push(...images.failed);
 
     for (const imp of work.missing) {
-      const imageFailure = imageFailures.get(imp.imageDigest);
-
-      if (imageFailure !== undefined) {
-        failed.push({ imp: formatImpRef(imp), reason: imageFailure });
-        continue;
-      }
-
-      const target = { name: input.as ?? imp.name, image: imageNames.get(imp.imageDigest) ?? '' };
+      const target = {
+        name: input.as ?? imp.name,
+        image: pickRestoredImage(imp, {
+          images: manifest.images,
+          names: images.names,
+          hostArch: readHostGuestArch(),
+        }),
+      };
 
       const created = await toSettledResult(
-        createRestoredImp(deps, { point, base, imp, target, workDir }),
+        createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir }),
       );
 
       if (created.status === 'rejected') {
@@ -255,9 +231,9 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       wasPublic,
       ...(all === true && {
         skipped: work.skipped,
-        failed,
         backup: { id: point.id, time: point.time },
       }),
+      ...((all === true || failed.length > 0) && { failed }),
       ...(database !== undefined && { database }),
     };
   } finally {
@@ -450,15 +426,33 @@ function buildLeftOutError(
 interface CreateRestoredDatabaseOptions {
   readonly point: ResticSnapshot;
   readonly base: string;
-  readonly database: NonNullable<BackupManifest['database']>;
+  readonly database: BackupManifest['database'];
   readonly workDir: string;
 }
 
-async function createRestoredDatabase(deps: RestoreDeps, options: CreateRestoredDatabaseOptions) {
+async function createRestoredDatabase(
+  deps: RestoreDeps,
+  options: CreateRestoredDatabaseOptions,
+): Promise<RestoredAccess> {
   const point = options.point;
   const base = options.base;
   const database = options.database;
   const workDir = options.workDir;
+
+  if (database === null) {
+    return {
+      tokens: [],
+      secrets: [],
+      skipped: [
+        {
+          name: 'tokens and secrets',
+          reason:
+            'the backup has no copy of the database, which is where they are; make each one again',
+        },
+      ],
+    };
+  }
+
   const file = requireTreeDatabase(database.file);
   const directory = join(workDir, dirname(file));
 
@@ -477,60 +471,32 @@ async function createRestoredDatabase(deps: RestoreDeps, options: CreateRestored
   return access;
 }
 
-interface CreateRestoredImageOptions {
-  readonly point: ResticSnapshot;
-  readonly base: string;
-  readonly image: ManifestImage;
-  readonly workDir: string;
-}
+function buildImageCalls(deps: RestoreDeps): RestoredImagesDeps {
+  const now = () => deps.now().getTime();
 
-function createRestoredImage(
-  deps: RestoreDeps,
-  options: CreateRestoredImageOptions,
-): Promise<string> {
-  return deps.diskBudget.withRoom(2 * options.image.sizeBytes, () =>
-    createAdmittedImage(deps, options),
-  );
-}
+  return {
+    restic: deps.restic,
+    withRoom: deps.diskBudget.withRoom,
+    readName: async (digest) => {
+      const image = await readImageInUse(deps.db, [digest], now());
 
-async function createAdmittedImage(
-  deps: RestoreDeps,
-  options: CreateRestoredImageOptions,
-): Promise<string> {
-  const point = options.point;
-  const base = options.base;
-  const image = options.image;
-  const workDir = options.workDir;
-
-  const existing = await readImageInUse(deps.db, [image.digest], deps.now().getTime());
-
-  if (existing !== undefined) {
-    return existing.name;
-  }
-
-  // The name check goes before the download, so a taken name fails the restore early.
-  await resolveImportedImageName(deps.db, image.name, image.digest);
-
-  const directory = join(workDir, image.dir);
-
-  await deps.restic.restore(point.id, join(base, image.dir), directory, []);
-
-  try {
-    return await createImageFromFile(
-      { ...deps, now: () => deps.now().getTime() },
-      {
-        name: image.name,
-        ref: image.ref,
-        digest: image.digest,
-        receivedDigest: null,
-        source: image.source,
-        sourceImp: image.sourceImp,
-        arch: image.arch,
-        rootfsPath: join(directory, 'rootfs.ext4'),
-        configPath: join(directory, 'config.json'),
-      },
-    );
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+      return image?.name;
+    },
+    requireFreeName: (image) => resolveImportedImageName(deps.db, image.name, image.digest),
+    createImage: (image, directory) =>
+      createImageFromFile(
+        { db: deps.db, artifacts: deps.artifacts, now },
+        {
+          name: image.name,
+          ref: image.ref,
+          digest: image.digest,
+          receivedDigest: null,
+          source: image.source,
+          sourceImp: image.sourceImp,
+          arch: image.arch,
+          rootfsPath: join(directory, 'rootfs.ext4'),
+          configPath: join(directory, 'config.json'),
+        },
+      ),
+  };
 }

@@ -1,38 +1,22 @@
-import type { BackupRestore } from '@impz/api';
 import type { BackupStateFile } from '../../features/backups/create-backup-state';
 import type { Restic } from '../../features/backups/restic';
-import type { ImageService } from '../../imps/images/image-service';
+import type { RestoredImpDeps } from '../../features/backups/types';
 import type { Imps } from '../../imps/imps/imp-service';
-import type { NetworkService } from '../../network/networks/network-service';
-import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { OpenImpDatabase } from '../../platform/db/open-database';
 import type { TokenStore } from '../../services/access/auth/token-store';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { ImpGrants } from '../imp-grants';
 
-export interface RestoreDeps {
+export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
   readonly dataDir: string;
-  readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<
-    Imps,
-    'createImp' | 'destroyImp' | 'destroyImpId' | 'requireFreeName' | 'readCpuHost'
-  >;
-  readonly grants: Pick<ImpGrants, 'addGrant'>;
+  readonly imps: Pick<Imps, 'toApi' | 'requireFreeName' | 'readCpuHost'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
-  readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
-  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
-  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
   readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly now: () => Date;
   readonly state: BackupStateFile;
 }
-
-export type SkippedGrant = BackupRestore['skippedGrants'][number];
-
-export type LoweredCpuLimit = NonNullable<BackupRestore['loweredCpuLimits']>[number];
