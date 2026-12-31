@@ -23,7 +23,7 @@ test('it retains unrelated imports and statements byte for byte', () => {
 
 test('it rejects a second registration', () => {
   const ctx = setupTest();
-  const source = `${ctx.source}\nexport const surviving = assembleEventsAndOperations();\n`;
+  const source = `${ctx.source}\nexport const surviving = createEventsAndOperations();\n`;
 
   expect(() => omitEventsRegistration(source)).toThrowWithMessage(
     Error,

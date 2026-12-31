@@ -195,8 +195,8 @@ interface RuntimeWiring {
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
   readonly imps: Parameters<typeof wireSsh>[1]['imps'] &
-    Parameters<typeof createAccessProcedures>[0]['imps'] &
-    EventAndOperationWiring['imps'];
+    EventAndOperationWiring['imps'] &
+    Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
