@@ -1,10 +1,10 @@
 import { formatHostLabel } from '@impz/api';
-import type { StoredPublicAuth } from '../../db/list-imps';
-import type { PublicImp } from '../../db/read-public-imp';
-import { hashSecret } from '../../secrets/hash-secret';
-import { isSameDigest } from '../../secrets/is-same-digest';
+import type { StoredPublicAuth } from '../../platform/db/list-imps';
+import type { PublicImp } from '../../platform/db/read-public-imp';
+import type { ProxyRoute } from '../../platform/http/proxy/types';
+import { hashSecret } from '../../platform/secrets/hash-secret';
+import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import type { PublicLimits } from './public-limits';
-import type { ProxyRoute } from './types';
 
 export function buildCredentialHash(credential: string): string {
   return hashSecret(credential).toString('base64url');

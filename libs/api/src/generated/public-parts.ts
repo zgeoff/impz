@@ -15,15 +15,16 @@ import { PUBLIC as part13 } from './leases/public';
 import { PUBLIC as part14 } from './mcp/public';
 import { PUBLIC as part15 } from './network-policy/public';
 import { PUBLIC as part16 } from './programs/public';
-import { PUBLIC as part17 } from './secrets-and-grants/public';
-import { PUBLIC as part18 } from './sessions/public';
-import { PUBLIC as part19 } from './sign-in/public';
-import { PUBLIC as part20 } from './ssh/public';
-import { PUBLIC as part21 } from './tailnet-names/public';
-import { PUBLIC as part22 } from './telemetry/public';
-import { PUBLIC as part23 } from './tunnels/public';
-import { PUBLIC as part24 } from './wake-proxy/public';
-import { PUBLIC as part25 } from './watchdog/public';
+import { PUBLIC as part17 } from './public-exposure/public';
+import { PUBLIC as part18 } from './secrets-and-grants/public';
+import { PUBLIC as part19 } from './sessions/public';
+import { PUBLIC as part20 } from './sign-in/public';
+import { PUBLIC as part21 } from './ssh/public';
+import { PUBLIC as part22 } from './tailnet-names/public';
+import { PUBLIC as part23 } from './telemetry/public';
+import { PUBLIC as part24 } from './tunnels/public';
+import { PUBLIC as part25 } from './wake-proxy/public';
+import { PUBLIC as part26 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -43,15 +44,16 @@ export const publicParts = {
   mcp: part14,
   'network-policy': part15,
   programs: part16,
-  'secrets-and-grants': part17,
-  sessions: part18,
-  'sign-in': part19,
-  ssh: part20,
-  'tailnet-names': part21,
-  telemetry: part22,
-  tunnels: part23,
-  'wake-proxy': part24,
-  watchdog: part25,
+  'public-exposure': part17,
+  'secrets-and-grants': part18,
+  sessions: part19,
+  'sign-in': part20,
+  ssh: part21,
+  'tailnet-names': part22,
+  telemetry: part23,
+  tunnels: part24,
+  'wake-proxy': part25,
+  watchdog: part26,
 } as const;
 
 export const partFlagGaps = {

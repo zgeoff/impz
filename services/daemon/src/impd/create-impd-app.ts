@@ -5,7 +5,6 @@ import type { ClaimToken } from '../core/write-imp/claim';
 import type { Imps } from '../imps/imps/imp-service';
 import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { createExposureService } from '../platform/http/proxy/exposure-service';
 import type { PublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { CallerSources } from '../services/access/auth/types';
 import type { EgressService } from '../services/network-policy/egress-service';
@@ -15,7 +14,7 @@ import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
-import { createAccess } from './create-parts';
+import { createAccess, createExposureService } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 

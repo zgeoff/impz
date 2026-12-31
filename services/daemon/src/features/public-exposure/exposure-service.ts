@@ -1,16 +1,16 @@
 import { formatHostLabel } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
-import type { ImpRightsWriter } from '../../db/imp-rights-writer';
-import type { ImpRecord, StoredPublicAuth } from '../../db/list-imps';
-import type { ImpDatabase } from '../../db/open-database';
-import { formatImpTarget, readImpByTarget } from '../../db/read-imp-by-target';
-import type { ImpTarget } from '../../db/read-imp-by-target';
-import { buildNotFoundError } from '../../errors/build-not-found-error';
-import { ImpdError } from '../../errors/impd-error';
-import { mintSecret } from '../../secrets/mint-secret';
+import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
+import type { ImpRecord, StoredPublicAuth } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
+import type { HttpsConfig } from '../../platform/http/proxy/https-config';
+import type { RecordsStatus } from '../../platform/http/proxy/public-records-link';
+import { mintSecret } from '../../platform/secrets/mint-secret';
 import { buildCredentialHash } from './build-credential-hash';
-import type { HttpsConfig } from './https-config';
-import type { RecordsStatus } from './public-records-link';
 
 const DEFAULT_USER = 'imp';
 

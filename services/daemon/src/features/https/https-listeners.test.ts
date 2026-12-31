@@ -5,17 +5,14 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById, readImpByName, updateImpAddress } from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
-import {
-  buildCredentialHash,
-  createPublicScope,
-} from '../../platform/http/proxy/build-credential-hash';
-import { createPublicLimits } from '../../platform/http/proxy/public-limits';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildCredentialHash, createPublicScope } from '../public-exposure/build-credential-hash';
+import { createPublicLimits } from '../public-exposure/public-limits';
 import { createHttpsListeners } from './https-listeners';
 
 async function setupTest() {
