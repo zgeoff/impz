@@ -1,7 +1,7 @@
 import type { Scope } from '@impz/api';
 import type { MCPAuth } from '@zgeoff/mcp-auth';
-import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpLimits } from '../oauth/imp-limits-schema';
 import { seedOAuthGrant } from './seed-oauth-grant';
 
 interface TokenOAuthGrantInput {

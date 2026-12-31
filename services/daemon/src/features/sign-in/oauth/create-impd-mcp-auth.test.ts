@@ -1,14 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { createRevocations } from '../../services/access/auth/revocations';
-import { loadTokenStore } from '../../services/access/auth/token-store';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { readServiceToken } from '../../test-utils/identity/read-service-token';
-import { seedOAuthGrant } from '../../test-utils/identity/seed-oauth-grant';
-import { seedServiceFiles } from '../../test-utils/identity/seed-service-files';
-import { seedTokenOAuthGrant } from '../../test-utils/identity/seed-token-oauth-grant';
-import { buildHeldTransaction } from '../../test-utils/platform/build-held-transaction';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { createRevocations } from '../../../services/access/auth/revocations';
+import { loadTokenStore } from '../../../services/access/auth/token-store';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildHeldTransaction } from '../../../test-utils/platform/build-held-transaction';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { readServiceToken } from '../test-utils/read-service-token';
+import { seedOAuthGrant } from '../test-utils/seed-oauth-grant';
+import { seedServiceFiles } from '../test-utils/seed-service-files';
+import { seedTokenOAuthGrant } from '../test-utils/seed-token-oauth-grant';
 import { createImpdMcpAuth } from './create-impd-mcp-auth';
 import type { ServiceFiles } from './public-mcp-config';
 

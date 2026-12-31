@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockStoredGrant } from '../../test-utils/identity/build-mock-stored-grant';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockStoredGrant } from '../test-utils/build-mock-stored-grant';
 import { pickGrantCheck } from './pick-grant-check';
 
 test('#pickGrantCheck allows a grant the passkey approved its own scopes', () => {

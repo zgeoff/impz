@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { OAuthClientID } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
-import { buildMockClientView } from '../../test-utils/identity/build-mock-client-view';
+import { buildMockClientView } from '../test-utils/build-mock-client-view';
 import { pickOAuthClient } from './pick-oauth-client';
 
 test('#pickOAuthClient picks the client whose client ID is the reference', () => {

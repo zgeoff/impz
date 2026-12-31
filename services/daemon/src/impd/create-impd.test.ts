@@ -39,6 +39,8 @@ import {
   INDEX_MEDIA_TYPE,
 } from '../features/moves/sets/constants';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
+import { readServiceToken } from '../features/sign-in/test-utils/read-service-token';
+import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
@@ -50,8 +52,6 @@ import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { readServiceToken } from '../test-utils/identity/read-service-token';
-import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
 import {
   buildTrustedRecord,

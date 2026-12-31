@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Config } from '../config';
-import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
+import { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { Revocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';

@@ -1,6 +1,6 @@
 import type { GrantID, OAuthClientID, StoredGrant } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
-import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
+import type { ImpLimits } from '../oauth/imp-limits-schema';
 
 export function buildMockStoredGrant(
   overrides: Partial<StoredGrant<ImpLimits>> = {},

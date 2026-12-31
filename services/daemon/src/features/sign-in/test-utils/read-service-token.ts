@@ -1,7 +1,7 @@
 import type { Scope } from '@impz/api';
 import type { MCPAuth } from '@zgeoff/mcp-auth';
 import * as z from 'zod';
-import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
+import type { ImpLimits } from '../oauth/imp-limits-schema';
 
 const TokenResponseSchema = z.object({ access_token: z.string() });
 

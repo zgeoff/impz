@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { GrantID, OAuthClientID } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { createOAuthAuthenticator } from './create-oauth-authenticator';
 
 test('it gives the principal that a grant’s access reads', async () => {

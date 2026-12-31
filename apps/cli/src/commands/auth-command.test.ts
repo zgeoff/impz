@@ -1,7 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
-import { seedUncleanOAuthClient } from '@impz/daemon/test-utils';
-import { seedOAuthGrant } from '@impz/daemon/test-utils/identity/seed-oauth-grant';
+import { seedOAuthGrant, seedUncleanOAuthClient } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';

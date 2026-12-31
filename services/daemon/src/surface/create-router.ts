@@ -8,7 +8,7 @@ import type { Repeat } from '../api/run-image-op';
 import type { PartAccess, SecretRef } from '../api/types';
 import type { CheckpointService } from '../features/checkpoints/checkpoint-service';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
-import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
+import type { ImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import type { BackupService } from '../imp-ops/backup/backup-service';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';

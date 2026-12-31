@@ -551,6 +551,34 @@
             "services/daemon/src/services/access/principal/require-imp-change.ts",
             "services/daemon/src/vm/storage/storage-backend.ts"
           ],
+          "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
+          "daemon-sign-in-entries": [
+            "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-public-app,pick-grant-scope,pick-oauth-client,public-mcp-config}.ts"
+          ],
+          "daemon-sign-in-library": [
+            "services/daemon/src/features/sign-in/oauth/create-impd-mcp-auth.ts"
+          ],
+          "daemon-sign-in-config": [
+            "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
+          ],
+          "daemon-sign-in-callers": [
+            "services/daemon/src/identity/identity-config.ts",
+            "services/daemon/src/impd/load-impd-access.ts",
+            "services/daemon/src/surface/create-auth-routes.ts",
+            "services/daemon/src/surface/oauth/public-listener.ts"
+          ],
+          "daemon-sign-in-caller-tests": [
+            "services/daemon/src/impd/start-impd-listeners.test.ts",
+            "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
+            "services/daemon/src/surface/oauth/public-listener.test.ts"
+          ],
+          "daemon-sign-in-inputs": [
+            "services/daemon/src/platform/caller/{find-token-id,to-legacy-grants,to-legacy-reach,types}.ts",
+            "services/daemon/src/platform/db/open-database.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts",
+            "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/create-caller-lookup.ts"
+          ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
           "daemon-feature-config": [
@@ -558,6 +586,7 @@
             "services/daemon/src/features/https/read-https-config.ts",
             "services/daemon/src/features/idle-sleep/read-idle-sleep-config.ts",
             "services/daemon/src/features/moves/sets/artifact-registry-schema.ts",
+            "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts",
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
@@ -1236,6 +1265,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-sign-in-config",
               "daemon-access-entries",
               "daemon-platform",
               "daemon-host-net",
@@ -1261,6 +1291,7 @@
               "services/daemon/src/features/forks/**",
               "services/daemon/src/features/host-upkeep/**",
               "services/daemon/src/features/sessions/**",
+              "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
@@ -1329,6 +1360,32 @@
               "daemon-program-contract"
             ],
             "reason": "Commands shares guest protocol framing helpers and types. The composition root supplies the callable Access, Programs and file ports."
+          },
+          {
+            "name": "daemon-sign-in-dependencies",
+            "from": ["daemon-sign-in"],
+            "ignore": ["**/*.test.ts", "**/test-utils/**"],
+            "allow": ["daemon-sign-in", "daemon-part-contracts", "daemon-sign-in-inputs"],
+            "reason": "Sign-in reads the caller types and the token store of the old paths until it registers as a part."
+          },
+          {
+            "name": "daemon-sign-in-callers",
+            "from": ["daemon-sign-in-callers"],
+            "to": ["daemon-parts"],
+            "allow": [
+              "daemon-access-contract",
+              "daemon-access-entries",
+              "daemon-secret-types",
+              "daemon-sign-in-entries"
+            ],
+            "reason": "The old paths of sign-in use the moved OAuth code until the feature registers as a part."
+          },
+          {
+            "name": "daemon-sign-in-caller-tests",
+            "from": ["daemon-sign-in-caller-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-contract", "daemon-access-entries", "daemon-sign-in"],
+            "reason": "The tests of the old paths of sign-in seed its grants and service files."
           },
           {
             "name": "daemon-programs-dependencies",
@@ -1542,6 +1599,11 @@
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
               "services/daemon/src/features/backups/{create-restored-access,create-restored-access.test,read-access-parts}.ts",
               "services/daemon/src/impd/create-impd-app.ts",
+              "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
+              "services/daemon/src/identity/identity-config.ts",
+              "services/daemon/src/surface/create-auth-routes.ts",
+              "services/daemon/src/surface/oauth/public-listener.{test.,}ts",
+              "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
               "services/daemon/src/network/broker/proxy/{create-broker-proxy.test,is-same-grant}.ts",
               "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",
               "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
@@ -1567,9 +1629,10 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-checkpoint-service",
-              "daemon-secret-types"
+              "daemon-secret-types",
+              "daemon-sign-in-library"
             ],
-            "reason": "The router uses move trust, checkpoints and Access."
+            "reason": "The router uses move trust, checkpoints, Access and sign-in."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1878,7 +1941,8 @@
               "daemon-part-contracts",
               "daemon-stop-refusal",
               "daemon-manifest",
-              "daemon-secret-types"
+              "daemon-secret-types",
+              "daemon-sign-in-entries"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
