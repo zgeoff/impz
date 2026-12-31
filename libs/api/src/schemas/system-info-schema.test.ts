@@ -36,7 +36,10 @@ test('it accepts the system info of a host with every part turned on', () => {
       state: 'Running',
       hostname: 'imp-host',
       ip: '100.64.0.1',
-      names: { live: 3, failed: [{ name: 'dev', error: 'quota reached' }] },
+    },
+    tailnetNames: {
+      live: 3,
+      failed: [{ imp: 'shop/dev', service: 'svc:dev--shop', error: 'quota reached' }],
     },
     ramSleepingMib: 1024,
     ksm: {
@@ -130,7 +133,6 @@ test('it accepts the system info of an impd from before the optional parts', () 
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   } as const;
 
@@ -170,7 +172,6 @@ test('it accepts the https info of an impd from before the API host', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     https: { domain: 'imps.example.com', dnsToken: null },
   } as const;
@@ -211,7 +212,6 @@ test('it accepts a null ksm, public and https', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: null,
     public: null,
@@ -255,7 +255,6 @@ test('it rejects a guest without its boot guarantee', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -293,7 +292,6 @@ test('it rejects a negative RAM budget', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -331,7 +329,6 @@ test('it rejects a negative used RAM', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -369,7 +366,6 @@ test('it rejects a negative reserved RAM', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -407,7 +403,6 @@ test('it rejects a negative committed RAM', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -445,7 +440,6 @@ test('it rejects a negative sleeping RAM', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ramSleepingMib: -1,
   });
@@ -484,7 +478,6 @@ test('it rejects a fractional awake count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -522,7 +515,6 @@ test('it rejects a negative imp count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -560,7 +552,6 @@ test('it rejects a negative session count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -598,7 +589,6 @@ test('it rejects a negative cold boot count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -639,7 +629,6 @@ test('it rejects a negative outdated firecracker count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -679,7 +668,6 @@ test('it rejects a negative outdated kernel count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -720,7 +708,6 @@ test('it rejects a negative outdated agent count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -761,7 +748,6 @@ test('it rejects a negative outdated ipv6 count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -802,7 +788,6 @@ test('it rejects a storage backend outside the list', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -843,7 +828,6 @@ test('it rejects a negative used storage size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -884,7 +868,6 @@ test('it rejects a negative available storage size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -925,7 +908,6 @@ test('it rejects a negative reserved storage size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -966,7 +948,6 @@ test('it rejects a negative pending storage size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -1007,7 +988,6 @@ test('it rejects a negative imp disk storage size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
   });
 
@@ -1048,53 +1028,13 @@ test('it rejects a negative live tailnet name count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: { live: -1, failed: [{ name: 'dev', error: 'quota reached' }] },
     },
+    tailnetNames: { live: -1, failed: [] },
   });
 
   expect(result.error?.issues).toPartiallyContain({
-    path: ['tailscale', 'names', 'live'],
+    path: ['tailnetNames', 'live'],
     code: 'too_small',
-  });
-});
-
-test('it rejects a failed tailnet name that is not an imp name', () => {
-  const result = SystemInfoSchema.safeParse({
-    version: '0.40.0',
-    ramBudgetMib: 8192,
-    ramUsedMib: 2048,
-    ramReservedMib: 256,
-    ramCommittedMib: 3072,
-    awakeCount: 2,
-    impCount: 5,
-    sessionCount: 3,
-    bootStatus: {
-      coldBoots: 1,
-      outdated: { firecracker: 0, kernel: 1, agent: 0 },
-    },
-    firecrackerVersion: '1.12.0',
-    guestKernel: { version: '6.1.102', sha256: 'abc123' },
-    systemDrive: { sha256: 'def456' },
-    storage: {
-      backend: 'xfs',
-      usedBytes: 1_000_000,
-      availableBytes: 9_000_000,
-      reserveBytes: 500_000,
-      pendingBytes: 0,
-      isLow: false,
-      impDiskBytes: 20_000_000,
-    },
-    tailscale: {
-      enabled: false,
-      state: null,
-      hostname: null,
-      ip: null,
-      names: { live: 3, failed: [{ name: 'Dev', error: 'quota reached' }] },
-    },
-  });
-
-  expect(result.error?.issues).toPartiallyContain({
-    path: ['tailscale', 'names', 'failed', 0, 'name'],
   });
 });
 
@@ -1129,7 +1069,6 @@ test('it rejects a negative KSM shared size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: {
       running: true,
@@ -1178,7 +1117,6 @@ test('it rejects a negative KSM zero page size', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: {
       running: true,
@@ -1224,7 +1162,6 @@ test('it rejects a negative KSM headroom', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: {
       running: true,
@@ -1273,7 +1210,6 @@ test('it rejects a negative unmergeable imp count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: {
       running: true,
@@ -1322,7 +1258,6 @@ test('it rejects a fractional KSM profit', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     ksm: {
       running: true,
@@ -1371,7 +1306,6 @@ test('it rejects zero host CPUs', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     cpu: { hostCpus: 0, limitsEnforced: true },
   });
@@ -1410,7 +1344,6 @@ test('it rejects a default memory of zero', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     defaults: { memoryMib: 0, image: 'base' },
   });
@@ -1452,7 +1385,6 @@ test('it rejects a public IP that is not IPv4', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     public: {
       ip: '2001:db8::7',
@@ -1498,7 +1430,6 @@ test('it rejects a negative public imp count', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     public: {
       ip: '203.0.113.7',
@@ -1541,7 +1472,6 @@ test('it rejects a records pass time that is not a date', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     public: {
       ip: '203.0.113.7',
@@ -1587,7 +1517,6 @@ test('it rejects a DNS token read time that is not a date', () => {
       state: null,
       hostname: null,
       ip: null,
-      names: null,
     },
     https: {
       domain: 'imps.example.com',

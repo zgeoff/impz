@@ -2,7 +2,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { Imp } from '../../core/write-imp/imp';
 import type { FoundLabel, ProxyIngress, ProxyListener } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -20,7 +20,7 @@ interface ServeTailnetSocketsDeps {
 }
 
 export interface TailnetSockets {
-  readonly syncSockets: (imps: readonly ImpRecord[]) => Promise<void>;
+  readonly syncSockets: (imps: readonly Imp[]) => Promise<void>;
   readonly readSocketPath: (impId: string) => string | null;
 
   // closes the imp's socket and its open connections; the next sync serves a new one when the imp
@@ -94,14 +94,14 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
     }
   };
 
-  const runSync = async (imps: readonly ImpRecord[]): Promise<void> => {
+  const runSync = async (imps: readonly Imp[]): Promise<void> => {
     if (state.stopped) {
       return;
     }
 
     const wanted = new Map<string, { readonly path: string; readonly label: string }>();
 
-    for (const [service, imp] of collectTailnetServices(imps, settings.prefix).wanted) {
+    for (const [service, imp] of collectTailnetServices(imps, settings.prefix).named) {
       wanted.set(imp.id, {
         path: buildTailnetSocketPath(settings.dataDir, imp.id, service),
         label: formatImpRef(imp),
@@ -167,7 +167,6 @@ function isSocketImp(
   path: string,
 ): boolean {
   const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
-  const isClaimed = (imp.claim ?? null) !== null;
 
-  return !isClaimed && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path;
+  return buildTailnetSocketPath(settings.dataDir, imp.id, service) === path;
 }

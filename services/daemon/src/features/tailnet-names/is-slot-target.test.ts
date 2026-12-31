@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { parseSubnet } from '../../host-net/net/derive-slot-address';
 import { isSlotTarget } from './is-slot-target';
 
 test.each([
@@ -11,7 +10,5 @@ test.each([
   ['another host', 'http://10.0.0.1:20000', false],
   ['a path on a slot port', 'http://127.0.0.1:20000/app', false],
 ])('#isSlotTarget reads %s as %p', (_label, target, expected) => {
-  expect(isSlotTarget(target, { subnet: parseSubnet('10.0.0.0/28'), portBase: 20_000 })).toBe(
-    expected,
-  );
+  expect(isSlotTarget(target, { first: 20_000, count: 4 })).toBe(expected);
 });

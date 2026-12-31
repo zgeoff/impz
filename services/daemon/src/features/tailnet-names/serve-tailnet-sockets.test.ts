@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listImps } from '../../platform/db/list-imps';
+import { listCoreImps } from '../../core/write-imp/read-core-imp';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -53,7 +53,7 @@ async function setupTest() {
   return Object.assign(ctx, {
     sockets,
     syncSockets: async () => {
-      const imps = await listImps(ctx.db);
+      const imps = await listCoreImps(ctx.db, 'shown', { isBusy: () => false, uses: () => ({}) });
 
       await sockets.syncSockets(imps);
     },
@@ -225,7 +225,21 @@ test('it ends a sync with no socket when the sockets folder cannot be made', asy
   expect(ctx.sockets.readSocketPath(imp.id)).toBeNull();
 });
 
-test('it stops the socket of an imp that moves away', async () => {
+test('it stops the socket of an imp that has moved away', async () => {
+  const ctx = await setupTest();
+  const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
+
+  await ctx.syncSockets();
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+  await updateImpMove(ctx.db, imp.id, 'moved');
+
+  await ctx.syncSockets();
+
+  expect(ctx.sockets.readSocketPath(imp.id)).toBeNull();
+});
+
+test('it answers 503 for a moving imp on its tailnet name', async () => {
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
@@ -235,7 +249,12 @@ test('it stops the socket of an imp that moves away', async () => {
 
   await ctx.syncSockets();
 
-  expect(ctx.sockets.readSocketPath(imp.id)).toBeNull();
+  const response = await fetch('http://localhost/', {
+    unix: ctx.socketPath(imp.id, 'box'),
+    headers: { 'x-forwarded-host': 'dev-box.tail1234.ts.net' },
+  });
+
+  expect([response.status, response.headers.get('retry-after')]).toStrictEqual([503, '30']);
 });
 
 test('it stops the socket of an imp whose service name changes, and serves the new one', async () => {

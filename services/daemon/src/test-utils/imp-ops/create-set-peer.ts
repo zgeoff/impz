@@ -50,7 +50,7 @@ interface SetPeerOptions {
   ) => Promise<SetReader | null>;
 
   // the tailnet name release that an accept runs
-  readonly releaseName?: () => Promise<void>;
+  readonly releaseName?: (impId: string) => Promise<void>;
 
   // runs after each clock read of the sender's tickets, with the number of reads so far, so a test
   // can move the clock between two reads of one call

@@ -45,7 +45,7 @@ function formatInfo(info: SystemInfo): string {
     ...formatLimits(info.cpu),
     ...formatKsm(info.ksm),
     ['tailscale', info.tailscale.enabled ? (info.tailscale.state ?? 'enabled') : 'disabled'],
-    ...formatTailnetNames(info.tailscale.names),
+    ...formatTailnetNames(info.tailnetNames),
     ...formatHttps(info.https),
     ['public', formatPublic(info.public)],
     ['artifacts', formatArtifactFiles(info.artifacts, info.version)],
@@ -121,14 +121,14 @@ function formatKsm(ksm: SystemInfo['ksm']): string[][] {
   ];
 }
 
-function formatTailnetNames(names: SystemInfo['tailscale']['names']): string[][] {
-  if (names === null) {
+function formatTailnetNames(names: SystemInfo['tailnetNames']): string[][] {
+  if (names === null || names === undefined) {
     return [];
   }
 
   return [
     ['names', `${String(names.live)} live, ${String(names.failed.length)} failed`],
-    ...names.failed.map((failure) => ['', `${failure.name}: ${failure.error}`]),
+    ...names.failed.map((failure) => ['', `${failure.imp}: ${failure.error}`]),
   ];
 }
 

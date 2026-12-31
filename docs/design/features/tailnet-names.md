@@ -27,6 +27,9 @@ export interface TailnetNamesSettings {
 export interface TailnetNames extends Feature, ApiPart {
   // For whoever hands an imp to another host: lets the name go, and never refuses.
   readonly releaseName: (id: ImpID) => Promise<void>;
+
+  // null until the imp's own name is live
+  readonly readUrl: (imp: Pick<Imp, 'id' | 'project' | 'name'>) => string | null;
 }
 
 // what readHostInfo answers
@@ -125,7 +128,9 @@ const releaseName = (id: ImpID) =>
   runInPass(async () => {
     const name = states.get(id)?.service;
 
-    if (name !== undefined) {
+    if (name === undefined) {
+      await runPass(); // after a restart, a pass finds the service that no imp has
+    } else {
       await clearServe(name);
       await removeOwnService(name); // reads it first, and leaves another owner's
     }
@@ -152,10 +157,11 @@ when the host ID is lost, this host leaves its old names alone, and the operator
 
 ## What an agent reads
 
-The feature declares `readHostInfo`, which answers with `TailnetNamesInfo`, and `listAddresses`,
-which gives an imp its tailnet URL once that name is live. Each entry in `failed` names the imp, the
-service and what to do: give the imp another project, remove the other owner's service, or replace
-the credential. The next pass takes it up.
+The feature declares `readHostInfo`, which answers with `TailnetNamesInfo`. It gives an imp its
+tailnet URL through `readUrl`, once that name is live. The [imps API](./imps-api.md) turns that call
+into `listAddresses`, when it builds the list of an imp's addresses. Each entry in `failed` names
+the imp, the service and what to do: give the imp another project, remove the other owner's service,
+or replace the credential. The next pass takes it up.
 
 Turned off, the feature leaves its services on the tailnet as they are, serves no socket, and
 `releaseName` returns at once. It has no tables, hooks, stored operations or procedures.
@@ -168,7 +174,7 @@ Turned off, the feature leaves its services on the tailnet as they are, serves n
 | the service is written before it is served      | kept                                                     | "it writes the service before it serves it"                                                        |
 | a moving imp keeps its name until the hand-over | kept                                                     | "it keeps a moving imp’s service while the move sends"                                             |
 | a name can be served again after an outage      | kept                                                     | "it brings a name back on the pass after an outage ends"                                           |
-| a busy imp counts as present                    | kept, with no lock: its row stays until the removal ends | "it finds an imp present while another job holds its lock, without waiting on it"                  |
+| a busy imp counts as present                    | kept, with no lock: its row stays until the removal ends | "it keeps the service of an imp while another job holds the imp’s lock"                            |
 | the wake proxy serves the sockets               | changed: this folder does, with the proxy's `listen`     | "it serves an imp on the socket of its tailnet service, with the service’s host as the imp’s Host" |
 | a moving imp's name answers 404                 | changed: 503 with `Retry-After`, as every other way in   | the builder writes "it answers 503 for a moving imp on its tailnet name"                           |
 
@@ -184,11 +190,12 @@ Turned off, the feature leaves its services on the tailnet as they are, serves n
 
 ## Done when
 
-- [ ] "it lets a name go before the hand-over is answered" passes, with a second call after it.
-- [ ] "it puts no name back for an imp that was handed over" passes with a pass that began before.
-- [ ] "it answers 503 for a moving imp on its tailnet name" passes.
-- [ ] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale.
-- [ ] The listed tests that are kept pass against the new folder.
+- [x] "it lets a name go before the hand-over is answered" passes, with a second call after it. "it
+      releases the tailnet name before it answers an accept" proves the order in the hand-over.
+- [x] "it puts no name back for an imp that was handed over" passes with a pass that began before.
+- [x] "it answers 503 for a moving imp on its tailnet name" passes.
+- [x] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale.
+- [x] The listed tests that are kept pass against the new folder.
 - [ ] "it answers at its own tailnet name, which wakes it and goes with it" passes on the
       [test tailnet](../../runbooks/e2e-tailnet.md#the-test-tailnet), with
       `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`. The

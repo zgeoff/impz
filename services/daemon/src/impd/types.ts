@@ -42,6 +42,15 @@ export interface HttpsAssembly {
   readonly tickerTimer?: TickerTimer;
 }
 
+export interface TailnetNamesAssembly {
+  readonly config: Pick<Config, 'tailnetNames' | 'dataDir' | 'subnet' | 'portBase'>;
+  readonly hostID: string;
+  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+  readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
+}
+
 export interface WakeProxyAssembly extends Omit<Parameters<typeof createWakeProxy>[0], 'imps'> {
   readonly openGuest: Parameters<typeof createWakeProxy>[0]['imps']['openGuest'];
 }
@@ -66,10 +75,11 @@ export interface WatchdogAssembly extends ReturnType<typeof buildWatchdogDrivers
   readonly now: () => number;
 }
 
-// undefined where nothing runs a guest, so nothing is put to sleep or watched
+// undefined where nothing runs a guest, so nothing is put to sleep, watched or named
 export interface GuestAssemblies {
   readonly idleSleep: IdleSleepAssembly | undefined;
   readonly watchdog: WatchdogAssembly | undefined;
+  readonly tailnetNames: TailnetNamesAssembly | undefined;
 }
 
 export interface PartTurns {

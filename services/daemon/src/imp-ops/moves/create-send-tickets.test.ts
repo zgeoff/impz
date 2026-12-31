@@ -1009,7 +1009,7 @@ test('it leaves a read ticket before its expiry alone', async () => {
 });
 
 test('it releases the tailnet name before it answers an accept', async () => {
-  const releaseName = mock(() => Promise.resolve());
+  const releaseName = mock<(impId: string) => Promise<void>>(() => Promise.resolve());
 
   const peer = await createSetPeer({ releaseName });
 
@@ -1017,7 +1017,7 @@ test('it releases the tailnet name before it answers an accept', async () => {
   await peer.readSet();
   await peer.post('accept');
 
-  expect(releaseName).toHaveBeenCalledTimes(1);
+  expect(releaseName).toHaveBeenCalledExactlyOnceWith(peer.impId);
 });
 
 test('it answers an accept with moved when the tailnet name stays', async () => {

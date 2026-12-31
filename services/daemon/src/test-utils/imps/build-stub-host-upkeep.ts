@@ -33,7 +33,6 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
       },
       readDiskStatus: refuseCall,
       readTailscale: refuseCall,
-      readTailnetNames: null,
       readKsmStats: null,
       readRecordsStatus: refuseCall,
       readIdentityIssuer: refuseCall,

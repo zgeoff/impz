@@ -27,20 +27,6 @@ function setupTest() {
         calls.push('disk usage');
       },
     },
-    namesHolder: {
-      names: {
-        closeSocket: (impId) => {
-          calls.push(`close ${impId}`);
-
-          return Promise.resolve();
-        },
-        trySync: () => {
-          calls.push('names');
-
-          return Promise.resolve();
-        },
-      },
-    },
     egress: {
       refreshTable: () => {
         calls.push('egress table');
@@ -66,13 +52,12 @@ function setupTest() {
   };
 }
 
-test('it closes the imp’s tailnet socket, then resyncs the tailnet names and egress table, and leaves the grants alone, for an update that moves an imp', async () => {
+test('it refreshes the egress table, and leaves the grants alone, for an update that moves an imp', async () => {
   const ctx = setupTest();
-  const web = buildMockImpRecord({ name: 'web', project: 'shop' });
 
   ctx.follow({
     ev: 'ImpChanged',
-    imp: web,
+    imp: buildMockImpRecord({ name: 'web', project: 'shop' }),
     reason: 'updated',
     fromHostLabel: 'web',
     seq: 1,
@@ -81,40 +66,10 @@ test('it closes the imp’s tailnet socket, then resyncs the tailnet names and e
 
   await ctx.writeWork.stop(1000);
 
-  expect(ctx.calls).toStrictEqual([`close ${web.id}`, 'names', 'egress table']);
+  expect(ctx.calls).toStrictEqual(['egress table']);
 });
 
-test('it closes the imp’s tailnet socket for each of two updates that move an imp out of its project and back', async () => {
-  const ctx = setupTest();
-  const web = buildMockImpRecord({ name: 'web' });
-
-  ctx.follow({
-    ev: 'ImpChanged',
-    imp: { ...web, project: 'shop' },
-    reason: 'updated',
-    fromHostLabel: 'web',
-    seq: 1,
-    at: new Date(0),
-  });
-
-  ctx.follow({
-    ev: 'ImpChanged',
-    imp: web,
-    reason: 'updated',
-    fromHostLabel: 'web--shop',
-    seq: 2,
-    at: new Date(0),
-  });
-
-  await ctx.writeWork.stop(1000);
-
-  expect(ctx.calls.filter((call) => call.startsWith('close '))).toStrictEqual([
-    `close ${web.id}`,
-    `close ${web.id}`,
-  ]);
-});
-
-test('it leaves the sockets, names, grants and egress table alone for an update that keeps the host label', async () => {
+test('it leaves the grants and egress table alone for an update that keeps the host label', async () => {
   const ctx = setupTest();
 
   ctx.follow({
@@ -143,7 +98,7 @@ test('it leaves the egress table alone for a change of an imp that is no update'
 
   await ctx.writeWork.stop(1000);
 
-  expect(ctx.calls).toStrictEqual(['disk usage', 'grants', 'names']);
+  expect(ctx.calls).toStrictEqual(['disk usage', 'grants']);
 });
 
 test('it rebuilds the egress table without a removed imp', async () => {
@@ -153,7 +108,7 @@ test('it rebuilds the egress table without a removed imp', async () => {
 
   await ctx.writeWork.stop(1000);
 
-  expect(ctx.calls).toStrictEqual(['disk usage', 'grants', 'names', 'egress table']);
+  expect(ctx.calls).toStrictEqual(['disk usage', 'grants', 'egress table']);
 });
 
 test('it refreshes the disk usage for an added imp', async () => {
@@ -163,5 +118,5 @@ test('it refreshes the disk usage for an added imp', async () => {
 
   await ctx.writeWork.stop(1000);
 
-  expect(ctx.calls).toStrictEqual(['disk usage', 'grants', 'names']);
+  expect(ctx.calls).toStrictEqual(['disk usage', 'grants']);
 });

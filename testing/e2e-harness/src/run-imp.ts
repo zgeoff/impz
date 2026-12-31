@@ -58,6 +58,7 @@ const SystemInfoSchema = ApiSystemInfoSchema.pick({
   cpu: true,
   ksm: true,
   tailscale: true,
+  tailnetNames: true,
 });
 
 const CheckpointRowSchema = CheckpointSchema.pick({ id: true, label: true });

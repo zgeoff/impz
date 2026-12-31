@@ -46,7 +46,7 @@ export interface SendTicketsDeps {
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly grants: Pick<ImpGrants, 'probeOffer'>;
   readonly imps: Pick<Imps, 'destroyImp'>;
-  readonly releaseName: () => Promise<void>;
+  readonly releaseName: (impId: string) => Promise<void>;
   readonly now: () => number;
 }
 
@@ -249,7 +249,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     }
 
     // the receiver takes the name over, so the tailnet name goes before it hears the answer
-    await deps.releaseName().catch((error: unknown) => {
+    await deps.releaseName(checked.row.imp_id).catch((error: unknown) => {
       getImpdLogger('move').warning('tailnet name not released yet: {error}', {
         error: getErrorMessage(error),
       });

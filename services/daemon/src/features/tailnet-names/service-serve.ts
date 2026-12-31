@@ -1,6 +1,7 @@
-import { parseServeStatus } from '../../host-net/net/read-serve-ports';
-import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import type { CommandOptions } from '../../platform/process/command-runner';
+
+// each service this host serves, with one `<scheme>:<port> <target>` entry per handler
+export type ServedServices = ReadonlyMap<string, readonly string[]>;
 
 export interface ServiceServe {
   readonly readServed: () => Promise<ServedServices>;
@@ -21,12 +22,13 @@ export function parseEntryTarget(entry: string): string {
 
 export function createServiceServe(
   run: (argv: readonly string[], options?: CommandOptions) => Promise<string>,
+  parseServed: (json: string) => ServedServices,
 ): ServiceServe {
   return {
     readServed: async () => {
       const json = await run(['tailscale', 'serve', 'status', '--json']);
 
-      return parseServeStatus(json).services;
+      return parseServed(json);
     },
     writeServe: async (service, socketPath) => {
       // set-config swaps the service's whole config in one change to tailscaled, so a failed write

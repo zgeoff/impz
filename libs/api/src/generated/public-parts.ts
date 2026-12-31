@@ -18,10 +18,11 @@ import { PUBLIC as part16 } from './secrets-and-grants/public';
 import { PUBLIC as part17 } from './sessions/public';
 import { PUBLIC as part18 } from './sign-in/public';
 import { PUBLIC as part19 } from './ssh/public';
-import { PUBLIC as part20 } from './telemetry/public';
-import { PUBLIC as part21 } from './tunnels/public';
-import { PUBLIC as part22 } from './wake-proxy/public';
-import { PUBLIC as part23 } from './watchdog/public';
+import { PUBLIC as part20 } from './tailnet-names/public';
+import { PUBLIC as part21 } from './telemetry/public';
+import { PUBLIC as part22 } from './tunnels/public';
+import { PUBLIC as part23 } from './wake-proxy/public';
+import { PUBLIC as part24 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -44,10 +45,11 @@ export const publicParts = {
   sessions: part17,
   'sign-in': part18,
   ssh: part19,
-  telemetry: part20,
-  tunnels: part21,
-  'wake-proxy': part22,
-  watchdog: part23,
+  'tailnet-names': part20,
+  telemetry: part21,
+  tunnels: part22,
+  'wake-proxy': part23,
+  watchdog: part24,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;

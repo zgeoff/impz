@@ -128,8 +128,61 @@ test('it rejects with the token endpoint’s status and message when the client 
   await expect(api.listServices()).rejects.toMatchObject({
     name: 'TailscaleApiError',
     status: 401,
-    message: 'Tailscale OAuth token: 401 invalid client credentials',
+    message:
+      'Tailscale OAuth token: 401 invalid client credentials: replace the OAuth client in the credential file',
   });
+});
+
+test('it asks for no other client while the token endpoint is down', async () => {
+  network.use(
+    http.post('https://api.tailscale.com/api/v2/oauth/token', () =>
+      HttpResponse.json({ message: 'unavailable' }, { status: 503 }),
+    ),
+  );
+
+  const api = createServicesApi({
+    fetch,
+    readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
+  });
+
+  await expect(api.listServices()).rejects.toMatchObject({
+    name: 'TailscaleApiError',
+    status: 503,
+    message: 'Tailscale OAuth token: 503 unavailable',
+  });
+});
+
+test('it cuts a request under way once impd stops', async () => {
+  const asked = Promise.withResolvers<null>();
+
+  const stopping = new AbortController();
+
+  network.use(
+    http.post('https://api.tailscale.com/api/v2/oauth/token', () => {
+      asked.resolve(null);
+
+      // an API that never answers
+      return new Promise<never>(() => {});
+    }),
+  );
+
+  const api = createServicesApi({
+    fetch,
+    readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
+    stopping: stopping.signal,
+  });
+
+  const settled = Promise.allSettled([api.listServices()]);
+
+  await asked.promise;
+
+  stopping.abort();
+
+  await expect(settled).resolves.toMatchObject([
+    { status: 'rejected', reason: { name: 'AbortError' } },
+  ]);
 });
 
 test('it lists the tailnet’s services', async () => {

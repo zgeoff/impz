@@ -55,7 +55,7 @@ export interface MoveServiceDeps {
   readonly signer: PeerSigner;
   readonly readIdentity: () => HostIdentity;
   readonly readTailnetIp: () => Promise<string | null>;
-  readonly releaseName: () => Promise<void>;
+  readonly releaseName: (impId: string) => Promise<void>;
   readonly readWarmHost?: () => WarmHost;
   readonly onSetOpened?: (ticketId: string) => void;
   readonly now: () => number;

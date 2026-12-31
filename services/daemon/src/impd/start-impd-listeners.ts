@@ -1,5 +1,4 @@
 import type { Config } from '../config';
-import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { BrokerService } from '../network/broker/broker-service';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
@@ -13,7 +12,6 @@ export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
   readonly broker: BrokerService;
-  readonly tailnetNames: Pick<TailnetNames, 'trySync'> | null;
 }
 
 type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp'>;
@@ -68,9 +66,6 @@ export async function startImpdListeners(
         });
 
   plan.publicMcp = publicMcp;
-
-  // not awaited, so a Tailscale API or tailscaled outage never holds up impd
-  deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
 
   const brokerPort = await parts.broker.listen(config.brokerPort);
 

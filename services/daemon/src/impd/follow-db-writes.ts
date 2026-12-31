@@ -1,5 +1,4 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
 import { isHostLabelChange } from '../platform/db/is-host-label-change';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
@@ -12,7 +11,6 @@ interface FollowDeps {
   readonly log: Pick<ImpEventLog, 'subscribe'>;
   readonly writeWork: Pick<BackgroundWork, 'run'>;
   readonly diskUsage: Pick<DiskUsageCache, 'requestRefresh'>;
-  readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync' | 'closeSocket'> | null };
   readonly egress: Pick<EgressService, 'refreshTable'>;
   readonly secrets: Pick<Grants, 'applyGrants'>;
 }
@@ -25,21 +23,9 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
       deps.diskUsage.requestRefresh();
     }
 
-    // before the sync that serves the imp's new host label, so a move that a sync never sees, such
-    // as a move out and back, still ends the connections made through the old one
-    if (isHostLabelChange(event)) {
-      deps.writeWork.run('close the tailnet socket of a moved imp', () =>
-        deps.namesHolder.names?.closeSocket(event.imp.id),
-      );
-    }
-
-    if (isImpSetChange(event)) {
-      // the grants keep a connection by its imp, host and lease, none of which a new label changes
-      if (!isHostLabelChange(event)) {
-        deps.writeWork.run('apply the grants', () => deps.secrets.applyGrants());
-      }
-
-      deps.writeWork.run('sync the tailnet names', () => deps.namesHolder.names?.trySync());
+    // the grants keep a connection by its imp, host and lease, none of which a new label changes
+    if (isImpSetChange(event) && !isHostLabelChange(event)) {
+      deps.writeWork.run('apply the grants', () => deps.secrets.applyGrants());
     }
 
     // an imp that never booted holds no lease, so its removal frees no slot that would take its

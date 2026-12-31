@@ -151,11 +151,11 @@ test.skipIf(tailnetNamesMissing)(
     const names = await waitFor(`${named}'s name to go`, async () => {
       const info = await readInfo();
 
-      if (info.tailscale.names?.live !== 0) {
-        throw new Error(`live names: ${JSON.stringify(info.tailscale.names)}`);
+      if (info.tailnetNames?.live !== 0) {
+        throw new Error(`live names: ${JSON.stringify(info.tailnetNames)}`);
       }
 
-      return info.tailscale.names;
+      return info.tailnetNames;
     });
 
     expect(names).toStrictEqual({ live: 0, failed: [] });

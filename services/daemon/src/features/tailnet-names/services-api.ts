@@ -3,6 +3,7 @@ import type { OAuthCredential } from './oauth-credential';
 
 const TAILSCALE_API = 'https://api.tailscale.com/api/v2';
 const TOKEN_MARGIN_MS = 60_000;
+const REQUEST_LIMIT_MS = 30_000;
 
 const ServiceSchema = z
   .object({
@@ -52,12 +53,21 @@ interface ServicesApiOptions {
   readonly apiUrl?: string;
   readonly now: () => number;
   readonly fetch: typeof fetch;
+
+  // cuts a request under way, so a slow answer never holds up a stop
+  readonly stopping?: AbortSignal;
 }
 
 export function createServicesApi(options: ServicesApiOptions): ServicesApi {
   const base = options.apiUrl ?? TAILSCALE_API;
   const now = options.now;
   const token: { value: string | null; expiresAt: number } = { value: null, expiresAt: 0 };
+
+  const buildSignal = (): AbortSignal => {
+    const timeout = AbortSignal.timeout(REQUEST_LIMIT_MS);
+
+    return options.stopping === undefined ? timeout : AbortSignal.any([timeout, options.stopping]);
+  };
 
   const resolveToken = async (): Promise<string> => {
     if (token.value !== null && now() < token.expiresAt - TOKEN_MARGIN_MS) {
@@ -75,14 +85,17 @@ export function createServicesApi(options: ServicesApiOptions): ServicesApi {
         grant_type: 'client_credentials',
         scope: 'services',
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: buildSignal(),
     });
 
     const text = await response.text();
 
     if (!response.ok) {
+      // an outage passes, but Tailscale keeps refusing a client that it no longer knows
+      const fix = response.status < 500 ? ': replace the OAuth client in the credential file' : '';
+
       throw new TailscaleApiError(
-        `Tailscale OAuth token: ${String(response.status)} ${readErrorText(text)}`,
+        `Tailscale OAuth token: ${String(response.status)} ${readErrorText(text)}${fix}`,
         response.status,
       );
     }
@@ -105,7 +118,7 @@ export function createServicesApi(options: ServicesApiOptions): ServicesApi {
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(30_000),
+      signal: buildSignal(),
     });
 
     const text = await response.text();

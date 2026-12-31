@@ -78,6 +78,7 @@ import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import { assembleHttps } from './assemble-https';
+import { assembleTailnetNames } from './assemble-tailnet-names';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { buildLeaseDeps } from './build-lease-deps';
@@ -264,6 +265,7 @@ export function createParts(
       holdServicePorts: null,
       createRuntimeParts,
       https: null,
+      tailnetNames: null,
       activity: null,
       idleSleep: null,
       watchdog: null,
@@ -280,6 +282,7 @@ export function createParts(
 
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions, wakeProxy) : null;
+  const tailnetNames = assembleTailnetNames(core, wakeProxy);
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
   const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
@@ -301,6 +304,11 @@ export function createParts(
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
+    tailnetNames ?? {
+      name: 'tailnet-names',
+      hostSection: 'tailnetNames',
+      readHostInfo: () => Promise.resolve(null),
+    },
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     createTelemetry({
@@ -429,6 +437,7 @@ export function createParts(
     holdServicePorts: guestServices.holdServicePorts,
     createRuntimeParts,
     https,
+    tailnetNames,
     activity,
     idleSleep,
     watchdog,

@@ -5,8 +5,6 @@ import type { Config } from '../config';
 import type { FollowImpRows } from '../core/state/types';
 import { createBackupService } from '../features/backups/backup-service';
 import { removeRestoreFiles } from '../features/backups/remove-restore-files';
-import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
-import { wireTailnetNames } from '../features/tailnet-names/wire-tailnet-names';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { importBootTemplates } from '../imps/imps/import-boot-templates';
@@ -173,6 +171,7 @@ async function startImpdParts(
     flushSpans: otlpExport?.flushSpans ?? null,
     followImpRows: (before, after) => impRows.follow?.(before, after),
     https: { ...deps, config, readTailscale },
+    tailnetNames: { ...deps, config, readTailscale, hostID: self.id },
     peers,
   });
 
@@ -219,7 +218,6 @@ async function startImpdParts(
   const secrets = firewall.secrets;
   const broker = firewall.broker;
   const grantCopies = createGrantCopies(core, secrets);
-  const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = createImpdImps(config, deps, {
@@ -230,7 +228,7 @@ async function startImpdParts(
     programs: parts.forImps.wirePrograms(broker.readExecEnv, deps.clock.schedule),
     egress,
     ipv6: firewall.ipv6,
-    readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
+    readServiceUrl: parts.tailnetNames?.readUrl ?? (() => null),
     readTailnetHostname: async () => {
       const status = await readTailscale();
 
@@ -274,7 +272,6 @@ async function startImpdParts(
     log: db.log,
     writeWork,
     diskUsage: stored.diskUsage,
-    namesHolder,
     egress,
     secrets,
   });
@@ -399,25 +396,6 @@ async function startImpdParts(
           runCommand: deps.runCommand,
         });
 
-  const tailnetNames =
-    config.tailnetNames === null
-      ? null
-      : wireTailnetNames({
-          names: config.tailnetNames,
-          hostId: self.id,
-          config,
-          listen: parts.wakeProxy.listen,
-          db,
-          imps,
-          readTailscale,
-          runCommand: deps.runCommand,
-          now,
-          fetch: deps.fetch,
-        });
-
-  namesHolder.names = tailnetNames;
-  plan.tailnetNames = tailnetNames;
-
   const moves = createImpdMoves(
     config,
     deps,
@@ -439,18 +417,15 @@ async function startImpdParts(
 
         return status.ip;
       },
-      releaseName: async () => {
-        await tailnetNames?.runSync();
-      },
+      releaseName: parts.tailnetNames?.releaseName ?? (() => Promise.resolve()),
       onCommitted: () => {
         stored.diskUsage.requestRefresh();
-        background.run('sync the tailnet names', () => tailnetNames?.trySync());
       },
     },
   );
 
   const fitChecks = createFitChecks(config, deps, { host, stored, egress, services });
-  const network = { broker, egress, publicRecords, readTailscale, tailnetNames };
+  const network = { broker, egress, publicRecords, readTailscale };
   const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
   const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
 
@@ -504,12 +479,7 @@ async function startImpdParts(
     api.closeExecSessions('shutdown');
   };
 
-  const listeners = await startImpdListeners(
-    config,
-    deps,
-    { api, access, broker, tailnetNames },
-    plan,
-  );
+  const listeners = await startImpdListeners(config, deps, { api, access, broker }, plan);
 
   await lifecycle.runPhase('open', runtime.parts);
 
@@ -525,7 +495,6 @@ async function startImpdParts(
       governor: governed.governor,
       imps,
       memory: governed.memory,
-      tailnetNames,
       services,
       storage: stored,
       backups,
@@ -589,7 +558,6 @@ async function startImpdParts(
     backups,
     authorizedKeys: access.authorizedKeys,
     peers,
-    tailnetNames,
     moves,
     api,
     idle,

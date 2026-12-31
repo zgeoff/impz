@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { parseServeStatus } from '../../host-net/net/read-serve-ports';
 import type { CommandOptions } from '../../platform/process/command-runner';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
 import { createServiceServe, listServeEntries } from './service-serve';
@@ -15,7 +16,7 @@ test('it writes both handlers of a service in one set-config, from a file on std
     Promise.resolve(''),
   );
 
-  const serve = createServiceServe(run);
+  const serve = createServiceServe(run, (json) => parseServeStatus(json).services);
 
   await serve.writeServe('svc:box', '/run/a.sock');
 
@@ -34,7 +35,7 @@ test('it writes both handlers of a service in one set-config, from a file on std
 
 test('it replaces a handler on another port when it writes a service', async () => {
   const tailscale = buildStubTailscaleServe();
-  const serve = createServiceServe(tailscale.runChecked);
+  const serve = createServiceServe(tailscale.runChecked, (json) => parseServeStatus(json).services);
 
   await tailscale.runChecked([
     'tailscale',
@@ -55,7 +56,7 @@ test('it replaces a handler on another port when it writes a service', async () 
 
 test('it clears a service’s serve config', async () => {
   const tailscale = buildStubTailscaleServe();
-  const serve = createServiceServe(tailscale.runChecked);
+  const serve = createServiceServe(tailscale.runChecked, (json) => parseServeStatus(json).services);
 
   await serve.clearServe('svc:box');
 
@@ -64,7 +65,7 @@ test('it clears a service’s serve config', async () => {
 
 test('it reads back what it served from tailscale serve status', async () => {
   const tailscale = buildStubTailscaleServe();
-  const serve = createServiceServe(tailscale.runChecked);
+  const serve = createServiceServe(tailscale.runChecked, (json) => parseServeStatus(json).services);
 
   await serve.writeServe('svc:box', '/run/a.sock');
 
@@ -77,7 +78,7 @@ test('it reads back what it served from tailscale serve status', async () => {
 
 test('it rejects a read when tailscale serve status fails', async () => {
   const tailscale = buildStubTailscaleServe();
-  const serve = createServiceServe(tailscale.runChecked);
+  const serve = createServiceServe(tailscale.runChecked, (json) => parseServeStatus(json).services);
 
   tailscale.failNext('tailscaled is not running');
 

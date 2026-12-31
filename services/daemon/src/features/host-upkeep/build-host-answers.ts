@@ -19,6 +19,7 @@ const HOST_SECTIONS = [
   'host',
   'artifacts',
   'proxy',
+  'tailnetNames',
 ] as const satisfies readonly (keyof SystemInfo)[];
 
 type HostReaders = {

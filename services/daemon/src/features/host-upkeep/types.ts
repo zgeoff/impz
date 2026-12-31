@@ -78,7 +78,6 @@ export interface HostFacts {
   readonly memory: HostMemory;
   readonly readDiskStatus: () => Promise<DiskStatus>;
   readonly readTailscale: () => Promise<TailnetStatus>;
-  readonly readTailnetNames: (() => SystemInfo['tailscale']['names']) | null;
   readonly readKsmStats: (() => KsmStats | null | Promise<KsmStats | null>) | null;
   readonly hardware: HardwareSources;
   readonly readRecordsStatus: () => {

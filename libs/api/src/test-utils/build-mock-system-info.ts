@@ -52,7 +52,6 @@ export function buildMockSystemInfo(overrides: SystemInfoOverrides = {}): System
     state: null,
     hostname: null,
     ip: null,
-    names: null,
   };
 
   const cpu: NonNullable<SystemInfo['cpu']> = {

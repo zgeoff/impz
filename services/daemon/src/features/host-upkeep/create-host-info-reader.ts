@@ -90,7 +90,6 @@ export function createHostInfoReader(deps: HostInfoDeps) {
         state: tailscale.state,
         hostname: tailscale.hostname,
         ip: tailscale.ip,
-        names: facts.readTailnetNames?.() ?? null,
       },
       ...sections,
       features: readFlags(),

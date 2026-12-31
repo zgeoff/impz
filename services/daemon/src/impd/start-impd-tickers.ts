@@ -2,7 +2,6 @@ import type { Config } from '../config';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { BackupService } from '../features/backups/backup-service';
-import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { Imps } from '../imps/imps/imp-service';
 import { startTicker } from '../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../platform/process/ticker';
@@ -15,7 +14,6 @@ export interface ImpdTickerParts {
   readonly governor: Pick<RamGovernor, 'enforce'>;
   readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVMs'>;
   readonly memory: Pick<MemoryController, 'runTick'>;
-  readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
   readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
   readonly storage: {
     readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
@@ -45,11 +43,6 @@ export function startImpdTickers(
 
   start('resources', 5000, parts.imps.sampleResources);
   start('memory', 500, parts.memory.runTick);
-
-  if (parts.tailnetNames !== null) {
-    start('tailnet-names', 600_000, parts.tailnetNames.runSync);
-  }
-
   start('vm-logs', 10_000, parts.services.vmLogs.trim);
   start('gc', 3_600_000, parts.services.gc.runScheduled);
 
