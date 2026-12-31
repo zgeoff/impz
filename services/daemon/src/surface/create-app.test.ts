@@ -799,7 +799,13 @@ test.each(['/rpc/auth/whoami', '/rpc/system/info', '/rpc/authors'])(
       }),
     );
 
-    expect(response.status).toBe(401);
+    const body: unknown = await response.json();
+
+    // An open call would answer with an RPC error in place of this body.
+    expect({ status: response.status, body }).toStrictEqual({
+      status: 401,
+      body: { error: 'unauthorized' },
+    });
   },
 );
 
