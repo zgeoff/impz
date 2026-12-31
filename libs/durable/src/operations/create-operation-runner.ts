@@ -12,8 +12,10 @@ import { createChildRuns } from './create-child-runs';
 import { createParking } from './create-parking';
 import { createStarter } from './create-starter';
 import { createStepEffects } from './create-step-effects';
+import { createStopCuts } from './create-stop-cuts';
 import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
+import { findStepRefusal } from './find-step-refusal';
 import { getRunnableStep } from './get-runnable-step';
 import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
@@ -64,7 +66,19 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
     runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
 
-  const children = createChildRuns({ withTransaction, runs, park: parking.parkWaiting });
+  const cuts = createStopCuts(deps.stopping, definitions);
+
+  const children = createChildRuns({
+    withTransaction,
+    runs,
+    park: (operation, childId) => {
+      if (cuts.isCut(operation)) {
+        cuts.leaveOpen(operation);
+      } else {
+        parking.parkWaiting(operation, childId);
+      }
+    },
+  });
 
   const recovery = {
     ...deps,
@@ -83,10 +97,6 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
     deps.changes.notify();
   };
-
-  // whether a step that fails now leaves its operation open for the next start
-  const isCut = (operation: Operation): boolean =>
-    deps.stopping?.aborted === true && definitions.get(operation.kind)?.isStopWork !== true;
 
   const run: OperationRunner<TTrx>['run'] = (id, guard) =>
     runs.run(id, (signal) =>
@@ -148,7 +158,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
         failures = 0;
       } catch (error) {
-        if (runs.isStopped() || isCut(operation)) {
+        if (runs.isStopped()) {
+          return;
+        }
+
+        if (cuts.isCut(operation)) {
+          cuts.leaveOpen(operation);
+
           return;
         }
 
@@ -278,7 +294,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     invariant(step !== undefined, `operation ${operation.id} failed to start a step it lacks`);
 
-    if (isCut(operation)) {
+    if (cuts.isCut(operation)) {
       throw cause;
     }
 
@@ -317,7 +333,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       }
 
       if (started.kind === 'failed') {
-        if (runnable.kind === 'after' || isCut(operation)) {
+        if (runnable.kind === 'after' || cuts.isCut(operation)) {
           throw started.error;
         }
 
@@ -348,9 +364,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       },
     );
 
+    const refusal = findStepRefusal(ran);
+
     // before the read of its children, since a child that the stop cut is open too
-    if (ran.kind === 'failed' && isCut(operation)) {
-      throw ran.error;
+    if (refusal !== null && cuts.isCut(operation)) {
+      throw refusal.cause;
     }
 
     if ((await children.readReady(operation.id)) === null) {
@@ -453,6 +471,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       );
     } catch (error) {
       if (!progress.hasEnded) {
+        if (cuts.isCut(operation)) {
+          throw error;
+        }
+
         await commitStepWrites(
           operation,
           finished.step,
@@ -495,6 +517,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         buildFinishedWrites(finished.output),
       );
     } catch (error) {
+      if (cuts.isCut(operation)) {
+        throw error;
+      }
+
       await commitStepWrites(
         operation,
         finished.step,
@@ -525,6 +551,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     run,
     readParked: parking.readParked,
     listParked: parking.listParked,
+    isTargetCut: cuts.isTargetCut,
     failParked: async (ids, write) => {
       await withTransaction(async (trx) => {
         const at = deps.now();

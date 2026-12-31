@@ -3,6 +3,7 @@ import { copyFile } from 'node:fs/promises';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startImpdLogCapture } from '@impz/testing/stand-in/platform/start-impd-log-capture';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
@@ -103,17 +104,31 @@ test('it runs the steps in order', async () => {
     moment: 'after-commit',
   });
 
-  const first: { wrap: Options['wrapDatabase']; isOver: boolean } = {
-    wrap: wake.wrap,
-    isOver: false,
-  };
+  const first = { wrap: wake.wrap, isOver: false };
+
+  // the forks part drops the captures of cut forks in `afterImps`
+  const commits = buildKillPoints((point, writes) => {
+    if (point.moment === 'after' && writes.some((x) => x.parameters.includes('forks:pending'))) {
+      steps.push('- drop the captures of cut forks');
+    }
+
+    return false;
+  });
+
+  onTestFinished(
+    startImpdLogCapture((line) => {
+      if (line.includes('api on :')) {
+        steps.push('- listen');
+      }
+    }),
+  );
 
   // the calls that show the work of a step, where no other step of this start makes the same call
   const shown = new Set(['start', 'runNft', 'writeRuleset', 'stopVm', 'removeOrphanJails']);
 
   const ctx = await setupTest(
     {
-      wrapDatabase: (db) => first.wrap?.(db) ?? db,
+      wrapDatabase: (db) => first.wrap(db),
       boundaries: {
         onStartupStep: (step) => {
           steps.push(step);
@@ -169,8 +184,9 @@ test('it runs the steps in order', async () => {
   await wake.stopped;
 
   boot.release();
+  commits.arm();
 
-  first.wrap = undefined;
+  first.wrap = commits.wrapDatabase;
   first.isOver = true;
   steps.length = 0;
 
@@ -200,7 +216,9 @@ test('it runs the steps in order', async () => {
     '- createImpDisk',
     '- recover claimed',
     'afterImps',
+    '- drop the captures of cut forks',
     'open',
+    '- listen',
   ]);
 });
 
@@ -223,6 +241,10 @@ test.each([
   { step: 'long-work', moment: 'after', method: 'launch' },
   { step: 'long-work', moment: 'after', method: 'configureBoot' },
   { step: 'long-work', moment: 'after', method: 'resume' },
+
+  // the commit that drops the captures of cut forks
+  { step: 'afterImps', moment: 'before', method: 'forks:pending' },
+  { step: 'afterImps', moment: 'after', method: 'forks:pending' },
 ] as const)('it recovers from a kill $moment $method in the step $step of a start', async (row) => {
   const wake = buildOperationKiller({
     step: { kind: WAKE_KIND, name: 'loadMemory' },
@@ -231,8 +253,11 @@ test.each([
   });
 
   const start = buildKillPoints(
-    (point) =>
-      point.kind === 'driver' && point.method === row.method && point.moment === row.moment,
+    (point, writes) =>
+      point.moment === row.moment &&
+      (point.kind === 'driver'
+        ? point.method === row.method
+        : writes.some((query) => query.parameters.includes(row.method))),
   );
 
   const calls: { wrap: WrapCall } = { wrap: (_method, run) => run() };
@@ -380,6 +405,22 @@ test.each(
         cutStep: 'stop',
         arrange: (ctx: TestImpd) => createReadyImp(ctx.client, { name: 'dev' }),
         run: (ctx: TestImpd) => ctx.client.imps.sleep({ name: 'dev' }),
+        ends: 'succeeded',
+        state: 'sleeping',
+      },
+      {
+        kind: 'vm.forced-sleep',
+        cutStep: 'writeMemory',
+        arrange: (ctx: TestImpd) => createReadyImp(ctx.client, { name: 'dev' }),
+        run: (ctx: TestImpd) => ctx.client.imps.sleep({ name: 'dev', force: true }),
+        ends: 'failed',
+        state: 'running',
+      },
+      {
+        kind: 'vm.forced-sleep',
+        cutStep: 'stop',
+        arrange: (ctx: TestImpd) => createReadyImp(ctx.client, { name: 'dev' }),
+        run: (ctx: TestImpd) => ctx.client.imps.sleep({ name: 'dev', force: true }),
         ends: 'succeeded',
         state: 'sleeping',
       },
@@ -545,14 +586,18 @@ test.each(
     const after = await readImpByName(ctx.db, 'dev');
 
     expect({
-      signalled: signalled.status,
+      signalled,
       lastStep,
       ends: work.at(-1)?.state,
       parkings: ctx.logs.filter((line) => line.includes('parked')),
       state: after?.state,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
-      signalled: 'rejected',
+      // the reason of the signal says that the stop left nothing running
+      signalled: {
+        status: 'rejected',
+        reason: expect.objectContaining({ name: 'AbortError' }),
+      },
       lastStep: row.step,
       ends: row.ends,
       parkings: [],
@@ -561,3 +606,101 @@ test.each(
     });
   },
 );
+
+test('it goes on with a cut create whose disk fails once a signal ends the start', async () => {
+  const making = Promise.withResolvers<void>();
+  const stop = Promise.withResolvers<void>();
+
+  const killer = buildOperationKiller({
+    step: { kind: 'imp.new', name: 'disk', state: 'running' },
+    stopAt: 1,
+    moment: 'after-commit',
+  });
+
+  const next = { wrap: buildKillPoints(1).wrapDatabase, isCut: false };
+
+  const signal = new AbortController();
+
+  const request = { signal: new AbortController().signal };
+
+  const ctx = await setupTest(
+    {
+      wrapDatabase: (db) => next.wrap(db),
+      boundaries: {
+        shutdown: {
+          get signal() {
+            return request.signal;
+          },
+
+          // a start that a signal ended reads this just before it stops impd
+          get sleepImps() {
+            stop.resolve();
+
+            return false;
+          },
+        },
+        claimOwners: [
+          {
+            feature: 'fixture',
+            recover: async () => {
+              await making.promise;
+
+              signal.abort();
+            },
+          },
+        ],
+      },
+    },
+    async (method, run) => {
+      if (next.isCut && method === 'createImpDisk') {
+        making.resolve();
+
+        await stop.promise;
+
+        throw new Error('the copy of the disk was interrupted');
+      }
+
+      return run();
+    },
+  );
+
+  const claimed = await createReadyImp(ctx.client, { name: 'claimed' });
+
+  next.wrap = killer.wrap;
+
+  await ctx.restartImpd();
+
+  await seedImpClaim(ctx, claimed.id, 'fixture');
+
+  ignoreRejection(createReadyImp(ctx.client, { name: 'dev' }), 'impd dies during this call');
+
+  await killer.stopped;
+
+  next.wrap = buildKillPoints(1).wrapDatabase;
+  next.isCut = true;
+  request.signal = signal.signal;
+
+  const signalled = await toSettledResult(ctx.restartImpd());
+  const creates = await readOperationsOfKind(ctx.db, 'imp.new');
+
+  const cut = creates.at(-1);
+
+  next.wrap = buildKillPoints(1).wrapDatabase;
+  next.isCut = false;
+
+  request.signal = new AbortController().signal;
+
+  await ctx.restartImpd();
+  await ctx.waitForWork();
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect({ signalled, cut: cut?.state, state: after?.state }).toStrictEqual({
+    signalled: {
+      status: 'rejected',
+      reason: expect.objectContaining({ name: 'AbortError' }),
+    },
+    cut: 'running',
+    state: 'running',
+  });
+});

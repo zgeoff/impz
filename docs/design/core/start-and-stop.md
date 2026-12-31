@@ -134,8 +134,11 @@ await core.stop({ sleepImps: false }); // SIGHUP: the VMs run on, and the next i
 - A step that fails or runs out of time is logged by name, and the next one runs.
 - A stop is no cancel. Once `stopping` fires, the runner drops the failure of any step or undo, so
   the work is neither failed, undone nor parked, and the next start goes on with it. A step that
-  ends well is still recorded. The sleeps of step 3 are the stop's own work, so one that fails ends
-  as it does at any other time. A caller that waits for cut work gets `SERVICE_UNAVAILABLE`.
+  ends well is still recorded. One try to sleep, wake or boot a VM is different. When it fails, it
+  ends as it does at any other time, so impd never leaves a VM half asleep or half booted. The work
+  that asked for it stays open.
+- An imp whose work was cut takes no other work before the next start. A caller that waits for that
+  work, or for the turn of its imp, gets `SERVICE_UNAVAILABLE`.
 - A sleep of step 3 asks `beforeStop` with `how: 'shutdown'`. A refusal doesn't count, a lease
   included. So a part's hooks must work after its close: that is where the last output of a session
   is saved.
@@ -229,7 +232,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [x] "it runs the steps in order" compares the steps of a start with its table, in
-      `impd/impd-startup-steps.test.ts`
+      `impd/impd-startup-steps.test.ts`. The claims wait for the turns of the long work:
+      `it hands claims to their owners only once the cut work has the turns of its imps` in
+      `impd/start-long-work.test.ts`
 - [x] The steps of a stop run in the order of its table, and what each `open` returned closes in
       reverse: `it calls the stop of every part once, in order` in `impd/stop-impd.test.ts` and
       `it runs each phase in registration order and closes successful opens in reverse on failure`
@@ -261,7 +266,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `impd/create-impd.test.ts`
 - [x] The same passes for a signal in the long work of a start, and for each other kind of cut work:
       `it settles $kind cut in $cutStep when a signal ended a start at the step $step, and parks none of it`
-      in `impd/impd-startup-steps.test.ts`
+      and `it goes on with a cut create whose disk fails once a signal ends the start` in
+      `impd/impd-startup-steps.test.ts`, and
+      `it goes on with a create whose boot fails once impd is stopping` and
+      `it refuses a call that waits behind a restore that a stop of impd cuts` in
+      `impd/create-impd.test.ts`
 - [x] Consoles and tunnels close before imps sleep:
       `it closes a live exec with 1012 and releases its guest use before shutdown sleep` in
       `features/commands/create-commands.test.ts` and

@@ -64,6 +64,7 @@ export function defineSleeps(
 
   const definition = defineOperation<SleepParams, ImpTransaction>({
     kind: SLEEP_KIND,
+    isStopWork: true,
     parseParams: (value) => SleepParamsSchema.parse(value),
     steps: {
       ...steps,

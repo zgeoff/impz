@@ -31,33 +31,31 @@ const memory = [
   'after markMemoryUsed',
 ];
 
-// Startup drops the captures of unfinished forks once it has checked the VMs that still run, so that
-// commit counts here.
 function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   if (trial.cut === 'after stageDisk') {
     if (trial.variant === 'sleep') {
-      return [4, ...stage, 4, ...memory];
+      return [3, ...stage, 4, ...memory];
     }
 
-    return [1, 'vmState', 'agentReady', 4, ...stage, 3, ...stop, 2, 'before swapDisk'];
+    return [1, 'vmState', 'agentReady', 3, ...stage, 3, ...stop, 2, 'before swapDisk'];
   }
 
   if (trial.cut === 'after launch') {
     // Undo records when the launched VM could last have written to disk.
-    return [9, ...drop, 2];
+    return [8, ...drop, 2];
   }
 
   if (trial.variant === 'cancel-sleep' || trial.variant === 'cancel-stop') {
-    return [5, ...drop, 2];
+    return [4, ...drop, 2];
   }
 
   if (trial.variant === 'cancel') {
-    return [5, ...boot(trial), 1, ...drop, 2];
+    return [4, ...boot(trial), 1, ...drop, 2];
   }
 
   const savedAgain = xfs && trial.cut === 'retired' ? ['retired'] : [];
 
-  return [3, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
+  return [2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
 const launch = ['before bootVM', 3, 'before launch', 'boot', 'after launch'];
@@ -92,8 +90,13 @@ function finish(trial: RestoreTrial) {
 function buildInitial(trial: RestoreTrial) {
   const asleep = trial.variant === 'sleep' || trial.variant === 'lost';
   const cancelledAtRest = trial.variant === 'cancel-sleep' || trial.variant === 'cancel-stop';
-  const admission = asleep || cancelledAtRest ? [] : ['before preflight', 'after preflight'];
+  const hasNoVM = asleep || cancelledAtRest || trial.variant === 'stop';
+  const admission = hasNoVM ? [] : ['before preflight', 'after preflight'];
   const start = [...admission, 'before queue', 3, ...stage];
+
+  if (trial.variant === 'stop') {
+    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk'];
+  }
 
   if (trial.variant === 'stage-failure') {
     return [...start, 1, ...drop];

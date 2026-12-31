@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { createTurns } from './create-turns';
@@ -250,6 +251,30 @@ test('#withImp refuses ordinary work after admission closes', async () => {
   await expect(ctx.turns.withImp('orchard', () => Promise.resolve('late'))).rejects.toThrow(
     'closing',
   );
+});
+
+test('#withImp refuses work that still waits for its turn when admission closes', async () => {
+  const ctx = setupTest();
+  const taken = Promise.withResolvers<void>();
+
+  const first = ctx.turns.withImp('orchard', () => {
+    taken.resolve();
+
+    return ctx.gate.promise;
+  });
+
+  const waiting = toSettledResult(ctx.turns.withImp('orchard', () => Promise.resolve('late')));
+
+  await taken.promise;
+
+  ctx.turns.stopAdmission(new Error('closing'));
+  ctx.gate.resolve();
+
+  await first;
+
+  const waited = await waiting;
+
+  expect(waited).toStrictEqual({ status: 'rejected', reason: new Error('closing') });
 });
 
 test('#tryWithImp skips work after admission closes', async () => {

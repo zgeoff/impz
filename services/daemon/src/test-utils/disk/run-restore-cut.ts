@@ -34,7 +34,13 @@ let commits = 0;
 let snapshot: string | undefined;
 let clearing = false;
 
-const points = buildKillPoints((point) => {
+const points = buildKillPoints((point, writes) => {
+  // A start drops the captures of cut forks while the restore goes on beside it, so that commit has
+  // no fixed place among those of the restore.
+  if (writes.length > 0 && writes.every((query) => query.parameters.includes('forks:pending'))) {
+    return false;
+  }
+
   if (point.kind === 'driver' && point.method === 'probeVm' && commits === 0) {
     visit(`${point.moment} preflight`);
 
@@ -289,7 +295,7 @@ if (recovery) {
     await harness.imps.sleepImp(target);
   }
 
-  if (variant === 'cancel-stop') {
+  if (variant === 'stop' || variant === 'cancel-stop') {
     await harness.client.imps.stop({ name: target.name });
   }
 

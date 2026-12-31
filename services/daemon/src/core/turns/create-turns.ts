@@ -66,8 +66,11 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
   const withImp = <T>(id: string, work: () => Promise<T>, options: TakeTurn = {}): Promise<T> => {
     requireOutsideTransaction();
 
-    if (closed !== undefined && options.isShutdown !== true) {
-      return Promise.reject(closed);
+    const findRefusal = () => (options.isShutdown === true ? undefined : closed);
+    const refusal = findRefusal();
+
+    if (refusal !== undefined) {
+      return Promise.reject(refusal);
     }
 
     const signal = options.signal;
@@ -75,8 +78,15 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
     checkWait(id);
 
+    // checked again, because a call can wait for its turn past the end of admission
+    const runAdmitted = (): Promise<T> => {
+      const late = findRefusal();
+
+      return late === undefined ? runHeld(id, work) : Promise.reject(late);
+    };
+
     if (together.length === 0) {
-      return mutex.runExclusive(id, () => runHeld(id, work), signal);
+      return mutex.runExclusive(id, runAdmitted, signal);
     }
 
     const ids = [...new Set([id, ...together])].toSorted();
@@ -85,7 +95,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
       const next = ids[index];
 
       return next === undefined
-        ? runHeld(id, work)
+        ? runAdmitted()
         : mutex.runExclusive(next, () => takeNext(index + 1), signal);
     };
 

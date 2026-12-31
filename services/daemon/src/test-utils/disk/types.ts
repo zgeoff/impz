@@ -39,6 +39,7 @@ export interface RestoreTrial {
     | 'cancel-stop'
     | 'fail'
     | 'sleep'
+    | 'stop'
     | 'lost'
     | 'reset'
     | 'confirmed'

@@ -147,8 +147,8 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
   readonly isRecoveryDeferred: boolean;
   readonly canCancel?: false;
 
-  // Work that belongs to the stop itself, such as the sleep of a shutdown, so a step that fails
-  // while the program stops ends the operation as at any other time.
+  // Work that the stop waits for or runs itself, such as one try to sleep or to boot. A step that
+  // fails while the program stops is undone, and ends the operation, as at any other time.
   readonly isStopWork?: true;
 }
 

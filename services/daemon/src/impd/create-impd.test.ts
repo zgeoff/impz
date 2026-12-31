@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
@@ -3393,12 +3393,142 @@ test('it reports a failed shutdown sleep rather than claiming all imps slept', a
   ctx.fake.queue('sleep', 'fail');
 
   const result = await ctx.impd.shutdown({ sleepImps: true });
+  const [sleep] = await readOperationsOfKind(ctx.db, 'vm.sleep');
+  const after = await readImpByName(ctx.db, 'pear');
 
   expect({
     done: result.isDone,
     outcome: result.steps.find((step) => step.step === 'sleep')?.outcome,
     announced: logs.some((line) => line.includes('every imp asleep')),
-  }).toStrictEqual({ done: false, outcome: 'failed', announced: false });
+    work: sleep?.state,
+    state: after?.state,
+    vms: [...ctx.fake.alive].map((pid) => ctx.fake.readState(pid)),
+  }).toStrictEqual({
+    done: false,
+    outcome: 'failed',
+    announced: false,
+
+    // the stop asked for this sleep, so it ends here and its guest goes on
+    work: 'failed',
+    state: 'running',
+    vms: ['Running'],
+  });
+});
+
+test('it goes on with a create whose boot fails once impd is stopping', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const gate = ctx.fake.hold('boot');
+
+  onTestFinished(gate.release);
+
+  const creating = toSettledResult(ctx.imps.createImp({ name: 'garden' }));
+
+  await gate.reached;
+
+  const closing = ctx.impd.shutdown({ sleepImps: false });
+
+  await waitFor(() => {
+    expect(ctx.impd.stopping.aborted).toBeTrue();
+  });
+
+  ctx.fake.queue('boot', 'fail');
+  gate.release();
+
+  await creating;
+  await closing;
+
+  const [cut] = await readOperationsOfKind(ctx.db, 'imp.new');
+
+  await ctx.restartImpd();
+
+  await waitFor(async () => {
+    const [ended] = await readOperationsOfKind(ctx.db, 'imp.new');
+
+    expect(ended?.state).toBe('succeeded');
+  });
+
+  const after = await readImpByName(ctx.db, 'garden');
+
+  expect({ cut: cut?.state, state: after?.state, vms: ctx.fake.alive.size }).toStrictEqual({
+    cut: 'running',
+    state: 'running',
+    vms: 1,
+  });
+});
+
+test('it refuses a call that waits behind a restore that a stop of impd cuts', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'garden' });
+
+  await ctx.client.checkpoints.create({ name: 'garden', label: 'base' });
+
+  const reached = Promise.withResolvers<void>();
+  const swap = Promise.withResolvers<never>();
+
+  spyOn(ctx.impd.disk, 'swapDisk').mockImplementation(() => {
+    reached.resolve();
+
+    return swap.promise;
+  });
+
+  const restoring = toSettledResult(
+    ctx.client.checkpoints.restore({ name: 'garden', checkpoint: 'base' }),
+  );
+
+  await reached.promise;
+
+  const work = mock(() => Promise.resolve());
+  const waiting = toSettledResult(ctx.imps.withImp({ kind: 'name', name: 'garden' }, work));
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  const closing = ctx.impd.shutdown({ sleepImps: false });
+
+  await waitFor(() => {
+    expect(ctx.impd.stopping.aborted).toBeTrue();
+  });
+
+  swap.reject(new Error('the swap was interrupted'));
+
+  const waited = await waiting;
+
+  await restoring;
+  await closing;
+
+  const [cut] = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  await ctx.restartImpd();
+
+  await waitFor(async () => {
+    const [ended] = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+    expect(ended?.state).toBe('succeeded');
+  });
+
+  const after = await readImpByName(ctx.db, 'garden');
+
+  expect({
+    waited,
+    calls: work.mock.calls.length,
+    cut: cut?.state,
+    state: after?.state,
+  }).toStrictEqual({
+    waited: {
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+    },
+    calls: 0,
+    cut: 'running',
+    state: 'running',
+  });
 });
 
 test('it rejects a create whose input arrives after restart admission closes', async () => {

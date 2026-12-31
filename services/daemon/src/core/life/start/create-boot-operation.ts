@@ -57,6 +57,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
   const definition = defineOperation<BootParams, ImpTransaction>({
     kind: BOOT_KIND,
+    isStopWork: true,
     parseParams: (value) => BootParamsSchema.parse(value),
     steps: {
       launch: {

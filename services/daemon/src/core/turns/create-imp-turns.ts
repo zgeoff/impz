@@ -8,7 +8,10 @@ import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import {
+  buildNotFoundError,
+  buildStoppingError,
+} from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
@@ -33,6 +36,7 @@ interface TurnContext {
     readonly impIds: readonly string[];
     readonly why: string;
   }[];
+  readonly isCut: (id: string) => boolean;
 }
 
 type CheckLiveness = (imp: HeldRecord) => Promise<ImpRecord>;
@@ -161,6 +165,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     isMaintenance = false,
     guest?: CheckedTarget,
   ): Promise<ImpRecord | undefined> => {
+    if (!isMaintenance && context.isCut(id)) {
+      throw buildStoppingError();
+    }
+
     if (options.removal !== 'ordinary' && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
     }
@@ -256,7 +264,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   return {
     requireAdmission: turns.requireAdmission,
     stopAdmission: () => {
-      turns.stopAdmission(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
+      turns.stopAdmission(buildStoppingError());
     },
     withShutdownTurns: async (imps, action) => {
       const results = await Promise.allSettled(
@@ -362,6 +370,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
     tryWithImp: async (id, action, options = {}) => {
       const result = await turns.tryWithImp(id, async () => {
+        if (context.isCut(id)) {
+          return UNAVAILABLE;
+        }
+
         const imp = await readUnderTurn(id, options).catch((error: unknown): typeof UNAVAILABLE => {
           if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
             return UNAVAILABLE;

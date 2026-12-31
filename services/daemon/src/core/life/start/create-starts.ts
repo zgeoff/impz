@@ -272,6 +272,10 @@ export function createStarts(deps: Readonly<StartDependencies>): Starts {
 
       return await writeStarted(imp, started, buildBootRecord(deps.config, 'start'));
     } catch (error) {
+      if (options.stopping?.aborted === true) {
+        throw error;
+      }
+
       const writeAlso = await options.prepareFailure?.(error);
 
       await writeFailure(imp, error, {

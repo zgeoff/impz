@@ -36,6 +36,10 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   ) => Promise<void | 'TOO_LATE'>;
   readonly readParked: (id: string) => { readonly why: string } | null;
   readonly listParked: () => readonly ParkedOperation[];
+
+  // Whether the stop of the program left an operation on this target open. Nothing else may change
+  // the target until the next start has resumed that operation.
+  readonly isTargetCut: (targetId: string) => boolean;
   readonly failParked: (
     ids: readonly string[],
     write: (trx: TTrx, at: number) => Promise<void>,

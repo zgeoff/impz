@@ -1734,27 +1734,68 @@ test('it ends a run mid-step on stop and leaves the operation and its steps as t
 
 test.each([
   {
-    name: 'step',
-    buildStep: (refuse: () => Promise<never>) => ({ onRestart: 'rerun' as const, run: refuse }),
+    name: 'a step throws',
+    buildStep: (stop: () => boolean) => ({
+      onRestart: 'rerun' as const,
+      run: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve(undefined)),
+    }),
   },
   {
-    name: 'start of a step',
-    buildStep: (refuse: () => Promise<never>) => ({
+    name: 'the start of a step throws',
+    buildStep: (stop: () => boolean) => ({
       onRestart: 'rerun' as const,
-      start: refuse,
+      start: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve(undefined)),
       run: () => Promise.resolve(undefined),
     }),
   },
   {
-    name: 'final step',
-    buildStep: (refuse: () => Promise<never>) => ({
+    name: 'the write of a step throws',
+    buildStep: (stop: () => boolean) => ({
+      onRestart: 'rerun' as const,
+      run: () =>
+        Promise.resolve({
+          write: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve()),
+        }),
+    }),
+  },
+  {
+    name: 'a final step throws',
+    buildStep: (stop: () => boolean) => ({
       kind: 'final' as const,
       onRestart: 'rerun' as const,
-      run: refuse,
+      run: () =>
+        stop() ? Promise.reject(new Error('cut')) : Promise.resolve({ kind: 'done' as const }),
+    }),
+  },
+  {
+    name: 'a final step answers that nothing changed',
+    buildStep: (stop: () => boolean) => ({
+      kind: 'final' as const,
+      onRestart: 'rerun' as const,
+      run: () =>
+        stop()
+          ? Promise.resolve({ kind: 'unchanged' as const, why: 'cut' })
+          : Promise.resolve({ kind: 'done' as const }),
+    }),
+  },
+  {
+    name: 'a final step answers that it failed',
+    buildStep: (stop: () => boolean) => ({
+      kind: 'final' as const,
+      onRestart: 'rerun' as const,
+      run: () =>
+        stop()
+          ? Promise.resolve({
+              kind: 'failed' as const,
+              code: 'cut',
+              why: 'cut',
+              write: () => Promise.resolve(),
+            })
+          : Promise.resolve({ kind: 'done' as const }),
     }),
   },
 ])(
-  'it leaves an operation open for the next start when a $name fails while the program stops',
+  'it leaves an operation open when $name while the program stops, and the next start ends it',
   async (row) => {
     const ctx = await setupTest();
 
@@ -1762,10 +1803,13 @@ test.each([
 
     const program = new AbortController();
 
-    const refuse = () => {
+    // stops the program at the first call, and says whether this is that call
+    const stop = () => {
+      const isFirst = !program.signal.aborted;
+
       program.abort();
 
-      return Promise.reject(new Error('the program is stopping'));
+      return isFirst;
     };
 
     const shelf = defineOperation({
@@ -1781,7 +1825,7 @@ test.each([
             return Promise.resolve();
           },
         },
-        cut: row.buildStep(refuse),
+        cut: row.buildStep(stop),
       },
     });
 
@@ -1790,36 +1834,86 @@ test.each([
     const started = await runner.start(shelf, {
       params: { label: 'oak' },
       principal: 'owner',
-      targetId: null,
+      targetId: 'garage',
       parentId: null,
       retryKey: null,
     });
 
     await runner.run(started.operationId);
 
-    const operation = await ctx.readOperation(started.operationId);
+    const cut = await ctx.readOperation(started.operationId);
+
+    const warnings = [...ctx.warnings];
+    const next = ctx.createRunner([shelf]);
+
+    await next.recover();
+    await next.run(started.operationId);
+
+    const ended = await ctx.readOperation(started.operationId);
 
     expect({
       undos,
       pauses: ctx.pauses,
-      warnings: ctx.warnings,
+      warnings,
       parked: runner.listParked(),
-      state: operation?.state,
-      ending: operation?.ending,
-      error: operation?.error,
+      cutTargets: ['garage', 'shed'].filter((id) => runner.isTargetCut(id)),
+      cut: { state: cut?.state, ending: cut?.ending, error: cut?.error },
+      ended: ended?.state,
     }).toStrictEqual({
       undos: [],
       pauses: [],
       warnings: [],
       parked: [],
-      state: 'running',
-      ending: null,
-      error: null,
+      cutTargets: ['garage'],
+      cut: { state: 'running', ending: null, error: null },
+      ended: 'succeeded',
     });
   },
 );
 
-test('it leaves an undo that fails while the program stops for the next start, and parks nothing', async () => {
+test('it goes on with an operation whose steps succeed while the program stops', async () => {
+  const ctx = await setupTest();
+
+  const program = new AbortController();
+
+  const shelf = defineOperation<RecordingParams>({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => {
+          program.abort();
+
+          return Promise.resolve(undefined);
+        },
+      },
+      cut: { onRestart: 'rerun', run: () => Promise.resolve(undefined) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf], program.signal);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: 'garage',
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+    isCut: runner.isTargetCut('garage'),
+  }).toStrictEqual({ state: 'succeeded', steps: ['succeeded', 'succeeded'], isCut: false });
+});
+
+test('it leaves an undo that fails while the program stops open, and the next start ends it', async () => {
   const ctx = await setupTest();
 
   const program = new AbortController();
@@ -1832,9 +1926,11 @@ test('it leaves an undo that fails while the program stops for the next start, a
         onRestart: 'rerun',
         run: () => Promise.resolve(undefined),
         undo: () => {
+          const isFirst = !program.signal.aborted;
+
           program.abort();
 
-          return Promise.reject(new Error('the program is stopping'));
+          return isFirst ? Promise.reject(new Error('cut')) : Promise.resolve();
         },
       },
       cut: { onRestart: 'rerun', run: () => Promise.reject(new Error('the saw broke')) },
@@ -1853,17 +1949,35 @@ test('it leaves an undo that fails while the program stops for the next start, a
 
   await runner.run(started.operationId);
 
-  const operation = await ctx.readOperation(started.operationId);
+  const cut = await ctx.readOperation(started.operationId);
+
+  const next = ctx.createRunner([shelf]);
+
+  await next.recover();
+  await next.run(started.operationId);
+
+  const ended = await ctx.readOperation(started.operationId);
 
   expect({
     pauses: ctx.pauses,
     parked: runner.listParked(),
-    state: operation?.state,
-    ending: operation?.ending,
-  }).toStrictEqual({ pauses: [], parked: [], state: 'running', ending: 'failed' });
+    cut: { state: cut?.state, ending: cut?.ending },
+    ended: ended?.state,
+  }).toStrictEqual({
+    pauses: [],
+    parked: [],
+    cut: { state: 'running', ending: 'failed' },
+    ended: 'failed',
+  });
 });
 
-test('it leaves a parent open and parks nothing when its child is cut while the program stops', async () => {
+test.each([
+  {
+    detail: 'throws',
+    finish: () => Promise.reject<undefined>(new Error('the drawer is not built')),
+  },
+  { detail: 'ends', finish: () => Promise.resolve(undefined) },
+])('it parks no parent whose step $detail after the stop cut its child', async (row) => {
   const ctx = await setupTest();
 
   const program = new AbortController();
@@ -1902,7 +2016,7 @@ test('it leaves a parent open and parks nothing when its child is cut while the 
 
           await link.runner?.run(child?.operationId ?? '');
 
-          throw new Error('the drawer is not built');
+          return row.finish();
         },
       },
     },

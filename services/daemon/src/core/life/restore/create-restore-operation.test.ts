@@ -171,6 +171,8 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
         ? Promise.reject(new Error('the stage is busy'))
         : dropStage(work);
     });
+
+    return drops;
   };
 
   return {
@@ -180,6 +182,12 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     startPaused,
     failDisk,
     waitForTurn: () => harness.imps.withImp(target, () => Promise.resolve()),
+
+    // the restore has the turn, and one call waits behind it
+    waitForQueue: () =>
+      waitFor(() => {
+        expect(harness.imps.countTurnQueue(imp.id)).toBe(2);
+      }),
     reached: reached.promise,
     release: () => {
       release.resolve();
@@ -472,7 +480,7 @@ test.each([
 ] as const)('it gives the turn of a restore call back when $cause', async (row) => {
   const setup = await setupTest();
 
-  setup.failDisk(row.swap, row.failedDrops);
+  const drops = setup.failDisk(row.swap, row.failedDrops);
 
   const restoring = toSettledResult(
     setup.harness.client.checkpoints.restore({ name: setup.target.name, checkpoint: 'saved' }),
@@ -482,6 +490,8 @@ test.each([
 
   const waiting = toSettledResult(setup.waitForTurn());
 
+  await setup.waitForQueue();
+
   setup.release();
 
   const answers = [
@@ -490,11 +500,14 @@ test.each([
     await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
   ];
 
+  const failed = drops.count;
+
   await setup.harness.client.imps.remove({ name: setup.target.name });
 
   const left = await setup.harness.client.imps.list();
 
-  expect({ answers, left }).toStrictEqual({
+  expect({ failed, answers, left }).toStrictEqual({
+    failed: row.failedDrops,
     answers: Array.from({ length: 3 }, () => ({
       status: 'rejected',
       reason: expect.objectContaining({ code: 'PARKED' }),
@@ -512,9 +525,10 @@ test.each([
     const setup = await setupTest();
     const ctx = await setup.startPaused();
 
-    setup.failDisk(row.swap, row.failedDrops);
-
+    const drops = setup.failDisk(row.swap, row.failedDrops);
     const waiting = toSettledResult(setup.waitForTurn());
+
+    await setup.waitForQueue();
 
     ctx.release();
 
@@ -523,11 +537,14 @@ test.each([
       await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
     ];
 
+    const failed = drops.count;
+
     await setup.harness.client.imps.remove({ name: setup.target.name });
 
     const left = await setup.harness.client.imps.list();
 
-    expect({ answers, left }).toStrictEqual({
+    expect({ failed, answers, left }).toStrictEqual({
+      failed: row.failedDrops,
       answers: Array.from({ length: 2 }, () => ({
         status: 'rejected',
         reason: expect.objectContaining({ code: 'PARKED' }),

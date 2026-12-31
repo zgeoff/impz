@@ -75,6 +75,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     db: harness.db,
     now: harness.now,
     listParked: () => [],
+    isCut: () => false,
     vms: { stopVm, probeVm },
     host: { cgroups: null },
     cgroups: buildStubCpuCgroups().cgroups,

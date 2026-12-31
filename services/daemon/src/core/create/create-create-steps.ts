@@ -1,6 +1,6 @@
 import type { ImpEventDetail } from '@impz/api';
 import { OperationStepError, readOperation } from '@impz/durable';
-import type { Operation } from '@impz/durable';
+import type { Operation, StepContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -24,6 +24,7 @@ import { writeCreateRecord } from './write-create-record';
 interface NewBootOptions {
   readonly isResumed: boolean;
   readonly signal: AbortSignal;
+  readonly stopping: AbortSignal | undefined;
   readonly prepareFailure: (error: unknown) => Promise<WriteWithFact>;
 }
 
@@ -131,7 +132,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     create: HeldCreate,
     imp: HeldRecord,
     operation: Operation,
-    signal: AbortSignal,
+    signals: Pick<StepContext<unknown>, 'signal' | 'stopping'>,
   ): Promise<void> => {
     // The boot that a restart cut may have written the disk, so it starts from a new copy
     if (!create.hasDisk) {
@@ -157,7 +158,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     try {
       await deps.bootImp(imp, sizing, {
         isResumed: create.isResumed,
-        signal,
+        signal: signals.signal,
+        stopping: signals.stopping,
         prepareFailure: async (error) => {
           const sized = await toSettledResult(sizing);
 
@@ -215,11 +217,11 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     create: HeldCreate,
     imp: HeldRecord,
     operation: Operation,
-    signal: AbortSignal,
+    signals: Pick<StepContext<unknown>, 'signal' | 'stopping'>,
   ): Promise<void> => {
     const hasMemory = await deps.memory.probe(imp.id);
 
-    await (hasMemory ? setUpSleepingImp(create, imp) : bootNewImp(create, imp, operation, signal));
+    await (hasMemory ? setUpSleepingImp(create, imp) : bootNewImp(create, imp, operation, signals));
   };
 
   return {
@@ -290,7 +292,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       const start = () =>
         ctx.params[START_PARAM] === 'stopped'
           ? finishStoppedImp(create, imp)
-          : startNewImp(create, imp, queued, ctx.signal);
+          : startNewImp(create, imp, queued, ctx);
 
       // in any later state the boot has ended, and a restart came before the step did
       const booted = imp.state === 'creating' ? await toSettledResult(start()) : null;
