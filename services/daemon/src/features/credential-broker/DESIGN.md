@@ -9,12 +9,12 @@ for grants, admission and the audit.
 
 ## The parts
 
-| Folder      | Job                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| `identity/` | the signing key of the host, and the tokens that name an imp to a service                   |
-| `guest/`    | the certificate bundle and the variables that a guest's programs need                       |
-| `tls/`      | the certificate authority, one TLS server for each lease and host, and what goes on from it |
-| `proxy/`    | the listener that guests connect to, the plain tunnels and the count of refused requests    |
+| Folder      | Job                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| `identity/` | the signing key of the host, and the tokens that name an imp to a service                                             |
+| `guest/`    | the certificate bundle and the variables that a guest's programs need                                                 |
+| `tls/`      | the certificate authority, one TLS server for each lease and host, and the forwarding of each request to the far side |
+| `proxy/`    | the listener that guests connect to, the plain tunnels and the count of refused requests                              |
 
 A folder imports only itself and the ones above it in this table. `broker-service.ts` joins them.
 
@@ -22,8 +22,9 @@ A folder imports only itself and the ones above it in this table. `broker-servic
 
 The address of the guest is the only proof of who calls, and an address can pass to another imp. So
 the broker reads the lease of the address when a connection arrives. It checks that lease again
-before it answers a `CONNECT`, connects to the far side, or adds a credential to a request. When the
-lease is gone, it refuses the connection or the request, and writes no audit row for the refusal.
+before it refuses a `CONNECT`, starts to dial the far side, or adds a credential to a request. When
+the lease is gone, it closes the connection or refuses the request. It writes no audit row for that
+refusal, because the address may belong to another imp by then.
 
 A request that was sent on before the lease ended can still finish. Its audit row names the imp that
 sent it.
@@ -40,13 +41,14 @@ The broker keeps its files under `broker/` in the data folder. Only impd reads t
 | ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------- |
 | `ca/`       | the authority that signs the certificate of each host              | impd makes a new one, and a guest gets it at its next command |
 | `identity/` | the signing key, and the next one while a change of key is waiting | impd makes a new key, and services must read it again         |
-| `run/`      | the sockets of the TLS servers                                     | nothing: each start empties it                                |
+| `run/`      | the sockets of the TLS servers                                     | nothing is lost, because each start empties it                |
 
 ## Done when
 
-A ticked line names the test that proves it. The open lines are work that
-[the design](../../../../../docs/design/features/credential-broker.md) asks for and the code doesn't
-do yet. Each path starts in `services/daemon/src/`, except those in `services/daemon/e2e/`.
+A ticked line names the test that proves it. An open line has no test yet that proves all of it.
+Find what the line asks for in
+[the design](../../../../../docs/design/features/credential-broker.md). A test file's path starts in
+`services/daemon/src/` unless the line gives the whole path.
 
 - [ ] `it sends nothing for a guest whose address passed to another imp during a wait`
 - [x] A tunnel that was dialling when the policy got narrower is closed:
