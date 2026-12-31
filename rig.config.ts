@@ -12,10 +12,17 @@ export default defineRig({
   bunfigs: [
     {
       path: 'bunfig.toml',
+      files: ['services/daemon/src/core/life/**/*.test.ts'],
+    },
+
+    // rig makes one bun test run, with fresh workers, for each bunfig path, so this link to
+    // bunfig.toml splits the heavy files in two. One run of them all peaked at 1.3 to 1.6 GB a
+    // shard, and went over the cap when the order gave one worker more of the heaviest files.
+    {
+      path: 'bunfig.heavy.toml',
       files: [
         'scripts/ci/check-old-paths.test.ts',
         'services/daemon/src/core/capture/create-paused-capture.test.ts',
-        'services/daemon/src/core/life/**/*.test.ts',
         'services/daemon/src/features/forks/create-fork.test.ts',
         'services/daemon/src/imp-ops/moves/create-set-move-receive.test.ts',
         'services/daemon/src/imps/imps/create-vm-reconciler.test.ts',
