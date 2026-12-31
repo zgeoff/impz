@@ -325,6 +325,30 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, giver));
 
+    await waitForExec(giver);
+    await holdImp(giver);
+
+    // 420 MiB of random bytes is more than one step holds
+    // rate: at most 30 MiB a second, which lets the guest grow ahead of the fill
+    const giverSum = await runShellInImp(
+      giver,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +
+        'i=0; while [ $i -lt 14 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+        'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && sha256sum /mnt/fill/keep',
+    );
+
+    // the taker starts only once the giver has grown: a guest can go low before any fill, and a
+    // taker that grew first left the giver no room for its fill, which the guest's OOM killer ended
+    await waitFor(
+      `${giver} to grow to 768 MiB`,
+      async () => {
+        const pluggedMib = await readPluggedMib(giver);
+
+        expect(pluggedMib).toBeGreaterThanOrEqual(512);
+      },
+      { timeoutMs: 10_000 },
+    );
+
     await runImp(
       'create',
       taker,
@@ -339,20 +363,11 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, taker));
 
-    await Promise.all([waitForExec(giver), waitForExec(taker)]);
-    await Promise.all([holdImp(giver), holdImp(taker)]);
+    await waitForExec(taker);
+    await holdImp(taker);
 
     const awake = await Promise.all([requireImp(giver), requireImp(taker)]);
     const takerPoolMib = await readVmHugetlbMib(taker);
-
-    // 420 MiB of random bytes is more than one step holds
-    // rate: at most 30 MiB a second, which lets the guest grow ahead of the fill
-    const giverSum = await runShellInImp(
-      giver,
-      'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +
-        'i=0; while [ $i -lt 14 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
-        'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && sha256sum /mnt/fill/keep',
-    );
 
     // 130 MiB leaves a 256 MiB guest low, and fits it without the grow
     const takerSum = await runShellInImp(
