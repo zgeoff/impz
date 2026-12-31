@@ -261,8 +261,9 @@ hold that this feature has on saved files, because no call is left that could us
   back to an older impd stops at a stored capture whose kind it doesn't know, so a new kind would
   hold up the source.
 - Accepted risk: a kill during a fork of a sleeping imp can leave that imp awake, because the copy
-  wakes it first. A finished fork leaves it awake too. The source goes back to sleep when it has
-  been idle for its usual time, and nothing in it is lost.
+  wakes it first. Nothing puts it back to sleep at the next start, for two reasons. A finished fork
+  leaves its source awake too, and the source goes back to sleep when it has been idle for its usual
+  time. Nothing in it is lost.
 - The core undoes a pause that a kill cut, before anything else starts.
 
 ## Done when
@@ -294,8 +295,6 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       and
       `it keeps the finished fork when impd is killed at point $point, the last of a fork of a $source source`
       in `features/forks/create-forks.test.ts`
-- [ ] A fork of a sleeping imp leaves its source asleep when impd is killed at each point. Today a
-      kill after the wake leaves the source awake
 - [x] A memory fork leaves its source as it was when impd is killed at each point:
       `it leaves the source running, and a whole memory fork with its grants or none, when impd is killed at point %d`
       and `it keeps the finished memory fork when impd is killed at its last point` in
