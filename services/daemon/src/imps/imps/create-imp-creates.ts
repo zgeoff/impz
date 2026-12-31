@@ -184,9 +184,11 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       invariant(claim?.ownerMay !== 'remove', 'a create makes no imp only to remove it');
 
+      const isBooted = create.start !== 'stopped' && input.memoryFiles === undefined;
+
       invariant(
-        claim?.ownerMay !== 'keep' || create.start === 'stopped',
-        'nobody may boot an imp under a keep claim, so its create leaves it stopped',
+        claim?.ownerMay !== 'keep' || !isBooted,
+        'nobody may boot an imp under a keep claim, so its create leaves it stopped or asleep',
       );
 
       const columns = claim === undefined ? undefined : parts.encodeClaim(claim);

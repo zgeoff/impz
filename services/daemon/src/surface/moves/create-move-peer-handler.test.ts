@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
 import {
   MOVE_TICKET_HEADER,
   buildTicketHeader,
@@ -16,6 +17,7 @@ import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import type { TrustedIssuerRecord } from '../../platform/db/read-trusted-issuer';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
+import { isImpdError } from '../../platform/errors/impd-error';
 import type { AuditedCall } from '../../services/access/audit/api-audit';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import {
@@ -31,6 +33,10 @@ import { createTestGrantCopies } from '../../test-utils/secrets/create-test-gran
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { createMovePeerHandler } from './create-move-peer-handler';
+
+type RespondTicket = NonNullable<
+  Parameters<typeof createMovePeerHandler>[0]['tickets']
+>['respond'];
 
 interface RequestSpec {
   readonly step: string;
@@ -94,7 +100,10 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     now: () => NOW_MS,
   });
 
+  const tickets = { respond: mock<RespondTicket>(() => Promise.resolve(null)) };
+
   const handler = createMovePeerHandler({
+    tickets,
     calls,
     sends: sendTickets.calls,
     sets: {
@@ -150,6 +159,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     target,
     third,
     calls,
+    tickets,
     audits,
     buildRequest,
     respond: (request: Request, address: string | null = SOURCE_ADDRESS) =>
@@ -195,6 +205,84 @@ test('it answers a signed open call with an answer signed for that request', asy
       },
     ),
   ).resolves.toBeInstanceOf(Response);
+});
+
+test.each(['check', 'open', 'accept', 'done', 'drop'])(
+  'it hands a signed %s about a ticket to the tickets, with who signed it',
+  async (step) => {
+    const ctx = await setupTest();
+
+    ctx.tickets.respond.mockResolvedValue({ kind: 'heard' });
+
+    const response = await ctx.respond(
+      ctx.buildRequest({
+        step,
+        headers: { 'imp-move-ticket': '6f1d0f0e-5a57-4a53-9d0e-0d6a4d8f0a11' },
+        body: '{"ticket":"6f1d0f0e-5a57-4a53-9d0e-0d6a4d8f0a11"}',
+      }),
+    );
+
+    const body: unknown = await response.json();
+
+    expect({ body, calls: ctx.tickets.respond.mock.calls }).toStrictEqual({
+      body: { kind: 'heard' },
+      calls: [
+        [
+          step,
+          {
+            issuer: ctx.source.issuer,
+            keyX: expect.any(String),
+            nonce: expect.any(String),
+            createdAtMs: ctx.nowMs,
+          },
+          { ticket: '6f1d0f0e-5a57-4a53-9d0e-0d6a4d8f0a11' },
+        ],
+      ],
+    });
+  },
+);
+
+test('it answers a refused ticket call with the whole refusal, and records its code', async () => {
+  const ctx = await setupTest();
+
+  const refusal = buildRefused('NO_TICKET', 'this host has no such ticket');
+
+  ctx.tickets.respond.mockResolvedValue(refusal);
+
+  const response = await ctx.respond(ctx.buildRequest({ step: 'done', body: '{}' }));
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body, audits: ctx.audits }).toStrictEqual({
+    status: 409,
+    body: refusal,
+    audits: [
+      {
+        call: {
+          procedure: 'move.done',
+          actor: { kind: 'host', display: 'source' },
+          imp: null,
+          startedAt: ctx.nowMs,
+        },
+        failure: expect.toSatisfy((failure) => isImpdError(failure, 'NO_TICKET')),
+      },
+    ],
+  });
+});
+
+test.each([
+  ['no body', undefined],
+  ['a body that is not JSON', 'web'],
+])('it refuses a ticket call with %s before the tickets hear of it', async (_label, body) => {
+  const ctx = await setupTest();
+
+  const response = await ctx.respond(
+    ctx.buildRequest({ step: 'check', ...(body !== undefined && { body }) }),
+  );
+
+  expect({ status: response.status, calls: ctx.tickets.respond.mock.calls }).toStrictEqual({
+    status: 400,
+    calls: [],
+  });
 });
 
 test.each([

@@ -11,11 +11,11 @@ import { createPeerRepository } from '../../features/moves/sets/create-peer-repo
 import type { PeerCall, PeerTarget } from '../../features/moves/sets/create-peer-repository';
 import type { SetReads } from '../../features/moves/sets/create-set-reads';
 import { createSetReads } from '../../features/moves/sets/create-set-reads';
-import { createTrustBundle } from '../../features/moves/trust/create-trust-bundle';
 import type { HostSelf } from '../../features/moves/trust/types';
 import { buildPeerRanges } from '../../host-net/net/build-peer-ranges';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import type { SetReader } from '../../imp-ops/moves/types';
+import { assembleMoves } from '../../impd/assemble-moves';
 import { PART_COLUMNS } from '../../impd/generated-parts/part-columns';
 import { createImp, readImpById, removeImpRow } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -146,6 +146,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const audits: { call: AuditedCall; failure: unknown }[] = [];
 
   const handler = createMovePeerHandler({
+    tickets: { respond: () => Promise.reject(new Error('unused')) },
     calls: {
       ranges: buildPeerRanges(null),
       readPeerUrl: () => Promise.resolve(SET_PEER_URL),
@@ -431,12 +432,12 @@ async function createPeerTrust(db: ImpDatabase, self: HostSelf) {
     activity: { isBusy: () => false, uses: () => ({}) },
   });
 
-  return createTrustBundle({
-    openTables: core.openTables,
-    transact: core.transact,
-    readSelf: () => self,
-    logUnreadable: () => {},
+  const assembled = assembleMoves({
+    ...core,
+    moves: { readSelf: () => self, isPeerAddress: () => true },
   });
+
+  return assembled.trust;
 }
 
 function makeReadIssuer(db: ImpDatabase): PeerSigner['readIssuer'] {

@@ -389,7 +389,7 @@ interface StageParts {
 }
 
 async function sealStageParts(
-  request: Readonly<Pick<StageFileRequest, 'kind' | 'parentDigest' | 'meta'>>,
+  request: Readonly<Pick<StageFileRequest, 'kind' | 'meta'>>,
   files: Readonly<StageParts>,
   signal: AbortSignal,
   run: CommandRunner,
@@ -398,7 +398,7 @@ async function sealStageParts(
 
   const manifest = buildArtifactManifest({
     kind: request.kind,
-    parentDigest: request.parentDigest,
+    parentDigest: null,
     meta: request.meta,
     parts: hashes.map((hash, index) => {
       const part = files.parts[index];

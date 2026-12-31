@@ -89,6 +89,7 @@ export const PART_COLUMNS = {
     createdAtMs: 'created_at_ms',
     changedAtMs: 'changed_at_ms',
   },
+  peer_nonces: { issuer: 'issuer', nonce: 'nonce', expiresAtMs: 'expires_at' },
   trusted_issuers: {
     issuer: 'issuer',
     kind: 'kind',
@@ -143,6 +144,7 @@ export const TABLE_OWNERS = {
   imp_leases: { feature: 'leases', rule: 'stays' },
   send_tickets: { feature: 'moves', rule: 'outlives' },
   receive_tickets: { feature: 'moves', rule: 'outlives' },
+  peer_nonces: { feature: 'moves', rule: true },
   trusted_issuers: { feature: 'moves', rule: true },
   networks: { feature: 'network-policy', rule: true },
   owed_flushes: { feature: 'network-policy', rule: true },

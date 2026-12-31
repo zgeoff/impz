@@ -50,6 +50,12 @@ test('it drops a ticket’s existing holds and leaves another ticket its own', a
   }).toStrictEqual({ first: [], second: [], other: ['set:move-receive/ticket-b'] });
 });
 
+test('it names one holder for every file of a ticket', async () => {
+  const ctx = await setupTest();
+
+  expect<string>(ctx.fileHolds.buildTicketHolder('ticket-a')).toBe('set:ticket/ticket-a');
+});
+
 test('it finds only files held by the ticket', async () => {
   const ctx = await setupTest();
   const other = await ctx.holdArtifact('set:move-receive/ticket-b');

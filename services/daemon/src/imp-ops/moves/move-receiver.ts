@@ -100,13 +100,23 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     // A staged imp stays while the ticket that its claim names is left. One whose ticket is gone is
     // removed: the move-receive operation owns each ticket and the imp it names.
     recover: async () => {
+      const imps = await listImps(deps.db);
+
+      // a build with no moves feature has no table of receive tickets, and no imp that arrives
+      if (!imps.some((imp) => toMoveClaim(imp.claim)?.phase === 'arriving')) {
+        return;
+      }
+
       const left = await listMoveTickets(deps.db);
       const removals = await readOpenRemovals(deps.db);
 
       const removing = new Set(removals.map((work) => work.targetId));
-      const ticketIds = new Set(left.map((row) => row.id));
 
-      for (const imp of await listImps(deps.db)) {
+      const received = await deps.db.selectFrom('receive_tickets').select('id').execute();
+
+      const ticketIds = new Set([...left, ...received].map((row) => row.id));
+
+      for (const imp of imps) {
         const move = toMoveClaim(imp.claim);
 
         if (move?.phase === 'arriving' && !ticketIds.has(move.identity) && !removing.has(imp.id)) {

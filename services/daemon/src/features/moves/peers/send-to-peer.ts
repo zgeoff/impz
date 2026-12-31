@@ -29,6 +29,9 @@ interface PeerRequest {
 // so each request carries its own deadline.
 const PEER_CONTROL_DEADLINE_MS = 10 * 60 * 1000;
 
+// the whole blob, or the rest of one from the byte that the request names
+const STREAM_STATUSES: ReadonlySet<number> = new Set([200, 206]);
+
 // A read that streams its answer: the sha256 of the blob it names, and how long the connection may
 // stay silent, before the answer and between its chunks
 interface PeerStream {
@@ -49,7 +52,7 @@ interface SendToPeerOptions {
   readonly issuer: string;
   readonly init?: PeerRequest;
 
-  // A 200 answer to this request streams, and is checked against the blob's digest before its first
+  // A 200 or 206 answer to this request streams, and is checked against the blob's digest before its first
   // byte. Any other answer is read whole, as in a request that names no stream.
   readonly stream?: PeerStream;
 }
@@ -111,7 +114,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
     response,
   };
 
-  if (options.stream === undefined || response.status !== 200) {
+  if (options.stream === undefined || !STREAM_STATUSES.has(response.status)) {
     const expired = Promise.withResolvers<never>();
 
     // the request's deadline ended with its headers, so a body that stalls needs its own

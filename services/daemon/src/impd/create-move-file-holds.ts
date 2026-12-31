@@ -1,6 +1,8 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { isArtifactHolder } from '../core/files/artifacts/is-artifact-holder';
+import type { ArtifactHolder } from '../core/files/artifacts/types';
+import type { Holder } from '../core/files/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { isRefused } from '../core/tables/refused';
 import type { MoveFileHolder, MoveFileHolds } from '../features/moves/move-file-holds';
@@ -12,10 +14,22 @@ type MoveFileCore = Pick<
   'files' | 'openHolds' | 'transact'
 >;
 
-export function createMoveFileHolds(db: ImpDatabase, core: MoveFileCore): MoveFileHolds {
+interface OpenedMoveHolds extends MoveFileHolds {
+  // the holder of every file of a ticket, a guest's memory included
+  readonly buildTicketHolder: (ticket: string) => Holder & ArtifactHolder;
+}
+
+export function createMoveFileHolds(db: ImpDatabase, core: MoveFileCore): OpenedMoveHolds {
   const holds = core.openHolds('set');
 
   return {
+    buildTicketHolder: (ticket) => {
+      const holder = holds.buildHolder(`ticket/${ticket}`);
+
+      invariant(isArtifactHolder(holder), 'Expected a compatible set holder.');
+
+      return holder;
+    },
     buildHolder: (kind, ticketId) => {
       // The existing key lets open operations and published indexes keep their holds.
       const holder = toTagged<MoveFileHolder>(holds.buildHolder(`${kind}/${ticketId}`));

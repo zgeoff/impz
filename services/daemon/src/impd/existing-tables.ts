@@ -28,7 +28,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   oauthConsent: true,
   oauthRefreshToken: true,
   oauthResource: true,
-  peer_nonces: true,
   session: true,
   set_indexes: true,
   user: true,

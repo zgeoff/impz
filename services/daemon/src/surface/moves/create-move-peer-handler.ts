@@ -1,16 +1,22 @@
 import { ERROR_STATUS_MAP } from '@impz/api';
 import { match } from 'ts-pattern';
-import { readTicketHeader } from '../../features/moves/peers/build-ticket-header';
+import { isRefused } from '../../core/tables/refused';
+import {
+  MOVE_TICKET_HEADER,
+  readTicketHeader,
+} from '../../features/moves/peers/build-ticket-header';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import { signPeerAnswer } from '../../features/moves/peers/sign-peer-answer';
 import type { SetReads } from '../../features/moves/sets/create-set-reads';
 import { findSigningKey } from '../../features/moves/trust/find-signing-key';
+import { isContentDigestMatching } from '../../features/moves/trust/is-content-digest-matching';
 import type { PeerRead } from '../../features/moves/trust/types';
 import type { SendCalls } from '../../imp-ops/moves/create-send-tickets';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { CheckedSendTicket, PeerCaller, SendCall, SetReader } from '../../imp-ops/moves/types';
 import { buildHostPrincipal } from '../../platform/caller/build-host-principal';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { ApiAudit, AuditedImp } from '../../services/access/audit/api-audit';
 import { checkAccess } from '../../services/access/check-access';
@@ -30,7 +36,17 @@ export interface MovePeerHandler {
   readonly respond: (request: Request, peer: string | null) => Promise<Response>;
 }
 
+interface SignedCall extends Pick<PeerClaim, 'issuer' | 'nonce' | 'createdAtMs'> {
+  // the public half of the key that signed the call
+  readonly keyX: string;
+}
+
 interface MovePeerHandlerDeps {
+  // null in a build with no moves feature
+  readonly tickets: Readonly<{
+    // the answer to a call about a ticket, or null for a call that this host doesn't have
+    readonly respond: (step: string, call: SignedCall, body: unknown) => Promise<object | null>;
+  }> | null;
   readonly calls: MovePeerCalls;
 
   // the signed reads of a set that this host sent
@@ -119,13 +135,65 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     }
   };
 
+  const recordCall = (step: string, auth: Verified, startedAt: number, failure: unknown) => {
+    record({ step, auth, imp: null, startedAt }, failure);
+  };
+
   const respondOpen = createOpenResponder({
     calls: deps.calls,
     now: deps.now,
-    record: (step, auth, startedAt, failure) => {
-      record({ step, auth, imp: null, startedAt }, failure);
-    },
+    record: recordCall,
   });
+
+  const readTicketAnswer = async (step: string, auth: Verified) => {
+    const body = await readBoundedBody(auth.request);
+
+    const digest = auth.request.headers.get('content-digest');
+
+    if (body === null || !isContentDigestMatching(digest, body)) {
+      throw new MoveRequestError('BAD_REQUEST', 'the body does not match its Content-Digest');
+    }
+
+    const answer = await deps.tickets?.respond(
+      step,
+      {
+        issuer: auth.caller.issuer,
+        keyX: auth.caller.keyX,
+        nonce: auth.claim.nonce,
+        createdAtMs: auth.claim.createdAtMs,
+      },
+      parseJson(body),
+    );
+
+    if (answer === undefined || answer === null) {
+      throw new MoveRequestError('NOT_FOUND', 'no such move step');
+    }
+
+    return answer;
+  };
+
+  // Answers a call about a ticket. A refusal goes out whole, because the other host acts on its
+  // code.
+  const respondTicketCall = async (step: string, auth: Verified): Promise<Response> => {
+    const startedAt = deps.now();
+
+    try {
+      const answer = await readTicketAnswer(step, auth);
+
+      if (!isRefused(answer)) {
+        recordCall(step, auth, startedAt, null);
+
+        return Response.json(answer);
+      }
+
+      recordCall(step, auth, startedAt, new ImpdError(answer.code, { message: answer.message }));
+
+      return Response.json(answer, { status: ERROR_STATUS_MAP[answer.code] ?? 409 });
+    } catch (error) {
+      recordCall(step, auth, startedAt, error);
+      throw error;
+    }
+  };
 
   // Answers a call of the receiver on the ticket that this host holds as the sender, with the
   // checks of the receiver's steps in the same order. The ticket's phase and outcome decide which
@@ -199,8 +267,16 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   const answer = (auth: Verified): Promise<Response> => {
     const step = new URL(auth.request.url).pathname.slice('/move/'.length);
 
+    // a ticket of the old kind holds a secret behind a dot, and its open brings it with the answer
+    const ticket = auth.request.headers.get(MOVE_TICKET_HEADER);
+
+    if (step === 'open' && ticket?.includes('.') === false) {
+      return respondTicketCall(step, auth);
+    }
+
     return match(step)
       .with('open', () => respondOpen(auth))
+      .with('check', 'accept', 'done', 'drop', (call) => respondTicketCall(call, auth))
       .with('send/accept', () => respondSend('accept', auth))
       .with('send/abort', () => respondSend('abort', auth))
       .with('send/ask', () => respondSend('ask', auth))
@@ -406,4 +482,12 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       }
     },
   };
+}
+
+function parseJson(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    throw new MoveRequestError('BAD_REQUEST', 'the body is not JSON');
+  }
 }

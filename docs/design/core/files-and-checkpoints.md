@@ -196,8 +196,8 @@ files at a time, at the lowest priority, base before child. It starts on files a
 were made, so a disk that is gone by then costs no read. It needs no turn, since ready files never
 change. `sealFiles` puts the ones it is asked for first, and works before start-up has ended. After
 three failures it answers with the error, while the job goes on trying, 10 s to 10 min apart. A
-digest covers the bytes, the notes and the digest of the base. It leaves out IDs and times, so equal
-files have equal digests on every host.
+digest covers the bytes and the notes. It leaves out IDs, times and the base, so equal files have
+equal digests on every host, even where a copy has no base.
 
 ## The notes that go with memory
 

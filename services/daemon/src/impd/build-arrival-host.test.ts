@@ -1,0 +1,406 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import {
+  STUB_SOURCE_PEER,
+  STUB_SOURCE_URL,
+  STUB_TARGET_URL,
+  createStubMoveSource,
+} from '../test-utils/imp-ops/create-stub-move-source';
+import type { StubMoveSource } from '../test-utils/imp-ops/create-stub-move-source';
+import { runSql } from '../test-utils/platform/run-sql';
+import { seedImp } from '../test-utils/platform/seed-imp';
+import { listGrants } from '../test-utils/secrets/list-grants';
+
+async function setupTest(options: TestImpdOptions = {}) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const sources: StubMoveSource[] = [];
+
+  const target = await startTestImpd(stack, {
+    ...options,
+    env: { IMP_PEER_URL: STUB_TARGET_URL, ...options.env },
+    boundaries: {
+      ...options.boundaries,
+      moves: {
+        pickWaitMs: () => 5,
+
+        // each source answers for its own ticket
+        fetch: (request) => {
+          const ticket = request.headers.get('imp-move-ticket');
+          const source = sources.find((each) => each.ticket === ticket);
+
+          invariant(source, `no source has the ticket ${String(ticket)}`);
+
+          return source.respond(request);
+        },
+      },
+    },
+  });
+
+  const send = async (request: Request) => {
+    const response = await target.moves.respond(request, STUB_SOURCE_PEER);
+    const body: unknown = await response.json();
+
+    return { status: response.status, body };
+  };
+
+  return {
+    target,
+    send,
+    createSource: async (input: Partial<Parameters<typeof createStubMoveSource>[1]> = {}) => {
+      const source = await createStubMoveSource(stack, { memory: null, ...input });
+
+      sources.push(source);
+
+      return source;
+    },
+    trust: (source: StubMoveSource, isGrantsKept = false) =>
+      target.client.hosts.trust({
+        name: 'source',
+        key: source.key,
+        url: STUB_SOURCE_URL,
+        isGrantsKept,
+      }),
+    waitForPhase: (phase: string) =>
+      waitFor(async () => {
+        const rows = await runSql(target.db, 'SELECT phase FROM receive_tickets');
+
+        expect(rows).toStrictEqual([{ phase }]);
+      }),
+  };
+}
+
+test('it answers a check with what the source compares, and makes no ticket', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answer = await ctx.send(source.buildCheck());
+  const tickets = await runSql(ctx.target.db, 'SELECT id FROM receive_tickets');
+
+  expect({ answer, tickets }).toMatchObject({
+    answer: {
+      status: 200,
+      body: { form: null, facts: { arch: ctx.target.config.guestArch, takesMemory: false } },
+    },
+    tickets: [],
+  });
+});
+
+test('it refuses a check when it takes no moves', async () => {
+  const ctx = await setupTest({ env: { IMP_MOVE_SETS: 'false' } });
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answer = await ctx.send(source.buildCheck());
+
+  expect(answer.body).toMatchObject({ kind: 'refused', code: 'PRECONDITION_FAILED' });
+});
+
+test('it refuses a check from a host that it trusts without a URL', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.target.client.hosts.trust({ name: 'source', key: source.key });
+
+  const answer = await ctx.send(source.buildCheck());
+
+  expect(answer.body).toMatchObject({ kind: 'refused', code: 'PEER_UNREACHABLE' });
+});
+
+test('it refuses an imp whose name another imp has here', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  await seedImp(ctx.target, { name: 'dev' });
+
+  const answers = [await ctx.send(source.buildCheck()), await ctx.send(source.buildOpen())];
+
+  expect(answers.map((answer) => answer.body)).toMatchObject([
+    { kind: 'refused', code: 'CONFLICT' },
+    { kind: 'refused', code: 'CONFLICT' },
+  ]);
+});
+
+test('it refuses an imp that it has no room for', async () => {
+  const ctx = await setupTest({
+    boundaries: { readDiskSpace: () => Promise.resolve({ usedBytes: 1000, availableBytes: 0 }) },
+  });
+
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answer = await ctx.send(source.buildCheck());
+
+  expect(answer.body).toMatchObject({ kind: 'refused', code: 'DISK_FULL' });
+});
+
+test('it refuses a call that it took before', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const call = source.buildCheck();
+
+  await ctx.send(call.clone());
+
+  const answer = await ctx.send(call);
+
+  expect(answer).toMatchObject({ body: { kind: 'refused', code: 'REPLAYED' } });
+});
+
+test('it refuses a peer whose trust ended after its call began', async () => {
+  const room = { onRead: () => Promise.resolve() };
+
+  const ctx = await setupTest({
+    boundaries: {
+      readDiskSpace: async () => {
+        await room.onRead();
+
+        return { usedBytes: 1000, availableBytes: 1024 ** 4 };
+      },
+    },
+  });
+
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  room.onRead = async () => {
+    room.onRead = () => Promise.resolve();
+
+    await ctx.target.client.hosts.untrust({ name: 'source' });
+  };
+
+  const answer = await ctx.send(source.buildOpen());
+  const tickets = await runSql(ctx.target.db, 'SELECT id FROM receive_tickets');
+
+  expect({ answer, tickets }).toMatchObject({
+    answer: { body: { kind: 'refused', code: 'UNAUTHORIZED' } },
+    tickets: [],
+  });
+});
+
+test('it refuses an imp that it has already under another name', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+  const imp = await seedImp(ctx.target, { name: 'other' });
+
+  await ctx.trust(source);
+
+  const wanted = { name: 'dev', project: null, servicePorts: {} };
+
+  const answer = await ctx.send(
+    source.buildCall('open', { ticket: source.ticket, impID: imp.id, wanted, bytes: 1 }),
+  );
+
+  expect(answer.body).toMatchObject({ kind: 'refused', code: 'CONFLICT' });
+});
+
+test('it refuses a ninth imp from one host while eight are on their way', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answers = await Promise.all(
+    Array.from({ length: 9 }, (_, index) =>
+      ctx.send(
+        source.buildCall('open', {
+          ticket: randomUUID(),
+          impID: randomUUID(),
+          wanted: { name: `dev-${index}`, project: null, servicePorts: {} },
+          bytes: 1,
+        }),
+      ),
+    ),
+  );
+
+  const refused = answers.filter((answer) => answer.status !== 200);
+
+  expect(refused).toMatchObject([{ body: { kind: 'refused', code: 'TOO_MANY_MOVES' } }]);
+});
+
+test('it answers a second open of one ticket as it did the first, and takes one imp', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+
+  const answers = [await ctx.send(source.buildOpen()), await ctx.send(source.buildOpen())];
+
+  await ctx.waitForPhase('done');
+
+  const last = await ctx.send(source.buildOpen());
+  const imps = await ctx.target.client.imps.list({});
+
+  expect({ answers: [...answers, last], imps: imps.map((imp) => imp.id) }).toStrictEqual({
+    answers: Array.from({ length: 3 }, () => ({ status: 200, body: { kind: 'heard' } })),
+    imps: [source.impID],
+  });
+});
+
+test('it refuses an open of a ticket that another host has', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+  const other = await ctx.createSource();
+
+  await ctx.trust(source);
+  await ctx.target.client.hosts.trust({ name: 'other', key: other.key, url: STUB_SOURCE_URL });
+  await ctx.send(source.buildOpen());
+
+  const ticket = source.ticket;
+  const wanted = { name: 'dev', project: null, servicePorts: {} };
+
+  const answer = await ctx.send(
+    other.buildCall('open', { ticket, impID: source.impID, wanted, bytes: 1 }),
+  );
+
+  expect(answer.body).toMatchObject({ kind: 'refused', code: 'CONFLICT' });
+});
+
+test('it drops the grants of an imp from a host that it keeps none of, and tells that host', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource({ grants: ['gh'] });
+
+  await ctx.target.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_fixture' });
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('done');
+
+  const grants = await listGrants(ctx.target, 'dev');
+
+  expect({ grants, left: source.state.left }).toStrictEqual({
+    grants: [],
+    left: [{ what: 'grant gh', why: 'this host keeps no grants of imps from that host' }],
+  });
+});
+
+test('it tells the source of each grant whose secret this host lacks', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource({ grants: ['gh'] });
+
+  await ctx.trust(source, true);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('done');
+
+  expect(source.state.left).toMatchObject([{ what: 'grant gh' }]);
+});
+
+test('it leaves no grant at the target that was revoked after the export', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource({ grants: ['gh', 'npm'] });
+
+  await ctx.target.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_fixture' });
+  await ctx.target.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_fixture' });
+  await ctx.trust(source, true);
+
+  source.state.grants = ['npm'];
+
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('done');
+
+  const grants = await listGrants(ctx.target, 'dev');
+
+  expect(grants.map((grant) => grant.secret)).toStrictEqual(['npm']);
+});
+
+test('it hides the imp until the source hands it over', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  const asked = Promise.withResolvers<void>();
+  const decided = Promise.withResolvers<void>();
+
+  source.hooks.beforeAccept = async () => {
+    asked.resolve();
+
+    await decided.promise;
+  };
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+
+  await asked.promise;
+
+  const before = await ctx.target.client.imps.list({});
+
+  const started = ctx.target.client.imps.start({ name: 'dev' });
+
+  await expect(started).rejects.toThrow(/is moving between hosts/u);
+
+  decided.resolve();
+
+  await ctx.waitForPhase('done');
+
+  const after = await ctx.target.client.imps.list({});
+
+  expect([before.length, after.length]).toStrictEqual([0, 1]);
+});
+
+test('it brings nothing over once trust in the source ends, and keeps no part of the imp', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  const asked = Promise.withResolvers<void>();
+
+  // the source sends no byte until the target ends the read
+  source.hooks.beforeBlob = async (signal) => {
+    asked.resolve();
+
+    await once(signal, 'abort');
+
+    signal.throwIfAborted();
+  };
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+
+  await asked.promise;
+
+  await ctx.target.client.hosts.untrust({ name: 'source' });
+  await ctx.waitForPhase('dropping');
+
+  const holds = await runSql(
+    ctx.target.db,
+    "SELECT holder FROM artifact_holders WHERE holder LIKE 'set:ticket/%'",
+  );
+
+  const imps = await ctx.target.client.imps.list({});
+
+  expect({ holds, imps }).toStrictEqual({ holds: [], imps: [] });
+});
+
+test('it says no done, and keeps the imp hidden, while it can’t read what the source handed over', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  source.hooks.rights = { version: 1, path: 'same' };
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+
+  await waitFor(() => {
+    expect(source.state.calls.filter((call) => call === '/move/accept').length).toBeGreaterThan(2);
+  });
+
+  const imps = await ctx.target.client.imps.list({});
+
+  expect({ imps, hasDone: source.state.calls.includes('/move/done') }).toStrictEqual({
+    imps: [],
+    hasDone: false,
+  });
+});

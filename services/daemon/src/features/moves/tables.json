@@ -37,6 +37,15 @@
     }
   },
   {
+    "name": "peer_nonces",
+    "rule": true,
+    "columns": {
+      "issuer": "issuer",
+      "nonce": "nonce",
+      "expiresAtMs": "expires_at"
+    }
+  },
+  {
     "name": "trusted_issuers",
     "rule": true,
     "columns": {

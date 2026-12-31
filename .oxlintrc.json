@@ -782,7 +782,7 @@
           ],
           "daemon-move-peer-tests": [
             "services/daemon/src/surface/create-app.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-move-hosts,create-stub-peer-host}.ts"
+            "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-move-set-tests": [
             "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
@@ -1856,7 +1856,7 @@
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
-              "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-move-source,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
               "services/daemon/src/impd/create-impd-{app,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",
