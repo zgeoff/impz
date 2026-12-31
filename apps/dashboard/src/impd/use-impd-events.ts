@@ -18,15 +18,8 @@ export function useImpdEvents(): void {
     const signal = controller.signal;
 
     const applyEvent = async (event: Readonly<ImpEvent>): Promise<void> => {
-      // the reader missed events, so any query may be stale
-      if (event.ev === 'Reset') {
-        await queryClient.invalidateQueries();
-
-        return;
-      }
-
       // an exec in an imp's agent changes nothing the dashboard shows
-      if ((event.ev === 'ImpAdded' && event.reason === 'snapshot') || event.ev === 'AgentExec') {
+      if (event.ev === 'AgentExec') {
         return;
       }
 
@@ -49,9 +42,9 @@ export function useImpdEvents(): void {
           signal,
           reconnect: { delayMs: RECONNECT_MS, shouldRetry: (error) => !isUnauthorized(error) },
 
-          // a reopen with no cursor may have missed any event; one with a cursor replays them
-          onOpen: async (attempt, cursor) => {
-            if (attempt > 1 && cursor.after === undefined) {
+          // a later snapshot means that the watch missed events, so any query may be stale
+          onSnapshot: async (attempt) => {
+            if (attempt > 1) {
               await queryClient.invalidateQueries();
             }
           },

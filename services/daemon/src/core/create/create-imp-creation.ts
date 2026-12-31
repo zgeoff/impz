@@ -17,6 +17,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
+import { START_PARAM } from './constants';
 import { createCreateSteps } from './create-create-steps';
 import { toVisibleCreate } from './to-visible-create';
 import type {
@@ -201,7 +202,12 @@ export function createImpCreation<TInput>(
       });
     },
     runCreate: async (request) => {
-      const queued = await queueCreate(request, null);
+      const params = {
+        ...request.params,
+        ...(request.start !== undefined && { [START_PARAM]: request.start }),
+      };
+
+      const queued = await queueCreate({ ...request, params }, null);
       const failure = await queued.ended;
       const operation = await readOperation(deps.db, queued.operationId);
 

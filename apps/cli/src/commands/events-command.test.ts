@@ -16,6 +16,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import type { SnapshotLine } from '../output/build-snapshot-lines';
 import { buildStubBackoffClock } from '../test-utils/build-stub-backoff-clock';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startStubSilentHost } from '../test-utils/start-stub-silent-host';
@@ -83,13 +84,23 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
     },
   });
 
-  const print = mock<(event: ImpEvent) => void>(() => {
-    ignoreRejection(ctx.stopListener(), 'the test awaits the end of the listener that this stops');
-  });
+  const print = mock<(event: ImpEvent | SnapshotLine) => void>();
 
   const printing = printEvents(
     {
-      events: live.events,
+      events: {
+        snapshot: () => live.events.snapshot(),
+        stream: async (cursor) => {
+          const stream = await live.events.stream(cursor);
+
+          ignoreRejection(
+            ctx.stopListener(),
+            'the test awaits the end of the listener that this stops',
+          );
+
+          return stream;
+        },
+      },
       checkServer: () => live.checkServer(),
       now: Date.now,
       wait: backoff.wait,
@@ -156,7 +167,7 @@ test('it prints every imp’s events when no imp is named', async () => {
   await createReadyImp(ctx.client, { name: 'web', image: 'base' });
 
   const live = createImpClient({ url: ctx.url, token: ctx.rootToken });
-  const events: ImpEvent[] = [];
+  const events: (ImpEvent | SnapshotLine)[] = [];
 
   const printing = printEvents(
     {
@@ -268,8 +279,9 @@ test('it starts the count and the backoff again after a stream that lasted', asy
   const printing = printEvents(
     {
       events: {
-        stream: async () => {
-          const stream = await live.events.stream();
+        snapshot: () => live.events.snapshot(),
+        stream: async (cursor) => {
+          const stream = await live.events.stream(cursor);
 
           backoff.advance(20_000);
 
@@ -359,7 +371,7 @@ test('it rethrows impd’s refusal of a token it does not know, without retrying
   expect(wait).not.toHaveBeenCalled();
 });
 
-test('it says to upgrade an impd that has no stream procedure, without retrying', async () => {
+test('it says to upgrade an impd that has no snapshot procedure, without retrying', async () => {
   const ctx = await setupTest();
 
   // impd answers the procedure an older release lacked with its own
@@ -367,7 +379,7 @@ test('it says to upgrade an impd that has no stream procedure, without retrying'
   const older = createImpClient({
     url: 'http://impd.test',
     token: ctx.rootToken,
-    fetch: buildStubImpdReleaseFetch(ctx.sendRequest, { withoutProcedures: ['events/stream'] })
+    fetch: buildStubImpdReleaseFetch(ctx.sendRequest, { withoutProcedures: ['events/snapshot'] })
       .fetch,
   });
 
@@ -399,10 +411,13 @@ test('it says to upgrade an impd that has no stream procedure, without retrying'
 
 // no impd sends this; its input is the NOT_FOUND an oRPC router sends for a
 // procedure it does not have
-test('it says to upgrade an impd that answers NOT_FOUND for the stream', async () => {
+test('it says to upgrade an impd that answers NOT_FOUND for the snapshot', async () => {
   const printing = printEvents(
     {
-      events: { stream: () => Promise.reject(buildStubImpdError('NOT_FOUND')) },
+      events: {
+        snapshot: () => Promise.reject(buildStubImpdError('NOT_FOUND')),
+        stream: () => Promise.reject(buildStubImpdError('NOT_FOUND')),
+      },
       checkServer: () =>
         Promise.resolve({ clientVersion: '0.3.0', serverVersion: '0.2.2', compatible: false }),
       now: Date.now,

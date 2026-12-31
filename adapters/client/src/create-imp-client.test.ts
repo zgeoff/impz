@@ -194,7 +194,7 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
     ),
   );
 
-  await expect(ctx.client.events.stream()).rejects.toMatchObject({
+  await expect(ctx.client.events.stream({ after: 0 })).rejects.toMatchObject({
     name: 'UnknownProcedureError',
     procedure: 'events.stream',
     message: 'impd has no procedure events.stream',
@@ -686,14 +686,13 @@ test('#events.stream passes on an event whose reason this client does not know',
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const events = await ctx.client.events.stream();
+  const snapshot = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(snapshot.position);
 
   const reading = events[Symbol.asyncIterator]();
 
   onTestFinished(() => reading.return?.());
 
-  // the snapshot of dev
-  await reading.next();
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const changed = await reading.next();

@@ -23,9 +23,6 @@ const BackupStateSchema = z.object({
     .readonly()
     .nullable()
     .default(null),
-
-  // the imps whose restore began and hasn't ended with a whole imp or none
-  restoringImpIDs: z.array(z.string()).readonly().default([]),
 });
 
 type BackupState = z.infer<typeof BackupStateSchema>;

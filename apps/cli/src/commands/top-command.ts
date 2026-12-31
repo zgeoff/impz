@@ -88,10 +88,8 @@ export const topCommand = defineCommand({
       const watchRefreshes = async (): Promise<void> => {
         try {
           await watchEvents(client, {
-            onEvent: (event) => {
-              if (event.ev !== 'ImpAdded' || event.reason !== 'snapshot') {
-                refresh.wake();
-              }
+            onEvent: () => {
+              refresh.wake();
             },
           });
         } catch {

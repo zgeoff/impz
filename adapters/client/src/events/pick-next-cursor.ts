@@ -1,16 +1,14 @@
 import type { EventCursor, ImpEvent } from '@impz/api';
 import { P, match } from 'ts-pattern';
 
-// A snapshot event carries the head seq, so a cursor taken from one would skip the rest of a
-// snapshot that a drop cut short. A reset clears the cursor for the same reason, and a kind from a
-// newer impd, whose seq may be of either sort, keeps it.
+// Null after a reset, which leaves the reader no place in the log. A kind from a newer impd, whose
+// seq may be of another sort, keeps the cursor.
 export function pickNextCursor(
   cursor: Readonly<EventCursor>,
   event: Readonly<ImpEvent>,
-): EventCursor {
+): EventCursor | null {
   return match(event)
-    .with({ ev: 'Reset' }, () => ({}))
-    .with({ ev: 'ImpAdded', reason: 'snapshot' }, () => cursor)
+    .with({ ev: 'Reset' }, () => null)
     .with(
       {
         ev: P.union(

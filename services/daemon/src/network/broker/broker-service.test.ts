@@ -1346,7 +1346,8 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     await ctx.client.audit.list({}),
     await ctx.client.audit.refused({}),
     await ctx.client.audit.calls({}),
-    await ctx.client.events.list({}),
+    await ctx.client.events.snapshot(),
+    await ctx.client.events.list({ after: 0 }),
   ]);
 
   const jwts = ctx.github.requests

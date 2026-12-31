@@ -94,8 +94,37 @@ test('it says what a restore of every imp brought back, left alone and could not
     stderr: `impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings
 impz: worker: not restored: the bucket timed out
 impz: backup of 2026-10-02T06:00:00.000Z: 0 restored, 2 here already and left as they are (web, api), 1 not restored
-impz: some imps were not restored; fix the causes above, then run it again
+impz: some of the backup was not restored; fix the causes above, then run it again
 `,
+  });
+});
+
+test('it says that one imp came back without its image, and exits 0', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const impd = startStubImpdRelease(stack, () =>
+    Promise.resolve(
+      Response.json({
+        json: {
+          imps: [],
+          skippedGrants: [],
+          failed: [{ imp: 'base', reason: 'image base: a pack is damaged' }],
+        },
+      }),
+    ),
+  );
+
+  const result = await runCLIInProcess({
+    args: ['backups', 'restore', 'web', '--human'],
+    env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+  });
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout: expect.stringMatching(/^NAME[^\n]*\n$/v),
+    stderr: 'impz: base: not restored: image base: a pack is damaged\n',
   });
 });
 

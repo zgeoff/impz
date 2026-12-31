@@ -195,8 +195,9 @@ test('it serves no event or operation procedure with an empty part list', async 
   const ctx = await setupTest();
 
   const replies = await Promise.allSettled([
-    ctx.client.events.stream(),
-    ctx.client.events.list({}),
+    ctx.client.events.snapshot(),
+    ctx.client.events.stream({ after: 0 }),
+    ctx.client.events.list({ after: 0 }),
     ctx.client.operations.get({ id: 'missing' }),
     ctx.client.operations.list(),
     ctx.client.operations.wait({ id: 'missing' }),
@@ -204,6 +205,7 @@ test('it serves no event or operation procedure with an empty part list', async 
   ]);
 
   expect(replies).toStrictEqual([
+    { status: 'rejected', reason: new UnknownProcedureError('events.snapshot') },
     { status: 'rejected', reason: new UnknownProcedureError('events.stream') },
     { status: 'rejected', reason: new UnknownProcedureError('events.list') },
     { status: 'rejected', reason: new UnknownProcedureError('operations.get') },
