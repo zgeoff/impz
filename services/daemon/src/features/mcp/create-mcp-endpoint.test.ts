@@ -13,7 +13,6 @@ import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
-import { PEER_HEADER } from '../../services/wake-proxy/forwarded-peers';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -849,7 +848,7 @@ test('it serves a tailnet identity the wake proxy hands over the imps its rule a
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      [PEER_HEADER]: ctx.impd.peers.register('100.101.102.103'),
+      'x-imp-peer': ctx.impd.peers.register('100.101.102.103'),
     },
     body: JSON.stringify({
       jsonrpc: '2.0',
@@ -873,7 +872,7 @@ test('it serves a tailnet identity the wake proxy hands over the imps its rule a
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
       'mcp-session-id': session,
-      [PEER_HEADER]: ctx.impd.peers.register('100.101.102.103'),
+      'x-imp-peer': ctx.impd.peers.register('100.101.102.103'),
     },
     body: JSON.stringify({
       jsonrpc: '2.0',

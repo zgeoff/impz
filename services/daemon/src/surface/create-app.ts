@@ -1,13 +1,15 @@
 import { ERROR_STATUS_MAP, MCP_PATH } from '@impz/api';
+import type { ExecSocket } from '@impz/client';
+import type { HttpTransport } from '@impz/mcp';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
-import type { Clock } from '@zgeoff/std';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
+import type { Caller } from '../api/types';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Principal } from '../platform/caller/types';
@@ -18,7 +20,6 @@ import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
-import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
 import { withInternalErrors } from './with-internal-errors';
@@ -30,10 +31,20 @@ import { withRetryAfter } from './with-retry-after';
 const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
+interface McpEndpoint {
+  readonly readCaller: (request: Request) => Promise<Principal | null>;
+  readonly send: (request: Request, caller: Caller) => Promise<Response>;
+  readonly connect: (url: string, caller: Caller) => ExecSocket;
+  readonly readEnds: (principal: Readonly<Principal>) => AbortSignal | null;
+  readonly isCrossOrigin: (request: Request) => boolean;
+  readonly challenge?: string;
+}
+
 export interface AppDeps extends RouterDeps {
+  readonly createMcpEndpoint: (endpoint: McpEndpoint) => HttpTransport;
+
   // null when impd serves no public MCP route
   readonly publicOrigin: string | null;
-  readonly clock: Clock;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly moves: MoveService & MovePeerHandler & SetMoveSend;
@@ -146,12 +157,12 @@ export function createApp(deps: AppDeps) {
 
   const mcpServers = new WeakMap<Request, PeerServer | null>();
 
-  const mcp = createMcpEndpoint({
-    clock: deps.clock,
+  const mcp = deps.createMcpEndpoint({
     readCaller: (request) => readCaller(request, mcpServers.get(request) ?? null, false),
     send: routes.send,
     connect: routes.connect,
     readEnds: deps.access.readEnd,
+    isCrossOrigin: (request) => !isAllowedOrigin(request, { kind: 'browser-same-origin' }),
   });
 
   // The public listener checks the bearer token before a request reaches the transport, and
@@ -160,8 +171,7 @@ export function createApp(deps: AppDeps) {
 
   const publicOrigin = deps.publicOrigin;
 
-  const publicTransport = createMcpEndpoint({
-    clock: deps.clock,
+  const publicTransport = deps.createMcpEndpoint({
     readCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
     send: routes.send,
     connect: routes.connect,

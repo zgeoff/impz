@@ -169,7 +169,7 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `libs/`.
+`services/daemon/src/`, except those in `libs/` and `scripts/`.
 
 - [ ] "it answers 403 to a page of another origin, and asks for no caller" passes
 - [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
@@ -183,4 +183,6 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `surface/oauth/public-listener.test.ts`
 - [ ] "it leaves the old file whole when a write is cut" passes
 - [ ] the six tests of the table above pass
-- [ ] import lint refuses a planted import of the core or of a feature from this folder
+- [x] import lint refuses a planted import of the core or of a feature from this folder: the two
+      `features/mcp/use.ts` rows of `it rejects an import from %s of %s` in
+      `scripts/src/test-utils/read-import-zone-failures.test.ts`

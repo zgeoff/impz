@@ -12,6 +12,7 @@
   "image-builds": "features",
   "images": "services",
   "leases": "features",
+  "mcp": "features",
   "network-policy": "services",
   "programs": "services",
   "secrets-and-grants": "services",

@@ -1,3 +1,4 @@
+import packageJson from '../../package.json' with { type: 'json' };
 import { BUILD_KEEPALIVE_MS } from '../api/run-image-op';
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
@@ -15,7 +16,7 @@ import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
-import { createAccess } from './create-parts';
+import { createAccess, createMcpEndpoint } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 
@@ -84,6 +85,8 @@ export function createImpdApp(
       updateRecords: parts.publicRecords.update,
     }),
     publicOrigin: parts.access.oauth.server?.issuer ?? null,
+    createMcpEndpoint: (endpoint) =>
+      createMcpEndpoint({ ...endpoint, clock: deps.clock, version: packageJson.version }),
     clock: deps.clock,
     peers: parts.peers,
     imps: {

@@ -11,16 +11,17 @@ import { PUBLIC as part9 } from './idle-sleep/public';
 import { PUBLIC as part10 } from './image-builds/public';
 import { PUBLIC as part11 } from './images/public';
 import { PUBLIC as part12 } from './leases/public';
-import { PUBLIC as part13 } from './network-policy/public';
-import { PUBLIC as part14 } from './programs/public';
-import { PUBLIC as part15 } from './secrets-and-grants/public';
-import { PUBLIC as part16 } from './sessions/public';
-import { PUBLIC as part17 } from './sign-in/public';
-import { PUBLIC as part18 } from './ssh/public';
-import { PUBLIC as part19 } from './telemetry/public';
-import { PUBLIC as part20 } from './tunnels/public';
-import { PUBLIC as part21 } from './wake-proxy/public';
-import { PUBLIC as part22 } from './watchdog/public';
+import { PUBLIC as part13 } from './mcp/public';
+import { PUBLIC as part14 } from './network-policy/public';
+import { PUBLIC as part15 } from './programs/public';
+import { PUBLIC as part16 } from './secrets-and-grants/public';
+import { PUBLIC as part17 } from './sessions/public';
+import { PUBLIC as part18 } from './sign-in/public';
+import { PUBLIC as part19 } from './ssh/public';
+import { PUBLIC as part20 } from './telemetry/public';
+import { PUBLIC as part21 } from './tunnels/public';
+import { PUBLIC as part22 } from './wake-proxy/public';
+import { PUBLIC as part23 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -36,16 +37,17 @@ export const publicParts = {
   'image-builds': part10,
   images: part11,
   leases: part12,
-  'network-policy': part13,
-  programs: part14,
-  'secrets-and-grants': part15,
-  sessions: part16,
-  'sign-in': part17,
-  ssh: part18,
-  telemetry: part19,
-  tunnels: part20,
-  'wake-proxy': part21,
-  watchdog: part22,
+  mcp: part13,
+  'network-policy': part14,
+  programs: part15,
+  'secrets-and-grants': part16,
+  sessions: part17,
+  'sign-in': part18,
+  ssh: part19,
+  telemetry: part20,
+  tunnels: part21,
+  'wake-proxy': part22,
+  watchdog: part23,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
