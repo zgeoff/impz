@@ -1221,7 +1221,7 @@ test('it opens nothing for a ticket once the dashboard session that asked for it
 
   const outcome = await tryExecSocket(ctx.port, `ticket=${answer.json.ticket}`);
 
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
+  expect(outcome).toBe('rejected');
 });
 
 test('it refuses a ticket on /tunnel', async () => {

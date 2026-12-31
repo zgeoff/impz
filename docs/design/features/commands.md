@@ -53,8 +53,9 @@ session is gone, the data has the imp's `coldBoots`, so the caller sees why.
 A browser can't send a bearer token with a WebSocket, so it asks `exec.ticket` for a ticket and puts
 that in the address.
 
-- A ticket is good for 30 seconds and one use, for one imp by its ID. Only its hash is kept, in
-  memory. A wrong guess doesn't use it up.
+- A ticket is good for 30 seconds and one use, for one imp by its ID. It ends sooner when its
+  caller's credential expires sooner. Only its hash is kept, in memory. A wrong guess doesn't use it
+  up.
 - `exec.ticket` runs the caller's check on the stored imp before it gives one out.
 - A ticket keeps the `Caller` that asked for it. The check of the open reads that caller's rights
   again, and a caller whose credential has gone has no ticket any more.

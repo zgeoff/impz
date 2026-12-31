@@ -60,6 +60,18 @@ test('#issue sets the ticket to expire 30 seconds after it is issued', () => {
   expect(ctx.issue('dev').expiresAt).toStrictEqual(new Date(1_030_000));
 });
 
+test('#issue ends a ticket with its caller when the caller expires within 30 seconds', () => {
+  const ctx = setupTest();
+  const issued = ctx.issue('dev', buildMockPrincipal({ kind: 'dashboard', expiresAt: 1_010_000 }));
+
+  ctx.clock.atMs = 1_010_000;
+
+  expect({
+    expiresAt: issued.expiresAt,
+    redeemed: ctx.tickets.redeem(issued.ticket),
+  }).toStrictEqual({ expiresAt: new Date(1_010_000), redeemed: null });
+});
+
 test('#redeem opens a ticket only once', () => {
   const ctx = setupTest();
   const issued = ctx.issue('dev');

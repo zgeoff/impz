@@ -71,7 +71,8 @@ export function createExecTickets(deps: ExecTicketDeps): ExecTickets {
       removeOldest([...live.keys()], maxLiveTickets);
 
       const minted = deps.secrets.mint();
-      const endsAtMs = deps.nowMs() + TICKET_TTL_MS;
+      const callerEndsAtMs = caller.principal.expiresAt ?? Infinity;
+      const endsAtMs = Math.min(deps.nowMs() + TICKET_TTL_MS, callerEndsAtMs);
 
       live.set(minted.id, { hash: minted.hash, impID, caller, owner, endsAtMs });
 
