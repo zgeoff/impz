@@ -13,6 +13,7 @@ import type { PublicKeyAuthMethod } from 'ssh2';
 import invariant from 'tiny-invariant';
 import { createTransactions } from '../../core/tables/create-transactions';
 import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { createSshDeps } from '../../impd/create-ssh-deps';
 import type { Principal } from '../../platform/caller/types';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
@@ -3883,46 +3884,102 @@ test('it closes a refused guest client as impd, so an expired login still closes
   expect(ctx.ssh.accepts[0]?.by).toBe('impd');
 });
 
-test('it runs a command on an open connection after one that told of the login’s failed wake', async () => {
+test('it runs a command after the imp left the token’s project during the login and came back', async () => {
   const ctx = await setupTest();
 
-  const imp = buildMockCoreImp({ project: null, name: 'box' });
+  const imp = buildMockCoreImp({ id: '01a2cd70-60a3-7130-8e5f-4b943adfbf51', project: 'orchard' });
   const key = generateEd25519Key();
 
   ctx.ssh.putImp(imp);
 
-  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
   };
 
-  ctx.ssh.stub.wakeError = buildRefused('STOPPED', 'box was stopped');
+  const gateway = await startSshGateway(
+    {
+      ...ctx.deps,
+
+      // the imp moves as soon as the login has read it
+      readImp: mock(ctx.deps.readImp).mockImplementationOnce(async (ref) => {
+        const found = await ctx.deps.readImp(ref);
+
+        ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+        return found;
+      }),
+    },
+    0,
+    '127.0.0.1',
+  );
+
+  onTestFinished(() => gateway.stop());
 
   const client = await openSshClient({
     host: '127.0.0.1',
-    port: ctx.gateway.port,
-    username: imp.name,
+    port: gateway.port,
+    username: imp.id,
     privateKey: key.private,
   });
 
   await waitFor(() => {
-    expect(ctx.logs.join('\n')).toInclude('could not wake: STOPPED: box was stopped');
+    expect(ctx.logs.join('\n')).toInclude('could not wake: NOT_FOUND');
   });
 
-  ctx.ssh.stub.wakeError = null;
+  ctx.ssh.putImp(imp);
 
-  const first = await openSshChannel((done) => {
+  const opened = await openSshChannel((done) => {
     client.exec('true', done);
   });
 
-  const failed = await first.result;
+  const result = await opened.result;
 
-  const second = await openSshChannel((done) => {
+  expect(result.code).toBe(0);
+});
+
+test('it answers NOT_FOUND to a command that waits on a refused wake of an imp that is gone', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockCoreImp({ project: null, name: 'box' });
+  const key = generateEd25519Key();
+  const wake = Promise.withResolvers<Refused>();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  const gateway = await startSshGateway(
+    { ...ctx.deps, openGuest: () => wake.promise },
+    0,
+    '127.0.0.1',
+  );
+
+  onTestFinished(() => gateway.stop());
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
     client.exec('true', done);
   });
 
-  const ran = await second.result;
+  ctx.ssh.removeImp(imp.id);
+  wake.resolve(buildRefused('MOVING', 'Held by another operation.'));
 
-  expect([failed.stderr, ran.code]).toStrictEqual(['imp: STOPPED: box was stopped\n', 0]);
+  const result = await opened.result;
+
+  expect([result.code, result.stderr]).toStrictEqual([255, 'imp: NOT_FOUND: imp box not found\n']);
 });

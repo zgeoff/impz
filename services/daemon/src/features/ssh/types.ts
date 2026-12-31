@@ -10,11 +10,9 @@ import type { AgentForwarding } from './agent-forwarding';
 
 type SshLog = Pick<Log, 'info' | 'warn'>;
 
-export interface HostKeys {
-  // makes the folder when it isn't there, for impd alone to read
-  readonly prepareFolder: (dataDir: string) => string;
-  readonly generateKey: () => string;
-  readonly formatFingerprint: (publicKey: Buffer) => string;
+interface HostKey {
+  readonly privateKey: string;
+  readonly fingerprint: string;
 }
 
 interface LoginKey {
@@ -160,7 +158,8 @@ export interface LoginDeps extends GuestCalls {
 }
 
 export interface SshDeps extends LoginDeps {
-  readonly hostKeys: HostKeys;
+  // the first start makes the key
+  readonly loadHostKey: (dataDir: string) => HostKey;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly schedule: Clock['schedule'];
 }
@@ -185,11 +184,10 @@ export interface LoginCalls {
   readonly name: string;
   readonly checkAccess: () => Promise<OpenFailure | null>;
 
-  // Takes the login's one use of the imp, also for a client that opens no channel. The channels
-  // report a failure.
+  // takes the login's one use of the imp, also for a client that opens no channel
   readonly wakeForLogin: () => Promise<void>;
 
-  // the guest under that use; a call after a reported failure wakes the imp again
+  // the guest under that use; a call after a failed wake tries again
   readonly waitForGuest: () => Promise<AwakeGuest | OpenFailure>;
 
   // the same for a program, whose refusal leaves an audit row

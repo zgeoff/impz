@@ -59,6 +59,9 @@ export function createLoginCalls(deps: LoginDeps, login: Login, ended: AbortSign
     const guest = await settleChecked(() => deps.openGuest(caller, ask, { countAs: 'ssh' }));
 
     if (isOpenFailure(guest)) {
+      // only the channels that wait already get this answer, and a later one asks the core again
+      state.guest = null;
+
       deps.log.warn('could not wake: {error}', { imp: name, error: guest.reason });
     } else if (guest.wokeMs !== null) {
       deps.log.info('woke in {wokeMs}ms', { imp: name, wokeMs: guest.wokeMs });
@@ -74,16 +77,16 @@ export function createLoginCalls(deps: LoginDeps, login: Login, ended: AbortSign
   };
 
   const waitForGuest = async () => {
-    const waiting = startWake();
+    const guest = await startWake();
 
-    const guest = await waiting;
-
-    // the failure is this channel's answer, and the next one asks the core again
-    if (isOpenFailure(guest) && state.guest === waiting) {
-      state.guest = null;
+    if (!isOpenFailure(guest)) {
+      return guest;
     }
 
-    return guest;
+    // the wake may have failed while the login still saw the imp
+    const refused = await settle(runCheck);
+
+    return refused ?? guest;
   };
 
   const recordProgram = (

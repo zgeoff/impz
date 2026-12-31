@@ -41,8 +41,8 @@ export interface SshDeps {
     client: GuestClient,
   ) => Promise<GuestStream | Refused>;
 
-  // makes the host's key, which the first start stores in its own folder
-  readonly hostKeys: HostKeys;
+  // the host's key, which the first start makes
+  readonly loadHostKey: (dataDir: string) => HostKey;
   readonly settings: SshSettings;
   readonly nowMs: () => number;
   readonly log: Log;
@@ -60,9 +60,7 @@ interface AwakeGuest {
 
 interface Login {
   readonly caller: Caller;
-  readonly impID: ImpID;
-  readonly by: Check;
-  readonly guest: Promise<AwakeGuest | Refused>;
+  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
 }
 ```
 
@@ -100,13 +98,15 @@ const logIn = async (user: string, publicKey: Buffer): Promise<Login | null> => 
     return null; // before openGuest, so a refused login wakes nothing and counts nothing
   }
 
-  const by = deps.access.checkImp(caller, { scope: 'exec' });
+  return { caller, imp };
+};
 
-  // one use for as long as the client is connected, also when it opens no channel
-  const ask = { id: imp.id, by, signal: connectionEnded };
-  const guest = deps.openGuest(caller, ask, { countAs: 'ssh' });
+// once the client has its answer: one use for as long as it is connected, also with no channel
+const wakeForLogin = (login: Login): Promise<AwakeGuest | Refused> => {
+  const by = deps.access.checkImp(login.caller, { scope: 'exec' });
+  const ask = { id: login.imp.id, by, signal: connectionEnded };
 
-  return { caller, impID: imp.id, by, guest };
+  return deps.openGuest(login.caller, ask, { countAs: 'ssh' });
 };
 ```
 
@@ -115,8 +115,9 @@ the client left during the wake.
 
 It declares `open` and `listWarnings`. It has no procedure, table, hook, loop or stored work.
 
-When the wake fails, the first channel prints the refusal, such as `MOVING`, and exits with 255. The
-next channel wakes the imp again.
+When the wake fails, each channel that waits for it prints the refusal, such as `MOVING`, and exits
+with 255. A later channel wakes the imp again. A channel whose caller no longer sees the imp prints
+`NOT_FOUND` instead.
 
 ## Opening something over a login
 
@@ -161,7 +162,8 @@ const ensureAgentSocket = async (
   login: Login,
   known: AgentSocket | null,
 ): Promise<AgentSocket | null> => {
-  const ask = { id: login.impID, by: login.by, signal: connectionEnded };
+  const by = deps.access.checkImp(login.caller, { scope: 'exec' });
+  const ask = { id: login.imp.id, by, signal: connectionEnded };
   const guest = await deps.openGuest(login.caller, ask, { countAs: null });
 
   if (isRefused(guest)) {

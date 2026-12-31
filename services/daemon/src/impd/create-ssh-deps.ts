@@ -3,10 +3,8 @@ import type { Imp } from '../core/write-imp/imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { formatKeyFingerprint } from '../platform/ssh/authorized-keys';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
-import { createSshDir } from '../platform/ssh/create-ssh-dir';
-import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
+import { loadOrCreateHostKey } from '../platform/ssh/load-or-create-host-key';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createLoginAccess } from '../services/access/create-login-access';
@@ -94,11 +92,7 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
   });
 
   return {
-    hostKeys: {
-      prepareFolder: createSshDir,
-      generateKey: () => generateEd25519Key().private,
-      formatFingerprint: formatKeyFingerprint,
-    },
+    loadHostKey: loadOrCreateHostKey,
     background: host.background,
     schedule: host.clock.schedule,
     nowMs: now,

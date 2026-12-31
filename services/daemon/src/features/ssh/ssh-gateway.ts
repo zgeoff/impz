@@ -3,6 +3,7 @@ import type { Socket } from 'node:net';
 import { parseImpRef } from '@impz/api';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
+import { P, match } from 'ts-pattern';
 import { createAgentForwarding } from './agent-forwarding';
 import { createLoginCalls } from './create-login-calls';
 import { handleForward, resolveSocketTarget, resolveTcpTarget } from './handle-forward';
@@ -32,7 +33,7 @@ export const DEFAULT_LIMITS: SshGatewayLimits = {
   keepaliveCountMax: 3,
 };
 
-export interface SshGatewayDeps extends Omit<SshDeps, 'hostKeys'> {
+export interface SshGatewayDeps extends Omit<SshDeps, 'loadHostKey'> {
   readonly hostKey: string;
   readonly limits?: Partial<SshGatewayLimits>;
 }
@@ -192,24 +193,26 @@ function handleClient(options: HandleClientOptions, deps: SshGatewayDeps): void 
       return;
     }
 
-    if (outcome === 'rejected') {
-      ctx.reject(['publickey']);
+    match(outcome)
+      .with('rejected', () => {
+        ctx.reject(['publickey']);
 
-      login.failures += 1;
+        login.failures += 1;
 
-      if (login.failures >= options.maxAuthFailures) {
-        client.end();
-      }
+        if (login.failures >= options.maxAuthFailures) {
+          client.end();
+        }
+      })
+      .with('query', () => {
+        ctx.accept();
+      })
+      .with({ caller: P.any }, (granted) => {
+        // ssh2 emits `ready` inside accept, so the login is set first.
+        login.granted = granted;
 
-      return;
-    }
-
-    // ssh2 emits `ready` inside accept, so the login is set first.
-    if (outcome !== 'query') {
-      login.granted = outcome;
-    }
-
-    ctx.accept();
+        ctx.accept();
+      })
+      .exhaustive();
   };
 
   client.on('authentication', (ctx) => {

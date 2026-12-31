@@ -114,7 +114,12 @@ export function handleSession(session: Session, context: SessionContext): void {
   };
 
   const runProgram = async (channel: ServerChannel, program: Program): Promise<void> => {
-    const tty = program.kind === 'command' && state.pty !== null;
+    const isCommand = match(program)
+      .with({ kind: 'command' }, () => true)
+      .with({ kind: 'sftp' }, () => false)
+      .exhaustive();
+
+    const tty = isCommand && state.pty !== null;
     const closed = createCloseSignal(channel);
 
     channel.once('close', () => {
@@ -127,9 +132,7 @@ export function handleSession(session: Session, context: SessionContext): void {
     const guest = await context.calls.waitForProgramGuest();
 
     const agentSocket =
-      isOpenFailure(guest) || program.kind === 'sftp'
-        ? null
-        : await readAgentSocket(channel, newline);
+      isCommand && !isOpenFailure(guest) ? await readAgentSocket(channel, newline) : null;
 
     const startSize = tty ? findSize() : null;
 

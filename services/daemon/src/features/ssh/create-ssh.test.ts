@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -215,7 +216,9 @@ test('it starts no gateway when IMP_SSH_PORT turns it off', async () => {
 
   const close = await ssh.open();
 
-  expect(close).toBeUndefined();
+  const hasHostKey = existsSync(join(ctx.dataDir, 'ssh', 'host_key'));
+
+  expect([close, hasHostKey]).toStrictEqual([undefined, false]);
 });
 
 test.each([

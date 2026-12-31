@@ -1,5 +1,4 @@
 import { getErrorMessage } from '@impz/shared';
-import { loadOrCreateHostKey, readFingerprint } from './load-or-create-host-key';
 import type { SshSettings } from './read-ssh-config';
 import { startSshGateway } from './ssh-gateway';
 import type { SshDeps } from './types';
@@ -23,14 +22,17 @@ export function createSsh(deps: CreateSshDeps) {
     }
 
     try {
-      const sshDir = deps.hostKeys.prepareFolder(deps.settings.dataDir);
-      const hostKey = loadOrCreateHostKey(sshDir, deps.hostKeys.generateKey);
+      const hostKey = deps.loadHostKey(deps.settings.dataDir);
 
-      const gateway = await startSshGateway({ ...deps, hostKey }, port, LISTEN_HOST);
+      const gateway = await startSshGateway(
+        { ...deps, hostKey: hostKey.privateKey },
+        port,
+        LISTEN_HOST,
+      );
 
       deps.log.info('ssh on :{port}, host key {hostKey}', {
         port: String(gateway.port),
-        hostKey: readFingerprint(hostKey, deps.hostKeys.formatFingerprint),
+        hostKey: hostKey.fingerprint,
       });
 
       return gateway.stop;
