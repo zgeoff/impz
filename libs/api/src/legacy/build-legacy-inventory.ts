@@ -3,6 +3,7 @@ import { callerContract } from '../contract/caller-contract';
 import { collectProcedureAccess } from '../contract/collect-procedure-access';
 import {
   CAPTURE_ERRORS,
+  COMMON_ERRORS,
   LEGACY_ERRORS,
   POLICY_ERRORS,
   RESTORE_ERRORS,
@@ -22,6 +23,7 @@ export function buildLegacyInventory() {
     fields: Object.keys({ ...ForkResultSchema.shape, ...UpdateResultSchema.shape }),
     errors: [
       ...Object.keys(LEGACY_ERRORS),
+      ...Object.keys(COMMON_ERRORS),
       ...Object.keys(RESTORE_ERRORS),
       ...Object.keys(POLICY_ERRORS),
       ...Object.keys(CAPTURE_ERRORS),

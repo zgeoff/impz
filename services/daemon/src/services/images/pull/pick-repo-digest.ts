@@ -81,35 +81,3 @@ export function pickRepoDigest(ref: string, repoDigests: readonly string[]): str
 
   return own ?? repoDigests[0] ?? null;
 }
-
-export type ImageStore = 'containerd' | 'classic' | 'unknown';
-
-// The containerd image store's ID is a manifest or index digest, which RepoDigests holds;
-// the classic store's ID is the config's digest, which RepoDigests never holds.
-export function readImageStore(inspect: Readonly<PinInspect>): ImageStore {
-  const digests = inspect.RepoDigests ?? [];
-
-  if (digests.length === 0) {
-    return 'unknown';
-  }
-
-  return digests.some((digest) => digest.endsWith(`@${inspect.Id}`)) ? 'containerd' : 'classic';
-}
-
-export interface Pin {
-  readonly use: string;
-  readonly ref: string;
-  readonly pin: string;
-}
-
-const PULL_DENIED = /pull access denied|repository does not exist/v;
-
-export function formatPinFailure(message: string, pins: readonly Pin[]): string {
-  if (pins.length === 0 || !PULL_DENIED.test(message)) {
-    return message;
-  }
-
-  const pinned = pins.map((entry) => `${entry.use} ${entry.ref} as ${entry.pin}`).join(', ');
-
-  return `${message}\nimpd pinned ${pinned}. On the containerd image store a retag of a multi-platform image cannot be pinned: build FROM its original repository, such as busybox:1.37, instead of the retag.`;
-}

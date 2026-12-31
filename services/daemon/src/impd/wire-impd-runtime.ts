@@ -1,6 +1,7 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
+import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildIdleSleepDrivers } from './build-idle-sleep-drivers';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
@@ -55,6 +56,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     },
     watchdog: { settings: config, now: deps.clock.now, ...buildWatchdogDrivers(readImps) },
     sessions: createSessionsLink(config, deps, readImps, readFiles),
+    uploadFolder: buildUploadsDir(config.dataDir),
   });
 }
 

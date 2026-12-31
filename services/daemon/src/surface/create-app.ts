@@ -1,4 +1,4 @@
-import { BUILD_CONTEXT_PATH, MCP_PATH } from '@impz/api';
+import { ERROR_STATUS_MAP, MCP_PATH } from '@impz/api';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import type { Clock } from '@zgeoff/std';
@@ -19,8 +19,6 @@ import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
-import { ERROR_STATUS_MAP } from './error-status-map';
-import type { BuildContextRoute } from './images/build-context-route';
 import { isLongRpcPath } from './is-long-rpc-path';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
@@ -40,7 +38,6 @@ export interface AppDeps extends RouterDeps {
   readonly clock: Clock;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
-  readonly buildContexts: BuildContextRoute;
   readonly moves: MoveService & MovePeerHandler & SetMoveSend;
   readonly logRpcFailure?: (failure: unknown) => void;
 }
@@ -123,8 +120,10 @@ export function createApp(deps: AppDeps) {
   };
 
   const routes = createPartRoutes(deps.apiParts.parts, {
-    readSocketCaller: async (request, peer) => {
-      const principal = await readCaller(request, null, false, peer);
+    readCaller: async (request, from) => {
+      const peer = from.peerAddress === '' ? null : from.peerAddress;
+
+      const principal = await readCaller(request, null, from.takesCookies, peer);
 
       if (principal === null) {
         return null;
@@ -137,7 +136,6 @@ export function createApp(deps: AppDeps) {
 
       return open ?? handleRpc(request, caller.principal);
     },
-    upload: (request, caller) => deps.buildContexts.respond(request, caller.principal),
     readPeer: (request, address) => redeemPeerAddress(request, address, deps.peers),
   });
 
@@ -238,18 +236,6 @@ export function createApp(deps: AppDeps) {
       return mcp.respond(context.request);
     })
 
-    .post(BUILD_CONTEXT_PATH, { parse: 'none' }, async (context) => {
-      const principal = await readCaller(context.request, context.server, true);
-
-      if (principal === null) {
-        return Response.json({ error: 'unauthorized' }, { status: 401 });
-      }
-
-      context.server?.timeout(context.request, 0);
-
-      return deps.buildContexts.respond(context.request, principal);
-    })
-
     // The peer is the connected socket's address, never one a proxy
     // forwarded.
     .post('/move/:step', { parse: 'none' }, (context) => {
@@ -298,8 +284,6 @@ export function createApp(deps: AppDeps) {
         routes.closeCurrent();
       }
     },
-
-    releaseBuildUploads: deps.buildContexts.releaseUploads,
   };
 }
 

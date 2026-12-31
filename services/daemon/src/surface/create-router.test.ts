@@ -103,11 +103,17 @@ async function setupTest() {
       'services.logs': { name: 'plot-7', service: 'db' },
     };
 
+    const imageBuildInputs = {
+      'images.build': { contextDir: '/srv/shop', name: 'shop' },
+      'images.buildStream': { contextDir: '/srv/shop', name: 'shop' },
+    };
+
     const paths = Object.keys(procedureOwners).filter(
       (path) =>
         declared.get(path)?.scope !== 'read' &&
         !Object.hasOwn(serviceInputs, path) &&
-        !Object.hasOwn(tokenInputs, path),
+        !Object.hasOwn(tokenInputs, path) &&
+        !Object.hasOwn(imageBuildInputs, path),
     );
 
     const partInputs = Object.fromEntries(
@@ -161,6 +167,7 @@ async function setupTest() {
       },
       'sessions.removeLog': { name: 'plot-7' },
       ...serviceInputs,
+      ...imageBuildInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },
@@ -1453,9 +1460,9 @@ test('it refuses every procedure above read scope for a token removed after the 
     'images.add': 'create-image-adds.test.ts, #addImage refuses a caller whose guard fails',
     'images.addStream': 'create-image-adds.test.ts, #addImage refuses a caller whose guard fails',
     'images.build':
-      'create-image-builds.test.ts, #runImageBuild refuses a caller whose guard fails',
+      'create-image-helpers.test.ts, it refuses a caller whose token went while the helper booted, and builds and writes nothing',
     'images.buildStream':
-      'create-image-builds.test.ts, #runImageBuild refuses a caller whose guard fails',
+      'create-image-helpers.test.ts, it refuses a caller whose token went while the helper booted, and builds and writes nothing',
 
     // a test impd seeds no oauth secret, and a refresh refuses any other kind before its check
     'secrets.refresh':
@@ -1535,8 +1542,9 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   const refused: Record<string, string> = {};
   const changed: string[] = [];
+  const driven = aboveRead.filter((each) => each in inputs && !(each in undriven));
 
-  for (const [index, procedure] of aboveRead.filter((each) => each in inputs).entries()) {
+  for (const [index, procedure] of driven.entries()) {
     const node = procedure
       .split('.')
       .reduce<unknown>(

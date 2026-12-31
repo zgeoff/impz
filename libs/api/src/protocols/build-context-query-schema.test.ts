@@ -100,6 +100,16 @@ test('#BuildContextErrorSchema rejects a message that is not a string', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['message'], code: 'invalid_type' });
 });
 
+test('#BuildContextErrorSchema accepts the data of a refusal', () => {
+  const payload = {
+    code: 'TOO_MANY_REQUESTS',
+    message: 'try again later',
+    data: { retryAfterS: 60 },
+  } as const;
+
+  expect(BuildContextErrorSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
 test('#BuildContextErrorSchema accepts a code and a message', () => {
   const payload = { code: 'PAYLOAD_TOO_LARGE', message: 'the upload is too large' } as const;
 

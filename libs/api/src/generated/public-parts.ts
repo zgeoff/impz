@@ -6,16 +6,17 @@ import { PUBLIC as part4 } from './guest-services/public';
 import { PUBLIC as part5 } from './host-upkeep/public';
 import { PUBLIC as part6 } from './https/public';
 import { PUBLIC as part7 } from './idle-sleep/public';
-import { PUBLIC as part8 } from './images/public';
-import { PUBLIC as part9 } from './leases/public';
-import { PUBLIC as part10 } from './programs/public';
-import { PUBLIC as part11 } from './secrets-and-grants/public';
-import { PUBLIC as part12 } from './sessions/public';
-import { PUBLIC as part13 } from './ssh/public';
-import { PUBLIC as part14 } from './telemetry/public';
-import { PUBLIC as part15 } from './tunnels/public';
-import { PUBLIC as part16 } from './wake-proxy/public';
-import { PUBLIC as part17 } from './watchdog/public';
+import { PUBLIC as part8 } from './image-builds/public';
+import { PUBLIC as part9 } from './images/public';
+import { PUBLIC as part10 } from './leases/public';
+import { PUBLIC as part11 } from './programs/public';
+import { PUBLIC as part12 } from './secrets-and-grants/public';
+import { PUBLIC as part13 } from './sessions/public';
+import { PUBLIC as part14 } from './ssh/public';
+import { PUBLIC as part15 } from './telemetry/public';
+import { PUBLIC as part16 } from './tunnels/public';
+import { PUBLIC as part17 } from './wake-proxy/public';
+import { PUBLIC as part18 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -26,22 +27,24 @@ export const publicParts = {
   'host-upkeep': part5,
   https: part6,
   'idle-sleep': part7,
-  images: part8,
-  leases: part9,
-  programs: part10,
-  'secrets-and-grants': part11,
-  sessions: part12,
-  ssh: part13,
-  telemetry: part14,
-  tunnels: part15,
-  'wake-proxy': part16,
-  watchdog: part17,
+  'image-builds': part8,
+  images: part9,
+  leases: part10,
+  programs: part11,
+  'secrets-and-grants': part12,
+  sessions: part13,
+  ssh: part14,
+  telemetry: part15,
+  tunnels: part16,
+  'wake-proxy': part17,
+  watchdog: part18,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
 
 export const partErrors = {
   NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED,
+  BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED,
   LEASED: publicParts.leases.errors.LEASED,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD,
   UNAUTHORIZED: { message: 'UNAUTHORIZED' },
@@ -56,6 +59,7 @@ export const partStopErrors = { LEASED: partErrors.LEASED };
 
 export const partStatuses = {
   NAME_RESERVED: publicParts['guest-services'].errors.NAME_RESERVED.status,
+  BUILD_FAILED: publicParts['image-builds'].errors.BUILD_FAILED.status,
   LEASED: publicParts.leases.errors.LEASED.status,
   LEASE_NOT_HELD: publicParts.leases.errors.LEASE_NOT_HELD.status,
   BUSY: 409,
@@ -94,6 +98,9 @@ export const procedureOwners = {
   'system.fits': 'host-upkeep',
   'system.gc': 'host-upkeep',
   'system.copyDatabase': 'host-upkeep',
+  'images.build': 'image-builds',
+  'images.buildStream': 'image-builds',
+  'images.builds': 'image-builds',
   'leases.acquire': 'leases',
   'leases.renew': 'leases',
   'leases.release': 'leases',

@@ -1,9 +1,6 @@
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import type { Config } from '../config';
-import { createImageBuilds } from '../features/image-builds/create-image-builds';
-import type { ImageBuilds } from '../features/image-builds/create-image-builds';
-import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StreamedRunner } from '../platform/process/command-runner';
 import { requireImagePin } from '../services/access/principal/require-image-pin';
@@ -11,32 +8,26 @@ import { createImageAdds } from '../services/images/adds/create-image-adds';
 import type { ImageAdds } from '../services/images/adds/create-image-adds';
 import { createImages } from '../services/images/create-images';
 import { createImageWriter } from '../services/images/rootfs/create-image-writer';
-import type { ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
+import type { ImageWriter, ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
 import type { Builders, Images } from '../services/images/types';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 
 export type { ImageHolds } from '../services/images/types';
 
-export type ImageService = Images & ImageAdds & ImageBuilds;
+export type ImageService = Images & ImageAdds & Pick<ImageWriter, 'writeGuestImage'>;
 
 export interface ImageServiceDeps {
   readonly config: Pick<
     Config,
-    | 'build'
-    | 'buildContextMaxBytes'
-    | 'dataDir'
-    | 'defaultImage'
-    | 'guestArch'
-    | 'imageEviction'
-    | 'storageBackend'
+    'build' | 'dataDir' | 'defaultImage' | 'guestArch' | 'imageEviction' | 'storageBackend'
   >;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'readUsage' | 'readPartState'>;
   readonly readRetention: () => () => Promise<void>;
   readonly writeArtifact: ImageWriterDeps['writeArtifact'];
 
-  readonly diskBudget: Pick<DiskBudget, 'withRoom' | 'withGrowingRoom'>;
+  readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
   readonly readBuilders: () => Builders | null;
 
@@ -70,23 +61,18 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
   const requireNewName = images.requireNewName;
   const probeImageFiles = images.probeImageFiles;
-  const builds = createImageBuilds({ ...deps, clock, requireNewName }, writer);
   const adds = createImageAdds({ ...deps, clock, requireNewName, probeImageFiles }, writer);
-
-  const withEviction = async (write: () => Promise<ImageRecord>): Promise<ImageRecord> => {
-    try {
-      return await write();
-    } finally {
-      await images.runImageEviction();
-    }
-  };
 
   return {
     ...images,
     ...adds,
-    ...builds,
-    addImage: (...args) => withEviction(() => adds.addImage(...args)),
-    runImageBuild: (...args) => withEviction(() => builds.runImageBuild(...args)),
-    buildImageFromContext: (...args) => withEviction(() => builds.buildImageFromContext(...args)),
+    addImage: async (...args) => {
+      try {
+        return await adds.addImage(...args);
+      } finally {
+        await images.runImageEviction();
+      }
+    },
+    writeGuestImage: writer.writeGuestImage,
   };
 }

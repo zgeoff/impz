@@ -541,11 +541,38 @@ test('it throws the ORPCError that ends the stream', async () => {
   await expect(building).rejects.toBeInstanceOf(ORPCError);
 
   await expect(building).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
+    code: 'BUILD_FAILED',
     message: expect.toInclude('the Dockerfile: no such file: note'),
   });
 
-  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 400);
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 422);
+});
+
+test('it throws the refusal of an upload with its data', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const host = await ctx.startImpd(builder);
+
+  network.use(
+    http.post('http://impd.test/images/build-context', () =>
+      Response.json(
+        { code: 'TOO_MANY_REQUESTS', message: 'try again later', data: { retryAfterS: 60 } },
+        { status: 429 },
+      ),
+    ),
+    http.all('http://impd.test/*', (info) => host.impd.api.app.handle(info.request)),
+  );
+
+  const client = createImpClient({ url: 'http://impd.test/', token: ctx.rootToken });
+  const building = client.createImage('web', new Blob(['tar']));
+
+  await expect(building).rejects.toMatchObject({
+    code: 'TOO_MANY_REQUESTS',
+    data: { retryAfterS: 60 },
+    cause: { response: { status: 429 } },
+  });
 });
 
 test('it stops waiting on the feature check when the caller aborts', async () => {

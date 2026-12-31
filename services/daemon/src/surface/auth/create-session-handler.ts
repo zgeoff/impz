@@ -1,4 +1,4 @@
-import { sessionContract } from '@impz/api';
+import { ERROR_STATUS_MAP, sessionContract } from '@impz/api';
 import { ORPCError, implement, onError } from '@orpc/server';
 import type { Router } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
@@ -18,7 +18,6 @@ import {
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
 import type { TokenStore } from '../../services/access/auth/token-store';
-import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
 import { withInternalErrors } from '../with-internal-errors';
 

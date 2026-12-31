@@ -1,11 +1,5 @@
 import { expect, test } from 'bun:test';
-import {
-  formatPinFailure,
-  formatPlatform,
-  normalizePlatform,
-  pickRepoDigest,
-  readImageStore,
-} from './pick-repo-digest';
+import { formatPlatform, normalizePlatform, pickRepoDigest } from './pick-repo-digest';
 
 test.each([
   ['linux', 'amd64', 'linux/amd64'],
@@ -81,62 +75,4 @@ test('#pickRepoDigest pins a retag by any digest the image has when its reposito
 
 test('#pickRepoDigest finds no pin for an image with no registry digest', () => {
   expect(pickRepoDigest('imp/local:1', [])).toBeNull();
-});
-
-test('#readImageStore reads the containerd store when the image ID is one of its RepoDigests', () => {
-  expect(
-    readImageStore({
-      Id: `sha256:${'a'.repeat(64)}`,
-      RepoDigests: [`busybox@sha256:${'a'.repeat(64)}`],
-      Os: 'linux',
-      Architecture: 'amd64',
-      OnBuild: null,
-    }),
-  ).toBe('containerd');
-});
-
-test('#readImageStore reads the classic store when the image ID is none of its RepoDigests', () => {
-  expect(
-    readImageStore({
-      Id: `sha256:${'b'.repeat(64)}`,
-      RepoDigests: [`busybox@sha256:${'a'.repeat(64)}`],
-      Os: 'linux',
-      Architecture: 'amd64',
-      OnBuild: null,
-    }),
-  ).toBe('classic');
-});
-
-test('#readImageStore reads an unknown store for an image with no RepoDigests', () => {
-  expect(
-    readImageStore({
-      Id: `sha256:${'b'.repeat(64)}`,
-      RepoDigests: null,
-      Os: 'linux',
-      Architecture: 'amd64',
-      OnBuild: null,
-    }),
-  ).toBe('unknown');
-});
-
-test('#formatPinFailure adds the retag hint to a denied pull of a pinned build', () => {
-  expect(
-    formatPinFailure('pull access denied, repository does not exist', [
-      { use: 'FROM', ref: 'imp/retag:1', pin: `imp/retag@sha256:${'a'.repeat(64)}` },
-    ]),
-  ).toBe(
-    `pull access denied, repository does not exist\nimpd pinned FROM imp/retag:1 as imp/retag@sha256:${'a'.repeat(64)}. On the containerd image store a retag of a multi-platform image cannot be pinned: build FROM its original repository, such as busybox:1.37, instead of the retag.`,
-  );
-});
-
-test('#formatPinFailure leaves a failure that is no denied pull as it is', () => {
-  expect(
-    formatPinFailure('exit code 1', [
-      { use: 'FROM', ref: 'imp/retag:1', pin: `imp/retag@sha256:${'a'.repeat(64)}` },
-    ]),
-  ).toBe('exit code 1');
-});
-
-test('#formatPinFailure leaves a denied pull of a build with no pins as it is', () => {
-  expect(formatPinFailure('pull access denied', [])).toBe('pull access denied');
 });

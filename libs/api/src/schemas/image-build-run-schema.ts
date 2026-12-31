@@ -11,6 +11,9 @@ export const ImageBuildRunSchema = z.object({
   phase: ImageBuildPhaseSchema,
   step: z.string().nullable(),
   builder: z.string().nullable(),
+
+  // until when an upload waits for its build; null while nothing waits
+  expiresAt: z.date().nullable(),
 });
 
 export type ImageBuildRun = z.infer<typeof ImageBuildRunSchema>;

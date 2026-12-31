@@ -4,12 +4,15 @@ import { createPlainLines } from './create-plain-lines';
 test('it sends each line of plain progress as it completes, across chunks', () => {
   const lines: string[] = [];
 
-  const plain = createPlainLines({
-    emitLog: (line) => {
-      lines.push(line);
+  const plain = createPlainLines(
+    {
+      emitLog: (line) => {
+        lines.push(line);
+      },
+      setStep: () => {},
     },
-    setStep: () => {},
-  });
+    () => {},
+  );
 
   const encoder = new TextEncoder();
 
@@ -27,14 +30,17 @@ test('it sends the last line, and follows its step, when the output ends without
   const lines: string[] = [];
   const steps: string[] = [];
 
-  const plain = createPlainLines({
-    emitLog: (line) => {
-      lines.push(line);
+  const plain = createPlainLines(
+    {
+      emitLog: (line) => {
+        lines.push(line);
+      },
+      setStep: (step) => {
+        steps.push(step);
+      },
     },
-    setStep: (step) => {
-      steps.push(step);
-    },
-  });
+    () => {},
+  );
 
   plain.readChunk(new TextEncoder().encode('#5 DONE 0.4s\n#6 [3/3] COPY notes.txt /srv'));
   plain.flush();
@@ -44,15 +50,31 @@ test('it sends the last line, and follows its step, when the output ends without
   expect(steps).toStrictEqual(['[3/3] COPY notes.txt /srv']);
 });
 
+test('it hands each whole line to its follower, the last one too', () => {
+  const followed: string[] = [];
+
+  const plain = createPlainLines({ emitLog: () => {}, setStep: () => {} }, (line) => {
+    followed.push(line);
+  });
+
+  plain.readChunk(new TextEncoder().encode('#5 0.4 cc main.c\n#5 ERROR: no space left'));
+  plain.flush();
+
+  expect(followed).toStrictEqual(['#5 0.4 cc main.c', '#5 ERROR: no space left']);
+});
+
 test('it follows the step that runs, back to the one still running when another ends', () => {
   const steps: string[] = [];
 
-  const plain = createPlainLines({
-    emitLog: () => {},
-    setStep: (step) => {
-      steps.push(step);
+  const plain = createPlainLines(
+    {
+      emitLog: () => {},
+      setStep: (step) => {
+        steps.push(step);
+      },
     },
-  });
+    () => {},
+  );
 
   plain.readChunk(
     new TextEncoder().encode(
@@ -77,12 +99,15 @@ test('it follows the step that runs, back to the one still running when another 
 test('it sends output with no newline in pieces as it grows past what a log event holds', () => {
   const lines: string[] = [];
 
-  const plain = createPlainLines({
-    emitLog: (line) => {
-      lines.push(line);
+  const plain = createPlainLines(
+    {
+      emitLog: (line) => {
+        lines.push(line);
+      },
+      setStep: () => {},
     },
-    setStep: () => {},
-  });
+    () => {},
+  );
 
   plain.readChunk(new TextEncoder().encode('z'.repeat(5000)));
   plain.readChunk(new TextEncoder().encode('z'.repeat(5000)));
@@ -93,12 +118,15 @@ test('it sends output with no newline in pieces as it grows past what a log even
 test('it reads a character split across two chunks', () => {
   const lines: string[] = [];
 
-  const plain = createPlainLines({
-    emitLog: (line) => {
-      lines.push(line);
+  const plain = createPlainLines(
+    {
+      emitLog: (line) => {
+        lines.push(line);
+      },
+      setStep: () => {},
     },
-    setStep: () => {},
-  });
+    () => {},
+  );
 
   const bytes = new TextEncoder().encode('#5 0.1 café\n');
 

@@ -61,9 +61,18 @@ interface RouteDetails {
   readonly takesCookies?: true;
 }
 
-export interface HttpRoute extends RouteDetails {
-  readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
-}
+export type HttpRoute = RouteDetails &
+  (
+    | {
+        readonly requiresCaller?: never;
+        readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
+      }
+    | {
+        // A request without a credential gets a 401, and never reaches the handler.
+        readonly requiresCaller: true;
+        readonly handle: (request: Request, caller: Caller) => Promise<Response>;
+      }
+  );
 
 export interface RouteSocket {
   readonly messages: AsyncIterable<string | Uint8Array>;

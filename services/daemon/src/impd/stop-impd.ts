@@ -35,7 +35,6 @@ export interface ImpdStopParts {
   broker?: Stoppable;
   egress?: { readonly stop: () => void };
   closeExecSessions?: () => void;
-  releaseBuildUploads?: () => void;
   publicMcp?: Stoppable | null;
   api?: { readonly stop: (closeActiveConnections: boolean) => Promise<void> };
   imps?: Pick<
@@ -207,7 +206,6 @@ export async function stopImpd(
   const publicMcp = parts.publicMcp;
   const api = parts.api;
   const closeExecSessions = parts.closeExecSessions;
-  const releaseBuildUploads = parts.releaseBuildUploads;
   const egress = parts.egress;
 
   if (broker) {
@@ -232,10 +230,6 @@ export async function stopImpd(
 
   if (closeExecSessions) {
     await close('exec-sessions', closeExecSessions);
-  }
-
-  if (releaseBuildUploads) {
-    await close('build-uploads', releaseBuildUploads);
   }
 
   if (egress) {

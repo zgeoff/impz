@@ -14,7 +14,6 @@ const LEGACY_HOURS = new Map([
   ['backups.restore', 24],
   ['backups.check', 24],
   ['images.add', 6],
-  ['images.build', 6],
   ['moves.send', 6],
   ['moves.abort', 1],
 ]);

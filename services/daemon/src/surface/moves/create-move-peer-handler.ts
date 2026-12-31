@@ -1,3 +1,4 @@
+import { ERROR_STATUS_MAP } from '@impz/api';
 import { match } from 'ts-pattern';
 import { readTicketHeader } from '../../features/moves/peers/build-ticket-header';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
@@ -13,7 +14,6 @@ import { buildHostPrincipal } from '../../platform/caller/build-host-principal';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { ApiAudit, AuditedImp } from '../../services/access/audit/api-audit';
 import { checkAccess } from '../../services/access/check-access';
-import { ERROR_STATUS_MAP } from '../error-status-map';
 import { createOpenResponder } from './create-open-responder';
 import { describeNonceRefusal } from './describe-nonce-refusal';
 import { encodePeerError } from './encode-peer-error';

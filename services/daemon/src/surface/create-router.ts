@@ -44,7 +44,6 @@ import type { RpcContext } from './create-implementer';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createSecretRoutes } from './create-secret-routes';
-import type { BuildContextRoute } from './images/build-context-route';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
@@ -56,7 +55,6 @@ export interface RouterDeps {
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
-  readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
   readonly checkpoints: CheckpointService;
   readonly templates: {
     readonly createTemplate: (

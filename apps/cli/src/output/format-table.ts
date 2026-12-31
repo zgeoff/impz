@@ -233,13 +233,14 @@ export function formatImages(images: readonly Image[]): string {
 
 export function formatImageBuilds(builds: readonly ImageBuildRun[], nowMs: number): string {
   return formatTable(
-    ['NAME', 'SOURCE', 'STARTED', 'ELAPSED', 'PHASE', 'STEP', 'BUILDER'],
+    ['NAME', 'SOURCE', 'STARTED', 'ELAPSED', 'PHASE', 'UNTIL', 'STEP', 'BUILDER'],
     builds.map((build) => [
       build.name,
       build.source,
       build.startedAt.toISOString().replace(/\.\d+Z$/v, 'Z'),
       formatDuration(Math.max(0, nowMs - build.startedAt.getTime())),
       build.phase,
+      build.expiresAt?.toISOString().replace(/\.\d+Z$/v, 'Z') ?? '-',
       build.step ?? '-',
       build.builder ?? '-',
     ]),

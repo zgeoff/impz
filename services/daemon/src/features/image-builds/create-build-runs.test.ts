@@ -17,7 +17,26 @@ test('it lists a build from its start with its phase, step and builder as they c
       phase: 'build',
       step: '[3/7] RUN make all',
       builder: 'imp-build-k3m9pqrs',
+      expiresAt: null,
     },
+  ]);
+});
+
+test('it lists until when an upload waits, and no time once its build takes it', () => {
+  const runs = createBuildRuns(() => 0);
+  const run = runs.start('web-app', 'upload');
+
+  run.setExpiry(Date.parse('2026-05-06T07:13:09.000Z'));
+
+  const [waiting] = runs.list();
+
+  run.setExpiry(null);
+
+  const [taken] = runs.list();
+
+  expect([waiting?.expiresAt, taken?.expiresAt]).toStrictEqual([
+    new Date('2026-05-06T07:13:09.000Z'),
+    null,
   ]);
 });
 

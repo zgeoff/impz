@@ -9,26 +9,24 @@ import { readErrorStatus } from '@impz/client';
 import { runCommand } from '@impz/process-bun';
 import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { waitFor } from '@zgeoff/testing';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
+import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { DOCKERFILE_FRONTEND } from '../../features/image-builds/dockerfile/dockerfile-frontend';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
-import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
-import { runChecked } from '../../platform/process/run-checked';
-import { createApiAudit } from '../../services/access/audit/api-audit';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
-import { PIN_INSPECT_FORMAT } from '../../services/images/pull/pick-repo-digest';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { createTestAccess } from '../../test-utils/identity/create-test-access';
-import { createFilesTar } from '../../test-utils/imps/create-files-tar';
-import { startBuilderImpd } from '../../test-utils/imps/start-builder-impd';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { createTestBackground } from '../../test-utils/platform/create-test-background';
-import { runUploadedBuild } from '../../test-utils/surface/run-uploaded-build';
-import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
-import { readErrorCode } from '../read-error-code';
-import { UPLOAD_TTL_MS, createBuildContextRoute } from './build-context-route';
+import { DOCKERFILE_FRONTEND } from '../features/image-builds/dockerfile/dockerfile-frontend';
+import { listImages } from '../platform/db/create-image';
+import { listImps } from '../platform/db/list-imps';
+import { runChecked } from '../platform/process/run-checked';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { PIN_INSPECT_FORMAT } from '../services/images/pull/pick-repo-digest';
+import { createFilesTar } from '../test-utils/imps/create-files-tar';
+import { createStubImageMkfs } from '../test-utils/imps/create-stub-image-mkfs';
+import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
+import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
+import { buildImageTarsDir, buildUploadsDir } from '../vm/storage/build-imp-paths';
+import { wireWakeProxy as startWakeProxy } from './start-impd-listeners';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -268,12 +266,17 @@ test('it streams the step and output of a running build, and lists it in images.
     phase: 'unpack',
     step: '[2/3] RUN echo compiling widget && echo second line',
     builder: expect.toStartWith('imp-build-'),
+    expiresAt: null,
   });
 
   expect(events).toIncludeAllMembers([
-    { type: 'log', text: '#1 [2/3] RUN echo compiling widget && echo second line' },
-    { type: 'log', text: '#1 compiling widget' },
-    { type: 'log', text: '#1 second line' },
+    {
+      type: 'log',
+      text: '#1 [2/3] RUN echo compiling widget && echo second line',
+      droppedLines: 0,
+    },
+    { type: 'log', text: '#1 compiling widget', droppedLines: 0 },
+    { type: 'log', text: '#1 second line', droppedLines: 0 },
     {
       type: 'progress',
       phase: 'unpack',
@@ -331,178 +334,11 @@ test('it lists an upload in images.builds in the upload phase until a build take
       phase: 'upload',
       step: null,
       builder: null,
+      expiresAt: upload.expiresAt,
     },
   ]);
 
   expect(after).toStrictEqual([]);
-});
-
-test('it removes an upload, frees its slot and ends its run when no build takes it in time', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const clock = createFakeClock();
-  const caller = buildMockPrincipal();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: clock.schedule,
-  });
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    caller,
-  );
-
-  const answer: unknown = await uploaded.json();
-
-  const upload = BuildContextUploadSchema.parse(answer);
-
-  clock.advance(UPLOAD_TTL_MS);
-
-  const uploads = await readdir(buildUploadsDir(ctx.dataDir));
-  const builds = await harness.client.images.builds();
-
-  const slots = [1, 2, 3, 4].map(() => harness.impd.images.claimBuildSlot());
-
-  onTestFinished(() => {
-    for (const release of slots) {
-      release();
-    }
-  });
-
-  expect(uploads).toStrictEqual([]);
-  expect(builds).toStrictEqual([]);
-  expect(slots).toHaveLength(4);
-
-  expect(() => route.takeUpload(upload.id, caller)).toThrow(
-    `build context upload ${upload.id} not found; upload the context again`,
-  );
-});
-
-test('it frees the slot and ends the run of a released upload whose context it cannot remove', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const caller = buildMockPrincipal();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    caller,
-  );
-
-  const answer: unknown = await uploaded.json();
-
-  const upload = route.takeUpload(BuildContextUploadSchema.parse(answer).id, caller);
-
-  await rm(upload.tarPath);
-  await mkdir(upload.tarPath);
-  await writeFile(join(upload.tarPath, 'stray'), 'left behind');
-
-  const lines = captureImpdLogs();
-
-  upload.release();
-
-  const builds = await harness.client.images.builds();
-
-  const slots = [1, 2, 3, 4].map(() => harness.impd.images.claimBuildSlot());
-
-  onTestFinished(() => {
-    for (const release of slots) {
-      release();
-    }
-  });
-
-  expect(builds).toStrictEqual([]);
-  expect(slots).toHaveLength(4);
-
-  expect(lines).toContain(
-    `WARNING impd.image build context ${upload.tarPath} not removed: Path is a directory: rm returned EISDIR (is a directory) ${upload.tarPath}`,
-  );
-});
-
-test('it logs an upload it cannot store as an error, and answers it as an internal error', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  await rm(buildUploadsDir(ctx.dataDir), { recursive: true });
-
-  const lines = captureImpdLogs();
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    buildMockPrincipal(),
-  );
-
-  expect(uploaded.status).toBe(500);
-  expect(lines).toHaveLength(1);
-
-  expect(lines[0]).toStartWith(
-    `ERROR impd.image build context upload failed: ENOENT: no such file or directory, open '${buildUploadsDir(ctx.dataDir)}/`,
-  );
-
-  expect(lines[0]).toEndWith(".tar'");
 });
 
 test('it releases an upload that no build took when impd stops', async () => {
@@ -531,10 +367,9 @@ test('it releases an upload that no build took when impd stops', async () => {
   const status = await harness.impd.diskBudget.readStatus();
 
   expect(uploaded.status).toBe(201);
-  expect(steps).toContainEqual({ step: 'build-uploads', outcome: 'stopped' });
+  expect(steps).toContainEqual({ step: 'image-builds', outcome: 'stopped' });
   expect(uploads).toStrictEqual([]);
   expect(status.pendingBytes).toBe(0);
-  expect(harness.impd.images.listBuildRuns()).toStrictEqual([]);
   expect(clock.countPending()).toBe(0);
 });
 
@@ -561,67 +396,13 @@ test('it expires an upload on the build upload timer impd was given', async () =
 
   const before = await readdir(buildUploadsDir(ctx.dataDir));
 
-  clock.advance(UPLOAD_TTL_MS);
+  clock.advance(5 * 60_000);
 
   const after = await readdir(buildUploadsDir(ctx.dataDir));
 
   expect(uploaded.status).toBe(201);
   expect(before).toHaveLength(1);
   expect(after).toStrictEqual([]);
-});
-
-test('it keeps the disk room of an upload after it answers, until the upload expires', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const clock = createFakeClock();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: clock.schedule,
-  });
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      headers: { 'content-length': '1024' },
-      body: new Uint8Array(1024),
-    }),
-    buildMockPrincipal(),
-  );
-
-  const held = await harness.impd.diskBudget.readStatus();
-
-  clock.advance(UPLOAD_TTL_MS);
-
-  const expired = await waitFor(async () => {
-    const status = await harness.impd.diskBudget.readStatus();
-
-    expect(status.pendingBytes).toBe(0);
-
-    return status;
-  });
-
-  expect(uploaded.status).toBe(201);
-  expect(held.pendingBytes).toBe(1024);
-  expect(expired.pendingBytes).toBe(0);
 });
 
 test('it keeps the disk room of an upload while its build runs, until the build ends', async () => {
@@ -688,119 +469,6 @@ test('it keeps the disk room of an upload while its build runs, until the build 
   expect(ended.pendingBytes).toBe(0);
 });
 
-test('it keeps the context, room, run and slot of a taken upload past its time to live', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const clock = createFakeClock();
-  const caller = buildMockPrincipal();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: clock.schedule,
-  });
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      headers: { 'content-length': '1024' },
-      body: new Uint8Array(1024),
-    }),
-    caller,
-  );
-
-  const answer: unknown = await uploaded.json();
-
-  const upload = route.takeUpload(BuildContextUploadSchema.parse(answer).id, caller);
-
-  onTestFinished(() => {
-    upload.release();
-  });
-
-  clock.advance(UPLOAD_TTL_MS * 2);
-
-  const status = await harness.impd.diskBudget.readStatus();
-
-  const slots = [1, 2, 3].map(() => harness.impd.images.claimBuildSlot());
-
-  onTestFinished(() => {
-    for (const release of slots) {
-      release();
-    }
-  });
-
-  expect(existsSync(upload.tarPath)).toBeTrue();
-  expect(status.pendingBytes).toBe(1024);
-  expect(harness.impd.images.listBuildRuns()).toHaveLength(1);
-
-  expect(() => harness.impd.images.claimBuildSlot()).toThrow(
-    '4 image builds are already uploading or running; try again',
-  );
-});
-
-test("it refuses another caller's upload with not found", async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const owner = buildMockPrincipal();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const uploaded = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    owner,
-  );
-
-  const answer: unknown = await uploaded.json();
-
-  const upload = BuildContextUploadSchema.parse(answer);
-
-  onTestFinished(() => {
-    route.takeUpload(upload.id, owner).release();
-  });
-
-  expect(() => route.takeUpload(upload.id, buildMockPrincipal())).toThrow(
-    `build context upload ${upload.id} not found; upload the context again`,
-  );
-});
-
 test('it refuses an upload that a build already took with not found', async () => {
   const ctx = await setupTest();
 
@@ -859,7 +527,7 @@ test('it takes an upload through the proxy', async () => {
     config: { ...harness.config, apiPort },
     db: harness.db,
     imps: harness.impd.imps,
-    peers: createForwardedPeers(Date.now),
+    peers: harness.impd.peers,
   });
 
   ctx.stack.defer(() => proxy.stop());
@@ -891,10 +559,6 @@ test('it takes an upload through the proxy', async () => {
       duplex: 'half',
     },
   );
-
-  ctx.stack.defer(() => {
-    harness.impd.api.releaseBuildUploads();
-  });
 
   const answer: unknown = await response.json();
 
@@ -1057,30 +721,18 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
     dataDir: ctx.dataDir,
     rootToken: ctx.rootToken,
     cloneDisk: ctx.cloneDisk,
+    env: { IMP_BUILD_CONTEXT_MAX_MIB: '1' },
   });
 
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const response = await route.respond(
+  const response = await harness.impd.api.app.handle(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
       method: 'POST',
-      headers: { 'content-length': String(2 * 1024 ** 2) },
+      headers: {
+        authorization: `Bearer ${ctx.rootToken}`,
+        'content-length': String(2 * 1024 ** 2),
+      },
       body: 'x',
     }),
-    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();
@@ -1091,283 +743,6 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
       code: 'PAYLOAD_TOO_LARGE',
       message: 'the build context is larger than the limit, 1 MiB (IMP_BUILD_CONTEXT_MAX_MIB)',
     },
-  });
-});
-
-test('it frees the build slot of a context refused for its Content-Length', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await route.respond(
-      new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-        method: 'POST',
-        headers: { 'content-length': String(2 * 1024 ** 2) },
-        body: 'x',
-      }),
-      buildMockPrincipal(),
-    );
-  }
-
-  const fifth = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      headers: { 'content-length': String(2 * 1024 ** 2) },
-      body: 'x',
-    }),
-    buildMockPrincipal(),
-  );
-
-  expect(fifth.status).toBe(413);
-});
-
-test('it refuses with 413 a context whose bytes run over the limit, and removes the upload', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const context = new Blob([new Uint8Array(1024 ** 2 + 1)]).stream();
-
-  const response = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      body: context,
-    }),
-    buildMockPrincipal(),
-  );
-
-  const body: unknown = await response.json();
-  const uploads = await readdir(buildUploadsDir(ctx.dataDir));
-
-  expect(response.status).toBe(413);
-
-  expect(body).toStrictEqual({
-    code: 'PAYLOAD_TOO_LARGE',
-    message: 'the build context is larger than the limit, 1 MiB (IMP_BUILD_CONTEXT_MAX_MIB)',
-  });
-
-  expect(uploads).toStrictEqual([]);
-});
-
-test('it takes a context of exactly the limit', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const caller = buildMockPrincipal();
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const context = new Blob([new Uint8Array(1024 ** 2)]).stream();
-
-  const response = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      body: context,
-    }),
-    caller,
-  );
-
-  const answer: unknown = await response.json();
-
-  const upload = BuildContextUploadSchema.parse(answer);
-
-  onTestFinished(() => {
-    route.takeUpload(upload.id, caller).release();
-  });
-
-  expect(response.status).toBe(201);
-});
-
-test('it refuses an upload with no body', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const response = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST' }),
-    buildMockPrincipal(),
-  );
-
-  const body: unknown = await response.json();
-
-  expect({ status: response.status, body }).toStrictEqual({
-    status: 400,
-    body: { code: 'BAD_REQUEST', message: 'the build context is missing: send a tar' },
-  });
-});
-
-test('it refuses an upload whose body is longer than its Content-Length', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const context = new Blob([new Uint8Array(64)]).stream();
-
-  const response = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      headers: { 'content-length': '4' },
-      body: context,
-    }),
-    buildMockPrincipal(),
-  );
-
-  const body: unknown = await response.json();
-
-  expect({ status: response.status, body }).toStrictEqual({
-    status: 400,
-    body: { code: 'BAD_REQUEST', message: 'the body is longer than its Content-Length' },
-  });
-});
-
-test('it refuses an upload whose body is empty', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const route = createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
-  });
-
-  const response = await route.respond(
-    new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, {
-      method: 'POST',
-      body: new ReadableStream({
-        start: (controller) => {
-          controller.close();
-        },
-      }),
-    }),
-    buildMockPrincipal(),
-  );
-
-  const body: unknown = await response.json();
-
-  expect({ status: response.status, body }).toStrictEqual({
-    status: 400,
-    body: { code: 'BAD_REQUEST', message: 'the build context is empty: send a tar' },
   });
 });
 
@@ -1581,10 +956,6 @@ test('it frees the build slot of a client that goes', async () => {
     }),
   );
 
-  ctx.stack.defer(() => {
-    harness.impd.api.releaseBuildUploads();
-  });
-
   expect(next.status).toBe(201);
 });
 
@@ -1722,10 +1093,6 @@ test('it frees the build slots of clients that go during a base image pull', asy
       body: 'tar',
     }),
   );
-
-  ctx.stack.defer(() => {
-    harness.impd.api.releaseBuildUploads();
-  });
 
   expect(next.status).toBe(201);
 });
@@ -1891,7 +1258,7 @@ test('it sends the builder the Dockerfile with each image pinned and the platfor
       body: tar,
     }),
   ).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
+    code: 'BUILD_FAILED',
     message: 'docker build failed:\nthe stub builder builds nothing',
   });
 
@@ -2129,7 +1496,7 @@ test('it says how impd pinned a build the registry denies, and what to build fro
   });
 
   await expect(building).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
+    code: 'BUILD_FAILED',
     message: `docker build failed:\npull access denied, repository does not exist or may require authorization\nimpd pinned FROM base.test/retag:1 as other.test/x@sha256:${'b'.repeat(64)}. On the containerd image store a retag of a multi-platform image cannot be pinned: build FROM its original repository, such as busybox:1.37, instead of the retag.`,
   });
 });
@@ -2583,7 +1950,51 @@ test('it fails a build with 502 before the builder builds it when the frontend p
   expect(builder.builtDockerfiles).toStrictEqual([]);
 });
 
-test('it ends a build that fails after the builder built it with an internal error, and removes the upload', async () => {
+test('it ends a failed stream with BUILD_FAILED, the step and its last lines', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onBuild: () => ({
+      code: 1,
+      stderr:
+        '#5 [2/2] RUN make all\n#5 0.2 no rule to make target\n#5 ERROR: process "/bin/sh -c make all" did not complete successfully: exit code: 2\n',
+    }),
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\nRUN make all\n' });
+
+  const building = runUploadedBuild(harness, {
+    token: ctx.rootToken,
+    query: 'name=web',
+    body: tar,
+  });
+
+  await expect(building).rejects.toMatchObject({
+    code: 'BUILD_FAILED',
+    defined: true,
+    message:
+      'docker build failed at [2/2] RUN make all, with exit code 2:\n#5 [2/2] RUN make all\n#5 0.2 no rule to make target\n#5 ERROR: process "/bin/sh -c make all" did not complete successfully: exit code: 2',
+    data: {
+      step: '[2/2] RUN make all',
+      exitCode: 2,
+      lines: [
+        '#5 [2/2] RUN make all',
+        '#5 0.2 no rule to make target',
+        '#5 ERROR: process "/bin/sh -c make all" did not complete successfully: exit code: 2',
+      ],
+    },
+  });
+});
+
+test('it ends a build that fails after the builder built it with BUILD_FAILED, and removes the upload', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -2607,11 +2018,10 @@ test('it ends a build that fails after the builder built it with an internal err
   });
 
   await expect(building).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'BUILD_FAILED',
     message: 'docker create in the builder: no space left on device',
+    data: { step: null, exitCode: null, lines: [] },
   });
-
-  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 500);
 
   const uploads = await readdir(buildUploadsDir(ctx.dataDir));
 
@@ -2649,13 +2059,16 @@ test('it audits a failed build with its code', async () => {
     return builds.map((row) => row.outcome);
   });
 
-  expect(outcomes).toStrictEqual(['INTERNAL_SERVER_ERROR']);
+  expect(outcomes).toStrictEqual(['BUILD_FAILED']);
 });
 
-test('it clears what an earlier impd left in the uploads directory when a route starts', async () => {
+test('it keeps nothing of a build that a kill cut', async () => {
   const ctx = await setupTest();
 
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
 
   const harness = await startBuilderImpd(ctx.stack, builder, {
     dataDir: ctx.dataDir,
@@ -2663,26 +2076,220 @@ test('it clears what an earlier impd left in the uploads directory when a route 
     cloneDisk: ctx.cloneDisk,
   });
 
-  const leftover = join(buildUploadsDir(ctx.dataDir), 'old.tar');
+  const mkfs = createStubImageMkfs(ctx.directoryPath);
 
-  await writeFile(leftover, 'half a context');
+  updateEnv('PATH', `${mkfs.bin}:${process.env['PATH'] ?? ''}`);
 
-  createBuildContextRoute({
-    access: createTestAccess({ db: harness.db }),
-    config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
-    images: harness.impd.images,
-    diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({
-      background: createTestBackground(),
-      db: harness.db,
-      now: Date.now,
-      readErrorCode,
-    }),
-    now: Date.now,
-    startTimer: createFakeClock().schedule,
+  const building = runUploadedBuild(harness, {
+    token: ctx.rootToken,
+    query: 'name=web',
+    body: createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\n' }),
   });
 
-  expect(existsSync(leftover)).toBeFalse();
+  await mkfs.waitForStart();
+
+  // what a kill leaves at that moment: the data folder as it is, with no impd to clean it up
+  const cutDir = join(ctx.directoryPath, 'cut');
+
+  await runChecked(['cp', '-a', '--sparse=always', ctx.dataDir, cutDir], {}, runCommand);
+
+  mkfs.release();
+
+  await building;
+
+  const cutUploads = await readdir(buildUploadsDir(cutDir));
+
+  const cutFiles = readStoredArtifactKeys(cutDir);
+
+  const restarted = await startTestImpd(ctx.stack, {
+    dataDir: cutDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  await waitFor(async () => {
+    const imps = await listImps(restarted.db);
+
+    expect(imps).toBeEmpty();
+  });
+
+  const uploads = await readdir(buildUploadsDir(cutDir));
+  const images = await listImages(restarted.db);
+  const builds = await restarted.client.images.builds();
+
+  // the context as it was sent, the one with its images pinned, and the staged disk
+  expect([cutUploads.length, cutFiles.length]).toStrictEqual([2, 1]);
+  expect(uploads).toStrictEqual([]);
+  expect(images.map((image) => image.name)).not.toContain('web');
+  expect(readStoredArtifactKeys(cutDir)).toStrictEqual([]);
+  expect(existsSync(buildImageTarsDir(cutDir))).toBeFalse();
+  expect(builds).toStrictEqual([]);
+});
+
+test.each([
+  {
+    moment: 'pulls a base image',
+    command: 'pull',
+    options: { onPull: () => Promise.withResolvers<StubAnswer>().promise },
+  },
+  {
+    moment: 'builds',
+    command: 'build',
+    options: { onBuild: () => Promise.withResolvers<StubAnswer>().promise },
+  },
+  { moment: 'exports the image', command: 'export', options: { isExportStalled: true } },
+])(
+  'it ends the build and removes the helper when the client leaves while the helper $moment',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const builder = buildStubImageBuilder({
+      exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+      repoDigest: `sha256:${'b'.repeat(64)}`,
+      images: {
+        'base.test/a:1': {
+          Id: `sha256:${'a'.repeat(64)}`,
+          RepoDigests: [`base.test/a@sha256:${'a'.repeat(64)}`],
+          isOnEngine: false,
+        },
+      },
+      ...row.options,
+    });
+
+    const harness = await startBuilderImpd(ctx.stack, builder, {
+      dataDir: ctx.dataDir,
+      rootToken: ctx.rootToken,
+      cloneDisk: ctx.cloneDisk,
+    });
+
+    const client = new AbortController();
+
+    const building = runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\n' }),
+      signal: client.signal,
+    });
+
+    const command = await waitFor(() => {
+      const run = builder.guest.runs.find((each) => each.argv[1] === row.command);
+
+      invariant(run);
+
+      return run;
+    });
+
+    const during = await listImps(harness.db);
+
+    client.abort();
+
+    await toSettledResult(building);
+
+    await waitFor(async () => {
+      const imps = await listImps(harness.db);
+
+      expect(imps).toBeEmpty();
+    });
+
+    const builds = await harness.client.images.builds();
+    const uploads = await readdir(buildUploadsDir(ctx.dataDir));
+
+    expect(during.map((imp) => imp.kind)).toStrictEqual(['builder']);
+    expect(command.closed).toBeTrue();
+    expect(builds).toStrictEqual([]);
+    expect(uploads).toStrictEqual([]);
+  },
+);
+
+test('it gives no image its name, and keeps no file, when the client leaves while its disk is made', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  const kept = readStoredArtifactKeys(ctx.dataDir);
+  const mkfs = createStubImageMkfs(ctx.directoryPath);
+
+  updateEnv('PATH', `${mkfs.bin}:${process.env['PATH'] ?? ''}`);
+
+  const client = new AbortController();
+
+  const building = runUploadedBuild(harness, {
+    token: ctx.rootToken,
+    query: 'name=web',
+    body: createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\n' }),
+    signal: client.signal,
+  });
+
+  await mkfs.waitForStart();
+
+  client.abort();
+  mkfs.release();
+
+  await toSettledResult(building);
+
+  await waitFor(async () => {
+    const builds = await harness.client.images.builds();
+
+    expect(builds).toBeEmpty();
+  });
+
+  const images = await listImages(harness.db);
+
+  expect(images.map((image) => image.name)).not.toContain('web');
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual(kept);
+});
+
+test('it ends a build that streams nothing, and removes the helper, when its client leaves', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onBuild: () => Promise.withResolvers<StubAnswer>().promise,
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  await mkdir(join(ctx.directoryPath, 'context'));
+  await writeFile(join(ctx.directoryPath, 'context', 'Dockerfile'), 'FROM scratch\n');
+
+  const client = new AbortController();
+
+  const building = harness.client.images.build(
+    { contextDir: join(ctx.directoryPath, 'context'), name: 'web' },
+    { signal: client.signal },
+  );
+
+  await waitFor(() => {
+    expect(builder.guest.runs.filter((run) => run.argv[1] === 'build')).toHaveLength(1);
+  });
+
+  client.abort();
+
+  await toSettledResult(building);
+
+  await waitFor(async () => {
+    const imps = await listImps(harness.db);
+
+    expect(imps).toBeEmpty();
+  });
+
+  const builds = await harness.client.images.builds();
+
+  expect(builds).toStrictEqual([]);
 });
 
 test('it reports the unpack of an on-host build after the builder built the image', async () => {
@@ -2705,29 +2312,87 @@ test('it reports the unpack of an on-host build after the builder built the imag
 
   const phases: string[] = [];
 
-  const building = harness.impd.images.runImageBuild(
-    join(ctx.directoryPath, 'context'),
-    'web',
-    undefined,
+  const events = await harness.client.images.buildStream({
+    contextDir: join(ctx.directoryPath, 'context'),
+    name: 'web',
+  });
+
+  const reading = (async () => {
+    for await (const event of events) {
+      const phase = event.type === 'progress' ? event.phase : event.type;
+
+      phases.push(phase);
+    }
+  })();
+
+  await expect(reading).rejects.toMatchObject({
+    code: 'BUILD_FAILED',
+    message: expect.stringContaining('Error response from daemon: no space left on device'),
+  });
+
+  expect([...new Set(phases)]).toStrictEqual(['pack', 'build', 'unpack']);
+});
+
+test('it refuses an on-host build while uploads hold all four build slots, until one is free', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  const uploads = await Promise.all(
+    [1, 2, 3, 4].map(async (index) => {
+      const uploaded = await harness.impd.api.app.handle(
+        new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web${String(index)}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${ctx.rootToken}` },
+          body: 'no tar',
+        }),
+      );
+
+      const answer: unknown = await uploaded.json();
+
+      return BuildContextUploadSchema.parse(answer);
+    }),
+  );
+
+  const input = { contextDir: join(ctx.directoryPath, 'missing'), name: 'web' };
+
+  const refused = await toSettledResult(harness.client.images.build(input));
+  const failing = await harness.client.images.buildStream({ upload: uploads[0]?.id ?? '' });
+
+  // a build that fails gives its slot back
+  await toSettledResult(Array.fromAsync(failing));
+
+  const admitted = await toSettledResult(harness.client.images.build(input));
+
+  expect([refused, admitted]).toMatchObject([
     {
-      setPhase: (phase) => {
-        phases.push(phase);
-      },
+      status: 'rejected',
+      reason: { code: 'TOO_MANY_REQUESTS', defined: true, data: { retryAfterS: 60 } },
     },
-  );
-
-  await expect(building).rejects.toThrowWithMessage(
-    Error,
-    /Error response from daemon: no space left on device/u,
-  );
-
-  expect(phases).toStrictEqual(['build', 'unpack']);
+    { status: 'rejected', reason: { code: 'BAD_REQUEST' } },
+  ]);
 });
 
-test('it refuses an on-host build at once while uploads hold all four build slots', async () => {
+test('it refuses an upload with 429 and when to try again while on-host builds hold all four build slots', async () => {
   const ctx = await setupTest();
 
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+  const held = Promise.withResolvers<void>();
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onBuild: async () => {
+      await held.promise;
+
+      return { code: 1, stderr: 'held for the test\n' };
+    },
+  });
 
   const harness = await startBuilderImpd(ctx.stack, builder, {
     dataDir: ctx.dataDir,
@@ -2735,36 +2400,25 @@ test('it refuses an on-host build at once while uploads hold all four build slot
     cloneDisk: ctx.cloneDisk,
   });
 
-  const held = [1, 2, 3, 4].map(() => harness.impd.images.claimBuildSlot());
+  const contextDir = join(ctx.directoryPath, 'context');
 
-  onTestFinished(() => {
-    for (const release of held) {
-      release();
-    }
+  await mkdir(contextDir);
+  await writeFile(join(contextDir, 'Dockerfile'), 'FROM scratch\n');
+
+  const running = [1, 2, 3, 4].map((index) =>
+    harness.client.images.build({ contextDir, name: `web${String(index)}` }),
+  );
+
+  ctx.stack.defer(async () => {
+    held.resolve();
+
+    await Promise.allSettled(running);
   });
 
-  const building = harness.impd.images.runImageBuild('relative/path', 'web');
+  await waitFor(async () => {
+    const builds = await harness.client.images.builds();
 
-  await expect(building).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
-});
-
-test('it refuses an upload with 429 while on-host builds hold all four build slots', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const held = [1, 2, 3, 4].map(() => harness.impd.images.claimBuildSlot());
-
-  onTestFinished(() => {
-    for (const release of held) {
-      release();
-    }
+    expect(builds).toHaveLength(4);
   });
 
   const response = await harness.impd.api.app.handle(
@@ -2775,30 +2429,14 @@ test('it refuses an upload with 429 while on-host builds hold all four build slo
     }),
   );
 
-  expect(response.status).toBe(429);
-});
+  const body: unknown = await response.json();
 
-test('it lets an on-host build through to its own checks once a build slot is free', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-
-  const harness = await startBuilderImpd(ctx.stack, builder, {
-    dataDir: ctx.dataDir,
-    rootToken: ctx.rootToken,
-    cloneDisk: ctx.cloneDisk,
-  });
-
-  const held = [1, 2, 3, 4].map(() => harness.impd.images.claimBuildSlot());
-
-  onTestFinished(() => {
-    for (const release of held.slice(1)) {
-      release();
-    }
-  });
-
-  held[0]?.();
-  const building = harness.impd.images.runImageBuild('relative/path', 'web');
-
-  await expect(building).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  expect([response.status, body]).toStrictEqual([
+    429,
+    {
+      code: 'TOO_MANY_REQUESTS',
+      message: '4 image builds are already uploading or running; try again in 60 s',
+      data: { retryAfterS: 60 },
+    },
+  ]);
 });

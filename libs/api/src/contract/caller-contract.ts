@@ -1,6 +1,5 @@
 import { asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
-import { DockerfilePathSchema } from '../protocols/build-context-query-schema';
 import {
   BackupCheckSubsetSchema,
   BackupRestoreSchema,
@@ -19,7 +18,6 @@ import {
   IdentityTrustDocumentSchema,
 } from '../schemas/identity-trust-document-schema';
 import { ImageAddInputSchema } from '../schemas/image-add-input-schema';
-import { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 import { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 import { ImageSchema } from '../schemas/image-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
@@ -56,21 +54,6 @@ import { contractBase as base, stopContractBase } from './contract-base';
 import { hostsContract } from './hosts-contract';
 import { CAPTURE_ERRORS, IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
-
-const ImageBuildInputSchema = z.strictObject({
-  // Absolute, so docker build cannot read it as a flag.
-  contextDir: z.string().startsWith('/'),
-  name: NameSchema,
-  dockerfile: DockerfilePathSchema.optional(),
-
-  logs: z.boolean().optional(),
-});
-
-// An upload names its image and Dockerfile when it sends the context.
-const ImageBuildStreamInputSchema = z.union([
-  ImageBuildInputSchema,
-  z.strictObject({ upload: z.string().min(1), logs: z.boolean().optional() }),
-]);
 
 export const CheckpointCreateInputSchema = z.strictObject({
   name: ImpRefSchema,
@@ -178,22 +161,13 @@ export const callerContract = {
 
     // an image is the host's, but a token for some imps may add, pin and
     // unpin one under its own names from the registry path it was given; a
-    // build, a template or a delete stays host-wide
+    // template or a delete stays host-wide
     add: base.meta(ACCESS.manageImage).input(ImageAddInputSchema).output(ImageSchema),
-
-    build: base.meta(ACCESS.manageHost).input(ImageBuildInputSchema).output(ImageSchema),
 
     addStream: base
       .meta(accessMeta({ access: { scope: 'manage', on: 'image', audit: 'refusals' } }))
       .input(ImageAddInputSchema)
       .output(asyncIteratorObject(ImageOpEventSchema)),
-    buildStream: base
-      .meta(accessMeta({ access: { scope: 'manage', on: 'host', audit: 'refusals' } }))
-      .input(ImageBuildStreamInputSchema)
-      .output(asyncIteratorObject(ImageOpEventSchema)),
-
-    // a running build's steps show its Dockerfile's commands: host-wide
-    builds: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(ImageBuildRunSchema)),
 
     remove: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 

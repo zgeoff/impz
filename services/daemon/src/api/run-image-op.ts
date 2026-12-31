@@ -1,5 +1,8 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
+import { isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import { BUILD_LOG_QUEUE_MAX_BYTES, createLogBudget } from './create-log-budget';
+import type { LogLine } from './create-log-budget';
 import type { BuildOutput } from './types';
 
 // Bun's fetch gives up after 360 s without a byte and undici's after 300 s (headersTimeout
@@ -22,6 +25,7 @@ export interface ImageOpStreamOptions {
   readonly keepaliveMs: number;
   readonly now: () => number;
 
+  // null for work that ended with its image, else the refusal or the error it ended with
   readonly record: (failure: unknown) => void;
 
   readonly repeat?: Repeat;
@@ -30,13 +34,15 @@ export interface ImageOpStreamOptions {
 }
 
 type Outcome =
-  | { readonly ok: true; readonly image: Image }
-  | { readonly ok: false; readonly error: unknown };
+  | { readonly kind: 'ended'; readonly answer: Image | Refused }
+  | { readonly kind: 'failed'; readonly error: unknown };
 
+// The events of work that makes an image. Work that is refused ends the stream with its refusal as
+// the last value, and work that throws ends it with the error.
 export async function* runImageOp(
-  run: (signal: AbortSignal, report: BuildReport) => Promise<Image>,
+  run: (signal: AbortSignal, report: BuildReport) => Promise<Image | Refused>,
   options: Readonly<ImageOpStreamOptions>,
-): AsyncGenerator<ImageOpEvent> {
+): AsyncGenerator<ImageOpEvent, Refused | undefined> {
   const startedAt = options.now();
 
   const state: {
@@ -49,11 +55,11 @@ export async function* runImageOp(
     changed: Promise.withResolvers<void>(),
   };
 
-  const lines: string[] = [];
+  const lines: LogLine[] = [];
   const queued = { bytes: 0 };
   const logs = createLogBudget();
 
-  const drainLines = (): string[] => {
+  const drainLines = (): LogLine[] => {
     queued.bytes = 0;
 
     return lines.splice(0);
@@ -74,10 +80,10 @@ export async function* runImageOp(
         const bytes = Buffer.byteLength(line);
         const hasRoom = queued.bytes + bytes <= BUILD_LOG_QUEUE_MAX_BYTES;
 
-        for (const text of logs.admit(line, hasRoom)) {
-          lines.push(text);
+        for (const admitted of logs.admit(line, hasRoom)) {
+          lines.push(admitted);
 
-          queued.bytes += Buffer.byteLength(text);
+          queued.bytes += Buffer.byteLength(admitted.text);
         }
 
         state.changed.resolve();
@@ -92,15 +98,17 @@ export async function* runImageOp(
 
   const runToOutcome = async (): Promise<Outcome> => {
     try {
-      const image = await run(options.signal, report);
+      const answer = await run(options.signal, report);
 
-      options.record(null);
+      const failure = isRefused(answer) ? answer : null;
 
-      return { ok: true, image };
+      options.record(failure);
+
+      return { kind: 'ended', answer };
     } catch (error) {
       options.record(error);
 
-      return { ok: false, error };
+      return { kind: 'failed', error };
     }
   };
 
@@ -135,22 +143,26 @@ export async function* runImageOp(
 
     state.changed = Promise.withResolvers<void>();
 
-    for (const text of drainLines()) {
-      yield { type: 'log', text };
+    for (const line of drainLines()) {
+      yield { type: 'log', ...line };
     }
 
     if (ended !== 'tick' && ended !== undefined) {
-      for (const text of logs.drain()) {
-        yield { type: 'log', text };
+      for (const line of logs.drain()) {
+        yield { type: 'log', ...line };
       }
 
-      if (!ended.ok) {
+      if (ended.kind === 'failed') {
         throw ended.error;
       }
 
-      yield { type: 'image', image: ended.image };
+      if (isRefused(ended.answer)) {
+        return ended.answer;
+      }
 
-      return;
+      yield { type: 'image', image: ended.answer };
+
+      return undefined;
     }
 
     if (ended === 'tick' || shown.phase !== state.phase || shown.step !== state.step) {

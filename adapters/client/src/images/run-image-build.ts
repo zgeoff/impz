@@ -107,6 +107,7 @@ async function writeBuildContext(
     throw buildStatusError(failure.data.code, {
       status: response.status,
       message: failure.data.message,
+      data: failure.data.data,
     });
   }
 

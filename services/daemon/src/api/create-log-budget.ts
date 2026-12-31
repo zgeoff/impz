@@ -1,25 +1,32 @@
+import type { ImageBuildLog } from '@impz/api';
+
 export const BUILD_LOG_QUEUE_MAX_BYTES = 1024 ** 2;
 
-export interface LogBudget {
-  readonly admit: (line: string, hasRoom: boolean) => string[];
+export type LogLine = Pick<ImageBuildLog, 'text' | 'droppedLines'>;
 
-  readonly drain: () => string[];
+export interface LogBudget {
+  readonly admit: (line: string, hasRoom: boolean) => LogLine[];
+
+  readonly drain: () => LogLine[];
 }
 
 export function createLogBudget(): LogBudget {
   const state = { dropped: 0 };
 
-  const drain = (): string[] => {
-    if (state.dropped === 0) {
+  // The text says it too, so a client that prints each line shows the gap.
+  const drain = (): LogLine[] => {
+    const droppedLines = state.dropped;
+
+    if (droppedLines === 0) {
       return [];
     }
 
-    const count = state.dropped === 1 ? '1 line' : `${String(state.dropped)} lines`;
-    const marker = `imp: ${count} of build output dropped: the client read them more slowly than the build wrote them`;
+    const count = droppedLines === 1 ? '1 line' : `${String(droppedLines)} lines`;
+    const text = `imp: ${count} of build output dropped: the client read them more slowly than the build wrote them`;
 
     state.dropped = 0;
 
-    return [marker];
+    return [{ text, droppedLines }];
   };
 
   return {
@@ -30,7 +37,7 @@ export function createLogBudget(): LogBudget {
         return [];
       }
 
-      return [...drain(), line];
+      return [...drain(), { text: line, droppedLines: 0 }];
     },
     drain,
   };

@@ -8,11 +8,12 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createFilesTar } from '../../test-utils/imps/create-files-tar';
-import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
-import { createTreeTar } from '../../test-utils/imps/create-tree-tar';
-import { startDiskSampler } from '../../test-utils/vm/start-disk-sampler';
-import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createFilesTar } from '../test-utils/imps/create-files-tar';
+import { createStubDockerCli } from '../test-utils/imps/create-stub-docker-cli';
+import { createTreeTar } from '../test-utils/imps/create-tree-tar';
+import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
+import { startDiskSampler } from '../test-utils/vm/start-disk-sampler';
+import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -38,9 +39,11 @@ async function setupTest() {
   } = {};
 
   const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
+  const rootToken = 'small-fs-root-token';
 
   const host = await startTestImpd(stack, {
     dataDir,
+    rootToken,
     env: { IMP_DISK_RESERVE_GIB: '1' },
     boundaries: { readDiskSpace: storage.readUsage },
     createStorage: () => ({
@@ -76,8 +79,11 @@ async function setupTest() {
     );
 
     const trial = await sampler.measure(() =>
-      host.images.buildImageFromContext(context, 'web', undefined, {
-        signal: new AbortController().signal,
+      runUploadedBuild(host, {
+        token: rootToken,
+        query: 'name=web',
+        body: Bun.file(context),
+        bodyBytes: contextBytes,
       }),
     );
 
@@ -89,8 +95,9 @@ async function setupTest() {
       expect(image.storageKey).not.toBe(image.id);
     }
 
+    // the upload and its pinned copy hold as much as the context each
     const heldBytes =
-      admission.heldBytes === undefined ? undefined : admission.heldBytes - contextBytes;
+      admission.heldBytes === undefined ? undefined : admission.heldBytes - 2 * contextBytes;
 
     return { ...trial, heldBytes };
   };

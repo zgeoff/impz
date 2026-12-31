@@ -107,7 +107,7 @@ test('#images.add ends at its 6 hour deadline when impd sends no answer', async 
   });
 });
 
-test('#images.build ends at its 6 hour deadline when impd sends no answer', async () => {
+test('#images.build ends at its 24 hour deadline when impd sends no answer', async () => {
   const ctx = setupTest();
   const call = ctx.client.images.build({ contextDir: '/srv/app', name: 'app' });
 
@@ -119,11 +119,11 @@ test('#images.build ends at its 6 hour deadline when impd sends no answer', asyn
 
   fireNextTimer(ctx.clock);
 
-  expect(pendingMs).toBe(21_600_000);
+  expect(pendingMs).toBe(86_400_000);
 
   await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
-    message: 'impd sent no answer to images.build in 6 hours',
+    message: 'impd sent no answer to images.build in 24 hours',
   });
 });
 

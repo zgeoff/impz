@@ -1,466 +1,213 @@
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
-import { ImageRefSchema } from '@impz/api';
-import type { ImageBuildPhase } from '@impz/api';
-import {
-  BuildContextError,
-  MissingDockerfileError,
-  countTarBytes,
-  listContextEntries,
-  readBuildContext,
-  writeBuildContext,
-} from '@impz/local-tar';
-import type { Clock } from '@zgeoff/std';
-import type { BuildOutput } from '../../api/types';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { checkReferenceRegistry } from '../../services/images/pull/check-reference-registry';
-import { parseImageReference } from '../../services/images/pull/parse-image-reference';
-import {
-  formatPinFailure,
-  pickRepoDigest,
-  readImageStore,
-  requireImagePlatform,
-} from '../../services/images/pull/pick-repo-digest';
-import type { ImageStore, Pin, PinInspect } from '../../services/images/pull/pick-repo-digest';
-import { toEngineRun } from '../../services/images/pull/to-engine-run';
-import type { ImageWriter } from '../../services/images/rootfs/create-image-writer';
-import type { Builders, Images } from '../../services/images/types';
-import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
-import { createBuildEngine } from './build-engine';
-import type { BuildEngine } from './build-engine';
+import type { Image } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
+import type { ApiPart, Handlers } from '../../api/types';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { createBuildSlots } from './build-slots';
+import { buildUploadRoute } from './build-upload-route';
 import { createBuildRuns } from './create-build-runs';
-import type { BuildRuns } from './create-build-runs';
-import { DockerBuildError } from './docker-build-error';
-import { dockerfileCheck, renderPinnedDockerfile } from './dockerfile/dockerfile-check';
-import type { ExternalImage } from './dockerfile/dockerfile-check';
-import { DockerfileError } from './dockerfile/dockerfile-error';
-import { runGuestBuild } from './run-guest-build';
-import { writeContextTar } from './write-context-tar';
+import type { BuildRun } from './create-build-runs';
+import { createBuildUploads } from './create-build-uploads';
+import { runFolderBuild } from './run-folder-build';
+import { runTarBuild } from './run-tar-build';
+import type { BuildCaller, BuildReport, HelperReport, ImageBuildDeps } from './types';
 
-const DOCKERFILE_MAX_BYTES = 1024 ** 2;
-
-interface ImageOpOptions {
-  readonly signal?: AbortSignal;
-  readonly setPhase?: (phase: ImageBuildPhase) => void;
-  readonly output?: BuildOutput | undefined;
-  readonly setBuilder?: (name: string) => void;
-
-  readonly guard?: LiveGuard;
+interface ImageBuilds extends ApiPart {
+  readonly name: 'image-builds';
+  readonly procedures: Handlers<'image-builds'>;
+  readonly open: () => Promise<() => Promise<void>>;
 }
 
-export interface ImageBuilds {
-  readonly runImageBuild: (
-    contextDir: string,
-    name: string,
-    dockerfile?: string,
-    options?: Readonly<ImageOpOptions>,
-  ) => Promise<ImageRecord>;
+type BuildProcedures = ImageBuilds['procedures']['images'];
 
-  readonly buildImageFromContext: (
-    tarPath: string,
-    name: string,
-    dockerfile: string | undefined,
-    options: Readonly<ImageOpOptions> & { readonly signal: AbortSignal },
-  ) => Promise<ImageRecord>;
-
-  readonly claimBuildSlot: () => () => void;
-
-  readonly startBuildRun: BuildRuns['start'];
-  readonly listBuildRuns: BuildRuns['list'];
+interface HostBuild {
+  readonly contextDir: string;
+  readonly name: string;
+  readonly dockerfile?: string | undefined;
 }
 
-interface ImageBuildsDeps {
-  readonly config: { readonly dataDir: string; readonly buildContextMaxBytes: number };
-  readonly requireNewName: Images['requireNewName'];
+interface UploadedBuild {
+  readonly upload: string;
 
-  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
-
-  readonly readBuilders: () => Builders | null;
-
-  readonly clock: Pick<Clock, 'now'>;
+  // the image's name, which the upload gave
+  readonly onTaken: (imageName: string) => void;
 }
 
-export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): ImageBuilds {
-  const logger = getImpdLogger('image');
-  const buildRuns = createBuildRuns(() => deps.clock.now());
-  const buildSlots = createBuildSlots();
+const NO_REPORT: BuildReport = {
+  setPhase: () => {},
+  output: { emitLog: () => {}, setStep: () => {} },
+};
 
-  const createFromContext = async (
-    tarPath: string,
+export function createImageBuilds(deps: ImageBuildDeps): ImageBuilds {
+  const slots = createBuildSlots();
+  const runs = createBuildRuns(deps.nowMs);
+  const uploads = createBuildUploads({ ...deps, slots, runs });
+
+  // An unexpected failure comes from the helper or the host, such as a helper out of disk. Its
+  // reason goes to every caller but one who left.
+  const runShown = async (
     name: string,
-    givenDockerfile: string | undefined,
-    options: Readonly<ImageOpOptions> & { readonly signal: AbortSignal },
-  ): Promise<ImageRecord> => {
-    const signal = options.signal;
-
-    const imageName = await deps.requireNewName(name, 'oci');
-
-    const tag = `imp/${imageName}:latest`;
-    const tarBytes = statSync(tarPath).size;
-    const dockerfilePath = normalizeDockerfilePath(givenDockerfile);
-    const rewrittenPath = `${tarPath}.rewritten`;
-    let pins: readonly Pin[] = [];
-
+    signal: AbortSignal,
+    build: () => Promise<Image | Refused>,
+  ): Promise<Image | Refused> => {
     try {
-      const built = await deps.diskBudget.withRoom(tarBytes, async () => {
-        const context = await readBuildContext(
-          tarPath,
-          dockerfilePath,
-          DOCKERFILE_MAX_BYTES,
-          signal,
-        ).catch((error: unknown) => {
-          throw error instanceof BuildContextError
-            ? new ImpdError('BAD_REQUEST', { message: error.message })
-            : error;
-        });
+      const answer = await build();
 
-        const dockerfile = context.dockerfilePath ?? 'Dockerfile';
+      // an image that got its name stays, even when the caller has left since
+      if (isRefused(answer)) {
+        signal.throwIfAborted();
+      }
 
-        const named = (() => {
-          try {
-            return dockerfileCheck(context.dockerfile);
-          } catch (error) {
-            throw toBadRequest(error);
-          }
-        })();
-
-        const writePinnedContext = async (engine: BuildEngine): Promise<void> => {
-          const pinned = await resolvePinnedDockerfile(context.dockerfile, named, engine, signal);
-
-          pins = pinned.pins;
-
-          const pinList = pinned.pins.map((pin) => `${pin.use} ${pin.ref} as ${pin.pin}`);
-
-          logger.info('image build {name}: image store {store}; pinned {pins}', {
-            name,
-            store: pinned.store,
-            pins: pinList.join(', ') || 'no image',
-          });
-
-          signal.throwIfAborted();
-
-          await writeBuildContext({
-            inputPath: tarPath,
-            outputPath: rewrittenPath,
-            checked: context,
-            dockerfile: pinned.dockerfile,
-            maxDockerfileBytes: DOCKERFILE_MAX_BYTES,
-            signal,
-          });
-
-          signal.throwIfAborted();
-
-          await engine.loadFrontend(signal);
-        };
-
-        const builders = deps.readBuilders();
-
-        if (builders === null) {
-          throw new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is starting; try again' });
-        }
-
-        return builders.withBuilder({ signal, imageName }, async (exec, builderName) => {
-          const check = async (queries?: ImpQueries): Promise<void> => {
-            const live = await options.guard?.(queries);
-
-            requireAllowed(live, 'manage', { on: 'host' });
-          };
-
-          await check();
-
-          options.setBuilder?.(builderName);
-          const started = deps.clock.now();
-
-          await writePinnedContext(createBuildEngine(toEngineRun(exec)));
-
-          const pinned = deps.clock.now();
-
-          await runGuestBuild(exec, {
-            tarPath: rewrittenPath,
-            dockerfile,
-            signal,
-            output: options.output,
-          });
-
-          const ran = deps.clock.now();
-
-          options.setPhase?.('unpack');
-
-          const image = await writer.writeGuestImage(
-            exec,
-            imageName,
-            { ref: tag, manifestDigest: null, check },
-            signal,
-          );
-
-          const pinsMs = Math.round(pinned - started);
-          const buildMs = Math.round(ran - pinned);
-          const imageMs = Math.round(deps.clock.now() - ran);
-
-          logger.info('image build {name}: pins={pinsMs}ms build={buildMs}ms image={imageMs}ms', {
-            name,
-            pinsMs,
-            buildMs,
-            imageMs,
-          });
-
-          return image;
-        });
-      });
-
-      signal.throwIfAborted();
-
-      return built;
+      return answer;
     } catch (error) {
       signal.throwIfAborted();
 
-      if (error instanceof DockerBuildError) {
-        throw new ImpdError('BAD_REQUEST', { message: formatPinFailure(error.message, pins) });
-      }
+      const message = getErrorMessage(error);
 
-      throw error;
-    } finally {
-      rmSync(rewrittenPath, { force: true });
+      deps.log.error('image build {name} failed: {error}', { name, error: message });
+
+      return buildRefused('BUILD_FAILED', message, { step: null, exitCode: null, lines: [] });
     }
   };
 
-  const createOnHost = async (
-    contextDir: string,
-    name: string,
-    dockerfile: string | undefined,
-    options: Readonly<ImageOpOptions>,
-  ): Promise<ImageRecord> => {
-    await deps.requireNewName(name, 'oci');
+  const runHostBuild = async (
+    input: Readonly<HostBuild>,
+    by: BuildCaller,
+    signal: AbortSignal,
+    report: Readonly<BuildReport>,
+  ): Promise<Image | Refused> => {
+    const release = slots.claim();
 
-    if (!contextDir.startsWith('/')) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `build context ${JSON.stringify(contextDir)} is not an absolute path`,
-      });
+    if (isRefused(release)) {
+      return release;
     }
 
-    // The CLI sends a path on its own machine, which impd sees only when the two share a
-    // filesystem, as in the dev container.
-    if (!existsSync(contextDir)) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `build context ${contextDir} does not exist on the impd host; build the image there and use \`impz images add\``,
-      });
+    const run = runs.start(input.name, 'host');
+
+    try {
+      return await runShown(input.name, signal, () =>
+        runFolderBuild(
+          deps,
+          { ...input, dockerfile: input.dockerfile, by },
+          buildHelperReport(run, report, signal),
+        ),
+      );
+    } finally {
+      run.end();
+
+      release();
+    }
+  };
+
+  const runUploadedBuild = async (
+    input: Readonly<UploadedBuild>,
+    by: BuildCaller,
+    signal: AbortSignal,
+    report: Readonly<BuildReport>,
+  ): Promise<Image | Refused> => {
+    const upload = uploads.takeUpload(input.upload, by);
+
+    if (isRefused(upload)) {
+      return upload;
     }
 
-    // Docker reads no .dockerignore from a context sent as the request body, so impd packs the
-    // context itself, as the CLI does.
-    const entries = await listContextEntries(contextDir, normalizeDockerfilePath(dockerfile)).catch(
-      (error: unknown) => {
-        throw error instanceof MissingDockerfileError
-          ? new ImpdError('BAD_REQUEST', { message: error.message })
-          : error;
+    const query = upload.query;
+
+    input.onTaken(query.name);
+    upload.run.setPhase('build');
+
+    try {
+      return await runShown(query.name, signal, () =>
+        runTarBuild(
+          deps,
+          { tarPath: upload.tarPath, name: query.name, dockerfile: query.dockerfile, by },
+          buildHelperReport(upload.run, report, signal),
+        ),
+      );
+    } finally {
+      upload.release();
+    }
+  };
+
+  const runBuild: BuildProcedures['build'] = (input, call) =>
+    runHostBuild(input, call.caller.principal, call.signal, NO_REPORT);
+
+  const streamBuild: BuildProcedures['buildStream'] = (input, call) => {
+    const caller = call.caller.principal;
+    const audited: { imageName: string | null } = { imageName: null };
+    const startedAtMs = deps.nowMs();
+
+    const options = {
+      signal: call.signal,
+      logs: input.logs === true,
+      record: (failure: unknown) => {
+        deps.recordBuild({ caller, startedAtMs, ...audited }, failure);
       },
+    };
+
+    if ('contextDir' in input) {
+      const events = deps.streamBuild(
+        (signal, report) => runHostBuild(input, caller, signal, report),
+        { ...options, firstPhase: 'pack' },
+      );
+
+      return Promise.resolve(events);
+    }
+
+    const uploaded = {
+      upload: input.upload,
+      onTaken: (imageName: string) => {
+        audited.imageName = imageName;
+      },
+    };
+
+    const events = deps.streamBuild(
+      (signal, report) => runUploadedBuild(uploaded, caller, signal, report),
+      { ...options, firstPhase: 'build' },
     );
 
-    const tarBytes = await countTarBytes(entries);
+    return Promise.resolve(events);
+  };
 
-    const maxBytes = deps.config.buildContextMaxBytes;
+  const closeUploads = (): Promise<void> => {
+    uploads.close();
 
-    if (tarBytes > maxBytes) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `the build context is ${String(tarBytes)} bytes, over the limit of ${String(Math.floor(maxBytes / 1024 ** 2))} MiB (IMP_BUILD_CONTEXT_MAX_MIB)`,
-      });
-    }
-
-    const uploadsDir = buildUploadsDir(deps.config.dataDir);
-    const tarPath = join(uploadsDir, `${Bun.randomUUIDv7()}.tar`);
-
-    mkdirSync(uploadsDir, { recursive: true, mode: 0o700 });
-
-    return deps.diskBudget.withRoom(tarBytes, async () => {
-      try {
-        await writeContextTar(entries, tarPath);
-
-        options.setPhase?.('build');
-
-        return await createFromContext(tarPath, name, dockerfile, {
-          ...options,
-          signal: options.signal ?? new AbortController().signal,
-        });
-      } finally {
-        rmSync(tarPath, { force: true });
-      }
-    });
+    return Promise.resolve();
   };
 
   return {
-    runImageBuild: async (contextDir, name, dockerfile, options = {}) => {
-      const release = buildSlots.claim();
-      const run = buildRuns.start(name, 'host');
-
-      try {
-        return await createOnHost(contextDir, name, dockerfile, {
-          ...options,
-          setPhase: (phase) => {
-            run.setPhase(phase);
-            options.setPhase?.(phase);
-          },
-          output: {
-            emitLog: (line) => {
-              options.output?.emitLog(line);
-            },
-            setStep: (step) => {
-              run.setStep(step);
-              options.output?.setStep(step);
-            },
-          },
-          setBuilder: (builder) => {
-            run.setBuilder(builder);
-            options.setBuilder?.(builder);
-          },
-        });
-      } finally {
-        run.end();
-
-        release();
-      }
+    name: 'image-builds',
+    procedures: {
+      images: {
+        build: runBuild,
+        buildStream: streamBuild,
+        builds: () => Promise.resolve(runs.list()),
+      },
     },
-    buildImageFromContext: createFromContext,
-    claimBuildSlot: buildSlots.claim,
-    startBuildRun: buildRuns.start,
-    listBuildRuns: buildRuns.list,
+    routes: [buildUploadRoute(deps, uploads)],
+    open: () => Promise.resolve(closeUploads),
   };
 }
 
-function toBadRequest(error: unknown): unknown {
-  return error instanceof DockerfileError
-    ? new ImpdError('BAD_REQUEST', { message: `the Dockerfile: ${error.message}` })
-    : error;
-}
-
-async function resolvePinnedDockerfile(
-  dockerfile: string,
-  images: readonly ExternalImage[],
-  engine: BuildEngine,
+// The list of builds shows what the caller's own stream does.
+function buildHelperReport(
+  run: BuildRun,
+  report: Readonly<BuildReport>,
   signal: AbortSignal,
-) {
-  const platform = await engine.readPlatform(signal);
-
-  const pins = new Map<string, string>();
-
-  const used: Pin[] = [];
-
-  const stores = new Set<ImageStore>();
-
-  // A registry tag can move between two inspects, so each image is inspected once whatever
-  // its spellings (`busybox` is `docker.io/library/busybox:latest`).
-  const keys = new Map<string, string>();
-
-  for (const image of images) {
-    if (!ImageRefSchema.safeParse(image.ref).success) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `${image.use} ${JSON.stringify(image.ref)} is not an image reference`,
-      });
-    }
-
-    // The builder's engine may hold the image already and pull nothing, so impd checks the
-    // registry itself.
-    const registryProblem = checkReferenceRegistry(image.ref);
-
-    if (registryProblem !== null) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `${image.use} ${image.ref}: ${registryProblem}`,
-      });
-    }
-
-    const key = toImageKey(image.ref);
-    const known = keys.get(key);
-
-    if (known === undefined) {
-      signal.throwIfAborted();
-
-      const inspect = await engine.loadImage(image, signal);
-
-      keys.set(key, pickPin(image, inspect, platform));
-      stores.add(readImageStore(inspect));
-    }
-
-    pins.set(image.ref, keys.get(key) ?? '');
-  }
-
-  for (const image of images) {
-    used.push({ use: image.use, ref: image.ref, pin: pins.get(image.ref) ?? '' });
-  }
-
-  const store = [...stores].find((candidate) => candidate !== 'unknown') ?? 'unknown';
-
-  try {
-    return { dockerfile: renderPinnedDockerfile(dockerfile, pins, platform), pins: used, store };
-  } catch (error) {
-    throw toBadRequest(error);
-  }
-}
-
-function toImageKey(ref: string): string {
-  const named = parseImageReference(ref);
-
-  return `${named.registry}/${named.path}:${named.tag ?? 'latest'}@${named.digest ?? ''}`;
-}
-
-function pickPin(
-  image: Readonly<ExternalImage>,
-  inspect: Readonly<PinInspect>,
-  platform: string,
-): string {
-  const ref = image.ref;
-
-  requireImagePlatform(`${image.use} ${ref}`, inspect, platform);
-
-  // The Dockerfile frontend runs the ONBUILD triggers of every image the build reaches,
-  // including a COPY --from or a mount's, where impd cannot check them.
-  if ((inspect.OnBuild ?? []).length > 0) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${image.use} ${ref} has ONBUILD triggers, which impd refuses`,
-    });
-  }
-
-  const repoDigests = inspect.RepoDigests ?? [];
-  const allowed = repoDigests.filter((digest) => checkReferenceRegistry(digest) === null);
-  const pin = pickRepoDigest(ref, allowed);
-
-  if (pin === null && repoDigests.length > 0) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${image.use} ${ref}: its registry digests name only registries impd refuses: ${repoDigests.join(', ')}`,
-    });
-  }
-
-  if (pin === null) {
-    const advice = image.use === 'FROM' ? 'build FROM' : 'name';
-
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${image.use} ${ref}: this image exists only on this host and has no registry digest, so impd cannot bind the build to it; ${advice} a registry image by tag or digest. Local base images are not supported yet (#156).`,
-    });
-  }
-
-  return pin;
-}
-
-/* @internal */
-export function normalizeDockerfilePath(path: string | undefined): string {
-  const normalized = posix.normalize(path ?? 'Dockerfile');
-
-  if (
-    normalized.startsWith('/') ||
-    normalized === '..' ||
-    normalized.startsWith('../') ||
-    normalized === '.' ||
-    normalized.endsWith('/')
-  ) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `the Dockerfile path ${JSON.stringify(path)} is not a file inside the build context`,
-    });
-  }
-
-  return normalized;
+): HelperReport {
+  return {
+    signal,
+    setBuilder: run.setBuilder,
+    setPhase: (phase) => {
+      run.setPhase(phase);
+      report.setPhase(phase);
+    },
+    output: {
+      emitLog: report.output.emitLog,
+      setStep: (step) => {
+        run.setStep(step);
+        report.output.setStep(step);
+      },
+    },
+  };
 }

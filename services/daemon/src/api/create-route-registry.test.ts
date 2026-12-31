@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { createRouteRegistry } from './create-route-registry';
 import type { HttpRoute, RequestFacts } from './types';
 
@@ -70,7 +70,6 @@ test.each([
   ['api', '/health'],
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
-  ['api', '/images/build-context'],
   ['api', '/ui/help'],
   ['api', '/move/send/status'],
   ['api', '/move/set/blob/654'],
@@ -117,7 +116,21 @@ test('it refuses a protected socket on a listener that cannot authenticate the u
   } as const;
 
   expect(() => createRouteRegistry([{ name: 'fir', routes: [route] }])).toThrow(
-    'Only the API listener authenticates upgrades',
+    'Only the API listener authenticates a caller',
+  );
+});
+
+test('it refuses an HTTP route that needs a caller on a listener that knows none', () => {
+  const route: HttpRoute = {
+    path: '/catalog',
+    on: ['public'],
+    requiresCaller: true,
+    answersWithin: { seconds: 1 },
+    handle: mock(() => Promise.resolve(new Response('catalog'))),
+  };
+
+  expect(() => createRouteRegistry([{ name: 'fir', routes: [route] }])).toThrow(
+    'Only the API listener authenticates a caller',
   );
 });
 

@@ -35,6 +35,7 @@ import { createActivityLoop } from './create-activity-loop';
 import { createFitChecks } from './create-fit-checks';
 import { createGrantCopies } from './create-grant-copies';
 import { createHostUpkeepLink } from './create-host-upkeep-link';
+import { createImageBuildDeps } from './create-image-build-deps';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
@@ -467,6 +468,7 @@ async function startImpdParts(
     audit: services.audit,
     fitChecks,
     images: stored.imagesPart,
+    imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
     governed,
     buildUpkeepDeps,
   };
@@ -507,8 +509,6 @@ async function startImpdParts(
   plan.closeExecSessions = () => {
     api.closeExecSessions('shutdown');
   };
-
-  plan.releaseBuildUploads = api.releaseBuildUploads;
 
   const listeners = await startImpdListeners(
     config,

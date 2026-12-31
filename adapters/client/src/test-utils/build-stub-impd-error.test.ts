@@ -25,11 +25,11 @@ test('it builds a defined error with the status impd answers for a declared code
 });
 
 test('it builds an undefined error for a code the contract does not declare', () => {
-  const error = buildStubImpdError('BAD_GATEWAY');
+  const error = buildStubImpdError('GATEWAY_TIMEOUT');
 
   expect({ isDefined: isDefinedError(error), status: readErrorStatus(error) }).toStrictEqual({
     isDefined: false,
-    status: 502,
+    status: 504,
   });
 });
 

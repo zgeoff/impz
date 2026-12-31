@@ -6,6 +6,7 @@ export { sessionContract } from '../contract/session-contract';
 
 export {
   CAPTURE_ERRORS,
+  COMMON_ERRORS,
   LEGACY_ERRORS,
   POLICY_ERRORS,
   RESTORE_ERRORS,

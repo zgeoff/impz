@@ -1,7 +1,7 @@
-import { BUILD_CONTEXT_PATH } from '@impz/api';
 import type { ExecSocket } from '@impz/client';
 import { Elysia, status } from 'elysia';
 import { websocket } from 'elysia/websocket';
+import invariant from 'tiny-invariant';
 import { createInProcessSocket } from './create-in-process-socket';
 import { createRouteRegistry } from './create-route-registry';
 import { createRouteSessions } from './create-route-sessions';
@@ -11,12 +11,11 @@ import { readRequestFacts } from './read-request-facts';
 import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
 
 interface LegacyDispatch {
-  readonly readSocketCaller: (
+  readonly readCaller: (
     request: Request,
-    peerAddress: string | null,
+    from: Pick<RequestFacts, 'peerAddress' | 'takesCookies'>,
   ) => Promise<Caller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
-  readonly upload: (request: Request, caller: Caller) => Promise<Response>;
   readonly readPeer: (request: Request, address: string | null) => string | null;
 }
 
@@ -60,15 +59,25 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
   for (const route of registry.list('api')) {
     if (isHttpRoute(route)) {
-      api.all(route.path, { parse: 'none' }, (context) =>
-        route.handle(context.request, source(context.request, route, context.server, 'api')),
-      );
+      api.all(route.path, { parse: 'none' }, async (context) => {
+        const facts = source(context.request, route, context.server, 'api');
+
+        if (route.requiresCaller !== true) {
+          return route.handle(context.request, facts);
+        }
+
+        const caller = await legacy.readCaller(context.request, facts);
+
+        return caller === null
+          ? Response.json({ error: 'unauthorized' }, { status: 401 })
+          : route.handle(context.request, caller);
+      });
     } else if ('upgrade' in route) {
       const plugin = new Elysia().use(websocket()).derive(async (context) => {
         const facts = source(context.request, route, context.server, 'api');
 
         const open = await route.upgrade(context.request, facts, () =>
-          legacy.readSocketCaller(context.request, facts.peerAddress || null),
+          legacy.readCaller(context.request, facts),
         );
 
         return open === null ? status(401, { error: 'unauthorized' }) : { open };
@@ -120,7 +129,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return { handshake, facts };
         }
 
-        const authenticated = await legacy.readSocketCaller(handshake, facts.peerAddress || null);
+        const authenticated = await legacy.readCaller(handshake, facts);
 
         if (authenticated === null) {
           return status(401, { error: 'unauthorized' });
@@ -168,17 +177,15 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
         return legacy.sendRpc(request, caller);
       }
 
-      if (path === BUILD_CONTEXT_PATH) {
-        return legacy.upload(request, caller);
-      }
-
       const route = registry.find('api', path);
 
       if (route === null || !isHttpRoute(route)) {
         return Promise.resolve(new Response('not found', { status: 404 }));
       }
 
-      return route.handle(request, innerFacts(request, caller));
+      return route.requiresCaller === true
+        ? route.handle(request, caller)
+        : route.handle(request, innerFacts(request, caller));
     },
     connect: (url: string, caller: Caller): ExecSocket => {
       const request = new Request(url);
@@ -218,6 +225,8 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       if (!isHttpRoute(route)) {
         return Promise.resolve(new Response('upgrade required', { status: 426 }));
       }
+
+      invariant(route.requiresCaller !== true, 'The public listener knows no caller.');
 
       return route.handle(request, source(request, route, server, 'public'));
     },

@@ -10,7 +10,6 @@ import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
-import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
 import type { EventAndOperationDeps } from '../features/events-and-operations/types';
@@ -19,6 +18,8 @@ import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
+import { createImageBuilds } from '../features/image-builds/create-image-builds';
+import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
@@ -32,7 +33,6 @@ import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { ImpdError } from '../platform/errors/impd-error';
 import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
@@ -88,11 +88,12 @@ import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { buildProgramDrivers } from './programs/build-program-drivers';
 import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
+import type { ProgramBindings } from './programs/types';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { toLifeEvent } from './to-life-event';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part } from './types';
+import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -115,12 +116,9 @@ export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 
-export type LeaseDeps = Parameters<typeof createLeases>[0];
+export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
 
-export interface PartTurns {
-  readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
-  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
-}
+export type LeaseDeps = Parameters<typeof createLeases>[0];
 
 export type GuestServiceDrivers = Pick<
   GuestServiceDeps,
@@ -140,11 +138,9 @@ interface PartCore
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
-}
 
-interface ProgramBindings {
-  readonly createPrograms: CreateProgramBackend;
-  readonly readExecEnv: ReadBrokerExecEnv;
+  // where build contexts wait; undefined where nothing builds
+  readonly uploadFolder?: string | undefined;
 }
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
@@ -167,6 +163,7 @@ interface RuntimeWiring {
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
   readonly images: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
+  readonly imageBuilds: ImageBuildDeps;
 }
 
 type RuntimeParts = (
@@ -350,6 +347,7 @@ export function createParts(
   const earlyParts: readonly Part[] = [
     { name: 'images' },
     { name: 'secrets-and-grants' },
+    { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     ...services,
     ...features,
   ];
@@ -375,6 +373,7 @@ export function createParts(
     const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
       ...assembleRights(wiring, grants),
       { ...wiring.images, name: 'images', checkFit: wiring.fitChecks.images },
+      createImageBuilds(wiring.imageBuilds),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,

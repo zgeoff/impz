@@ -93,6 +93,11 @@ function buildCallFailure(error: Readonly<ORPCError<string, unknown>>): Failure 
     return { kind: 'usage', message: `${error.message}${formatValidationIssues(error.data)}` };
   }
 
+  // the file that the user sent is wrong, and the message has the step and its last lines
+  if (code === 'BUILD_FAILED') {
+    return { kind: 'usage', message: error.message };
+  }
+
   // ahead of the declared errors: impd declares SERVICE_UNAVAILABLE for the calls it gets as it stops
   if (UNAVAILABLE_CODES.has(code)) {
     return { kind: 'unavailable', message: error.message };

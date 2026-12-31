@@ -130,6 +130,7 @@ export type { ProcedureMeta } from './contract/contract-base';
 export type { CallerAccess } from './schemas/procedure-access-schema';
 export { ImpCreateInputSchema } from './schemas/imp-create-input-schema';
 export { IMP_ERRORS } from './contract/imp-errors';
+export { ERROR_STATUS_MAP } from './contract/error-status-map';
 export { IMP_ERROR_STATUS_MAP } from './contract/imp-error-status-map';
 export { findOnlySchema } from './contract/find-only-schema';
 export type { ForbiddenReason } from './contract/imp-errors';
