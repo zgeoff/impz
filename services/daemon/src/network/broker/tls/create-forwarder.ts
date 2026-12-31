@@ -5,12 +5,13 @@ import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
+import { isRequestInFilter } from '../../../platform/secrets/is-request-in-filter';
+import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
 import { admitRequest, isMintRefusal, refuseMint } from './admit-request';
-import type { AdmitDeps, Credential } from './admit-request';
+import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 import { findIdentityToken } from './find-identity-token';
-import { isRequestInFilter } from './is-request-in-filter';
 
 export interface Upstream {
   readonly origin: string;

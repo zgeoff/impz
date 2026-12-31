@@ -111,7 +111,7 @@ async function setupTest() {
       const one = await source.imps.createImp({ name: 'one' });
       const two = await source.imps.createImp({ name: 'two' });
 
-      await source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+      await source.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
       await seedGrant(source, 'one', 'gh');
       await seedLegacyCheckpoint(source, buildMockNewCheckpoint({ id: 'cp-one', impId: one.id }));

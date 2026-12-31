@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { SECRET_PRESETS } from '@impz/api';
-import type { GrantedRule } from '../../../services/secrets-and-grants/storage/types';
+import type { GrantedRule } from '../storage/types';
 import { isSameGrant } from './is-same-grant';
 
 function setupTest() {

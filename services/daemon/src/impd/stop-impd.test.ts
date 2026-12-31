@@ -390,18 +390,18 @@ test('it stops scheduling all loops before draining any of them', async () => {
   expect(cancelled).toBe(1);
 });
 
-test('it begins the broker and HTTPS drains alongside a blocked follower', async () => {
+test('it begins the secret refresh and HTTPS drains alongside a blocked follower', async () => {
   const ctx = setupTest();
   const held = Promise.withResolvers<{ unfinished: string[] }>();
-  const broker = { ...ctx.parts.broker, stopRefreshes: mock(() => Promise.resolve()) };
+  const secrets = { stopRefreshes: mock(() => Promise.resolve()) };
   const https = { ...ctx.parts.https, stopLoops: mock(() => Promise.resolve()) };
 
   const closing = stopImpd(
-    { ...ctx.parts, broker, https, dbWrites: { stop: () => held.promise } },
+    { ...ctx.parts, secrets, https, dbWrites: { stop: () => held.promise } },
     { sleepImps: false },
   );
 
-  const started = [broker.stopRefreshes.mock.calls.length, https.stopLoops.mock.calls.length];
+  const started = [secrets.stopRefreshes.mock.calls.length, https.stopLoops.mock.calls.length];
 
   held.resolve({ unfinished: [] });
 
@@ -413,9 +413,9 @@ test('it begins the broker and HTTPS drains alongside a blocked follower', async
 test('it keeps the database open for a refresh that outlives its deadline', async () => {
   const ctx = setupTest();
   const held = Promise.withResolvers<void>();
-  const broker = { ...ctx.parts.broker, stopRefreshes: () => held.promise };
+  const secrets = { stopRefreshes: () => held.promise };
 
-  const result = await stopImpd({ ...ctx.parts, broker }, { sleepImps: false, deadlineMs: 10 });
+  const result = await stopImpd({ ...ctx.parts, secrets }, { sleepImps: false, deadlineMs: 10 });
 
   held.resolve();
 
@@ -429,8 +429,7 @@ test('it drains an outstanding refresh while an earlier closer takes its full bu
   const written = mock(() => {});
   const close = mock(() => timer.sleep(40_000));
 
-  const broker = {
-    ...ctx.parts.broker,
+  const secrets = {
     stopRefreshes: async () => {
       await timer.sleep(20_000);
 
@@ -439,7 +438,7 @@ test('it drains an outstanding refresh while an earlier closer takes its full bu
   };
 
   const stopping = stopImpd(
-    { ...ctx.parts, broker, closers: [{ name: 'previous', close }] },
+    { ...ctx.parts, secrets, closers: [{ name: 'previous', close }] },
     { sleepImps: false, timer },
   );
 

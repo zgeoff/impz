@@ -1,4 +1,4 @@
-import type { Credential } from './admit-request';
+import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
 
 interface IdentityTokenDeps {
   readonly host: string;

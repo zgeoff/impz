@@ -1,45 +1,11 @@
-import type { AuditRefusal, GrantFilter } from '@impz/api';
+import type { AuditRefusal } from '@impz/api';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
-import { isRequestInFilter } from './is-request-in-filter';
-
-export interface Credential {
-  readonly secretName: string;
-  readonly header: string;
-  readonly value: string;
-
-  readonly upstream: string | null;
-
-  readonly identity: boolean;
-
-  readonly filter: GrantFilter | null;
-
-  readonly oauth: { readonly refreshedAt: number | null } | null;
-
-  // the installation token behind `value`, and the way to say the upstream refused it
-  readonly installation: {
-    readonly token: string;
-
-    // forgets the token; with `canRetry`, mints another and answers whether it got one
-    readonly reject: (canRetry: boolean) => Promise<boolean>;
-  } | null;
-
-  // whether the imp still holds the grant this credential was read under, and its filter still
-  // covers the request; mints and refreshes nothing
-  readonly probeCurrent: () => Promise<boolean>;
-}
-
-// A grant of a github-app secret whose token could not be minted: GitHub's status and message
-export interface MintRefusal {
-  readonly mintFailed: {
-    readonly status: number | null;
-    readonly message: string;
-  };
-}
-
-export interface CredentialRequest {
-  readonly method: string;
-  readonly path: string;
-}
+import { isRequestInFilter } from '../../../platform/secrets/is-request-in-filter';
+import type {
+  Credential,
+  MintRefusal,
+  OutgoingRequest,
+} from '../../../services/secrets-and-grants/credentials/types';
 
 export function isMintRefusal(found: Credential | MintRefusal | null): found is MintRefusal {
   return found !== null && 'mintFailed' in found;
@@ -55,7 +21,7 @@ export interface AdmitDeps {
   readonly findCredential: (
     impId: string,
     host: string,
-    request: CredentialRequest,
+    request: Readonly<Omit<OutgoingRequest, 'host'>>,
   ) => Promise<Credential | MintRefusal | null>;
   readonly recordAudit: (entry: NewAuditEntry) => void;
   readonly now: () => number;

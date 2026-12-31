@@ -73,7 +73,7 @@ test('it passes an attach that requires the broker to a session started with it'
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -115,7 +115,7 @@ test('it refuses an attach that requires the broker to a session started without
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -157,7 +157,7 @@ test('it keeps the viewer during metadata checks and attaches after the grant wa
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, imp.name, 'gh');
 
@@ -219,7 +219,7 @@ test('it refuses a direct attach to an unprepared generation without replacing i
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -289,7 +289,7 @@ test('it finishes attaching to the checked generation before a same-name program
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, imp.name, 'gh');
 
@@ -393,7 +393,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, imp.name, 'gh');
 
@@ -695,7 +695,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -732,7 +732,7 @@ test('it passes an attach that requires the broker after an impd restart', async
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -776,7 +776,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -840,7 +840,7 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -902,7 +902,7 @@ test('it refuses a resume of an exited run started without the requirement befor
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 

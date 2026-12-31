@@ -1,16 +1,7 @@
-import type { GrantScope } from '@impz/api';
 import type { Trx } from '../../../core/tables/types';
 import { listLiveGrants } from './list-live-grants';
 import { parseRules, parseScope } from './parse-secret-columns';
-import type { SecretTableSource } from './types';
-
-export interface GrantedHost {
-  readonly impID: string;
-  readonly secretName: string;
-  readonly generation: string;
-  readonly scope: GrantScope | null;
-  readonly host: string;
-}
+import type { GrantedHost, SecretTableSource } from './types';
 
 // Each host that a live grant serves; `impID` null reads every imp's. It parses no filter, so a
 // filter that can't be read on one imp never stops the end of another imp's connections.

@@ -54,7 +54,7 @@ test('it gives a program over ssh the broker variables of the imp’s grant', as
   const ctx = await setupTest();
 
   await ctx.harness.impd.imps.createImp({ name: 'dev' });
-  await ctx.harness.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.harness.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx.harness, 'dev', 'gh');
 

@@ -35,14 +35,13 @@ import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImageServiceDeps } from './create-image-service';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
+import type { SecretsAndGrantsDeps } from './create-parts';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import type { ImpdShutdown } from './types';
 
 type BrokerBoundaries = Partial<
-  Pick<
-    BrokerDeps,
-    'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
-  >
+  Pick<BrokerDeps, 'installBundle' | 'fetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'> &
+    Pick<SecretsAndGrantsDeps, 'oauthFetch'>
 >;
 
 type EgressBoundaries = Partial<

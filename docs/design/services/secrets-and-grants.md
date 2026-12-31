@@ -174,7 +174,7 @@ only in impd's memory.
 | pinned repository IDs survive a restart and a fork               | kept                                        | `it keeps the pins of a grant that a fork copies`                                        |
 | an unnamed file is set aside                                     | kept                                        | `it keeps aside a value no row of an older database names`                               |
 | a failed write of a new token is tried again                     | kept                                        | `it keeps a result it could not write and sends its rotated token on the next call`      |
-| a timer calls the followers, every 60 s                          | kept, as a plain loop                       | the builder writes one                                                                   |
+| a timer calls the followers, every 60 s                          | kept, as a plain loop                       | `it calls the followers every 60 s, also when no grant changed`                          |
 | a fork's grants come after the fork                              | changed: in the transaction that creates it | `it gives a fork its grants before its first process runs`                               |
 
 ## What holds each boundary
@@ -246,7 +246,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/secrets-and-grants/oauth/oauth-refresher.test.ts` and
       `it keeps the database open for a refresh that outlives its deadline` in
       `impd/stop-impd.test.ts`
-- [ ] `it throws when grants are applied inside a secret's queue`
+- [x] `it throws when grants are applied inside a secret's queue` in
+      `services/secrets-and-grants/create-secrets-and-grants.test.ts`
 - [x] No secret value is in an answer, an error, a log line or an audit row:
       `it puts no secret value in an answer, error, log line or audit row` in
       `services/secrets-and-grants/create-grant-procedures.test.ts`

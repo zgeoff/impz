@@ -714,7 +714,13 @@ export async function startTestImpd(
     fake.releaseHangs();
 
     await impd.stop({ sleepImps: false, deadlineMs: 0 });
-    await Promise.all([impd.app.server?.stop(true), impd.proxy.stop(), impd.broker.stop()]);
+
+    await Promise.all([
+      impd.app.server?.stop(true),
+      impd.proxy.stop(),
+      impd.secrets.stopRefreshes(),
+      impd.broker.stop(),
+    ]);
   };
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
@@ -953,6 +959,9 @@ export async function startTestImpd(
     },
     get broker() {
       return current.impd.broker;
+    },
+    get secrets() {
+      return current.impd.secrets;
     },
     get egress() {
       return current.impd.egress;

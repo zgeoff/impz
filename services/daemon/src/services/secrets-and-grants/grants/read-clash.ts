@@ -1,7 +1,6 @@
 import type { ImpID, Trx } from '../../../core/tables/types';
 import { listGrantedHosts } from '../storage/list-granted-hosts';
-import type { GrantedHost } from '../storage/list-granted-hosts';
-import type { SecretRecord, SecretTables } from '../storage/types';
+import type { GrantedHost, SecretRecord, SecretTables } from '../storage/types';
 
 // Another secret's grant for a host that this secret serves. Two would leave the header ambiguous,
 // so an imp has one credential for each host.

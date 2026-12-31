@@ -1,6 +1,6 @@
-import type { Secret, SecretAdd, SecretAdded } from '@impz/api';
+import type { Secret, SecretAdd } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { LiveCheck, LiveGuard } from '../../../platform/db/types';
+import type { LiveCheck } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -19,28 +19,19 @@ import { listSecrets } from '../storage/list-secrets';
 import { readSecret } from '../storage/read-secret';
 import type { NewSecret, SecretRecord, SecretTableSource } from '../storage/types';
 import { createSecret, removeSecret, upsertSecret } from '../storage/upsert-secret';
+import type { SecretStore } from '../types';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
 import { buildValueFile } from './secret-files';
 import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
 
-interface SecretStore {
-  readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
-
-  // `canSee` says by ID which granted imps the caller may see; a secret names no other imp
-  readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
-
-  readonly refreshSecret: (name: string, guard?: LiveGuard) => Promise<Secret>;
-  readonly removeSecret: (name: string, guard?: LiveGuard) => Promise<void>;
-}
-
 interface NamedImp {
   readonly id: string;
   readonly name: string;
 }
 
-interface SecretStoreDeps {
+export interface SecretStoreDeps {
   readonly db: SecretTableSource;
 
   // by name, the order in which a secret names its imps

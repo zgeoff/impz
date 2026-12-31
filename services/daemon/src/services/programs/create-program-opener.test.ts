@@ -130,7 +130,7 @@ test('it names the imp and the op when the session lookup of a broker exec canno
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({
+  await ctx.secrets.addSecret({
     name: 'gh',
     kind: 'github',
     value: 'ghp_SECRET',
@@ -506,7 +506,7 @@ test('it never sends the requirement to the agent', async () => {
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -536,7 +536,7 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -569,7 +569,7 @@ test('it passes an env variable the broker does not set', async () => {
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -596,7 +596,7 @@ test('it refuses the broker requirement for an outer exec', async () => {
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 

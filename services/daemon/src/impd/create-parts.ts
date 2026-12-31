@@ -105,6 +105,8 @@ export type { TemplateDeps } from '../features/templates/types';
 export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
+export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
+export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
@@ -204,7 +206,10 @@ export function createParts(
       audit,
       applyGrants: grants.applyGrants,
     }),
-    createGrantProcedures(grants),
+    {
+      ...createGrantProcedures(grants),
+      loops: [{ name: 'grants', everyMs: 60_000, run: grants.applyGrants }],
+    },
   ];
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();

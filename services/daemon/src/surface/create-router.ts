@@ -28,6 +28,7 @@ import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { TokenStore } from '../services/access/auth/token-store';
 import type { Access } from '../services/access/types';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
+import type { SecretStore } from '../services/secrets-and-grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
@@ -64,7 +65,11 @@ export interface RouterDeps {
       guard: LiveGuard,
     ) => Promise<ImageRecord>;
   };
-  readonly broker: BrokerService;
+  readonly broker: Pick<
+    BrokerService,
+    'listAudit' | 'listRefused' | 'readIdentityDocument' | 'stageIdentityKey'
+  >;
+  readonly secrets: SecretStore;
   readonly grantCopies: {
     readonly copyForkGrants: (
       trx: ImpTransaction,

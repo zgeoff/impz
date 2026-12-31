@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { Credential } from '../../network/broker/tls/admit-request';
+import type { Credential } from '../../services/secrets-and-grants/credentials/types';
 
 export function buildMockCredential(overrides: Partial<Credential> = {}): Credential {
   return {

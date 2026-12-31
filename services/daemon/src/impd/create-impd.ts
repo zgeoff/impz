@@ -212,8 +212,9 @@ async function startImpdParts(
   const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
   const egress = firewall.egress;
+  const secrets = firewall.secrets;
   const broker = firewall.broker;
-  const grantCopies = createGrantCopies(core, broker.grants);
+  const grantCopies = createGrantCopies(core, secrets);
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
@@ -273,7 +274,7 @@ async function startImpdParts(
     proxyHolder,
     namesHolder,
     egress,
-    broker,
+    secrets,
   });
 
   // the waits of the move operations and the send poll, which stop with the writes so no loop
@@ -470,7 +471,7 @@ async function startImpdParts(
     buildUpkeepDeps,
   };
 
-  const runtime = parts.createRuntimeParts(config, deps, wiring, broker.grants);
+  const runtime = parts.createRuntimeParts(config, deps, wiring, secrets);
 
   // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', runtime.parts);
@@ -489,6 +490,7 @@ async function startImpdParts(
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     broker,
+    secrets,
     grantCopies,
     secretTables: core.secretTables,
     egress,
@@ -519,7 +521,7 @@ async function startImpdParts(
 
   const idle = createActivityLoop({ db, imps, host, now }, parts);
 
-  broker.startRefreshes();
+  secrets.startRefreshes();
   parts.https?.start();
 
   startImpdTickers(
@@ -532,7 +534,6 @@ async function startImpdParts(
       memory: governed.memory,
       proxy: listeners.proxy,
       tailnetNames,
-      broker,
       services,
       storage: stored,
       backups,
@@ -587,6 +588,7 @@ async function startImpdParts(
     governed,
     imps,
     governor: governed.governor,
+    secrets,
     broker,
     egress,
     builders,

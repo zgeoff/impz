@@ -253,7 +253,7 @@ test('it refuses the exec when the CA bundle step fails', async () => {
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -281,7 +281,7 @@ test('it logs one CA warning and keeps the requested environment for an optional
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, imp.name, 'gh');
 
@@ -319,7 +319,7 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -372,7 +372,7 @@ test('it runs the CA bundle step before the first exec of a boot, with the broke
 
   agentRef.readExecs = agent.readExecs;
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -403,7 +403,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -452,7 +452,7 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -502,7 +502,7 @@ test('it gives the turn back while a program that needed the set-up still runs',
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -711,7 +711,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
 
   await seedGrant(ctx, 'dev', 'gh');
 
@@ -777,7 +777,7 @@ test('#openExec never sends the start frame when the caller leaves during broker
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, imp.name, 'repository');
 
@@ -842,7 +842,7 @@ test('it releases the imp turn at the required setup deadline even if the instal
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, imp.name, 'repository');
 
@@ -897,7 +897,7 @@ test('it shares one required open deadline between the guest dial and STARTED', 
     stack: ctx.stack,
   });
 
-  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, imp.name, 'repository');
 
@@ -975,7 +975,7 @@ test('it refuses a required program when the VM changes during set-up', async ()
 
   invariant(original);
 
-  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.secrets.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, imp.name, 'repository');
 

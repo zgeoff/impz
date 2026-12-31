@@ -42,7 +42,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
-import { createTestSecretCore } from '../../test-utils/secrets/create-test-secret-core';
+import { createTestSecrets } from '../../test-utils/secrets/create-test-secrets';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { GrantHost } from '../../test-utils/secrets/types';
@@ -280,7 +280,7 @@ test('it keeps the value out of the error and the log when its write fails', asy
   await rm(join(ctx.dataDir, 'secrets'), { recursive: true });
   await writeFile(join(ctx.dataDir, 'secrets'), '');
 
-  const added = ctx.impd.broker.addSecret({
+  const added = ctx.impd.secrets.addSecret({
     name: 'gh',
     kind: 'github',
     value: 'ghp_SECRETVALUE0123456789',
@@ -345,7 +345,7 @@ test('it leaves no row behind when the value cannot be written', async () => {
   await rm(join(ctx.dataDir, 'secrets'), { recursive: true });
   await writeFile(join(ctx.dataDir, 'secrets'), '');
 
-  const added = ctx.impd.broker.addSecret({
+  const added = ctx.impd.secrets.addSecret({
     name: 'gh',
     kind: 'github',
     value: 'ghp_SECRETVALUE0123456789',
@@ -915,27 +915,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
 
   await ctx.client.secrets.refresh({ name: 'app' });
 
-  const restarted = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
-    config: ctx.config,
-    db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
-    timer: ctx.tickers.timer,
-    resolveUpstream: resolvePublicUpstream,
-    reach: createReachPolicy({
-      subnet: ctx.config.subnet,
-      deny: [],
-      ipv6: null,
-      now: Date.now,
-      ...buildStubHostRoutes().deps,
-    }),
-  });
-
-  ctx.stack.defer(() => restarted.stop());
-
+  const restarted = await createTestSecrets(ctx);
   const listed = await restarted.listSecrets(() => true);
 
   expect(listed).toMatchObject([
@@ -980,26 +960,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     valueFile,
   });
 
-  const broker = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
-    config: ctx.config,
-    db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
-    timer: ctx.tickers.timer,
-    resolveUpstream: resolvePublicUpstream,
-    reach: createReachPolicy({
-      subnet: ctx.config.subnet,
-      deny: [],
-      ipv6: null,
-      now: Date.now,
-      ...buildStubHostRoutes().deps,
-    }),
-  });
-
-  ctx.stack.defer(() => broker.stop());
+  await createTestSecrets(ctx);
 
   const text = await readFile(join(ctx.dataDir, 'secrets', valueFile), 'utf8');
 
@@ -1029,7 +990,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -1877,7 +1838,7 @@ test('it logs a grant change it could not apply rather than throw', async () => 
 
   await runSql(ctx.db, 'ALTER TABLE grants RENAME TO grants_gone');
 
-  await ctx.impd.broker.grants.applyGrants();
+  await ctx.impd.secrets.applyGrants();
 
   expect(ctx.logs).toContainEqual(
     expect.toStartWith('WARNING impd.broker could not apply grants: '),
@@ -1975,7 +1936,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2032,7 +1993,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2091,7 +2052,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2143,7 +2104,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2223,7 +2184,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     now: () => nowMs,
     resolveUpstream: resolvePublicUpstream,
@@ -2302,7 +2263,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     resolveTunnelTarget: () => Promise.resolve('203.0.113.5'),
@@ -2363,7 +2324,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2442,7 +2403,11 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
-    ...(await createTestSecretCore(gate.wrap(ctx.db))),
+    secrets: await createTestSecrets({
+      db: gate.wrap(ctx.db),
+      dataDir: ctx.dataDir,
+      tickers: ctx.tickers,
+    }),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2534,7 +2499,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2616,7 +2581,11 @@ test('it counts no refusal for a lease that retired while its request was under 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
-    ...(await createTestSecretCore(gate.wrap(ctx.db))),
+    secrets: await createTestSecrets({
+      db: gate.wrap(ctx.db),
+      dataDir: ctx.dataDir,
+      tickers: ctx.tickers,
+    }),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2692,6 +2661,8 @@ test('it drops the refusal count of a lease that is no longer open when it appli
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, imp.id);
 
+  const secrets = await createTestSecrets(ctx);
+
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
@@ -2699,7 +2670,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
+    secrets,
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2722,7 +2693,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 
   guests.retireLease(0);
 
-  await broker.grants.applyGrants();
+  await secrets.applyGrants();
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
@@ -2765,6 +2736,8 @@ test.each([
 
     guests.replaceLease(0, dev.id);
 
+    const secrets = await createTestSecrets(ctx);
+
     const broker = await createBroker({
       readRouteDevice: () => Promise.resolve('eth0'),
       sendWithCA: createSendWithCA(fetch),
@@ -2772,7 +2745,7 @@ test.each([
       ...guests.deps,
       config: ctx.config,
       db: ctx.db,
-      ...(await createTestSecretCore(ctx.db)),
+      secrets,
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,
       reach: createReachPolicy({
@@ -2829,7 +2802,7 @@ test.each([
     };
 
     const widgets = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] } as const;
-    const host = { db: ctx.db, broker };
+    const host = { db: ctx.db, secrets };
 
     await seedGrant(host, 'dev', 'app', { scope: widgets });
     await readAuthorization();
@@ -2847,7 +2820,7 @@ test('it cancels refresh work before closing the listener', async () => {
 
   const before = ctx.tickers.readDelays()['oauth-refresh'];
 
-  await ctx.broker.stopRefreshes();
+  await ctx.secrets.stopRefreshes();
 
   const after = ctx.tickers.readDelays()['oauth-refresh'];
 
@@ -2859,26 +2832,9 @@ test('it waits to schedule its first refresh until the daemon starts loops', asy
 
   const timers = buildStubTickerTimer();
 
-  const restarted = await createBroker({
-    readRouteDevice: () => Promise.resolve('eth0'),
-    sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
-    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
-    config: ctx.config,
-    db: ctx.db,
-    ...(await createTestSecretCore(ctx.db)),
-    timer: timers.timer,
-    resolveUpstream: resolvePublicUpstream,
-    reach: createReachPolicy({
-      subnet: ctx.config.subnet,
-      deny: [],
-      ipv6: null,
-      now: Date.now,
-      ...buildStubHostRoutes().deps,
-    }),
-  });
+  const restarted = await createTestSecrets({ db: ctx.db, dataDir: ctx.dataDir, tickers: timers });
 
-  ctx.stack.defer(() => restarted.stop());
+  ctx.stack.defer(() => restarted.stopRefreshes());
 
   const before = timers.readDelays();
 

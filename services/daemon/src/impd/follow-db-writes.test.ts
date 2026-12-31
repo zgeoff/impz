@@ -57,13 +57,11 @@ function setupTest() {
         return Promise.resolve();
       },
     },
-    broker: {
-      grants: {
-        applyGrants: () => {
-          calls.push('grants');
+    secrets: {
+      applyGrants: () => {
+        calls.push('grants');
 
-          return Promise.resolve();
-        },
+        return Promise.resolve();
       },
     },
   });

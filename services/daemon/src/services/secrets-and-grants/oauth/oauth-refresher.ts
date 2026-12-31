@@ -8,6 +8,7 @@ import { startTicker } from '../../../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
 import { readAnswer } from '../read-answer';
 import type { AnswerTarget, OAuthFetch } from '../read-answer';
+import { runInSecretQueue } from '../secrets/require-outside-secret-queue';
 import type { SecretFiles } from '../secrets/secret-files';
 import { listSecrets } from '../storage/list-secrets';
 import { readSecret } from '../storage/read-secret';
@@ -87,7 +88,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
   const lifecycle = { stopping: false };
   const timer: { ticker: Ticker | null } = { ticker: null };
-  const withLock = locks.runExclusive;
+
+  const withLock: OAuthRefresher['withLock'] = (name, work) =>
+    locks.runExclusive(name, () => runInSecretQueue(work));
 
   const writeState = (
     name: string,
