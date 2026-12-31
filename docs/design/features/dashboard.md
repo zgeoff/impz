@@ -69,9 +69,10 @@ for await (const event of client.events.stream({ after: position })) {
 - `allowedActions` on the imp decides which buttons show. A page works out no rule of its own.
 - The `reason` of an event says what happened, such as `booted` for a cold boot and `woke` for a
   wake.
-- A create shows as its operation until it ends. When the connection breaks, the page sends the
-  create again with the same retry key, and so finds the operation it started. Closing the dialog
-  ends that.
+- A create shows as its operation until it ends. When the connection breaks, the page finds the
+  operation again by its ID. When impd's answer to the create itself was lost, the page sends the
+  create again with the same retry key, which gives the same operation. Closing the dialog or
+  leaving the page ends that.
 - Any 401 leads to the login. Logging out clears every kept answer first.
 - After you remove an imp, the page leaves before it asks for that imp again.
 

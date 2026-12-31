@@ -1,6 +1,6 @@
 import { waitForOperation } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import styles from '../forms/form.module.css';
@@ -14,9 +14,12 @@ interface CreateImpDialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-interface CreateRequest {
+interface CreateAttempt {
   readonly input: ReturnType<typeof readCreateInput>;
-  readonly signal: AbortSignal;
+  readonly controller: AbortController;
+
+  // null until impd has answered the create
+  operationID: string | null;
 }
 
 const RETRY_MS = 2000;
@@ -25,30 +28,44 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
   const impd = useImpd();
   const refresh = useRefresh();
   const images = useQuery({ ...impd.query.images.list.queryOptions(), enabled: props.open });
-  const attempt = useRef<AbortController | null>(null);
+  const current = useRef<CreateAttempt | null>(null);
 
   const create = useMutation({
-    mutationFn: async (request: CreateRequest) => {
-      request.signal.throwIfAborted();
+    mutationFn: async (attempt: CreateAttempt) => {
+      const signal = attempt.controller.signal;
 
-      const operation = await impd.client.imps.create(request.input, { signal: request.signal });
+      signal.throwIfAborted();
 
-      await waitForOperation(impd.client, operation.id, { signal: request.signal });
+      if (attempt.operationID === null) {
+        const operation = await impd.client.imps.create(attempt.input, { signal });
+
+        attempt.operationID = operation.id;
+      }
+
+      await waitForOperation(impd.client, attempt.operationID, { signal });
     },
 
-    // fetch throws a TypeError when no answer came; the same retry key finds the same create
+    // fetch throws a TypeError when no answer came; the retry key makes a second create safe
     retry: (_failures, error) => error instanceof TypeError,
     retryDelay: RETRY_MS,
-    onSuccess: async () => {
+    onSuccess: async (_data, attempt) => {
       await refresh();
 
-      props.onOpenChange(false);
+      if (!attempt.controller.signal.aborted) {
+        props.onOpenChange(false);
+      }
     },
   });
 
-  // a closed dialog must not send a create that never reached impd
+  useEffect(
+    () => () => {
+      current.current?.controller.abort();
+    },
+    [],
+  );
+
   const close = () => {
-    attempt.current?.abort();
+    current.current?.controller.abort();
     create.reset();
     props.onOpenChange(false);
   };
@@ -71,14 +88,15 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
         onSubmit={(event) => {
           event.preventDefault();
 
-          const controller = new AbortController();
-
-          attempt.current = controller;
-
-          create.mutate({
+          const attempt = {
             input: readCreateInput(new FormData(event.currentTarget)),
-            signal: controller.signal,
-          });
+            controller: new AbortController(),
+            operationID: null,
+          };
+
+          current.current = attempt;
+
+          create.mutate(attempt);
         }}
       >
         <label className={styles['field']}>

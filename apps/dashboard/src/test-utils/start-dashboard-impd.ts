@@ -47,15 +47,17 @@ export async function startDashboardImpd(
         request.headers.set('cookie', formatCookies(cookies));
       }
 
+      const isLost = lostPaths.delete(new URL(request.url).pathname);
       const dropped = Promise.withResolvers<null>();
+      const drop = drops.controller.signal;
 
-      drops.controller.signal.addEventListener('abort', () => {
+      drop.addEventListener('abort', () => {
         dropped.resolve(null);
       });
 
       const response = await Promise.race([harness.impd.api.app.handle(request), dropped.promise]);
 
-      if (response === null || lostPaths.delete(new URL(request.url).pathname)) {
+      if (response === null || isLost) {
         return HttpResponse.error();
       }
 
@@ -81,7 +83,7 @@ export async function startDashboardImpd(
 
       streamed.resolve(teed.firstChunk);
 
-      return dropOnAbort(teed.response, drops.controller.signal);
+      return dropOnAbort(teed.response, drop);
     }),
   );
 
