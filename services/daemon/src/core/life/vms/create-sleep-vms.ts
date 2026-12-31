@@ -36,8 +36,8 @@ export function createSleepVMs(deps: Readonly<SleepVMsDependencies>): () => Slee
         try {
           return await run(pid);
         } finally {
-          sleeps.forgetCgroup(vm.vmId);
           sized.delete(vm.vmId);
+          sleeps.forgetCgroup(vm.vmId);
         }
       },
       liftLimits: async (vm) => {
