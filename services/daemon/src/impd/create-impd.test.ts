@@ -964,7 +964,14 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
   next.wrap = start.wrapDatabase;
   next.isDying = true;
 
-  ignoreRejection(ctx.restartImpd(), 'impd dies in this start');
+  const dying = toSettledResult(ctx.restartImpd());
+
+  // a dead process holds nothing, so the start closes what it opened once the test has its answer
+  onTestFinished(async () => {
+    start.unwind();
+
+    await dying;
+  });
 
   await start.stopped;
 
@@ -972,7 +979,6 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
 
   const ports = claimFreePorts(3);
 
-  // the dead start's process never ends here, so it keeps its ports
   await ctx.restartImpd(undefined, {
     env: {
       IMP_API_PORT: String(ports.take()),
