@@ -3961,6 +3961,32 @@ test('#runScheduled waits the whole interval again after a scheduled run that su
   expect(ticks).toStrictEqual([false, false, true]);
 });
 
+test('#listWarnings says that another process has the repository, and never what restic said', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      setupRepository: () =>
+        Promise.reject(new ResticError('s3:bucket.test is locked by PID 7 on birch', 11)),
+    },
+    backup: buildMockBackupConfig({ intervalS: 3600 }),
+  });
+
+  await backups.runScheduled().catch(() => {});
+
+  ctx.advance(2 * 3600 * 1000);
+
+  expect(backups.listWarnings()).toStrictEqual([
+    {
+      code: 'BACKUP_OVERDUE',
+      message:
+        'BACKUP_OVERDUE: no backup has worked for 2 intervals; the last run failed with REPOSITORY_LOCKED; the daemon log says why',
+    },
+  ]);
+});
+
 test('#runBackup records the blocks each disk file holds in the manifest, not its apparent size', async () => {
   const ctx = await setupTest();
 

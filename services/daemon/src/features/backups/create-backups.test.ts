@@ -6,6 +6,8 @@ import { runCommand } from '@impz/process-bun';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import type { Principal } from '../../platform/caller/types';
+import type { LiveCredential } from '../../platform/db/types';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
@@ -58,7 +60,17 @@ async function setupTest() {
     return { ...part, loop, afterImps: part.afterImps, listWarnings: part.listWarnings };
   };
 
-  return Object.assign(host, { stack, restic, createPart });
+  const startHostWithBackups = (intervalS: number) =>
+    startTestImpd(stack, {
+      frozenClockMs: Date.UTC(2026, 9, 2),
+      env: {
+        IMP_BACKUP_REPOSITORY: 'store',
+        IMP_BACKUP_PASSWORD_FILE: 'password-file',
+        IMP_BACKUP_INTERVAL_S: String(intervalS),
+      },
+    });
+
+  return Object.assign(host, { restic, createPart, startHostWithBackups });
 }
 
 test('it tells the caller of each backup call what to set on a host with backups off', async () => {
@@ -86,30 +98,15 @@ test('it tells the caller of each backup call what to set on a host with backups
 test('it says that the host has backups only once a repository is set', async () => {
   const ctx = await setupTest();
   const off = await ctx.client.system.features();
-
-  await using stack = new AsyncDisposableStack();
-
-  const host = await startTestImpd(stack, {
-    env: { IMP_BACKUP_REPOSITORY: 'store', IMP_BACKUP_PASSWORD_FILE: 'password-file' },
-  });
-
+  const host = await ctx.startHostWithBackups(3600);
   const on = await host.client.system.features();
 
   expect([off.features.backups, on.features.backups]).toStrictEqual([false, true]);
 });
 
-test('it warns in the host’s info once no backup has worked for two intervals', async () => {
-  await using stack = new AsyncDisposableStack();
-
-  const host = await startTestImpd(stack, {
-    frozenClockMs: Date.UTC(2026, 9, 2),
-    env: {
-      IMP_BACKUP_REPOSITORY: 'store',
-      IMP_BACKUP_PASSWORD_FILE: 'password-file',
-      IMP_BACKUP_INTERVAL_S: '3600',
-    },
-  });
-
+test('it warns in the info of the host once no backup has worked for two intervals', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startHostWithBackups(3600);
   const before = await host.client.system.info();
 
   host.setClock(Date.UTC(2026, 9, 2, 2));
@@ -121,8 +118,7 @@ test('it warns in the host’s info once no backup has worked for two intervals'
     [
       {
         code: 'BACKUP_OVERDUE',
-        message:
-          'BACKUP_OVERDUE: no backup has worked for 2 intervals; `impz backups run` tries again and says why it fails',
+        message: 'BACKUP_OVERDUE: no backup has worked for 2 intervals; the daemon log says why',
       },
     ],
   ]);
@@ -178,16 +174,48 @@ test('it warns again only two intervals after the last backup that worked, acros
 
   const late = restarted.listWarnings();
 
-  expect([early, late.map((warning) => warning.code)]).toStrictEqual([[], ['BACKUP_OVERDUE']]);
+  expect([early, late]).toStrictEqual([
+    [],
+    [
+      {
+        code: 'BACKUP_OVERDUE',
+        message: 'BACKUP_OVERDUE: no backup has worked for 2 intervals; the daemon log says why',
+      },
+    ],
+  ]);
 });
 
-test('it refuses a caller whose credential ended, and backs nothing up', async () => {
+test('it refuses a caller whose credential ends while the call waits, and backs nothing up', async () => {
   const ctx = await setupTest();
 
-  const part = ctx.createPart(3600, () => Promise.reject(buildCredentialGoneError()));
-  const refused = part.procedures.backups.run({}, buildStubHostCall(buildMockPrincipal()));
+  const checker = buildMockPrincipal();
+  const waiting = buildMockPrincipal();
+  const checkerIsLive = Promise.withResolvers<LiveCredential>();
 
-  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  const gone = new Set<Principal>();
 
-  expect(ctx.restic.calls).toStrictEqual([]);
+  const part = ctx.createPart(3600, (principal) => {
+    if (principal === checker) {
+      return checkerIsLive.promise;
+    }
+
+    return gone.has(principal)
+      ? Promise.reject(buildCredentialGoneError())
+      : Promise.resolve({ principal, nowMs: ctx.now() });
+  });
+
+  const check = part.procedures.backups.check({}, buildStubHostCall(checker));
+  const run = part.procedures.backups.run({}, buildStubHostCall(waiting));
+
+  gone.add(waiting);
+  checkerIsLive.resolve({ principal: checker, nowMs: ctx.now() });
+
+  const answers = await Promise.allSettled([check, run]);
+
+  expect(answers).toMatchObject([
+    { status: 'fulfilled', value: {} },
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+  ]);
+
+  expect(ctx.restic.readSnapshots()).toStrictEqual([]);
 });

@@ -28,14 +28,10 @@ interface RepositoryUpkeepDeps {
 interface RepositoryUpkeep {
   readonly runCheck: (subset?: string) => Promise<void>;
 
-  // prunes and checks when each is due
   readonly runDue: () => Promise<void>;
-
-  // tries a prune again that another lock stopped
   readonly retryPrune: () => Promise<void>;
 }
 
-// Drops what no backup needs from the repository, and checks that what is left can be read.
 export function createRepositoryUpkeep(deps: RepositoryUpkeepDeps): RepositoryUpkeep {
   const readDate = () => new Date(deps.now());
   let pruneLocks = 0;

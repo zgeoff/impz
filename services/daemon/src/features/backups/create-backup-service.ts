@@ -25,7 +25,6 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { buildOverdueWarning } from './build-overdue-warning';
-import type { BackupProgress } from './build-overdue-warning';
 import {
   createBackupState,
   readBackupDiskRevision,
@@ -39,7 +38,7 @@ import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { readHostParts } from './read-host-parts';
-import { createRestic } from './restic';
+import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
@@ -47,6 +46,7 @@ import type {
   BackupGrants,
   BackupHostParts,
   BackupImps,
+  BackupProgress,
   HeldHostParts,
   RestoreDeps,
   RestoreInput,
@@ -300,7 +300,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     try {
       return await work();
     } catch (error) {
-      progress.failure = { code: error instanceof ImpdError ? String(error.code) : null };
+      progress.failure = { code: readFailureCode(error) };
       throw error;
     }
   };
@@ -564,4 +564,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         }
       }),
   };
+}
+
+function readFailureCode(error: unknown): string | null {
+  if (isResticLocked(error)) {
+    return 'REPOSITORY_LOCKED';
+  }
+
+  return error instanceof ImpdError ? String(error.code) : null;
 }

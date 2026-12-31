@@ -1,5 +1,4 @@
 import type { Handlers } from '../../api/types';
-import type { ImpQueries } from '../../platform/db/open-database';
 import type { LiveCredential } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { createBackupService } from './create-backup-service';
@@ -13,7 +12,7 @@ type Principal = LiveCredential['principal'];
 interface BackupsDeps {
   // null while no repository is set
   readonly service: Parameters<typeof createBackupService>[0] | null;
-  readonly requireLive: (principal: Principal, queries?: ImpQueries) => Promise<LiveCredential>;
+  readonly requireLive: (principal: Principal) => Promise<LiveCredential>;
 }
 
 export function createBackups(deps: BackupsDeps) {
@@ -32,8 +31,7 @@ export function createBackups(deps: BackupsDeps) {
   };
 
   // The service asks again once the work before this call has ended.
-  const buildGuard = (principal: Principal) => (queries?: ImpQueries) =>
-    deps.requireLive(principal, queries);
+  const buildGuard = (principal: Principal) => () => deps.requireLive(principal);
 
   const procedures: Handlers<'backups'> = {
     backups: {

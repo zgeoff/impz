@@ -1,19 +1,17 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { isBrokerRequired } from '../../services/programs/build-broker-env';
 import { buildBrokerSetUp } from '../../services/programs/build-broker-set-up';
-import type { createPrograms } from '../../services/programs/create-programs';
-import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import { pickLegacyStartKind } from './pick-legacy-start-kind';
+import type { Programs } from './types';
 import { wireProgramOpener } from './wire-program-opener';
 
 export function wireProgramBackend(
   db: ImpDatabase,
-  programs: ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>,
+  programs: Programs,
   readExecEnv: ReadBrokerExecEnv,
   startTimer: StartTimer,
 ): CreateProgramBackend {

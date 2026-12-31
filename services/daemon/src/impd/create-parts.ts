@@ -417,8 +417,7 @@ export function createParts(
       createCheckpoints(wiring.checkpoints),
       createBackups({
         service: wiring.backups,
-        requireLive: (principal, queries = core.db) =>
-          requireLiveCredential(queries, principal, now()),
+        requireLive: (principal) => requireLiveCredential(core.db, principal, now()),
       }),
       ...services,
       assembleSsh(config, host, wiring),

@@ -19,7 +19,7 @@ test('it warns with the code of the last failure once two intervals have passed'
   expect(warning).toStrictEqual({
     code: 'BACKUP_OVERDUE',
     message:
-      'BACKUP_OVERDUE: no backup has worked for 2 intervals; the last run failed with DISK_FULL; `impz backups run` tries again and says why it fails',
+      'BACKUP_OVERDUE: no backup has worked for 2 intervals; the last run failed with DISK_FULL; the daemon log says why',
   });
 });
 
@@ -34,7 +34,6 @@ test.each([
 
   expect(warning).toStrictEqual({
     code: 'BACKUP_OVERDUE',
-    message:
-      'BACKUP_OVERDUE: no backup has worked for 2 intervals; `impz backups run` tries again and says why it fails',
+    message: 'BACKUP_OVERDUE: no backup has worked for 2 intervals; the daemon log says why',
   });
 });

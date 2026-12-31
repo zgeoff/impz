@@ -1,11 +1,7 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { createProgramOpener } from '../../services/programs/create-program-opener';
-import type { createPrograms } from '../../services/programs/create-programs';
-import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { buildProgramDrivers } from './build-program-drivers';
-
-type Programs = ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>;
+import type { Programs } from './types';
 
 export function wireProgramOpener(
   db: ImpDatabase,
