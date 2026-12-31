@@ -3,6 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { readSessionCookies } from '../../../platform/http/session-cookie';
+import { tryExecSocket } from '../../../test-utils/surface/try-exec-socket';
 import { readSession } from './session-cookie';
 
 async function setupTest() {
@@ -15,9 +16,29 @@ async function setupTest() {
     rootToken: 'root-token',
   });
 
-  return Object.assign(harness, {
-    sendToImpd: (request: Request) => harness.impd.api.app.handle(request),
-  });
+  const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
+
+  const signIn = async (headers: Readonly<Record<string, string>> = {}) => {
+    const response = await sendToImpd(
+      new Request('http://imp:7070/rpc/auth/login', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ json: { token: 'root-token' } }),
+      }),
+    );
+
+    const [cookie = ''] = (response.headers.get('set-cookie') ?? '').split(';');
+
+    invariant(response.ok && cookie !== '', 'The login set no cookie.');
+
+    return cookie;
+  };
+
+  return Object.assign(harness, { sendToImpd, signIn });
 }
 
 test('#login sets a session cookie naming the token, for 30 days', async () => {
@@ -93,12 +114,56 @@ test.each([
 
   expect(cookie.toJSON()).toMatchObject({
     name: '__Host-imp_session',
+    value: expect.toStartWith('v2.root.'),
     path: '/',
     httpOnly: true,
     sameSite: 'strict',
     secure: true,
   });
 });
+
+test.each([
+  ['plain HTTP', {}, 'imp_session=v2.root.'],
+  ['a TLS front', { 'x-forwarded-proto': 'https' }, '__Host-imp_session=v2.root.'],
+])('#login over %s takes its own origin with no fetch site', async (_kind, headers, start) => {
+  const ctx = await setupTest();
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/auth/login', {
+      method: 'POST',
+      headers: { ...headers, origin: 'http://imp:7070', 'content-type': 'application/json' },
+      body: JSON.stringify({ json: { token: 'root-token' } }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get('set-cookie')).toStartWith(start);
+});
+
+test.each([
+  ['plain HTTP', {}, ['imp_session']],
+  ['a TLS front', { 'x-forwarded-proto': 'https' }, ['imp_session', '__Host-imp_session']],
+])(
+  '#logout over %s takes its own origin with no fetch site and no body',
+  async (_kind, headers, cleared) => {
+    const ctx = await setupTest();
+
+    const response = await ctx.sendToImpd(
+      new Request('http://imp:7070/rpc/auth/logout', {
+        method: 'POST',
+        headers: { ...headers, origin: 'http://imp:7070' },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+
+    expect(
+      response.headers.getSetCookie().map((header) => Bun.Cookie.parse(header).toJSON()),
+    ).toStrictEqual(
+      cleared.map((name) => expect.objectContaining({ name, value: '', path: '/', maxAge: 0 })),
+    );
+  },
+);
 
 test.each([
   ['another origin', { origin: 'http://evil.example' }],
@@ -216,6 +281,104 @@ test('#login answers a failure that carries a code of its own as an internal err
   expect(ctx.rpcFailures).toStrictEqual([error]);
 });
 
+test.each([
+  ['plain HTTP', {}],
+  ['a TLS front', { 'x-forwarded-proto': 'https' }],
+])('it accepts the session of a login over %s from its own page', async (_kind, headers) => {
+  const ctx = await setupTest();
+  const cookie = await ctx.signIn(headers);
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: { cookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({ status: 200, body: { json: [] } });
+});
+
+test.each([
+  ['a link', {}],
+  ['a same-site link', { 'sec-fetch-site': 'same-site' }],
+])('it refuses %s that carries only the session', async (_kind, headers) => {
+  const ctx = await setupTest();
+  const cookie = await ctx.signIn();
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/imps/list?data=%7B%22json%22%3A%7B%7D%7D', {
+      headers: { ...headers, cookie },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+});
+
+test.each([
+  ['from another origin', { origin: 'http://imp:20001' }],
+  ['with no origin', {}],
+])('it refuses a form post %s that carries only the session', async (_kind, headers) => {
+  const ctx = await setupTest();
+  const cookie = await ctx.signIn();
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/imps/list?data=%7B%22json%22%3A%7B%7D%7D', {
+      method: 'POST',
+      headers: { ...headers, cookie },
+      body: new FormData(),
+    }),
+  );
+
+  expect(response.status).toBe(401);
+});
+
+test.each([
+  ['from another origin', { origin: 'http://imp:20001' }],
+  ['with no origin', {}],
+])('it refuses a text/plain fetch %s that carries only the session', async (_kind, headers) => {
+  const ctx = await setupTest();
+  const cookie = await ctx.signIn();
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/imps/list?data=%7B%22json%22%3A%7B%7D%7D', {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'text/plain', cookie },
+      body: '{"json":{}}',
+    }),
+  );
+
+  expect(response.status).toBe(401);
+});
+
+test('it answers an API GET with 404 even with the token', async () => {
+  const ctx = await setupTest();
+
+  const response = await ctx.sendToImpd(
+    new Request('http://imp:7070/rpc/imps/list?data=%7B%22json%22%3A%7B%7D%7D', {
+      headers: { authorization: 'Bearer root-token' },
+    }),
+  );
+
+  expect([response.status, await response.text()]).toStrictEqual([404, 'not found']);
+});
+
+test('it refuses an /exec socket that carries only the session', async () => {
+  const ctx = await setupTest();
+  const cookie = await ctx.signIn();
+
+  const port = new URL(ctx.url).port;
+
+  const outcome = await tryExecSocket(port, '', 'dev', {
+    cookie,
+    origin: `http://127.0.0.1:${port}`,
+  });
+
+  expect(outcome).toBe('rejected');
+});
+
 test('#logout clears the plain cookie over plain HTTP', async () => {
   const ctx = await setupTest();
 
@@ -244,13 +407,20 @@ test('#logout clears the plain cookie over plain HTTP', async () => {
   ]);
 });
 
-test('#logout clears both cookies over HTTPS', async () => {
+test.each([
+  ['an https request', 'https://imp.example.com', {}],
+  ['a TLS front that says so', 'http://imp:7070', { 'x-forwarded-proto': 'https' }],
+])('#logout clears both cookies for %s', async (_kind, origin, headers) => {
   const ctx = await setupTest();
 
   const response = await ctx.sendToImpd(
-    new Request('https://imp.example.com/rpc/auth/logout', {
+    new Request(`${origin}/rpc/auth/logout`, {
       method: 'POST',
-      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      headers: {
+        ...headers,
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({}),
     }),
   );

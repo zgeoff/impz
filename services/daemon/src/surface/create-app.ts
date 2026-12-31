@@ -15,7 +15,6 @@ import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
-import { createDashboardRoutes } from './create-dashboard-routes';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
@@ -34,7 +33,6 @@ const EVENT_KEEPALIVE_MS = 5000;
 export interface AppDeps extends RouterDeps {
   // null when impd serves no public MCP route
   readonly publicOrigin: string | null;
-  readonly config: { readonly dashboardDir: string | null };
   readonly clock: Clock;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
@@ -184,8 +182,6 @@ export function createApp(deps: AppDeps) {
     readCallEnd: publicTransport.readCallEnd,
   };
 
-  const dashboardRoutes = createDashboardRoutes(deps.config.dashboardDir);
-
   // Elysia answers a HEAD on a GET route only through autoHead.
   const app = new Elysia()
     .use(autoHead())
@@ -197,7 +193,6 @@ export function createApp(deps: AppDeps) {
         buildHealthWarnings(deps.imps.readRebootReason(), deps.storage.readWarnings()),
       ),
     )
-    .use(dashboardRoutes)
 
     // parse: 'none' leaves the body unread for oRPC.
     .all('/rpc*', { parse: 'none' }, async (context) => {

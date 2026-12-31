@@ -11,6 +11,8 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { createCommands } from '../features/commands/create-commands';
+import { createDashboard } from '../features/dashboard/create-dashboard';
+import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
 import type { EventAndOperationDeps } from '../features/events-and-operations/types';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
@@ -171,8 +173,17 @@ interface RuntimeWiring {
   readonly imageBuilds: ImageBuildDeps;
 }
 
+type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+};
+
+type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
+
 type RuntimeParts = (
-  ...args: [...Parameters<typeof assembleSsh>, secrets: SecretsAndGrantsCalls]
+  config: SshConfig & Pick<Config, 'dashboardDir'>,
+  host: RuntimeHost,
+  wiring: RuntimeWiring,
+  secrets: SecretsAndGrantsCalls,
 ) => readonly Part[];
 
 export function createParts(
@@ -352,6 +363,7 @@ export function createParts(
 
   const earlyParts: readonly Part[] = [
     { name: 'images' },
+    { name: 'dashboard' },
     { name: 'secrets-and-grants' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
@@ -390,6 +402,7 @@ export function createParts(
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
+      createDashboard({ folder: config.dashboardDir, readFile: readDashboardFile }),
     ];
 
     const parts = [
@@ -473,12 +486,6 @@ function wireProgramOpener(
 
   return createProgramOpener({ ...drivers, runtime, open: programs.openProgram });
 }
-
-type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
-  readonly clock: Pick<Clock, 'now' | 'schedule'>;
-};
-
-type SshConfig = SshSettings & Pick<Config, 'dataDir'>;
 
 function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring) {
   const now = host.clock.now;

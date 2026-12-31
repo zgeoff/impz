@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDashboardFiles } from './create-dashboard-files';
+import { readDashboardFile } from './read-dashboard-file';
 
 function setupTest() {
   const parent = mkdtempSync(join(tmpdir(), 'imp-dashboard-'));
@@ -15,7 +16,9 @@ function setupTest() {
 
   mkdirSync(directory);
 
-  return { parent, directoryPath: directory };
+  const files = createDashboardFiles({ folder: directory, readFile: readDashboardFile });
+
+  return { parent, directoryPath: directory, serve: files.serve };
 }
 
 test('it serves a hashed asset as immutable', async () => {
@@ -25,10 +28,7 @@ test('it serves a hashed asset as immutable', async () => {
   writeFileSync(join(ctx.directoryPath, 'index.html'), '<!doctype html><title>imp</title>');
   writeFileSync(join(ctx.directoryPath, 'assets', 'index-abc123.js'), 'console.log(1)');
 
-  const response = createDashboardFiles(ctx.directoryPath).serve(
-    new Request('http://imp:7070/ui/assets/index-abc123.js'),
-  );
-
+  const response = await ctx.serve(new Request('http://imp:7070/ui/assets/index-abc123.js'));
   const body = await response.text();
 
   expect(response.status).toBe(200);
@@ -42,10 +42,7 @@ test('it serves the shell for an app route, uncached and unframeable', async () 
 
   writeFileSync(join(ctx.directoryPath, 'index.html'), '<!doctype html><title>imp</title>');
 
-  const response = createDashboardFiles(ctx.directoryPath).serve(
-    new Request('http://imp:7070/ui/imps/box/console'),
-  );
-
+  const response = await ctx.serve(new Request('http://imp:7070/ui/imps/box/console'));
   const body = await response.text();
 
   expect(response.status).toBe(200);
@@ -61,10 +58,7 @@ test('it answers 404 for a missing asset instead of the shell', async () => {
 
   writeFileSync(join(ctx.directoryPath, 'index.html'), '<!doctype html><title>imp</title>');
 
-  const response = createDashboardFiles(ctx.directoryPath).serve(
-    new Request('http://imp:7070/ui/assets/gone-123.js'),
-  );
-
+  const response = await ctx.serve(new Request('http://imp:7070/ui/assets/gone-123.js'));
   const body = await response.text();
 
   expect(response.status).toBe(404);
@@ -87,10 +81,7 @@ test.each([
     writeFileSync(join(ctx.directoryPath, 'index.html'), '<!doctype html><title>imp</title>');
     writeFileSync(join(ctx.parent, 'secret'), 'outside');
 
-    const response = createDashboardFiles(ctx.directoryPath).serve(
-      new Request(`http://imp:7070${path}`),
-    );
-
+    const response = await ctx.serve(new Request(`http://imp:7070${path}`));
     const body = await response.text();
 
     expect(response.status).toBe(status);
@@ -99,8 +90,9 @@ test.each([
 );
 
 test('it says so when impd has no dashboard', async () => {
-  const response = createDashboardFiles(null).serve(new Request('http://imp:7070/ui/'));
+  const files = createDashboardFiles({ folder: null, readFile: readDashboardFile });
 
+  const response = await files.serve(new Request('http://imp:7070/ui/'));
   const body = await response.text();
 
   expect(response.status).toBe(404);
@@ -110,10 +102,7 @@ test('it says so when impd has no dashboard', async () => {
 test('it says so when the dashboard directory holds no shell', async () => {
   const ctx = setupTest();
 
-  const response = createDashboardFiles(ctx.directoryPath).serve(
-    new Request('http://imp:7070/ui/'),
-  );
-
+  const response = await ctx.serve(new Request('http://imp:7070/ui/'));
   const body = await response.text();
 
   expect(response.status).toBe(404);

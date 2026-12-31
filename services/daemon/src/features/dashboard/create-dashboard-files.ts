@@ -1,14 +1,17 @@
-import { statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import type { DashboardDeps } from './types';
 
 export const DASHBOARD_PATH = '/ui/';
 
-export function createDashboardFiles(directory: string | null) {
-  const root = directory === null ? null : resolve(directory);
+export function createDashboardFiles(deps: Readonly<DashboardDeps>) {
+  const root = deps.folder === null ? null : resolve(deps.folder);
 
   return {
-    serve: (request: Request): Response => {
-      if (root === null || !probeFile(join(root, 'index.html'))) {
+    serve: async (request: Request): Promise<Response> => {
+      const shellPath = root === null ? null : join(root, 'index.html');
+      const shell = shellPath === null ? null : await deps.readFile(shellPath);
+
+      if (root === null || shellPath === null || shell === null) {
         return new Response('the dashboard is not built into this impd (IMP_DASHBOARD_DIR)\n', {
           status: 404,
         });
@@ -26,8 +29,10 @@ export function createDashboardFiles(directory: string | null) {
         return new Response('bad path\n', { status: 400 });
       }
 
-      if (probeFile(file)) {
-        return readFileResponse(file, path.startsWith('/assets/'));
+      const contents = await deps.readFile(file);
+
+      if (contents !== null) {
+        return buildFileResponse(contents, file, path.startsWith('/assets/'));
       }
 
       // A stale chunk 404s instead of loading the shell's HTML as a script.
@@ -35,17 +40,9 @@ export function createDashboardFiles(directory: string | null) {
         return new Response('not found\n', { status: 404 });
       }
 
-      return readFileResponse(join(root, 'index.html'), false);
+      return buildFileResponse(shell, shellPath, false);
     },
   };
-}
-
-function probeFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
 }
 
 function decodePath(pathname: string): string | null {
@@ -81,7 +78,7 @@ const HTML_HEADERS = {
 
 // Vite names every asset by its content hash, so an asset never changes; the
 // shell and anything else must be checked each time, or a new build is not seen.
-function readFileResponse(file: string, immutable: boolean): Response {
+function buildFileResponse(contents: Blob, file: string, immutable: boolean): Response {
   const headers: Record<string, string> = {
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff',
@@ -91,5 +88,5 @@ function readFileResponse(file: string, immutable: boolean): Response {
     Object.assign(headers, HTML_HEADERS);
   }
 
-  return new Response(Bun.file(file), { headers });
+  return new Response(contents, { headers });
 }
