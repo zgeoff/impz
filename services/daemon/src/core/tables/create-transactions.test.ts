@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { peek } from 'bun';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createTurns } from '../turns/create-turns';
 import { createTransactions } from './create-transactions';
@@ -9,6 +10,34 @@ async function setupTest() {
 
   return { db: ctx.db, transactions: createTransactions(ctx.db), turns: createTurns(() => {}) };
 }
+
+test('it wakes no reader of the event log for a commit that wrote only record rows', async () => {
+  const ctx = await setupTest();
+
+  const change = ctx.db.log.changes.next(new AbortController().signal);
+
+  await ctx.transactions.transact((trx) =>
+    ctx.transactions.write(trx, () => Promise.resolve(null), 'record'),
+  );
+
+  expect(peek.status(change)).toBe('pending');
+});
+
+test('it wakes the readers of the event log for a record row beside a write through the legacy queries', async () => {
+  const ctx = await setupTest();
+
+  const change = ctx.db.log.changes.next(new AbortController().signal);
+
+  await ctx.transactions.transact(async (trx) => {
+    await ctx.transactions.write(trx, () => Promise.resolve(null), 'record');
+
+    ctx.transactions.readLegacyQueries(trx);
+
+    return null;
+  });
+
+  expect(peek.status(change)).toBe('fulfilled');
+});
 
 test('it refuses nesting before a second transaction waits for the first', async () => {
   const ctx = await setupTest();

@@ -143,7 +143,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
 
       catalog.requireOwners(owners);
     },
-    readLegacyQueries: (trx: Trx) => transactions.read(trx),
+    readLegacyQueries: transactions.readLegacyQueries,
     writeServicePorts,
     transact: transactions.transact,
     transactions,

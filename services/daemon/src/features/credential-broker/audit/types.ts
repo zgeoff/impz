@@ -9,7 +9,7 @@ export interface AuditQuery {
   readonly impID: string | null;
   readonly limit: number;
 
-  // null for a caller who may see every row
+  // null when the caller may see every row that the query finds
   readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
 }
 

@@ -90,6 +90,15 @@ export function createTransactions(db: ImpDatabase) {
     return db;
   };
 
+  // The caller may write any row through it, so its commit counts as a change of state.
+  const readLegacyQueries = (trx: Trx): ImpQueries => {
+    const queries = requireOpen(trx).db;
+
+    written.get(trx)?.add('state');
+
+    return queries;
+  };
+
   const write = async <T>(
     trx: Trx,
     work: (current: Transaction) => Promise<T>,
@@ -199,7 +208,7 @@ export function createTransactions(db: ImpDatabase) {
     }
   };
 
-  return { read, write, transact, follow: changes.subscribe };
+  return { read, readLegacyQueries, write, transact, follow: changes.subscribe };
 }
 
 function createTransaction(
