@@ -404,6 +404,9 @@ jobs:
       - name: Rehearse upgrade and rollback
         run: bash testing/e2e-harness/upgrade.sh
 
+      - name: Compare the firewall before and after an upgrade
+        run: bash testing/e2e-harness/firewall.sh
+
       - name: Rehearse the storage clean-up on XFS
         run: bash testing/e2e-harness/clean-up.sh
 
