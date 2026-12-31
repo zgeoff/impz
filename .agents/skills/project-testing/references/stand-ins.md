@@ -80,11 +80,11 @@ each applies it at a different time. Pick the one whose timing the code under te
 
 - the fake VMM applies the unplug when the request arrives;
 - `buildStubGuestMemory`, used by
-  [`memory-controller.test.ts`](../../../../services/daemon/src/vm/memory/memory-controller.test.ts),
+  [`memory-controller.test.ts`](../../../../services/daemon/src/core/host-memory/elastic/memory-controller.test.ts),
   returns the new size on the next read;
 - `buildStubElasticGuest`, used by
-  [`shrink-guest.test.ts`](../../../../services/daemon/src/vm/memory/shrink-guest.test.ts), unplugs
-  one step on each read.
+  [`shrink-guest.test.ts`](../../../../services/daemon/src/core/host-memory/elastic/shrink-guest.test.ts),
+  unplugs one step on each read.
 
 ## Booting impd
 
