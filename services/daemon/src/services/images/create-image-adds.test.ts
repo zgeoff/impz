@@ -14,12 +14,13 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { createClaims } from '../../core/claims/create-claims';
+import { createBuilders } from '../../imps/images/builders/create-builders';
+import { createImageService as createImages } from '../../imps/images/image-service';
 import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-checked';
 import { startRealTimer } from '../../platform/process/start-real-timer';
-import { BUILDER_IMAGE } from '../../services/images/constants';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
@@ -34,8 +35,7 @@ import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
-import { createBuilders } from './builders/create-builders';
-import { createImageService as createImages } from './image-service';
+import { BUILDER_IMAGE } from './constants';
 import { createTarStarter } from './rootfs/create-tar-starter';
 
 type TestImageDeps = Omit<Parameters<typeof createImages>[0], 'writeArtifact'>;

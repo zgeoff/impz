@@ -1,31 +1,12 @@
 import { ignoreRejection } from '@zgeoff/std';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
+import type { GuestExec } from '../../../services/images/types';
 import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
 
 const STDOUT_MAX_BYTES = 1024 ** 2;
 const STDERR_TAIL_BYTES = 64 * 1024;
 const SIGKILL = 9;
-
-interface GuestRun {
-  readonly exitCode: number;
-  readonly stdout: string;
-
-  readonly stderr: string;
-}
-
-interface GuestRunOptions {
-  readonly stdinPath?: string;
-
-  readonly onStdout?: (chunk: Uint8Array) => Promise<void>;
-
-  readonly onStderr?: (chunk: Uint8Array) => void;
-
-  readonly timeoutMs?: number;
-  readonly signal: AbortSignal;
-}
-
-export type GuestExec = (argv: readonly string[], options: GuestRunOptions) => Promise<GuestRun>;
 
 /* @internal */
 export class GuestOutputError extends Error {

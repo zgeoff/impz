@@ -17,25 +17,25 @@ import type { LiveGuard } from '../../../platform/db/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { requireAllowed } from '../../../services/access/principal/require-allowed';
-import type { Images } from '../../../services/images/types';
-import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../../../vm/storage/disk-budget';
-import { checkReferenceRegistry } from '../../docker-contract/check-reference-registry';
-import { parseImageReference } from '../../docker-contract/parse-image-reference';
-import type { ImpsConfig } from '../../imps-config';
-import type { Builders } from '../builders/create-builders';
-import { dockerfileCheck, renderPinnedDockerfile } from '../dockerfile/dockerfile-check';
-import type { ExternalImage } from '../dockerfile/dockerfile-check';
-import { DockerfileError } from '../dockerfile/dockerfile-error';
+import { checkReferenceRegistry } from '../../../services/images/pull/check-reference-registry';
+import { parseImageReference } from '../../../services/images/pull/parse-image-reference';
 import {
   formatPinFailure,
   pickRepoDigest,
   readImageStore,
   requireImagePlatform,
-} from '../pull/pick-repo-digest';
-import type { ImageStore, Pin, PinInspect } from '../pull/pick-repo-digest';
-import type { ImageWriter } from '../rootfs/create-image-writer';
-import { createBuildEngine, toEngineRun } from './build-engine';
+} from '../../../services/images/pull/pick-repo-digest';
+import type { ImageStore, Pin, PinInspect } from '../../../services/images/pull/pick-repo-digest';
+import { toEngineRun } from '../../../services/images/pull/to-engine-run';
+import type { ImageWriter } from '../../../services/images/rootfs/create-image-writer';
+import type { Builders, Images } from '../../../services/images/types';
+import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
+import type { DiskBudget } from '../../../vm/storage/disk-budget';
+import type { ImpsConfig } from '../../imps-config';
+import { dockerfileCheck, renderPinnedDockerfile } from '../dockerfile/dockerfile-check';
+import type { ExternalImage } from '../dockerfile/dockerfile-check';
+import { DockerfileError } from '../dockerfile/dockerfile-error';
+import { createBuildEngine } from './build-engine';
 import type { BuildEngine } from './build-engine';
 import { createBuildSlots } from './build-slots';
 import { createBuildRuns } from './create-build-runs';

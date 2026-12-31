@@ -1,6 +1,6 @@
 import { NameSchema } from '@impz/api';
 import * as z from 'zod';
-import { parseImageReference } from '../docker-contract/parse-image-reference';
+import { parseImageReference } from './pull/parse-image-reference';
 
 const MAX_NAME_LENGTH = 31;
 

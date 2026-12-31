@@ -18,6 +18,7 @@ import { createImage, listImages, readImageByName } from '../../../platform/db/c
 import { createImp } from '../../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
+import { createTarStarter } from '../../../services/images/rootfs/create-tar-starter';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
@@ -37,7 +38,6 @@ import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import { createImageService } from '../image-service';
-import { createTarStarter } from '../rootfs/create-tar-starter';
 import { normalizeDockerfilePath } from './create-image-builds';
 
 async function setupTest() {

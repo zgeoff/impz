@@ -10,13 +10,12 @@ import { ImpdError } from '../../../platform/errors/impd-error';
 import type { CommandRunner, StreamedRunner } from '../../../platform/process/command-runner';
 import { buildImageTarsDir } from '../../../vm/storage/build-imp-paths';
 import type { DiskBudget, WithRoomCredit } from '../../../vm/storage/disk-budget';
-import type { ImpsConfig } from '../../imps-config';
-import { writeGuestTar } from '../build/run-guest-build';
-import type { GuestExec } from '../builders/guest-exec';
-import { readHeldImage } from '../read-held-image';
+import { readHeldImage } from '../storage/read-held-image';
+import type { GuestExec } from '../types';
 import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { readOciConfig } from './read-oci-config';
+import { writeGuestTar } from './write-guest-tar';
 import { writeOciTar } from './write-oci-tar';
 import type { WriteStreamedTarOptions } from './write-streamed-tar';
 
@@ -64,7 +63,16 @@ interface ImageWrite extends StagedTar {
 }
 
 export interface ImageWriterDeps {
-  readonly config: ImpsConfig;
+  readonly config: {
+    readonly dataDir: string;
+    readonly storageBackend: string;
+    readonly guestArch: GuestArch;
+    readonly build: {
+      readonly image: string;
+      readonly imageMaxBytes: number;
+      readonly imageMaxFiles: number;
+    };
+  };
   readonly db: ImpDatabase;
   readonly writeArtifact: (write: Readonly<ImageWrite>) => Promise<ImageRecord>;
 

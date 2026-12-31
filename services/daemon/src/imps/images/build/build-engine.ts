@@ -1,21 +1,12 @@
-import * as z from 'zod';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { formatFailureTail } from '../../../services/images/pull/format-failure-tail';
+import type { PinInspect } from '../../../services/images/pull/pick-repo-digest';
+import { readEnginePlatform } from '../../../services/images/pull/read-engine-platform';
+import { readImageInspect } from '../../../services/images/pull/read-image-inspect';
+import type { EngineRun } from '../../../services/images/types';
 import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
-import type { GuestExec } from '../builders/guest-exec';
 import type { ExternalImage } from '../dockerfile/dockerfile-check';
-import { formatFailureTail } from '../pull/format-failure-tail';
-import { normalizePlatform } from '../pull/pick-repo-digest';
-import type { PinInspect } from '../pull/pick-repo-digest';
-import { readImageInspect } from '../pull/read-image-inspect';
-
-interface EngineResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-export type EngineRun = (argv: readonly string[], signal: AbortSignal) => Promise<EngineResult>;
 
 export interface BuildEngine {
   readonly readPlatform: (signal: AbortSignal) => Promise<string>;
@@ -37,25 +28,7 @@ export function createBuildEngine(run: EngineRun): BuildEngine {
   };
 
   return {
-    readPlatform: async (signal) => {
-      const version = await runAborting(
-        ['docker', 'version', '--format', '{{json .Server.Os}} {{json .Server.Arch}}'],
-        signal,
-      );
-
-      if (version.exitCode !== 0) {
-        throw new Error(`docker version: ${version.stderr.trim()}`);
-      }
-
-      const [os, arch] = z.tuple([z.string(), z.string()]).parse(
-        version.stdout
-          .trim()
-          .split(' ')
-          .map((part): unknown => JSON.parse(part)),
-      );
-
-      return normalizePlatform(os, arch);
-    },
+    readPlatform: (signal) => readEnginePlatform(run, signal),
     loadImage: async (image, signal) => {
       const ref = image.ref;
 
@@ -104,8 +77,4 @@ export function createBuildEngine(run: EngineRun): BuildEngine {
       });
     },
   };
-}
-
-export function toEngineRun(exec: GuestExec): EngineRun {
-  return (argv, signal) => exec(argv, { signal });
 }

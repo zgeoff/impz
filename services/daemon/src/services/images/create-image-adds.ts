@@ -5,22 +5,20 @@ import type { Clock } from '@zgeoff/std';
 import { listImages, readImageByName, updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
+import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../platform/process/single-flight';
-import { requireAllowed } from '../../services/access/principal/require-allowed';
-import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../../services/images/constants';
-import type { Images } from '../../services/images/types';
-import { checkReferenceRegistry } from '../docker-contract/check-reference-registry';
-import { parseImageReference } from '../docker-contract/parse-image-reference';
-import type { ImpsConfig } from '../imps-config';
-import { createBuildEngine, toEngineRun } from './build/build-engine';
-import { loadGuestImage } from './build/run-guest-build';
-import type { Builders } from './builders/create-builders';
+import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from './constants';
 import { deriveImageName } from './derive-image-name';
+import { checkReferenceRegistry } from './pull/check-reference-registry';
+import { loadGuestImage } from './pull/load-guest-image';
+import { parseImageReference } from './pull/parse-image-reference';
+import { readEnginePlatform } from './pull/read-engine-platform';
 import { readPlatformManifestDigest } from './pull/read-platform-manifest-digest';
+import { toEngineRun } from './pull/to-engine-run';
 import type { ImageWriter } from './rootfs/create-image-writer';
+import type { Builders, Images } from './types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
@@ -53,8 +51,15 @@ export interface ImageAdds {
 }
 
 interface ImageAddsDeps {
-  readonly config: ImpsConfig;
+  readonly config: { readonly build: { readonly image: string } };
   readonly db: ImpDatabase;
+
+  // refuses a caller who may not add an image of that name and ref
+  readonly requireAdd: (
+    live: LiveCredential | undefined,
+    image: Readonly<{ name: string; ref: string }>,
+  ) => void;
+
   readonly requireNewName: Images['requireNewName'];
   readonly probeImageFiles: Images['probeImageFiles'];
 
@@ -89,19 +94,13 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const check = async (queries?: ImpQueries): Promise<void> => {
       const live = await options.guard?.(queries);
 
-      requireAllowed(live, 'manage', {
-        on: 'image',
-        name: imageName,
-        ref,
-        sourceImp: null,
-        held: false,
-      });
+      deps.requireAdd(live, { name: imageName, ref });
     };
 
     return builders.withBuilder({ signal, imageName }, async (exec) => {
       const started = deps.clock.now();
 
-      const platform = await createBuildEngine(toEngineRun(exec)).readPlatform(signal);
+      const platform = await readEnginePlatform(toEngineRun(exec), signal);
 
       await check();
 

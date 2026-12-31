@@ -400,11 +400,20 @@
           "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": ["services/daemon/src/services/images/{constants,types}.ts"],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
-          "daemon-legacy-images": ["services/daemon/src/imps/images/image-service.ts"],
+          "daemon-image-disks": [
+            "services/daemon/src/services/images/create-image-adds.ts",
+            "services/daemon/src/services/images/{pull,rootfs}/**"
+          ],
+          "daemon-legacy-images": [
+            "services/daemon/src/imps/images/image-service.ts",
+            "services/daemon/src/imps/images/{build,builders}/**"
+          ],
           "daemon-image-inputs": [
             "services/daemon/src/platform/db/{create-image,image-record,open-database,probe-image-alias,remove-image-name,types,with-imp-transaction,write-image-name}.ts",
+            "services/daemon/src/platform/arch/require-guest-arch.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/get-impd-logger.ts"
+            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -1054,6 +1063,7 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
+              "daemon-image-disks",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
@@ -1208,7 +1218,7 @@
             "from": ["daemon-images"],
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-images", "daemon-part-contracts", "daemon-image-inputs"],
-            "reason": "Images reads and names saved files through the platform tables. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
+            "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the caller checks, the builders and the tag writer."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1341,11 +1351,17 @@
               "services/daemon/src/imp-ops/{backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/imps/images/image-service.ts",
+              "services/daemon/src/imps/images/{build,builders}/**",
+              "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/{create-router,create-app.test}.ts",
+              "services/daemon/src/surface/images/build-context-route.test.ts",
               "services/daemon/src/surface/moves/**",
+              "services/daemon/src/imps/images/image-service.test.ts",
               "services/daemon/src/impd/create-impd.ts",
+              "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
+              "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
@@ -1400,8 +1416,13 @@
             "name": "daemon-move-composer-imports",
             "from": ["daemon-move-composers"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-move-peers", "daemon-move-sets"],
-            "reason": "The composition root builds the sets and the signed calls. Take any other part from create-parts.ts."
+            "allow": [
+              "daemon-access-entries",
+              "daemon-image-disks",
+              "daemon-move-peers",
+              "daemon-move-sets"
+            ],
+            "reason": "The composition root builds the sets, the signed calls and the writer of an image's disk. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-move-peer-test-imports",
@@ -1455,14 +1476,19 @@
             "name": "daemon-legacy-image-imports",
             "from": ["daemon-legacy-images"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-images-contract", "daemon-images-entry"],
-            "reason": "The existing pulls and builds join the images service here until they move there."
+            "allow": [
+              "daemon-access-entries",
+              "daemon-images-contract",
+              "daemon-images-entry",
+              "daemon-image-disks"
+            ],
+            "reason": "The existing builds and builders use the pulls and disks of the images service until they move out of imps."
           },
           {
             "name": "daemon-legacy-backup-imports",
             "from": ["daemon-legacy-backups"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-backups"],
+            "allow": ["daemon-access-entries", "daemon-backups", "daemon-image-disks"],
             "reason": "The existing runs and restores use the readers of the backups feature until they move there."
           },
           {

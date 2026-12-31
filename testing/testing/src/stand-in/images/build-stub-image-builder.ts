@@ -1,7 +1,7 @@
 import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
-import type { Builders } from '@impz/daemon/host/imps/images/builders/create-builders';
-import { createGuestExec } from '@impz/daemon/host/imps/images/builders/guest-exec';
-import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/imps/images/pull/pick-repo-digest';
+import { createGuestExec } from '@impz/daemon/host/imps/images/builders/create-guest-exec';
+import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
+import type { Builders } from '@impz/daemon/host/services/images/types';
 import { buildStubGuest } from './build-stub-guest';
 import type { StubAnswer, StubRun } from './build-stub-guest';
 
