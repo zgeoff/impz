@@ -28,8 +28,8 @@ export async function checkLiveness(
     return imp;
   }
 
-  // A guest that resumed took the memory off its tag and holds it, for the reconciler to settle, and
-  // a wake that is open holds the memory it restores.
+  // A guest that resumed took the memory off its tag and holds it until impd's next start settles
+  // it, and a wake that is open holds the memory it restores.
   const lostSnapshot =
     imp.state === 'sleeping' &&
     (await context.sleepMemory.readLoaded(imp.id)) === null &&

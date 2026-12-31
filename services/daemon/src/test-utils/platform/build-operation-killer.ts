@@ -21,11 +21,19 @@ type OperationKillerOptions = Readonly<{
         // the one table whose writes count, in place of the tables of the durable operations
         table?: string;
         step?: never;
+        everyTable?: never;
       }>
     | Readonly<{
         // the transactions that put the named step into its expected state count, in place of
         // the writes of a table
         step: StepMatch;
+        table?: never;
+        everyTable?: never;
+      }>
+    | Readonly<{
+        // every transaction that writes counts, whatever its table
+        everyTable: true;
+        step?: never;
         table?: never;
       }>
   );
@@ -45,7 +53,8 @@ const OPERATION_TABLES = ['operations', 'operation_steps'];
 // after the death gets the plain database.
 export function buildOperationKiller(options: OperationKillerOptions) {
   const state = { writes: 0, hasStopped: false };
-  const written = options.table === undefined ? OPERATION_TABLES : [options.table];
+  const named = options.table === undefined ? OPERATION_TABLES : [options.table];
+  const written = options.everyTable === true ? null : named;
   const stopped = Promise.withResolvers<void>();
 
   const stop = (): Promise<never> => {
@@ -162,12 +171,14 @@ interface TouchedWrites {
 
 const WRITE_KINDS = new Set(['InsertQueryNode', 'UpdateQueryNode', 'DeleteQueryNode']);
 
-function buildSpy(touched: TouchedWrites, written: readonly string[]): KyselyPlugin {
+// notes a write to one of the tables, or to any table when they are null
+function buildSpy(touched: TouchedWrites, written: readonly string[] | null): KyselyPlugin {
   return {
     transformQuery: (args) => {
       const isCountedWrite =
         WRITE_KINDS.has(args.node.kind) &&
-        collectWrittenTables(args.node).some((name) => written.includes(name));
+        (written === null ||
+          collectWrittenTables(args.node).some((name) => written.includes(name)));
 
       touched.hasWritten ||= isCountedWrite;
 

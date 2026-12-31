@@ -19,6 +19,7 @@ async function setupTest(
   counted: Readonly<
     | { table?: string; pauseAfterCommit?: () => Promise<void> }
     | { step: { kind: string; name: string; state?: 'queued' | 'running' } }
+    | { everyTable: true }
   > = {},
 ) {
   const database = await createTestDatabase();
@@ -211,6 +212,16 @@ test('it counts a write to the table it names', async () => {
     ctx.queueTidy(),
     'the killer hangs this call at its cut, and the test reads what is left',
   );
+
+  await ctx.killer.stopped;
+
+  expect(ctx.killer.countWrites()).toBe(1);
+});
+
+test('it counts a write to any table when every table counts', async () => {
+  const ctx = await setupTest('after-commit', { everyTable: true });
+
+  ignoreRejection(ctx.updateMainWidgets(), 'the transaction stays at the cut');
 
   await ctx.killer.stopped;
 

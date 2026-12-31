@@ -1592,6 +1592,34 @@ test('it refuses a start until the host reboots when a VM disappeared while impd
   });
 });
 
+test('it starts an imp whose VM a kernel fault took while impd was down once the host has rebooted', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'larch' });
+
+  ctx.fake.alive.clear();
+
+  writeFileSync(ctx.taintPath, '128\n');
+  writeFileSync(ctx.bootIdPath, 'b2e54951-bd41-46d7-95b7-11dd44ad8fde\n');
+
+  await ctx.restartImpd();
+
+  writeFileSync(ctx.taintPath, '0\n');
+  writeFileSync(ctx.bootIdPath, '6f1d0c3e-52a7-4c0b-9d7e-3b8a1f20c964\n');
+
+  await ctx.restartImpd();
+  await ctx.imps.startImp({ kind: 'name', name: 'larch' });
+
+  const after = await readImpByName(ctx.db, 'larch');
+
+  expect({ state: after?.state, error: after?.error, held: after?.hasOopsHold }).toStrictEqual({
+    state: 'running',
+    error: null,
+    held: false,
+  });
+});
+
 test.each(['stop', 'sleep'] as const)(
   'it holds the disk when a kernel fault names the VM during %s',
   async (action) => {
