@@ -4313,7 +4313,7 @@ test.each([
     await ctx.sourceApp.client.imps[row.action]({ name: 'dev' });
     await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
     await ctx.waitForCommitted(created.id);
-    await ctx.target.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+    await ctx.target.client.checkpoints.remove({ name: 'dev', checkpoint: 'one' });
 
     // every file that is left has a holder
     await ctx.requireSettled('dev');

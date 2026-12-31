@@ -1,49 +1,51 @@
 import { PUBLIC as part0 } from './access/public';
-import { PUBLIC as part1 } from './commands/public';
-import { PUBLIC as part2 } from './dashboard/public';
-import { PUBLIC as part3 } from './events-and-operations/public';
-import { PUBLIC as part4 } from './guest-activity/public';
-import { PUBLIC as part5 } from './guest-services/public';
-import { PUBLIC as part6 } from './host-upkeep/public';
-import { PUBLIC as part7 } from './https/public';
-import { PUBLIC as part8 } from './idle-sleep/public';
-import { PUBLIC as part9 } from './image-builds/public';
-import { PUBLIC as part10 } from './images/public';
-import { PUBLIC as part11 } from './leases/public';
-import { PUBLIC as part12 } from './network-policy/public';
-import { PUBLIC as part13 } from './programs/public';
-import { PUBLIC as part14 } from './secrets-and-grants/public';
-import { PUBLIC as part15 } from './sessions/public';
-import { PUBLIC as part16 } from './sign-in/public';
-import { PUBLIC as part17 } from './ssh/public';
-import { PUBLIC as part18 } from './telemetry/public';
-import { PUBLIC as part19 } from './tunnels/public';
-import { PUBLIC as part20 } from './wake-proxy/public';
-import { PUBLIC as part21 } from './watchdog/public';
+import { PUBLIC as part1 } from './checkpoints/public';
+import { PUBLIC as part2 } from './commands/public';
+import { PUBLIC as part3 } from './dashboard/public';
+import { PUBLIC as part4 } from './events-and-operations/public';
+import { PUBLIC as part5 } from './guest-activity/public';
+import { PUBLIC as part6 } from './guest-services/public';
+import { PUBLIC as part7 } from './host-upkeep/public';
+import { PUBLIC as part8 } from './https/public';
+import { PUBLIC as part9 } from './idle-sleep/public';
+import { PUBLIC as part10 } from './image-builds/public';
+import { PUBLIC as part11 } from './images/public';
+import { PUBLIC as part12 } from './leases/public';
+import { PUBLIC as part13 } from './network-policy/public';
+import { PUBLIC as part14 } from './programs/public';
+import { PUBLIC as part15 } from './secrets-and-grants/public';
+import { PUBLIC as part16 } from './sessions/public';
+import { PUBLIC as part17 } from './sign-in/public';
+import { PUBLIC as part18 } from './ssh/public';
+import { PUBLIC as part19 } from './telemetry/public';
+import { PUBLIC as part20 } from './tunnels/public';
+import { PUBLIC as part21 } from './wake-proxy/public';
+import { PUBLIC as part22 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
-  commands: part1,
-  dashboard: part2,
-  'events-and-operations': part3,
-  'guest-activity': part4,
-  'guest-services': part5,
-  'host-upkeep': part6,
-  https: part7,
-  'idle-sleep': part8,
-  'image-builds': part9,
-  images: part10,
-  leases: part11,
-  'network-policy': part12,
-  programs: part13,
-  'secrets-and-grants': part14,
-  sessions: part15,
-  'sign-in': part16,
-  ssh: part17,
-  telemetry: part18,
-  tunnels: part19,
-  'wake-proxy': part20,
-  watchdog: part21,
+  checkpoints: part1,
+  commands: part2,
+  dashboard: part3,
+  'events-and-operations': part4,
+  'guest-activity': part5,
+  'guest-services': part6,
+  'host-upkeep': part7,
+  https: part8,
+  'idle-sleep': part9,
+  'image-builds': part10,
+  images: part11,
+  leases: part12,
+  'network-policy': part13,
+  programs: part14,
+  'secrets-and-grants': part15,
+  sessions: part16,
+  'sign-in': part17,
+  ssh: part18,
+  telemetry: part19,
+  tunnels: part20,
+  'wake-proxy': part21,
+  watchdog: part22,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
@@ -84,6 +86,15 @@ export const procedureOwners = {
   'tokens.removeKey': 'access',
   'tokens.whoami': 'access',
   'audit.calls': 'access',
+  'checkpoints.create': 'checkpoints',
+  'checkpoints.list': 'checkpoints',
+  'checkpoints.restore': 'checkpoints',
+  'checkpoints.remove': 'checkpoints',
+  'checkpoints.pin': 'checkpoints',
+  'checkpoints.unpin': 'checkpoints',
+  'checkpoints.listDetails': 'checkpoints',
+  'checkpoints.listKept': 'checkpoints',
+  'checkpoints.unpinKept': 'checkpoints',
   'exec.ticket': 'commands',
   'files.write': 'commands',
   'files.remove': 'commands',

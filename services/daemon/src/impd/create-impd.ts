@@ -375,12 +375,11 @@ async function startImpdParts(
 
   removeRestoreFiles(config.dataDir);
 
-  const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
+  const capture = { ...governed, saved: savedFiles, core };
 
   const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
-    artifacts: governed.artifacts,
     egress,
     secretFiles,
     grantCopies,
@@ -468,6 +467,7 @@ async function startImpdParts(
     audit: services.audit,
     fitChecks,
     images: stored.imagesPart,
+    checkpoints: services.checkpointDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
     governed,
     buildUpkeepDeps,

@@ -1,5 +1,4 @@
 import { dirname } from 'node:path';
-import type { Checkpoint, PrincipalId } from '@impz/api';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
 import { createPausedCapture } from '../core/capture/create-paused-capture';
@@ -18,12 +17,6 @@ type CaptureDeps = Parameters<typeof createCaptureOperation>[0];
 
 export type CaptureCore = Pick<CaptureDeps, 'files' | 'transactions'>;
 
-type CaptureCheckpoint = (
-  imp: HeldRecord,
-  label: string | undefined,
-  caller?: PrincipalId,
-) => Promise<Checkpoint>;
-
 type PausedCaptureDeps = Parameters<typeof createPausedCapture>[0];
 
 interface CheckpointGuests {
@@ -35,13 +28,6 @@ interface CheckpointGuests {
 type CaptureMemory = Pick<MemoryCapture, 'write'> & ReturnType<CaptureDeps['findMemory']>;
 
 export interface CheckpointCaptureHooks {
-  readonly createCheckpointCapture: (
-    deps: Readonly<{
-      db: ImpdDeps['db'];
-      now: () => number;
-      capture: ReturnType<typeof createSyncedDiskCapture>;
-    }>,
-  ) => CaptureCheckpoint;
   readonly appendCapturedCheckpoint: CaptureDeps['onPublished'];
   readonly withLegacyCheckpointRecovery: <Params extends JsonValue>(
     db: ImpdDeps['db'],
@@ -118,20 +104,13 @@ export function createImpdCapture(
         },
       };
 
-      const captureDisk = createSyncedDiskCapture(options);
-
       return {
-        captureDisk,
+        captureDisk: createSyncedDiskCapture(options),
         capturePaused: createPausedCapture({
           ...imps.pausedGuests,
           capture: capture.capture,
           withRoom: budget.withRoom,
           writeMemory: (work) => findMemory().write(work),
-        }),
-        captureCheckpoint: hooks.createCheckpointCapture({
-          db: deps.db,
-          now: deps.clock.now,
-          capture: captureDisk,
         }),
       };
     };

@@ -10,6 +10,7 @@ import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
+import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
 import { createCommands } from '../features/commands/create-commands';
 import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
@@ -111,6 +112,8 @@ export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
+export type CheckpointDeps = Parameters<typeof createCheckpoints>[0];
+
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
@@ -171,6 +174,7 @@ interface RuntimeWiring {
   readonly fitChecks: { readonly images: CheckFit };
   readonly images: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
   readonly imageBuilds: ImageBuildDeps;
+  readonly checkpoints: CheckpointDeps;
 }
 
 type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
@@ -362,9 +366,7 @@ export function createParts(
   ];
 
   const earlyParts: readonly Part[] = [
-    { name: 'images' },
-    { name: 'dashboard' },
-    { name: 'secrets-and-grants' },
+    ...['images', 'dashboard', 'secrets-and-grants', 'checkpoints'].map((name) => ({ name })),
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
     ...services,
@@ -399,6 +401,7 @@ export function createParts(
         endedSessions,
         transact: core.transact,
       }),
+      createCheckpoints(wiring.checkpoints),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
@@ -458,11 +461,7 @@ function wireProgramBackend(
       openExec: (name, request, feature, target) =>
         openProgram({
           target: target ?? { kind: 'name', name },
-          start: {
-            kind: pickLegacyStartKind(request),
-            request,
-            feature,
-          },
+          start: { kind: pickLegacyStartKind(request), request, feature },
           wakes: true,
           needsSetUp: isBrokerRequired(request.require),
         }),

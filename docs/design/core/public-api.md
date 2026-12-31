@@ -404,7 +404,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       fork.
 - [x] A restore goes on when its caller leaves, and a build ends with its caller:
       `it leaves a caller’s restore under its own turn when the request disconnects` in
-      `features/checkpoints/checkpoint-service.test.ts` and
+      `features/checkpoints/create-checkpoints.test.ts` and
       `it stops the builder build of a plain build whose client goes` in `api/run-image-op.test.ts`
 - [x] `system.fits` gives every reason that an imp doesn't fit, and a create is then refused for the
       first of them: `it gives every reason that a create would meet` and

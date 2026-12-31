@@ -7,7 +7,7 @@ import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Repeat } from '../api/run-image-op';
 import type { PartAccess, SecretRef } from '../api/types';
 import type { BackupService } from '../features/backups/backup-service';
-import type { CheckpointService } from '../features/checkpoints/checkpoint-service';
+import type { ForkRequest, ForkedImp } from '../features/forks/types';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
@@ -30,7 +30,6 @@ import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
 import { createBackupRoutes } from './create-backup-routes';
-import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
@@ -50,7 +49,7 @@ export interface RouterDeps {
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
-  readonly checkpoints: CheckpointService;
+  readonly forkImp: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
   readonly templates: {
     readonly createTemplate: (
       source: ImpTarget,
@@ -99,7 +98,6 @@ export function createRouter(deps: RouterDeps) {
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
-      checkpoints: createCheckpointRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),

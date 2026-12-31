@@ -111,13 +111,10 @@ test.each([
   expect(() => readPartFolders(ctx.source)).toThrow('Missing features/moves/public.ts');
 });
 
-test.each([
-  ['checkpoints', 'checkpoint-service.ts'],
-  ['forks', 'create-fork.ts'],
-])('it excludes the %s until the feature declares its public surface', (name, file) => {
+test('it excludes the forks until the feature declares its public surface', () => {
   const ctx = setupTest();
 
-  ctx.declare(`features/${name}`, file);
+  ctx.declare('features/forks', 'create-fork.ts');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({});
 });

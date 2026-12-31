@@ -6,12 +6,6 @@ import {
   BackupRunSchema,
   BackupStatusSchema,
 } from '../schemas/backup-status-schema';
-import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
-import {
-  CheckpointDetailSchema,
-  CheckpointSchema,
-  KeptCheckpointSchema,
-} from '../schemas/checkpoint-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import {
   IdentityStageKeyInputSchema,
@@ -22,7 +16,6 @@ import { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 import { ImageSchema } from '../schemas/image-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
-import { ImpSchema } from '../schemas/imp-schema';
 import {
   MoveSendInputSchema,
   MoveSetSentSchema,
@@ -37,13 +30,8 @@ import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
 import { hostsContract } from './hosts-contract';
-import { CAPTURE_ERRORS, IMP_ERRORS } from './imp-errors';
+import { IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
-
-export const CheckpointCreateInputSchema = z.strictObject({
-  name: ImpRefSchema,
-  label: z.string().min(1).max(64).optional(),
-});
 
 export const callerContract = {
   imps: impsContract,
@@ -65,53 +53,6 @@ export const callerContract = {
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
-  },
-
-  checkpoints: {
-    create: base
-      .errors({ ...CAPTURE_ERRORS, VM_ALIVE: IMP_ERRORS.VM_ALIVE })
-      .meta(ACCESS.manageImp)
-      .input(CheckpointCreateInputSchema)
-      .output(CheckpointSchema),
-
-    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(CheckpointSchema)),
-
-    restore: base
-      .errors({ FILES_MISSING: IMP_ERRORS.FILES_MISSING, VM_ALIVE: IMP_ERRORS.VM_ALIVE })
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
-      .output(ImpSchema),
-
-    remove: base
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
-      .output(EmptySchema),
-
-    // A pin keeps a checkpoint after its imp is destroyed. A caller scoped to some imps drops only
-    // its own pin, and only while the imp lives.
-    pin: base
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
-      .output(EmptySchema),
-
-    unpin: base
-      .meta(ACCESS.manageImp)
-      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
-      .output(EmptySchema),
-
-    // `list` keeps the public checkpoint shape; this adds what a pin and a seal show
-    listDetails: base
-      .meta(ACCESS.readImp)
-      .input(ImpRefInputSchema)
-      .output(z.array(CheckpointDetailSchema)),
-
-    // the checkpoints that pins keep after their imps were destroyed
-    listKept: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(KeptCheckpointSchema)),
-
-    unpinKept: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ checkpoint: CheckpointRefSchema }))
-      .output(EmptySchema),
   },
 
   // a backup holds every imp; a restore can replace any of them

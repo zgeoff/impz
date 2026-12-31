@@ -360,10 +360,7 @@ test('it waits for the checkpoint before accepting the client and audits only th
 
   held = true;
 
-  const checkpoint = ctx.impd.checkpoints.createCheckpoint(
-    { kind: 'name', name: imp.name },
-    'before',
-  );
+  const checkpoint = ctx.client.checkpoints.create({ name: imp.name, label: 'before' });
 
   await Promise.race([checkpoint, reached.promise]);
 
@@ -574,9 +571,8 @@ test('it sends the original uncoded reply when a restore replaces the VM ahead o
   const imp = await createReadyImp(ctx.client, { name: 'marsh' });
 
   const name = imp.name;
-  const target = { kind: 'name', name } as const;
 
-  await ctx.impd.checkpoints.createCheckpoint(target, 'before');
+  await ctx.client.checkpoints.create({ name, label: 'before' });
 
   const original = await ctx.imps.readImpRecord(name);
 
@@ -604,7 +600,7 @@ test('it sends the original uncoded reply when a restore replaces the VM ahead o
 
   onTestFinished(stop.release);
 
-  const restoring = ctx.impd.checkpoints.restoreCheckpoint(target, 'before');
+  const restoring = ctx.client.checkpoints.restore({ name, checkpoint: 'before' });
 
   await Promise.race([stop.reached, restoring]);
 

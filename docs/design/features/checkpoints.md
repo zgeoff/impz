@@ -135,7 +135,8 @@ const beforeStop = async (imp: Imp, stop: StopNotice): Promise<Rows | null> =>
     : null;
 ```
 
-- **A removal** is one transaction, and waits for no turn. `writeImp` checks the caller, and refuses
+- **A removal** waits for the imp's turn, because a restore reads the files of its checkpoint
+  without a hold of its own. Then it is one transaction. `writeImp` checks the caller, and refuses
   while the imp is claimed. The same transaction drops the hold and the row, and writes a
   `CheckpointRemoved` event with the checkpoint.
 - **A pin** is a second hold on the same files, with the key `pin:<caller>`, and a row in
@@ -155,7 +156,7 @@ The input names the imp by `name`, and the checkpoint by its ID or its label.
 | Procedure                  | Access               | Answers                                  | Refuses with                                                                                                     |
 | -------------------------- | -------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `checkpoints.create`       | `manage` on the imp  | `Changed<Checkpoint>`                    | `BAD_REQUEST`, `CHECKPOINT_BUDGET_EXCEEDED`, `CONFLICT`, `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, those of a wake |
-| `checkpoints.restore`      | `manage` on the imp  | `Changed` of the whole imp               | `VM_ALIVE`, `DISK_FULL`, `FILES_MISSING`, and those of a stop                                                    |
+| `checkpoints.restore`      | `manage` on the imp  | `Changed` of the whole imp               | `VM_ALIVE`, `DISK_FULL`, `FILES_MISSING`, `INVALID_STATE`                                                        |
 | `checkpoints.remove`       | `manage` on the imp  | `Changed`, done, with no operation       | none                                                                                                             |
 | `checkpoints.list`         | `read` on the imp    | each `Checkpoint`                        | none                                                                                                             |
 | `checkpoints.listDetails`  | `read` on the imp    | the same, with `pinned` and `digest`     | none                                                                                                             |
@@ -168,7 +169,9 @@ The input names the imp by `name`, and the checkpoint by its ID or its label.
 - "Those of a wake" are the codes of [host memory](../core/host-memory.md), and what a `beforeStart`
   refuses with.
 - `CHECKPOINT_BUDGET_EXCEEDED` says which limit is full, how much is used, the setting that changes
-  it, and the oldest checkpoint to remove. Its data is `{ budget: 'count' | 'bytes', used, limit }`.
+  it, and the oldest checkpoint to remove. Its data is
+  `{ budget: 'count' | 'bytes', used, limit, requested }`. `requested` is what the new checkpoint
+  needs, which shows why a byte limit with room left refuses it.
 - `CONFLICT` is for a label that is taken, and carries the ID that has it as `checkpointID`. So a
   caller that lost its answer and asks again finds the checkpoint it made.
 - `create` and `restore` go on when the caller leaves. `create` may not be repeated without a label.
@@ -244,7 +247,7 @@ missing, for the warning.
   `IMP_CHECKPOINT_MAX_BYTES` set it. Bytes count each checkpoint's full disk size. Nothing is
   removed to make room: the call is refused.
 - The budget and the label are read inside the turn, so two calls at once can't both pass.
-- A label is unique for its imp. One that starts with `cp-`, or has the form of a files ID, is
+- A label is unique for its imp. One that starts with `cp-`, as the ID of a checkpoint does, is
   refused with `BAD_REQUEST`.
 - A checkpoint holds the disk alone: no memory, settings or grants.
 - A caller drops only its own pin. One that manages the host, by `access.checkHost`, drops every pin
@@ -267,7 +270,7 @@ missing, for the warning.
 
 | Behaviour                                              |                                                  | Held by the test             |
 | ------------------------------------------------------ | ------------------------------------------------ | ---------------------------- |
-| Labels, the budget, the pins and each caller's own pin | kept                                             | `checkpoint-service.test.ts` |
+| Labels, the budget, the pins and each caller's own pin | kept                                             | `create-checkpoints.test.ts` |
 | Leases stay after a restore                            | kept                                             | new                          |
 | Taking and restoring one answer when done              | changed: with an operation                       | new                          |
 | The label `sleep` is reserved                          | dropped: sleeping memory has a holder of its own | new                          |
@@ -285,25 +288,26 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [x] A checkpoint of a sleeping imp is taken, and leaves it awake:
       `it takes a checkpoint of a sleeping imp and leaves it awake` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] A checkpoint whose commit a kill cut off gets one event:
       `it publishes one checkpoint and one event after a cut at %s` in
       `core/capture/create-synced-disk-capture.test.ts` and
       `it settles an API checkpoint after impd is killed at $cut` in
       `core/capture/create-capture-operation.test.ts`
-- [ ] "it refuses the 65th checkpoint before it freezes the guest, and names the oldest"
-- [ ] "it answers a repeated label with the ID that has it"
+- [x] `it refuses the 65th checkpoint before it freezes the guest, and names the oldest` in
+      `features/checkpoints/create-checkpoints.test.ts`
+- [x] `it answers a repeated label with the ID that has it` in
+      `features/checkpoints/create-checkpoints.test.ts`
 - [ ] "it keeps a pinned checkpoint after its imp is removed, and drops the others in that commit"
 - [ ] "it drops the checkpoints of a stopped imp that is removed"
 - [x] A checkpoint is restored by its label, and newer checkpoints stay:
       `it restores the checkpoint that the label names, and keeps the files of a newer one` in
-      `features/checkpoints/checkpoint-service.test.ts`
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] The imp stays stopped when the boot after a restore is refused for memory:
       `it records a refusal before boot and leaves the restored disk stopped` in
       `core/life/restore/create-restore-operation.test.ts`
 - [ ] "it warns of a checkpoint whose files are gone, and refuses to restore it"
 - [ ] "it brings more checkpoints than the budget allows along in a move"
-- [x] A caller drops only its own pin: `it unpins a checkpoint: $name` in
-      `features/checkpoints/checkpoint-service.test.ts` and
-      `#checkpoints.unpin by a scoped caller drops its own pin and leaves the pin of another caller`
-      in `surface/create-checkpoint-routes.test.ts`
+- [x] A caller drops only its own pin:
+      `it drops only the pin of its caller when the caller is limited to some imps` in
+      `features/checkpoints/create-checkpoints.test.ts`

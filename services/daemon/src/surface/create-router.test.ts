@@ -74,6 +74,7 @@ async function setupTest() {
     const examples: Record<string, unknown> = {
       id: operationID,
       name: 'plot-7',
+      checkpoint: 'before',
       secret: 'gh',
       session: 'main',
       executionGeneration: '0'.repeat(32),
@@ -151,10 +152,6 @@ async function setupTest() {
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
       'moves.abort': { name: 'plot-7' },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
-      'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
-      'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },
       'images.remove': { name: 'spare' },
       'images.pin': { name: 'spare' },
       'images.unpin': { name: 'spare' },
@@ -1473,7 +1470,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
-      'checkpoint-service.test.ts, #unpinKeptCheckpoint refuses a caller whose guard fails',
+      'this file, #checkpoints.unpinKept refuses a credential that was removed after the access check, and keeps the pin',
     'moves.send':
       'create-move-routes.test.ts, #moves.send over a set refuses a credential that was removed after the access check',
   };
@@ -1617,6 +1614,50 @@ test('it refuses every procedure above read scope for a token removed after the 
     ),
     changed,
   }).toStrictEqual({ unexpected: {}, changed: [] });
+});
+
+test('#checkpoints.unpinKept refuses a credential that was removed after the access check, and keeps the pin', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'plot-7' });
+
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'plot-7' });
+
+  await ctx.client.checkpoints.pin({ name: 'plot-7', checkpoint: checkpoint.id });
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'plot-7' });
+  await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
+
+  const token = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'manager')
+    .executeTakeFirstOrThrow();
+
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
+    () => removeTokenRecord(ctx.db, token.id),
+  );
+
+  const node = ['checkpoints', 'unpinKept'].reduce<unknown>(
+    (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
+    ctx.impd.api.router,
+  );
+
+  invariant(node instanceof Procedure, 'checkpoints.unpinKept is no procedure');
+
+  const unpinning = callProcedure(
+    node,
+    { checkpoint: checkpoint.id },
+    { context: { principal: removed, ends: null }, path: ['checkpoints', 'unpinKept'] },
+  );
+
+  await expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const kept = await ctx.client.checkpoints.listKept();
+
+  expect(kept).toStrictEqual([expect.objectContaining({ id: checkpoint.id, pinned: true })]);
 });
 
 test('it puts the access check on every procedure of the router', async () => {

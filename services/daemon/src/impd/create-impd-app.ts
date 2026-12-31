@@ -105,7 +105,7 @@ export function createImpdApp(
     creates: parts.governed.creates,
     operations: parts.governed.operations,
     images: parts.storage.images,
-    checkpoints: parts.services.checkpoints,
+    forkImp: parts.services.forkImp,
     templates: parts.services.templates,
     backups: parts.backups,
     broker: parts.broker,

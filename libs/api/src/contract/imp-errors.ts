@@ -58,7 +58,12 @@ const ProtectedImpSchema = z.object({
 
 export const LEGACY_ERRORS = {
   NOT_FOUND: { message: 'Not found', data: ResourceDataSchema },
-  CONFLICT: { message: 'Already exists', data: ResourceDataSchema },
+  CONFLICT: {
+    message: 'Already exists',
+
+    // the checkpoint that has the label already
+    data: ResourceDataSchema.extend({ checkpointID: z.string().optional() }),
+  },
 
   FORBIDDEN: { message: 'Not allowed', data: ForbiddenDataSchema.optional() },
 

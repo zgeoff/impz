@@ -1,7 +1,5 @@
 import type { Config } from '../config';
-import type { Transactions } from '../core/tables/create-transactions';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
-import { createCheckpointService } from '../features/checkpoints/checkpoint-service';
 import { createFork } from '../features/forks/create-fork';
 import type { ForkDeps } from '../features/forks/create-fork';
 import type { Imps } from '../imps/imps/imp-service';
@@ -15,9 +13,10 @@ import { createNetworkService } from '../services/network-policy/network-service
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { readErrorCode } from '../surface/read-error-code';
-import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
+import { buildCheckpointDeps } from './build-checkpoint-deps';
+import type { CheckpointCore } from './build-checkpoint-deps';
 import { createBackupParts } from './create-backup-parts';
 import type { createGrantCopies } from './create-grant-copies';
 import type { createImpdFiles } from './create-impd-files';
@@ -26,7 +25,7 @@ import { createImpdTemplates } from './create-impd-templates';
 import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
-export { captureHooks } from '../features/checkpoints/checkpoint-service';
+export { captureHooks } from '../features/checkpoints/create-checkpoint-artifact';
 
 export function createImpdServices(
   config: Config,
@@ -39,7 +38,7 @@ export function createImpdServices(
       'startRestore' | 'runCreate' | 'requireCreatable'
     >;
     saved: Awaited<ReturnType<typeof createImpdFiles>>;
-    transactions: Transactions;
+    core: CheckpointCore;
   }>,
   parts: Readonly<{
     storage: Pick<
@@ -52,7 +51,6 @@ export function createImpdServices(
       | 'templateImages'
     >;
     imps: Imps;
-    artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
     grantCopies: ReturnType<typeof createGrantCopies>;
@@ -67,7 +65,7 @@ export function createImpdServices(
   const storage = deps.storage;
   const capture = work.capture.forImps(parts.imps, parts.storage.diskBudget);
   const saved = work.saved;
-  const transactions = work.transactions;
+  const transactions = work.core.transactions;
 
   const forkImp = createFork({
     db,
@@ -87,17 +85,16 @@ export function createImpdServices(
     now: deps.clock.now,
   });
 
-  const checkpoints = createCheckpointService({
-    config,
+  const checkpointDeps = buildCheckpointDeps(config, work.core, {
     db,
-    imps: parts.imps,
+    now: deps.clock.now,
+    files: saved.files,
+    withImp: parts.imps.withImp,
+    captureDisk: capture.captureDisk,
     startRestore: work.creates.startRestore,
-    captureCheckpoint: capture.captureCheckpoint,
-    forkImp,
-    artifacts: parts.artifacts,
-    readRetention: parts.storage.readRetention,
     storage,
     diskBudget: parts.storage.diskBudget,
+    readRetention: parts.storage.readRetention,
   });
 
   const templates = createImpdTemplates({
@@ -154,7 +151,9 @@ export function createImpdServices(
     now: deps.clock.now,
   };
 
-  return { checkpoints, templates, networks, gc, vmLogs, backupWork, audit: parts.audit };
+  const audit = parts.audit;
+
+  return { forkImp, checkpointDeps, templates, networks, gc, vmLogs, backupWork, audit };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

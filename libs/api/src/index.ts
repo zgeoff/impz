@@ -1,6 +1,7 @@
 export { ApiActorSchema } from './schemas/api-call-schema';
 export type { ApiActor, ApiCall } from './schemas/api-call-schema';
 export type { BackupRestore, BackupRun, BackupStatus } from './schemas/backup-status-schema';
+export { CheckpointLabelSchema } from './schemas/checkpoint-label-schema';
 export { CheckpointSchema } from './schemas/checkpoint-schema';
 
 export {
@@ -115,7 +116,6 @@ export { GuestArchSchema } from './schemas/guest-arch-schema';
 export type { GuestArch } from './schemas/guest-arch-schema';
 export { ImageSchema, ImageSourceSchema } from './schemas/image-schema';
 export type { Image, ImageSource } from './schemas/image-schema';
-export { CheckpointCreateInputSchema } from './contract/caller-contract';
 export { callerContract as legacyCallerContract } from './contract/caller-contract';
 export { callerContract } from './generated/caller-contract';
 export { collectClientGroups, readExecTicket } from './generated/collect-client-groups';

@@ -1044,7 +1044,7 @@ test('it resets a fork of a template copy that never booted', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'fork' });
+  await ctx.impd.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'fork' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'fork', isIdentityReset: true }]);
 });
@@ -1064,7 +1064,7 @@ test('it resets a fork of a template copy that already reset', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'later' });
+  await ctx.impd.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'later' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([
     { hostname: 'later', isIdentityReset: true },
