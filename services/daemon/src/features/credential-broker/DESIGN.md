@@ -31,9 +31,15 @@ refusal, because the address may belong to another imp by then.
 A request that was sent on before the lease ended can still finish. Its audit row names the imp that
 sent it.
 
-Before an address goes to another imp, `drainSource` closes the connections from it. It then opens a
+## When the guest goes
+
+A VM that has ended closes none of its connections, and a sleeping imp keeps its lease. So the
+broker follows the imps, and when a VM ends it closes every connection that its guest had open.
+
+Before an address goes to another imp, `endLease` closes the connections from it. It then opens a
 connection of its own to the listener. The kernel hands connections over in the order they came, so
-once this one arrives, no earlier one is left waiting.
+once this one arrives, no earlier one is left waiting. The slot stays taken until `endLease` is
+done.
 
 ## Files on the host
 
@@ -52,7 +58,8 @@ Find what the line asks for in
 [the design](../../../../../docs/design/features/credential-broker.md). A test file's path starts in
 `services/daemon/src/` unless the line gives the whole path.
 
-- [ ] `it sends nothing for a guest whose address passed to another imp during a wait`
+- [x] `it sends nothing for a guest whose address passed to another imp during a wait` in
+      `features/credential-broker/broker-service.test.ts`
 - [x] A tunnel that was dialling when the policy got narrower is closed:
       `it closes the connection to the tunnel target when the guest is cut off as the target connects`
       in `features/credential-broker/proxy/broker-front.test.ts`
@@ -60,12 +67,15 @@ Find what the line asks for in
 - [ ] `it installs again in a new VM after a checkpoint restore`
 - [ ] `it leaves the imp running and stores an event when the install fails`
 - [ ] `it installs once more after a kill between the install and its row`
-- [ ] `it keeps a slot taken while a connection of its old guest is open`
-- [ ] `it closes a websocket when its grant goes, before the revoke answers`
+- [x] `it keeps a slot taken while a connection of its old guest is open` in
+      `features/credential-broker/proxy/create-broker-proxy.test.ts`
+- [x] `it closes a websocket when its grant goes, before the revoke answers` in
+      `features/credential-broker/proxy/create-broker-proxy.test.ts`
 - [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest sent rows of each imp`
       and `it keeps the newest refused rows of each imp` in
       `features/credential-broker/audit/write-audit-entry.test.ts`
-- [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
+- [x] `it ends a sleeping guest's connections, and none of the guest that wakes` in
+      `features/credential-broker/proxy/create-broker-proxy.test.ts`
 - [x] `audit.list` for all imps shows a removed imp's rows to a caller whose grant selects only the
       imp's project, or only the name of an imp in no project:
       `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`

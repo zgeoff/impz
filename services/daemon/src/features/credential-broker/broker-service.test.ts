@@ -995,6 +995,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1743,6 +1744,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1802,6 +1804,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1863,6 +1866,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1917,6 +1921,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1977,6 +1982,112 @@ test('it refuses a request on a granted host once the lease of its connection ha
   );
 });
 
+test('it sends nothing for a guest whose address passed to another imp during a wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'other' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.grants.add({ name: 'other', secret: 'gh' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+  const other = await readImpByName(ctx.db, 'other');
+
+  invariant(dev);
+  invariant(other);
+
+  const sent: string[] = [];
+
+  network.use(
+    http.all('https://api.github.com/*', (info) => {
+      sent.push(info.request.url);
+
+      return HttpResponse.text('from upstream');
+    }),
+  );
+
+  const gate = buildQueryGate('secrets');
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  guests.replaceLease(0, dev.id);
+
+  const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
+    sendWithCA: createSendWithCA(fetch),
+    readPolicy: ctx.impd.policies.readPolicy,
+    now: Date.now,
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
+    secrets: await createTestSecrets({
+      db: gate.wrap(ctx.db),
+      dataDir: ctx.dataDir,
+      tickers: ctx.tickers,
+    }),
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+  const established = Promise.withResolvers<Socket>();
+
+  const tunnel = createConnection({ host: '127.0.0.1', port, localAddress: '127.0.0.2' }, () => {
+    tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+  });
+
+  ctx.stack.defer(() => {
+    tunnel.destroy();
+  });
+
+  tunnel.once('data', () => {
+    established.resolve(tunnel);
+  });
+
+  const secure = connectTls({
+    socket: await established.promise,
+    servername: 'api.github.com',
+    ca,
+  });
+
+  const ended = Promise.withResolvers<void>();
+
+  secure.resume();
+  secure.once('end', ended.resolve);
+
+  await new Promise<void>((resolve) => {
+    secure.once('secureConnect', resolve);
+  });
+
+  gate.arm();
+  secure.write('GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n');
+
+  await gate.reached;
+
+  guests.replaceLease(0, other.id);
+  gate.release();
+
+  await ended.promise;
+
+  expect(sent).toStrictEqual([]);
+});
+
 test('it gives the next lease of a slot a refusal budget of its own', async () => {
   const ctx = await setupTest();
 
@@ -1999,6 +2110,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     now: () => nowMs,
@@ -2080,6 +2192,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2143,6 +2256,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2224,6 +2338,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     config: ctx.config,
     db: gate.wrap(ctx.db),
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2284,7 +2399,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
 
   guests.retireLease(0);
 
-  const drained = broker.forgetLease(lease);
+  const drained = broker.endLease(lease);
 
   gate.release();
 
@@ -2322,6 +2437,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2374,7 +2490,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
 
   guests.retireLease(0);
 
-  await broker.forgetLease(lease);
+  await broker.endLease(lease);
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
@@ -2406,6 +2522,7 @@ test('it counts no refusal for a lease that retired while its request was under 
     config: ctx.config,
     db: gate.wrap(ctx.db),
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2497,6 +2614,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     config: ctx.config,
     db: ctx.db,
     storage: ctx.brokerTables,
+    imps: { followImps: () => () => {} },
     secrets,
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2574,6 +2692,7 @@ test.each([
       config: ctx.config,
       db: ctx.db,
       storage: ctx.brokerTables,
+      imps: { followImps: () => () => {} },
       secrets,
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,

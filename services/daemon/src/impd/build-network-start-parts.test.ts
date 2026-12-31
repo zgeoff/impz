@@ -41,13 +41,8 @@ async function setupTest() {
     },
     broker: {
       readExecEnv: () => Promise.resolve(answers.env),
-      drainSource: (address) => {
-        calls.push(`connections of ${address}`);
-
-        return Promise.resolve();
-      },
-      forgetLease: (lease) => {
-        calls.push(`trust of ${lease.leaseId} ${lease.impId}`);
+      endLease: (lease) => {
+        calls.push(`end of ${lease.leaseId} at ${lease.outsideIp}`);
 
         return Promise.resolve();
       },
@@ -153,7 +148,7 @@ test.each([
   {
     part: 'broker',
     outsideIp6: null,
-    expected: ['connections of 10.66.0.18', 'trust of lease-9 imp-9'],
+    expected: ['end of lease-9 at 10.66.0.18'],
   },
 ])('it lets go of what $part keeps for a slot, with the IPv6 address $outsideIp6', async (row) => {
   const ctx = await setupTest();

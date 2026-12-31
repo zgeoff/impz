@@ -156,6 +156,7 @@ export async function createImpdFirewall(
     config,
     db: deps.db,
     storage: core.brokerTables,
+    imps: core.imps,
     secrets,
     readPolicy: policies.readPolicy,
     reach,

@@ -17,6 +17,7 @@ import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
 import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
@@ -144,7 +145,11 @@ async function setupTest() {
   const clock = { nowMs: Date.now() };
   const installedCa = join(dataDir, 'guest-bundle.pem');
 
+  // the step of a slot's release that comes before the broker's waits for this
+  const flows = { flushed: Promise.resolve() };
+
   const harness = await startTestImpd(stack, {
+    boundaries: { egress: { flushConnections: () => flows.flushed } },
     installBundle: (_vsock, input) => writeFile(installedCa, input),
     dataDir,
     env: {
@@ -196,6 +201,7 @@ async function setupTest() {
     dataDir,
     impd: harness.impd,
     clock,
+    flows,
     client: harness.client,
     logs: harness.logs,
     seen,
@@ -3724,6 +3730,167 @@ test('it closes the open websockets of a revoked grant', async () => {
   });
 
   expect(closes).toStrictEqual([{ code: 1008, reason: 'the grant is gone' }]);
+});
+
+test('it closes a websocket when its grant goes, before the revoke answers', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const upstream = await startStubBrokerSocketUpstream(ctx.stack, {
+    directory: join(ctx.dataDir, 'socket-upstream'),
+  });
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
+  );
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'rt',
+    kind: 'custom',
+    value: 'rt-real',
+    rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'rt' });
+
+  const bridge = await startStubBrokerGuestBridge(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+  });
+
+  const caPem = await readFile(ctx.caFile, 'utf8');
+
+  const socket = new WebSocket('wss://realtime.example.com/v1/stream', {
+    proxy: bridge.proxyURL,
+    tls: { ca: [caPem] },
+  });
+
+  ctx.stack.defer(() => {
+    socket.close();
+  });
+
+  const codes: number[] = [];
+
+  socket.addEventListener('close', (event) => {
+    codes.push(event.code);
+  });
+
+  await waitFor(() => {
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  socket.send('before the revoke');
+
+  await waitFor(() => {
+    expect(upstream.received).toHaveLength(1);
+  });
+
+  await ctx.client.grants.remove({ name: 'dev', secret: 'rt' });
+
+  // the guest reads the close a moment later than impd sends it, so its socket still takes this
+  socket.send('after the answer');
+
+  await waitFor(() => {
+    expect(codes).toHaveLength(1);
+    expect(upstream.closes).toHaveLength(1);
+  });
+
+  expect({ codes, received: upstream.received }).toStrictEqual({
+    codes: [1008],
+    received: ['before the revoke'],
+  });
+});
+
+test("it ends a sleeping guest's connections, and none of the guest that wakes", async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const target = await startStubBrokerHoldTarget(ctx.stack);
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const before = await startStubBrokerTunnel(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+    target: `host.test:${String(target.port)}`,
+  });
+
+  before.sendHead();
+
+  await before.established;
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  await before.closed;
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const after = await startStubBrokerTunnel(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+    target: `host.test:${String(target.port)}`,
+  });
+
+  after.sendHead();
+
+  await after.established;
+
+  // a change to the imp, which the broker hears of while the VM stays the same
+  await ctx.client.imps.update({ name: 'dev', labels: { site: 'web' } });
+
+  expect({ before: before.isOpen(), after: after.isOpen() }).toStrictEqual({
+    before: false,
+    after: true,
+  });
+});
+
+test('it keeps a slot taken while a connection of its old guest is open', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const target = await startStubBrokerHoldTarget(ctx.stack);
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  // the end of the VM has passed, so only the end of the lease can close this one
+  const late = await startStubBrokerTunnel(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+    target: `host.test:${String(target.port)}`,
+  });
+
+  late.sendHead();
+
+  await late.established;
+
+  const flush = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    flush.resolve();
+  });
+
+  ctx.flows.flushed = flush.promise;
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const leases = await listSlotLeases(ctx.db);
+
+  const held = { slots: leases.map((lease) => lease.slot), isOpen: late.isOpen() };
+
+  flush.resolve();
+
+  await waitForFreeSlots(ctx.db);
+  await late.closed;
+
+  expect(held).toStrictEqual({ slots: [0], isOpen: true });
 });
 
 test('it refreshes through a token host that the test-upstreams file routes', async () => {

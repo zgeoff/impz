@@ -17,8 +17,7 @@ interface NetworkStartDeps {
   };
   readonly broker: {
     readonly readExecEnv: ReadBrokerExecEnv;
-    readonly drainSource: (address: string) => Promise<void>;
-    readonly forgetLease: (lease: SlotLease) => Promise<void>;
+    readonly endLease: (lease: SlotLease) => Promise<void>;
   };
   readonly dialImp: (imp: ImpRecord) => AgentDial;
 }
@@ -64,10 +63,7 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
 
           await removeTrustPending(deps.db, imp.id);
         },
-        afterSlotFreed: async (lease) => {
-          await broker.drainSource(lease.outsideIp);
-          await broker.forgetLease(lease);
-        },
+        afterSlotFreed: (lease) => broker.endLease(lease),
       },
     },
   ];

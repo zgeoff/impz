@@ -2004,6 +2004,63 @@ test('it records the refused audit row of the next lease of a slot under its own
   ]);
 });
 
+test('#closeGuest closes a connection of the imp whose head has not come, and keeps the one of another imp', async () => {
+  const ctx = setupTest();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: (impID) =>
+      Promise.resolve({
+        id: impID,
+        name: 'dev',
+        project: null,
+        owner: null,
+        labels: {},
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const other = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.6',
+  });
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  // the kernel hands connections over in order, so impd has both once this one is answered
+  const last = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  last.write('GET / HTTP/1.1\r\n\r\n');
+
+  await last.reply;
+
+  front.closeGuest('imp-0');
+
+  const closed = await guest.reply;
+
+  other.write('GET / HTTP/1.1\r\n\r\n');
+
+  const kept = await other.reply;
+
+  expect({ closed, kept }).toStrictEqual({
+    closed: '',
+    kept: expect.toStartWith('HTTP/1.1 405 Method Not Allowed'),
+  });
+});
+
 test('#drainSource closes the established tunnel of the address and returns once the accept queue is read', async () => {
   const ctx = setupTest();
 
