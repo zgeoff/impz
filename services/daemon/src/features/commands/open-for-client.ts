@@ -2,6 +2,7 @@ import { parseImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import type { ProgramStart, ProgramStream } from '../../services/programs/types';
 import { buildMissingImp, nameMissingImp } from './name-missing-imp';
@@ -31,14 +32,7 @@ export async function openForClient(
     imp = ref === null ? null : await deps.readImp(ref);
 
     const answer =
-      imp === null
-        ? buildMissingImp(reference)
-        : await deps.openProgram(caller, imp.id, makeOpenCheck(deps.access, grant, start), {
-            start,
-            wakes: opening.wakes,
-            needsSetUp: opening.needsSetUp,
-            signal: opening.signal,
-          });
+      imp === null ? buildMissingImp(reference) : await openNamed(deps, grant, opening, imp.id);
 
     if (isRefused(answer)) {
       record(answer.code);
@@ -74,6 +68,29 @@ function pickAuditName(start: ProgramStart): string {
       exec.request.tty ? 'console' : 'exec',
     )
     .exhaustive();
+}
+
+// The core answers for a parked or a claimed imp before it runs the check of an open. So the check
+// runs here first, or that answer would tell a caller of an imp that it can't see.
+async function openNamed(
+  deps: ProgramAccess,
+  grant: ExecGrant,
+  opening: ClientOpening,
+  id: ImpID,
+): Promise<ProgramStream | Refused> {
+  const by = makeOpenCheck(deps.access, grant, opening.start);
+
+  const refused = await deps.checkStoredImp(id, by);
+
+  return (
+    refused ??
+    deps.openProgram(grant.caller, id, by, {
+      start: opening.start,
+      wakes: opening.wakes,
+      needsSetUp: opening.needsSetUp,
+      signal: opening.signal,
+    })
+  );
 }
 
 // A tool and an exec in the agent run as root, which the "exec" scope and a ticket never reach.

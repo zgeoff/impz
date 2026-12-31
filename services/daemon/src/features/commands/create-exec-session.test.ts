@@ -368,6 +368,30 @@ test.each([true, false])(
   },
 );
 
+test('it leaves the kill grace of a tool out of the start and of started', async () => {
+  const fake = buildStubAgentExecStream({ groupKill: true });
+  const stub = buildStubClientOpener(fake.stream);
+  const socket = buildStubExecSocket();
+  const session = createExecSession(socket.peer, stub.deps);
+
+  session.handleMessage({
+    type: 'start',
+    name: 'dev',
+    tool: 'tar',
+    argv: ['create', '/srv'],
+    tty: false,
+    killGraceMs: 2000,
+  });
+
+  await waitFor(() => {
+    expect(socket.sent).toStrictEqual([{ type: 'started', pid: 7 }]);
+  });
+
+  expect(stub.opens.map((opening) => opening.start)).toStrictEqual([
+    { kind: 'copy', request: { argv: ['tar', 'create', '/srv'], tty: false } },
+  ]);
+});
+
 test.each([
   ['a plain tty exec', {}],
   ['a session', { session: 'main' }],

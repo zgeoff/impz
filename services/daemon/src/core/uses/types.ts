@@ -1,12 +1,12 @@
 import type { Duplex } from 'node:stream';
 import type { ImpID } from '../tables/types';
 
-// "wake" starts the imp if it has to. "wait" waits for a change under way, and is refused when the
-// imp doesn't run after it.
 export interface UseRequest {
-  // the opener's own name for the use, for whoever shows them; null counts nothing
-  readonly countAs: 'exec' | 'ssh' | null;
-  readonly mode: 'wake' | 'wait';
+  // the opener's own name for the use, for whoever shows them
+  readonly countAs: 'exec';
+
+  // starts the imp if it has to
+  readonly mode: 'wake';
 }
 
 // opens one connection to a port of the guest

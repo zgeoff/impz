@@ -31,6 +31,8 @@ export interface ExecSession {
 
 const DRAIN_POLL_MS = 100;
 
+type StreamControl = Exclude<ExecClientMessage, { readonly type: 'start' | 'attach' }>;
+
 interface ExecSessionDeps {
   readonly open: OpenForClient;
   readonly channels: CommandChannels;
@@ -288,36 +290,58 @@ export function createExecSession(peer: SocketPeer, deps: ExecSessionDeps): Exec
       return;
     }
 
-    const control = parsed.data;
+    match(parsed.data)
+      .with({ type: 'start' }, (start) => {
+        const isTool = start.tool !== undefined;
 
-    if (control.type === 'start' || control.type === 'attach') {
-      if (state.starting) {
-        sendFailure(new Error('exec already started'));
+        const opening = {
+          name: start.name,
+          start: buildStart(start),
+          wakes: true,
+          needsSetUp: start.require?.includes('broker') === true,
+        };
 
-        return;
-      }
+        openOnce(opening, () => {
+          state.tool = isTool;
+          state.killGrace = !isTool && start.killGraceMs !== undefined;
+          state.log = start.log === true;
+        });
+      })
+      .with({ type: 'attach' }, (attach) => {
+        openOnce({
+          name: attach.name,
+          start: buildAttach(attach),
+          wakes: attach.wake !== false,
+          needsSetUp: false,
+        });
+      })
+      .with(
+        { type: 'stdout_ack' },
+        { type: 'stdin_eof' },
+        { type: 'resize' },
+        { type: 'signal' },
+        sendControl,
+      )
+      .exhaustive();
+  };
 
-      state.starting = true;
-
-      if (control.type === 'start') {
-        state.tool = control.tool !== undefined;
-        state.killGrace = control.killGraceMs !== undefined;
-        state.log = control.log === true;
-      }
-
-      const opening: ClientOpening = {
-        name: control.name,
-        start: control.type === 'attach' ? buildAttach(control) : buildStart(control),
-        wakes: control.type === 'start' || control.wake !== false,
-        needsSetUp: control.type === 'start' && control.require?.includes('broker') === true,
-        signal: connection.signal,
-      };
-
-      ignoreRejection(runStream(opening), 'runStream sends a failed open to the client');
+  const openOnce = (opening: Omit<ClientOpening, 'signal'>, onAccepted?: () => void): void => {
+    if (state.starting) {
+      sendFailure(new Error('exec already started'));
 
       return;
     }
 
+    state.starting = true;
+    onAccepted?.();
+
+    ignoreRejection(
+      runStream({ ...opening, signal: connection.signal }),
+      'runStream sends a failed open to the client',
+    );
+  };
+
+  const sendControl = (control: StreamControl): void => {
     const stream = state.stream;
 
     if (stream === null) {
@@ -401,18 +425,6 @@ function withLogAnswer(output: SessionOutput | null, asked: boolean): SessionOut
   return { ...output, log: { enabled: false } };
 }
 
-type AttachMessage = Extract<ExecClientMessage, { readonly type: 'attach' }>;
-
-function buildAttach(control: AttachMessage): ProgramStart {
-  return {
-    kind: 'attach',
-    request: {
-      session: control.session,
-      ...toExactOptional(pick(control, ['cols', 'rows', 'resumeFrom'])),
-    },
-  };
-}
-
 type StartMessage = Extract<ExecClientMessage, { readonly type: 'start' }>;
 
 function buildStart(control: StartMessage): ProgramStart {
@@ -443,6 +455,18 @@ function pickKind(control: StartMessage): 'program' | 'session' | 'agent' {
   }
 
   return control.session === undefined ? 'program' : 'session';
+}
+
+type AttachMessage = Extract<ExecClientMessage, { readonly type: 'attach' }>;
+
+function buildAttach(control: AttachMessage): ProgramStart {
+  return {
+    kind: 'attach',
+    request: {
+      session: control.session,
+      ...toExactOptional(pick(control, ['cols', 'rows', 'resumeFrom'])),
+    },
+  };
 }
 
 function isStartMessage(message: unknown): boolean {

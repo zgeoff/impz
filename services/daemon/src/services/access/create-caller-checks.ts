@@ -18,7 +18,7 @@ interface Need {
 export interface CallerChecks {
   // NOT_FOUND for an imp that is out of the caller's sight or hidden by its claim
   readonly checkImp: (caller: Caller, need: Need) => Check;
-  readonly checkHost: (caller: Caller, scope: 'read' | 'manage') => HostCheck;
+  readonly checkHost: (caller: Caller, scope: 'manage') => HostCheck;
 }
 
 export function createCallerChecks(deps: CallerCheckDeps): CallerChecks {

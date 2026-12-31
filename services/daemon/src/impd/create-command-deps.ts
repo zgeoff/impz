@@ -41,7 +41,10 @@ import type { CommandDrivers } from './types';
 interface CommandCore
   extends
     Pick<CommandDrivers, 'programRuntime' | 'agent'>,
-    Pick<Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>, 'readCredential'> {
+    Pick<
+      Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
+      'imps' | 'readCredential' | 'transact'
+    > {
   readonly db: ImpDatabase;
 }
 
@@ -81,6 +84,14 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
         ? null
         : { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project };
     },
+    checkStoredImp: (id, by) =>
+      core.transact(async (trx) => {
+        const imp = await core.imps.readImp(id, trx);
+
+        return imp === null
+          ? buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name: id })
+          : await by(trx, imp);
+      }),
     access: {
       ...createCallerChecks({ readCredential: core.readCredential, now }),
       recordCall: (call) => {

@@ -6,9 +6,9 @@ How does a client run a program, open a console or copy a file, and what ends it
 clients talk to: a WebSocket that carries the program's input and output, tickets with which a
 browser opens one, and calls that write or remove a single file.
 
-[`CommandDeps`](../../../services/daemon/src/features/commands/types.ts) lists what it is given. The
-opens of a program and of a guest take the caller before the core's own arguments. A refusal for
-want of RAM names other imps, and the caller reads only the names it may see.
+[`CommandDeps`](../../../services/daemon/src/features/commands/types.ts) lists what this feature is
+given. Its `openProgram` and `openGuest` take the caller before their other arguments, because a
+refusal for want of RAM names other imps, and only those that this caller may see.
 
 It declares `procedures`, one route and `open`. It has no table, hook, loop or stored work.
 
@@ -38,10 +38,10 @@ one is `start` or `attach`:
   see. So the answer never tells a stranger which imps exist.
 
 [`openForClient`](../../../services/daemon/src/features/commands/open-for-client.ts) turns the
-message into one `openProgram`. The check in the "Needs" column goes along as the `Check` of the
-open, so it runs again after a wait and after a wake. The open ends early when the client leaves or
+message into one `openProgram` call. The check in the "Needs" column becomes the `Check` of that
+call, so it runs again after a wait and after a wake. The open ends early when the client leaves or
 the caller's credential goes. The audit row holds no command line and no variable, because either
-can hold a secret. An `AgentExec` event whose write fails is only logged.
+can hold a secret. When impd can't write an `AgentExec` event, it only logs the failure.
 
 A failed open answers with an `error` message that has the refusal's code, message and data. When a
 session is gone, the data has the imp's `coldBoots`, so the caller sees why.
@@ -149,4 +149,4 @@ and
       `it publishes nothing for $call`
 - [x] A file is written and removed in a sleeping imp, which can then sleep again:
       `it wakes a sleeping imp to write a file and lets it sleep again` and
-      `it wakes a sleeping imp to remove a file and releases the exec use`
+      `it wakes a sleeping imp to remove a file and lets it sleep again`

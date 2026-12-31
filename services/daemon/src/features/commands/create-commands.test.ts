@@ -9,6 +9,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { z } from 'zod';
 import { readRequestFacts } from '../../api/read-request-facts';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
@@ -18,6 +19,7 @@ import { buildMockPrincipal } from '../../test-utils/identity/build-mock-princip
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../../test-utils/surface/try-impd-socket';
@@ -485,6 +487,79 @@ test.each([
   expect(JSON.parse(reply)).toStrictEqual({ type: 'error', ...row.refusal });
 });
 
+test('it hides a sleeping claimed imp from a token that cannot see it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const made = await ctx.client.tokens.create({ name: 'other', scope: 'exec', imps: ['web-*'] });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  const headers = { authorization: `Bearer ${made.secret}` };
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev', headers);
+
+  expect(JSON.parse(reply)).toStrictEqual({
+    type: 'error',
+    code: 'NOT_FOUND',
+    message: 'imp dev not found',
+    data: { kind: 'imp', name: 'dev' },
+  });
+});
+
+test('it hides a parked imp from a token that cannot see it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'dev', start: false });
+  const made = await ctx.client.tokens.create({ name: 'other', scope: 'exec', imps: ['web-*'] });
+
+  await seedOperation(ctx.db, {
+    kind: 'sample.task',
+    targetId: imp.id,
+    state: 'queued',
+    params: {},
+    nowMs: ctx.now(),
+  });
+
+  await ctx.restartImpd();
+
+  const port = new URL(ctx.url).port;
+
+  const headers = { authorization: `Bearer ${made.secret}` };
+
+  const reply = await tryExecSocket(port, '', 'dev', headers);
+
+  expect(JSON.parse(reply)).toStrictEqual({
+    type: 'error',
+    code: 'NOT_FOUND',
+    message: 'imp dev not found',
+    data: { kind: 'imp', name: 'dev' },
+  });
+});
+
 test('it gives file RPCs for an absent imp the same refusal as a hidden one', async () => {
   const ctx = await setupTest();
 
@@ -946,14 +1021,13 @@ test('it refuses an exec ticket used once', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(ctx.client, { name: 'other' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  const issued = await ctx.client.exec.ticket({ name: 'other' });
-
-  await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
-
+  const issued = await ctx.client.exec.ticket({ name: 'dev' });
+  const first = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
   const reused = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
+  expect(JSON.parse(first)).toMatchObject({ type: 'started' });
   expect(reused).toBe('rejected');
 });
 
@@ -989,7 +1063,14 @@ test('it stores one audit row for an open and one for a refused open, with no pa
   await createReadyImp(ctx.client, { name: 'dev' });
 
   const headers = { authorization: 'Bearer root-token' };
-  const start = { type: 'start', argv: ['echo', 'private-argument'], tty: false };
+
+  const start = {
+    type: 'start',
+    argv: ['private-program', 'private-argument'],
+    env: { SECRET: 'private-variable' },
+    cwd: '/private-folder',
+    tty: false,
+  };
 
   await tryImpdSocket(ctx.port, '/exec', '', { headers, frame: { ...start, name: 'dev' } });
   await tryImpdSocket(ctx.port, '/exec', '', { headers, frame: { ...start, name: 'nope' } });
@@ -1009,7 +1090,7 @@ test('it stores one audit row for an open and one for a refused open, with no pa
     ['nope', 'NOT_FOUND'],
   ]);
 
-  expect(JSON.stringify(rows)).not.toContain('private-argument');
+  expect(JSON.stringify(rows)).not.toContain('private-');
 });
 
 test('it refuses an expired exec ticket', async () => {
@@ -1106,6 +1187,41 @@ test('it opens nothing for a ticket once its token is removed', async () => {
   const outcome = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
   expect(outcome).toBe('rejected');
+});
+
+test('it opens nothing for a ticket once the dashboard session that asked for it expires', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const sendFromDashboard = (path: string, input: unknown, cookie: string) =>
+    ctx.impd.api.app.handle(
+      new Request(`http://imp:7070${path}`, {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ json: input }),
+      }),
+    );
+
+  const login = await sendFromDashboard('/rpc/auth/login', { token: 'root-token' }, '');
+
+  const [cookie = ''] = (login.headers.get('set-cookie') ?? '').split(';');
+
+  // a dashboard session lasts 30 days, and a ticket 30 seconds
+  ctx.advance(30 * 24 * 60 * 60 * 1000 - 10_000);
+
+  const issued = await sendFromDashboard('/rpc/exec/ticket', { name: 'dev' }, cookie);
+  const body: unknown = await issued.json();
+
+  const answer = z.object({ json: z.object({ ticket: z.string() }) }).parse(body);
+
+  ctx.advance(15_000);
+
+  const outcome = await tryExecSocket(ctx.port, `ticket=${answer.json.ticket}`);
+
+  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
 });
 
 test('it refuses a ticket on /tunnel', async () => {

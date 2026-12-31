@@ -31,11 +31,7 @@ interface OpenedCall {
 
 // The caller comes first, because a refusal names only the other imps that this caller may see.
 export interface FileDeps {
-  readonly openGuest: (
-    caller: Caller,
-    ask: Ask,
-    how: UseRequest & { readonly countAs: 'exec' },
-  ) => Promise<OpenGuest | Refused>;
+  readonly openGuest: (caller: Caller, ask: Ask, how: UseRequest) => Promise<OpenGuest | Refused>;
 
   // the guest agent's protocol, from the drivers
   readonly writeFile: (guest: OpenGuest, path: string, content: string) => Promise<Refused | null>;
@@ -55,6 +51,9 @@ interface AgentExec {
 export interface ProgramAccess {
   // also finds an imp that its claim hides
   readonly readImp: (ref: ImpRef) => Promise<NamedImp | null>;
+
+  // runs a check on the imp as it is stored now
+  readonly checkStoredImp: (id: ImpID, by: Check) => Promise<Refused | null>;
   readonly access: CommandAccess;
   readonly openProgram: (
     caller: Caller,

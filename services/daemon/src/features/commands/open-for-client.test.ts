@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import type { TestExec } from '@impz/testing';
+import { once } from 'node:events';
+import type { TestExec, TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -17,6 +18,9 @@ async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
 
   const runs: TestExec[] = [];
 
+  // a test sets what each program does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
+
   const harness = await startTestImpd(stack, {
     ...options,
     rootToken: 'root-token',
@@ -24,7 +28,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
       exec: (run) => {
         runs.push(run);
 
-        return { code: 0 };
+        return guest.exec(run);
       },
     },
   });
@@ -35,6 +39,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
 
   return Object.assign(harness, {
     runs,
+    guest,
 
     // the first message that the socket answers to a first message
     sendFirst: async (
@@ -68,6 +73,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
       return rows.map((row) => ({
         procedure: row.procedure,
         actor: row.actor_name,
+        impID: row.imp_id,
         imp: row.imp_name,
         outcome: row.outcome,
       }));
@@ -89,6 +95,25 @@ test("it opens an exec in a ticket's own imp by the imp's ID", async () => {
     { type: 'start', name: imp.id, argv: ['true'], tty: false },
     issued,
   );
+
+  expect(reply).toMatchObject({ type: 'started' });
+});
+
+test("it attaches to a session in a ticket's own imp", async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+
+  await ctx.sendFirst({ type: 'start', argv: ['sh'], tty: true, session: 'main' });
+
+  const issued = await ctx.client.exec.ticket({ name: 'dev' });
+  const reply = await ctx.sendFirst({ type: 'attach', session: 'main' }, issued);
 
   expect(reply).toMatchObject({ type: 'started' });
 });
@@ -300,15 +325,20 @@ test.each([
   },
 ])('it writes one audit row named $procedure with the outcome $outcome', async (row) => {
   const ctx = await setupTest();
-
-  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
   await ctx.sendFirst(row.first);
 
   const calls = await ctx.readExecCalls(1);
 
   expect(calls).toStrictEqual([
-    { procedure: row.procedure, actor: expect.toBeString(), imp: 'dev', outcome: row.outcome },
+    {
+      procedure: row.procedure,
+      actor: expect.toBeString(),
+      impID: imp.id,
+      imp: 'dev',
+      outcome: row.outcome,
+    },
   ]);
 });
 
@@ -385,15 +415,23 @@ test.each([
 ])('it publishes nothing for $call', async (row) => {
   const ctx = await setupTest();
 
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
   await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
   await ctx.sendFirst({ type: 'start', argv: ['sh'], tty: true, session: 'main' });
-  await ctx.sendFirst(row.first);
+
+  const reply = await ctx.sendFirst(row.first);
+
   await ctx.readExecCalls(2);
 
   const events = await ctx.listAgentExecs();
 
-  expect(events).toStrictEqual([]);
+  expect({ reply, events }).toMatchObject({ reply: { type: 'started' }, events: [] });
 });
 
 test('it records an exec whose read of the name fails, and opens nothing', async () => {
@@ -417,6 +455,7 @@ test('it records an exec whose read of the name fails, and opens nothing', async
           calls.push(call);
         },
       },
+      checkStoredImp: () => Promise.resolve(null),
       openProgram,
       recordAgentExec: () => {},
       nowMs: () => 5,
