@@ -478,8 +478,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
 - [x] "it refuses an import of another feature" fails when the zones are loosened:
-      `it refuses an import of another feature from every feature folder` and
-      `it lets a feature import another feature once the zones of the parts are loosened` in
+      `it refuses an import of each feature from every other feature` and
+      `it lets features import each other once the zones of the parts are loosened` in
       `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo
 - [ ] "it hands every part its deps when it is made": a test calls each function in each part's
       needs before `core.start`, and none throws because it isn't set yet.

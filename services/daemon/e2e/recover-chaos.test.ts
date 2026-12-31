@@ -46,6 +46,9 @@ interface BootKill {
 
   // why the imp's row became `running`, once per commit
   readonly reasons: readonly string[];
+
+  // those of them that impd had committed when it died
+  readonly reasonsBefore: readonly string[];
   readonly vmsAfter: readonly number[];
   readonly settledState: string | undefined;
 }
@@ -79,13 +82,13 @@ async function setupTest() {
       booting.kill();
     });
 
-    const newVms = await killing;
+    const kill = await killing;
 
-    const [id] = newVms.keys();
+    const [id] = kill.vms.keys();
 
     invariant(id !== undefined, 'the kill reported no Firecracker');
 
-    const started = { id, pids: newVms.get(id) ?? [] };
+    const started = { id, pids: kill.vms.get(id) ?? [] };
 
     // A Firecracker that the kill loop saw and that still runs after the kill ran at the kill. One
     // that exited before the kill drops out, and a process that a restarted impd launched has a pid
@@ -99,7 +102,7 @@ async function setupTest() {
     const settled = await readSettledImps([name]);
     const vms = await listContainerVms();
 
-    const reasons: string[] = [];
+    const commits: { reason: string; isBeforeKill: boolean }[] = [];
     let cursor = { after: start.after, logId: start.logId };
 
     for (;;) {
@@ -107,7 +110,10 @@ async function setupTest() {
 
       for (const event of page.events) {
         if (event.ev === 'ImpChanged' && event.imp.name === name && event.imp.state === 'running') {
-          reasons.push(event.reason);
+          commits.push({
+            reason: event.reason,
+            isBeforeKill: event.at.getTime() <= kill.killedAtMs,
+          });
         }
       }
 
@@ -120,10 +126,22 @@ async function setupTest() {
 
     return {
       pids: liveAtKill,
-      reasons,
+      reasons: commits.map((commit) => commit.reason),
+      reasonsBefore: commits.filter((commit) => commit.isBeforeKill).map((commit) => commit.reason),
       vmsAfter: vms.get(started.id) ?? [],
       settledState: settled.find((row) => row.name === name)?.state,
     };
+  };
+
+  const killImpdDuringWake = async (name: string, rounds: number): Promise<BootKill> => {
+    await runImp('sleep', name, '--human');
+
+    const kill = await killImpdDuring(name, ['wake', name, '--human']);
+
+    // A wake can commit in the gap between the poll that sees its Firecracker and the kill.
+    return kill.reasonsBefore.length > 0 && rounds > 1
+      ? killImpdDuringWake(name, rounds - 1)
+      : kill;
   };
 
   return {
@@ -141,11 +159,7 @@ async function setupTest() {
         '--human',
       ]);
     },
-    killImpdDuringWake: async (name: string): Promise<BootKill> => {
-      await runImp('sleep', name, '--human');
-
-      return killImpdDuring(name, ['wake', name, '--human']);
-    },
+    killImpdDuringWake: (name: string): Promise<BootKill> => killImpdDuringWake(name, 2),
   };
 }
 
@@ -319,27 +333,21 @@ test('it ends a wake that impd died in with one VM, the memory kept and no sleep
   await holdImp(name);
 
   const proof = await startMemoryProof(name);
-
-  // A wake can commit in the gap between the poll that sees its Firecracker and the kill. The log
-  // then holds a second change to `running`, for the restarted impd, and such a round is tried again.
-  const first = await ctx.killImpdDuringWake(name);
-
-  const kill = first.reasons.length > 1 ? await ctx.killImpdDuringWake(name) : first;
-
+  const kill = await ctx.killImpdDuringWake(name);
   const imp = await requireImp(name);
   const sleepKey = await runImpdScript(buildSleepKeyScript(imp.id));
   const isMemoryKept = await checkMemoryKept(proof);
 
   expect({
     isProcessSeen: kill.pids.length > 0,
-    commits: kill.reasons.length,
+    reasonsBefore: kill.reasonsBefore,
     vmCount: kill.vmsAfter.length,
     settledState: kill.settledState,
     sleepKey: sleepKey.trim(),
     isMemoryKept,
   }).toStrictEqual({
     isProcessSeen: true,
-    commits: 1,
+    reasonsBefore: [],
     vmCount: 1,
     settledState: 'running',
     sleepKey: '',

@@ -309,6 +309,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it keeps the parent of a fork's disk on ZFS until the fork goes`:
       `it keeps the files of a fork of $from on zfs until the fork goes, for its disk is a clone of them`
       in `features/forks/create-forks.test.ts`, and
+      `#removeArtifact of a legacy checkpoint keeps a checkpoint a fork holds until the fork is destroyed`,
       `#removeImpDisk retires a fork source and its checkpoint while the fork lives on` and
       `#removeImpDisk frees every snapshot once the fork goes after its source` in
       `vm/storage/zfs/zfs-backend.test.ts`
@@ -352,9 +353,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it records the settled identity on %s and preserves it only on its own disk` and
       `it requests a new identity when an imported checkpoint of this imp $detail` in
       `features/checkpoints/create-checkpoints.test.ts`,
-      `it moves each checkpoint with the identity held before and after the first reset` in
+      `it rolls a moved imp back to its $label checkpoint with the right identity` in
       `imp-ops/moves/create-set-move-receive.test.ts`, and
-      `#restoreBackup keeps each checkpoint’s capture identity when a different imp owns the replay`
+      `#restoreBackup brings a checkpoint from before the first boot, and a rollback to it asks for a new identity`
       in `features/backups/create-backup-service.test.ts`
 - [x] `it requests a fresh identity when either capture value is missing or unreliable`:
       `it uses a migrated checkpoint’s physical key and treats its identity as unknown` in
@@ -369,17 +370,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] Memory notes of an unknown version are refused, and nothing is written:
       `it refuses memory notes of an unreadable version before calling the writer` in
       `impd/create-impd-files.test.ts`
-- [x] A start drops the holds of an operation, a send ticket or a checkpoint whose owner is gone,
-      and keeps one whose row is there:
-      `it drops the holder of an operation that is not running when it boots, and keeps the other holders`
-      in `impd/create-impd.test.ts`,
-      `it reclaims an aborted ticket’s unused holds at startup while keeping a sibling set` in
-      `imp-ops/moves/create-send-tickets.test.ts`, and
-      `it drops the checkpoints of an imp that went without its stop, and keeps a pinned one` in
-      `features/checkpoints/create-checkpoints.test.ts`
-- [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`, for the holds
-      of an imp, a fetch and a pin. The core drops each with its owner, in one transaction, and no
-      start looks for one that is left
+- [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
 - [x] The import check refuses a disk driver or the store of saved files outside the core:
       `it refuses an import of %s from every folder outside the core` in
       `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo

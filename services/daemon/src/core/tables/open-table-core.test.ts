@@ -290,8 +290,12 @@ test('it rejects a copied proof and a changed ID before SQL', async () => {
 });
 
 test.each([
-  { end: 'committed', finish: () => Promise.resolve() },
-  { end: 'rolled back', finish: () => Promise.reject(new Error('the write rolls back')) },
+  { end: 'committed', finish: () => Promise.resolve(), settled: 'fulfilled' },
+  {
+    end: 'rolled back',
+    finish: () => Promise.reject(new Error('the write rolls back')),
+    settled: 'rejected',
+  },
 ])(
   'it rejects the proof of a transaction that $end before SQL, in it and in another transaction',
   async (row) => {
@@ -301,7 +305,7 @@ test.each([
     const id = toTagged<ImpID>(imp.id);
     const ended = Promise.withResolvers<{ trx: Trx; proof: WritableImp }>();
 
-    await toSettledResult(
+    const end = await toSettledResult(
       ctx.core.transact(async (trx) => {
         const proof = await ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {});
 
@@ -315,8 +319,14 @@ test.each([
 
     const last = await ended.promise;
 
+    expect(end.status).toBe(row.settled);
+
     await ctx.core.transact(async (current) => {
       const log = buildStatementLog(ctx.db);
+
+      await expect(
+        ctx.tables.putFor(current, last.proof, 'network_members', { network: 'link' }),
+      ).rejects.toThrow('proof');
 
       await expect(
         ctx.tables.removeFor(current, last.proof, 'network_members', {}),
@@ -329,13 +339,18 @@ test.each([
 
     const log = buildStatementLog(ctx.db);
 
+    await expect(
+      ctx.tables.putFor(last.trx, last.proof, 'network_members', { network: 'link' }),
+    ).rejects.toThrow('outside');
+
     await expect(ctx.tables.removeFor(last.trx, last.proof, 'network_members', {})).rejects.toThrow(
       'outside',
     );
 
     await expect(ctx.core.imps.writeImp(last.trx, last.proof, {})).rejects.toThrow('outside');
 
-    expect(log.statements).toStrictEqual([]);
+    // the event feed may read the log of the commit before it
+    expect(log.statements.filter((sql) => !sql.includes('event_log'))).toStrictEqual([]);
   },
 );
 

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { readImportZoneFailures } from './read-import-zone-failures';
 
 // a checkout that holds the repo's lint config, one file in the backend, and the files a test adds
@@ -45,20 +45,62 @@ function setupTest() {
 
   writeSource('services/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
 
-  // the feature that a test's probes import
-  writeSource('services/daemon/src/features/bins/start.ts', 'export const start = 2;\n');
+  // the folders in a folder of the real daemon
+  const listFolders = (path: string): string[] => {
+    const entries = readdirSync(join(repoRoot, 'services/daemon/src', path), {
+      withFileTypes: true,
+    });
+
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  };
+
+  // Writes a file of its own for each import, and returns the paths of the files that import.
+  const writeImports = (imports: readonly { from: string; target: string }[]): string[] =>
+    imports.map((entry) => {
+      const file = `probe-${entry.target.replaceAll('/', '-')}.ts`;
+      const path = `services/daemon/src/${entry.from}/${file}`;
+      const specifier = relative(entry.from, entry.target);
+
+      writeSource(`services/daemon/src/${entry.target}.ts`, 'export const start = 2;\n');
+      writeSource(path, `import { start } from '${specifier}';\nexport const probe = start;\n`);
+
+      return path;
+    });
 
   return {
     writeSource,
-    listFeatures: () => {
-      const folders = readdirSync(join(repoRoot, 'services/daemon/src/features'), {
-        withFileTypes: true,
-      });
+    writeFeatureImports: () => {
+      const features = listFolders('features');
 
-      return folders.filter((folder) => folder.isDirectory()).map((folder) => folder.name);
+      return writeImports(
+        features.flatMap((from) =>
+          features
+            .filter((feature) => feature !== from)
+            .map((feature) => ({
+              from: `features/${from}`,
+              target: `features/${feature}/start`,
+            })),
+        ),
+      );
     },
 
-    // lets every feature through the named zones
+    // from each folder but the core, the drivers and the composition root that builds them
+    writeImportsOutsideCore: (target: string) => {
+      const outside = listFolders('.').filter(
+        (folder) => !['core', 'drivers', 'impd', 'test-utils'].includes(folder),
+      );
+
+      return writeImports(
+        outside.flatMap((folder) => {
+          const inner = listFolders(folder);
+          const folders = inner.length === 0 ? [folder] : inner.map((name) => `${folder}/${name}`);
+
+          return folders.map((from) => ({ from, target }));
+        }),
+      );
+    },
+    collectAllowedImports: (imports: readonly string[], failures: readonly string[]) =>
+      imports.filter((path) => !failures.some((failure) => failure.startsWith(`${path}: `))),
     loosenZones: (names: readonly string[]) => {
       const config = join(checkout, '.oxlintrc.json');
       const text = readFileSync(config, 'utf8');
@@ -569,39 +611,26 @@ test('it allows local imports, shared contracts and both kinds of part in the bu
   expect(failures).toStrictEqual([]);
 });
 
-test('it refuses an import of another feature from every feature folder', async () => {
+test('it refuses an import of each feature from every other feature', async () => {
   const ctx = setupTest();
-  const features = ctx.listFeatures();
-
-  for (const feature of features) {
-    ctx.writeSource(
-      `services/daemon/src/features/${feature}/probe.ts`,
-      "import { start } from '../bins/start';\nexport const probe = start;\n",
-    );
-  }
+  const imports = ctx.writeFeatureImports();
 
   const failures = await ctx.readFailures();
 
-  const refused = features.filter((feature) =>
-    failures.some((failure) => failure.includes(`/features/${feature}/probe.ts: `)),
-  );
-
-  expect(refused).toStrictEqual(features);
+  expect(ctx.collectAllowedImports(imports, failures)).toStrictEqual([]);
 });
 
-test('it lets a feature import another feature once the zones of the parts are loosened', async () => {
+// a few features stay behind a zone of their own
+test('it lets features import each other once the zones of the parts are loosened', async () => {
   const ctx = setupTest();
 
   ctx.loosenZones(['daemon-part-dependencies', 'daemon-part-imports']);
 
-  ctx.writeSource(
-    'services/daemon/src/features/leases/probe.ts',
-    "import { start } from '../bins/start';\nexport const probe = start;\n",
-  );
+  const imports = ctx.writeFeatureImports();
 
   const failures = await ctx.readFailures();
 
-  expect(failures).toStrictEqual([]);
+  expect(ctx.collectAllowedImports(imports, failures)).not.toBeEmpty();
 });
 
 test.each([
@@ -610,36 +639,11 @@ test.each([
   'core/files/create-saved-files',
 ])('it refuses an import of %s from every folder outside the core', async (target) => {
   const ctx = setupTest();
-
-  const folders = [
-    'platform/db',
-    'vm/storage',
-    'imps/imps',
-    'network/broker',
-    'identity/auth',
-    'imp-ops/moves',
-    'surface/exec',
-    'services/shelves',
-    'services/images',
-    ...ctx.listFeatures().map((feature) => `features/${feature}`),
-  ];
-
-  ctx.writeSource(`services/daemon/src/${target}.ts`, 'export const start = 2;\n');
-
-  for (const folder of folders) {
-    ctx.writeSource(
-      `services/daemon/src/${folder}/probe.ts`,
-      `import { start } from '../../${target}';\nexport const probe = start;\n`,
-    );
-  }
+  const imports = ctx.writeImportsOutsideCore(target);
 
   const failures = await ctx.readFailures();
 
-  const refused = folders.filter((folder) =>
-    failures.some((failure) => failure.includes(`/${folder}/probe.ts: `)),
-  );
-
-  expect(refused).toStrictEqual(folders);
+  expect(ctx.collectAllowedImports(imports, failures)).toStrictEqual([]);
 });
 
 test('it still rejects relative imports into the daemon package', async () => {

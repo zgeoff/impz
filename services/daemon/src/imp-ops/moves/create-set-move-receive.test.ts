@@ -4518,6 +4518,36 @@ test('it moves each checkpoint with the identity held before and after the first
   });
 });
 
+test.each([
+  { label: 'early', isIdentityReset: true },
+  { label: 'late', isIdentityReset: false },
+])('it rolls a moved imp back to its $label checkpoint with the right identity', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  const created = await ctx.source.imps.createImp({
+    name: 'birch',
+    image,
+    diskMib: 1,
+    start: false,
+    isIdentityResetPending: true,
+  });
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'early' });
+  await ctx.sourceApp.client.imps.start({ name: 'birch' });
+  await ctx.sourceApp.client.imps.stop({ name: 'birch' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'late' });
+  await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+  await ctx.targetApp.client.checkpoints.restore({ name: 'birch', checkpoint: row.label });
+  await ctx.targetApp.client.imps.start({ name: 'birch' });
+
+  expect(ctx.target.fake.boots.at(-1)?.isIdentityReset).toBe(row.isIdentityReset);
+});
+
 test('it brings more checkpoints than the budget allows along in a move', async () => {
   const ctx = await setupTest({ target: { env: { IMP_CHECKPOINT_MAX_COUNT: '1' } } });
 

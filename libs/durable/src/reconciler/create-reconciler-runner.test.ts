@@ -7,6 +7,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
 import type { Transaction } from 'kysely';
+import invariant from 'tiny-invariant';
 import type { DurableTables } from '../durable-tables';
 import { createChangeSignal } from '../operations/create-change-signal';
 import { createOperationRunner } from '../operations/create-operation-runner';
@@ -641,9 +642,15 @@ test('it runs stored work once when two passes ask for it with one key', async (
 
   const stored = await readOperationsOfKind(ctx.db, 'shelf.build');
 
-  const ids = stored.map((operation) => operation.id);
+  const [only] = stored;
 
-  expect({ ids, effects }).toStrictEqual({ ids: [...new Set(asked)], effects: ['cut'] });
+  invariant(only);
+
+  expect({ ids: stored.map((operation) => operation.id), asked, effects }).toStrictEqual({
+    ids: [only.id],
+    asked: [only.id, only.id],
+    effects: ['cut'],
+  });
 });
 
 test('it aborts a running pass’s signal on stop and waits for the pass to end', async () => {

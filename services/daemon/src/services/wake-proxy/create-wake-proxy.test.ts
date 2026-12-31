@@ -6,6 +6,7 @@ import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -39,26 +40,23 @@ import { PEER_HEADER, createForwardedPeers, redeemPeerAddress } from './forwarde
 async function setupTest(
   env: Readonly<Record<string, string>> = {},
   boundaries: Pick<ImpdBoundaries, 'proxyPorts' | 'startParts'> = {},
+  wrapDatabase: NonNullable<TestImpdOptions['wrapDatabase']> = (db) => db,
 ) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { env, boundaries });
+  const harness = await startTestImpd(stack, { env, boundaries, wrapDatabase });
 
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
 }
 
 test('it catches up after a kill between the change of an imp and its follower', async () => {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
   const points = buildKillPoints((point) => point.kind === 'commit' && point.moment === 'after');
   const next = { wrap: points.wrapDatabase };
 
-  const ctx = await startTestImpd(stack, { wrapDatabase: (db) => next.wrap(db) });
+  const ctx = await setupTest({}, {}, (db) => next.wrap(db));
 
   await ctx.createTestImage('ubuntu');
 

@@ -262,7 +262,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `scripts/`.
 
 - [x] One suite runs against the network driver and its stand-in, and one against the host driver
-      and its stand-in: every call twice, and every call after a kill:
+      and its stand-in, with every call twice and every call after a kill, but for the two that the
+      open line below names:
       `it restores isolation and keeps the replacement after a kill %s each device change` in
       `drivers/network/create-linux-network-driver.test.ts`,
       `it restores isolation and keeps the replacement after a kill before each Linux device change`,
@@ -273,10 +274,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The suite of the VM driver covers `survived`:
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts`
-- [ ] The same suites for the disk and VM drivers: every call twice, every call after a kill, and
-      each row of the ZFS table. The disk suite leaves out `removeDisk`, `openStage`, `openFiles`,
-      `measureUse`, `streams`, `start` and `sweep`. The VM suite leaves out the steps of a boot, a
-      wake and a sleep, which the tests of those operations kill at their own commits
+- [ ] One suite of driver tests runs against each driver and its stand-in: every call twice, every
+      call after a kill, and each row of the ZFS table. The suites leave out:
+  - for the network, a kill around `buildLease`;
+  - for the host, `readHeadroomMib`;
+  - for the disk, `removeDisk`, `openStage`, `openFiles`, `measureUse`, `streams`, `start` and
+    `sweep`;
+  - for the VM, the steps of a boot, a wake and a sleep, which the tests of those operations kill at
+    their own commits.
 - [x] Nothing boots on the disk of a VM that survived its stop:
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts` and

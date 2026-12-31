@@ -326,9 +326,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A wait for a second imp inside a turn throws, though that imp is free:
       `#tryWithImp refuses a wait during a successful try` in `core/turns/create-turns.test.ts`
 - [x] "it lets two boots make room by sleeping each other's imps" passes:
+      `it lets a $kind and a wake make room by sleeping each other's imps`,
+      `it answers two wakes that need each other’s memory at once, and lets neither wait for the other`
+      and
       `it admits two competing boots without waiting on a held victim or returning a sleep operation`
-      and `it lets a $kind and a wake make room by sleeping each other's imps` in
-      `core/host-memory/create-memory-queue.test.ts`
+      in `core/host-memory/create-memory-queue.test.ts`
 - [x] A policy change is refused once the imp is claimed, and writes no row:
       `#setPolicy refuses when a move marks the imp after target lookup` in
       `services/network-policy/egress-service.test.ts` and

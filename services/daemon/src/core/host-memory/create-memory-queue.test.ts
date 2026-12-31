@@ -290,6 +290,65 @@ test.each([
   });
 });
 
+test('it answers two wakes that need each other’s memory at once, and lets neither wait for the other', async () => {
+  const ctx = await setupTest({
+    env: {
+      IMP_RAM_BUDGET_MIB: '500',
+      IMP_DEFAULT_MEMORY_MIB: '256',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'hazel' });
+
+  await ctx.client.imps.sleep({ name: 'hazel' });
+
+  await createReadyImp(ctx.client, { name: 'birch' });
+
+  const sleep = ctx.fake.hold('sleep');
+  const wake = ctx.fake.hold('wake');
+
+  onTestFinished(() => {
+    sleep.release();
+    wake.release();
+  });
+
+  const hazel = ctx.client.imps.wake({ name: 'hazel' });
+
+  // hazel's wake is putting birch to sleep when birch asks to wake
+  await sleep.reached;
+
+  const birch = toSettledResult(ctx.client.imps.wake({ name: 'birch' }));
+
+  sleep.release();
+
+  await wake.reached;
+
+  // hazel's wake holds hazel, which is the only imp whose sleep would make room
+  const refused = await birch;
+
+  wake.release();
+
+  const first = await hazel;
+  const second = await ctx.client.imps.wake({ name: 'birch' });
+  const left = await ctx.client.imps.get({ name: 'hazel' });
+
+  expect({
+    refused,
+    first: first.state,
+    second: second.state,
+    left: left.state,
+  }).toStrictEqual({
+    refused: {
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'RAM_BUDGET_EXCEEDED' }),
+    },
+    first: 'running',
+    second: 'running',
+    left: 'sleeping',
+  });
+});
+
 test('it throws when a beforeStop hook starts another imp under a grant', async () => {
   const wake: { run?: () => Promise<unknown>; outcome?: PromiseSettledResult<unknown> } = {};
 
