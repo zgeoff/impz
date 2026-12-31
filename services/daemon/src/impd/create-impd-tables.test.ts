@@ -218,6 +218,7 @@ test('it opens SSH with its original settings after assembling another part list
     images: {},
     checkpoints: buildStubCheckpointDeps(ctx.db),
     imageBuilds: buildStubImageBuildDeps(),
+    backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,
   };
 

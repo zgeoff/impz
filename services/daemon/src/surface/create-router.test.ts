@@ -109,9 +109,16 @@ async function setupTest() {
       'images.buildStream': { contextDir: '/srv/shop', name: 'shop' },
     };
 
+    const backupInputs = {
+      'backups.run': {},
+      'backups.restore': { all: true },
+      'backups.check': {},
+    };
+
     const paths = Object.keys(procedureOwners).filter(
       (path) =>
         declared.get(path)?.scope !== 'read' &&
+        !Object.hasOwn(backupInputs, path) &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
         !Object.hasOwn(imageBuildInputs, path) &&
@@ -166,6 +173,7 @@ async function setupTest() {
       },
       'sessions.removeLog': { name: 'plot-7' },
       ...serviceInputs,
+      ...backupInputs,
       ...imageBuildInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.refresh': { name: 'gh' },
@@ -1452,9 +1460,11 @@ test('it refuses every procedure above read scope for a token removed after the 
       'exposure-service.test.ts, #expose refuses a caller whose token was removed and leaves the imp as it was',
 
     // a test impd runs no backups, so these refuse before they take the backup lock
-    'backups.run': 'backup-service.test.ts, #runBackup refuses a caller whose guard fails',
-    'backups.restore': 'backup-service.test.ts, #restoreBackup refuses a caller whose guard fails',
-    'backups.check': 'backup-service.test.ts, #checkBackups refuses a caller whose guard fails',
+    'backups.run': 'create-backup-service.test.ts, #runBackup refuses a caller whose guard fails',
+    'backups.restore':
+      'create-backup-service.test.ts, #restoreBackup refuses a caller whose guard fails',
+    'backups.check':
+      'create-backup-service.test.ts, #checkBackups refuses a caller whose guard fails',
 
     // a test impd has no builder to prepare, so these never reach the guard that follows it
     'images.add': 'create-image-adds.test.ts, #addImage refuses a caller whose guard fails',

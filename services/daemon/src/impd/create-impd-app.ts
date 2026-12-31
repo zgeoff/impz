@@ -35,7 +35,6 @@ export interface ImpdAppParts {
   readonly egress: EgressService;
   readonly peers: AppDeps['peers'];
   readonly tailnet: CallerSources['tailnet'];
-  readonly backups: AppDeps['backups'];
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly moves: AppDeps['moves'];
   readonly publicRecords: Pick<PublicRecordsLink, 'update'>;
@@ -110,7 +109,6 @@ export function createImpdApp(
     images: parts.storage.images,
     forkImp: parts.services.forkImp,
     templates: parts.services.templates,
-    backups: parts.backups,
     broker: parts.broker,
     grantCopies: parts.grantCopies,
     egress: parts.egress,

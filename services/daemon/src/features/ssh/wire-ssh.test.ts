@@ -125,6 +125,7 @@ async function setupTest() {
     images: {},
     checkpoints: buildStubCheckpointDeps(database.db),
     imageBuilds: buildStubImageBuildDeps(),
+    backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,
   };
 

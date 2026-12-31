@@ -24,19 +24,22 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
+import { buildOverdueWarning } from './build-overdue-warning';
+import type { BackupProgress } from './build-overdue-warning';
 import {
   createBackupState,
   readBackupDiskRevision,
   readLastBackupAt,
   writeBackupSuccess,
 } from './create-backup-state';
+import { createRepositoryUpkeep } from './create-repository-upkeep';
 import { createTreeFiles } from './create-tree-files';
 import { holdSources } from './hold-sources';
 import { readBackupImp } from './read-backup-imp';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
 import { readHostParts } from './read-host-parts';
-import { createRestic, isResticLocked } from './restic';
+import { createRestic } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
@@ -50,17 +53,6 @@ import type {
   RestoredImpDeps,
 } from './types';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// A prune holds restic's exclusive lock, so it runs once a day; a check reads
-// packs back from the bucket, so it runs once a week and a part at a time.
-const PRUNE_EVERY_MS = DAY_MS;
-const CHECK_EVERY_MS = 7 * DAY_MS;
-const CHECK_SUBSET = '5%';
-
-// Six ticks of 5 minutes outlast restic's 30 minutes, after which a lock left
-// behind is stale and unlock removes it.
-const PRUNE_LOCK_TRIES = 6;
 const RETRY_FIRST_MS = 5 * 60 * 1000;
 const BUSY_REASON = 'busy with another job';
 
@@ -81,7 +73,11 @@ interface RunSuccess {
   committed: boolean;
 }
 
-export interface BackupService {
+interface BackupService {
+  // finds when the last run before this start of impd worked, so a warning can tell
+  readonly readProgress: () => Promise<void>;
+  readonly listWarnings: () => readonly { readonly code: string; readonly message: string }[];
+
   // `guard` runs once the backup mutex is held, before its first repository work
   readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
@@ -90,7 +86,7 @@ export interface BackupService {
   readonly runScheduled: () => Promise<void>;
 }
 
-export interface BackupServiceDeps {
+interface BackupServiceDeps {
   readonly dataDir: string;
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
@@ -116,13 +112,6 @@ export interface BackupServiceDeps {
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
 }
 
-export function buildBackupsOffError(): ImpdError<'PRECONDITION_FAILED'> {
-  return new ImpdError('PRECONDITION_FAILED', {
-    message:
-      'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
-  });
-}
-
 export function createBackupService(deps: BackupServiceDeps): BackupService {
   const now = deps.now;
   const readDate = () => new Date(now());
@@ -141,6 +130,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const stateFile = createBackupState(paths);
   const diskBudget = deps.diskBudget;
 
+  const upkeep = createRepositoryUpkeep({
+    restic,
+    state: stateFile,
+    prunes: deps.backup.forget,
+    now,
+  });
+
   const treeFiles = createTreeFiles({
     db: deps.db,
     paths,
@@ -150,11 +146,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
-  const retry = { failures: 0, lastFailureAt: 0, pruneLocks: 0 };
+  const retry = { failures: 0, lastFailureAt: 0 };
+  const intervalMs = deps.backup.intervalS * 1000;
+  const progress: BackupProgress = { intervalMs, lastSuccessMs: now(), failure: null };
 
   const probeRunDue = async (): Promise<boolean> => {
     const at = now();
-    const intervalMs = deps.backup.intervalS * 1000;
 
     if (retry.failures > 0) {
       const waitMs = buildBackoffMs(retry.failures, { baseMs: RETRY_FIRST_MS, capMs: intervalMs });
@@ -299,15 +296,23 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return { ...known, disk: await createCopy(imp) };
   };
 
-  const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
-    await diskBudget.requireRoom(0);
+  const withFailure = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      progress.failure = { code: error instanceof ImpdError ? String(error.code) : null };
+      throw error;
+    }
+  };
 
+  const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
+    await withFailure(() => diskBudget.requireRoom(0));
     await guard?.();
 
     const success: RunSuccess = { committed: false };
 
     try {
-      return await runHeldBackup(success);
+      return await withFailure(() => runHeldBackup(success));
     } finally {
       if (!success.committed) {
         await deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.runHold));
@@ -445,6 +450,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     success.committed = true;
     retry.failures = 0;
+    progress.lastSuccessMs = now();
+    progress.failure = null;
 
     const report: Omit<BackupRun, 'durationMs'> = {
       snapshotId: uploaded.summary.snapshotId,
@@ -473,61 +480,19 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return { ...report, durationMs: Math.round(performance.now() - started) };
   };
 
-  const runCheck = async (subset: string): Promise<void> => {
-    stateFile.readState();
-
-    await restic.unlock();
-
-    try {
-      await restic.check(subset);
-
-      stateFile.writeState({ lastCheckAt: readDate(), lastCheckError: null });
-    } catch (error) {
-      const message = getErrorMessage(error);
-
-      stateFile.writeState({ lastCheckAt: readDate(), lastCheckError: message });
-
-      getImpdLogger('backup').error('CHECK FAILED, the repository may be damaged: {message}', {
-        message,
-      });
-
-      throw error;
-    }
-  };
-
-  const runPrune = async (): Promise<void> => {
-    try {
-      stateFile.readState();
-
-      await restic.unlock();
-      await restic.prune();
-
-      retry.pruneLocks = 0;
-
-      stateFile.writeState({ lastPruneAt: readDate() });
-    } catch (error) {
-      retry.pruneLocks = isResticLocked(error) ? retry.pruneLocks + 1 : 0;
-
-      getImpdLogger('backup').error('PRUNE FAILED: {error}', { error: getErrorMessage(error) });
-    }
-  };
-
-  const runMaintenance = async (): Promise<void> => {
-    const state = stateFile.readState({ allowUnreadable: true });
-    const at = now();
-
-    if (deps.backup.forget && at - (state.lastPruneAt?.getTime() ?? 0) >= PRUNE_EVERY_MS) {
-      retry.pruneLocks = 0;
-
-      await runPrune();
-    }
-
-    if (at - (state.lastCheckAt?.getTime() ?? 0) >= CHECK_EVERY_MS) {
-      await runCheck(CHECK_SUBSET).catch(() => {});
-    }
-  };
-
   return {
+    readProgress: async () => {
+      const lastRunAt = await readLastBackupAt(deps.db, stateFile);
+
+      progress.lastSuccessMs = lastRunAt?.getTime() ?? progress.lastSuccessMs;
+    },
+
+    listWarnings: () => {
+      const overdue = buildOverdueWarning(progress, now());
+
+      return overdue === null ? [] : [overdue];
+    },
+
     runBackup: (guard) => runExclusive(() => runBackup(guard)),
 
     readStatus: async () => {
@@ -564,15 +529,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       runExclusive(async () => {
         await guard?.();
 
-        return runCheck(subset ?? CHECK_SUBSET);
+        return upkeep.runCheck(subset);
       }),
 
     runScheduled: () =>
       runExclusive(async () => {
         if (!(await probeRunDue())) {
-          if (retry.pruneLocks > 0 && retry.pruneLocks < PRUNE_LOCK_TRIES) {
-            await runPrune();
-          }
+          await upkeep.retryPrune();
 
           return;
         }
@@ -597,7 +560,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             },
           );
         } finally {
-          await runMaintenance();
+          await upkeep.runDue();
         }
       }),
   };

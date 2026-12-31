@@ -55,7 +55,7 @@ async function setupTest() {
   };
 }
 
-test('it answers the features with the impd version and every feature on but identity', async () => {
+test('it answers the features with the impd version, and every feature on but the two this host has no setting for', async () => {
   const ctx = await setupTest();
   const answer = await ctx.client.system.features();
 
@@ -64,6 +64,7 @@ test('it answers the features with the impd version and every feature on but ide
     features: {
       ...SYSTEM_FEATURES,
       ...Object.fromEntries(Object.keys(partFlagGaps).map((name) => [name, true])),
+      backups: false,
       secretIdentity: false,
     },
   });
@@ -328,6 +329,7 @@ test('it answers the features to a read-only token', async () => {
   expect(answer.features).toStrictEqual({
     ...SYSTEM_FEATURES,
     ...Object.fromEntries(Object.keys(partFlagGaps).map((name) => [name, true])),
+    backups: false,
     secretIdentity: false,
   });
 });

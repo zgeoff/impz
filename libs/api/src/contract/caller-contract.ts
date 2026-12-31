@@ -1,11 +1,5 @@
 import { asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
-import {
-  BackupCheckSubsetSchema,
-  BackupRestoreSchema,
-  BackupRunSchema,
-  BackupStatusSchema,
-} from '../schemas/backup-status-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import {
   IdentityStageKeyInputSchema,
@@ -53,33 +47,6 @@ export const callerContract = {
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
-  },
-
-  // a backup holds every imp; a restore can replace any of them
-  backups: {
-    run: base.meta(ACCESS.manageHost).input(NoInputSchema).output(BackupRunSchema),
-
-    list: base.meta(ACCESS.readHost).input(NoInputSchema).output(BackupStatusSchema),
-
-    restore: base
-      .meta(ACCESS.manageHost)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema.optional(),
-          all: z.boolean().optional(),
-          at: z.date().optional(),
-
-          as: NameSchema.optional(),
-
-          merge: z.boolean().optional(),
-        }),
-      )
-      .output(BackupRestoreSchema),
-
-    check: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ subset: BackupCheckSubsetSchema.optional() }))
-      .output(EmptySchema),
   },
 
   images: {

@@ -62,8 +62,7 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { BackupManifestSchema } from './backup-manifest';
-import { buildBackupsOffError, createBackupService } from './backup-service';
-import type { BackupServiceDeps } from './backup-service';
+import { createBackupService } from './create-backup-service';
 import { parseBackupManifest } from './parse-backup-manifest';
 import { ResticError } from './restic';
 
@@ -114,7 +113,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
   const backupLogs = captureImpdLogs();
 
-  const createBackupDeps = (): Omit<BackupServiceDeps, 'backup'> => ({
+  const createBackupDeps = (): Omit<Parameters<typeof createBackupService>[0], 'backup'> => ({
     ...host.impd.backupWork,
     runCommand,
     dataDir: host.dataDir,
@@ -2743,14 +2742,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   expect(spare).toMatchObject({ source: 'imp', sourceImpID: dev.id });
   expect(copy.isIdentityResetPending).toBeTrue();
   expect(readFileSync(buildImpPaths(fresh.dataDir, copy.id).disk, 'utf8')).toBe('now');
-});
-
-test('#buildBackupsOffError tells the caller to set a repository', () => {
-  expect(buildBackupsOffError()).toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
-  });
 });
 
 test('#restoreBackup leaves no imp behind when a restore fails part way', async () => {

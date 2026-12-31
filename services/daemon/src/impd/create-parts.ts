@@ -10,6 +10,8 @@ import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
+import { createBackups } from '../features/backups/create-backups';
+import { removeRestoreFiles } from '../features/backups/remove-restore-files';
 import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
 import { createCommands } from '../features/commands/create-commands';
 import { createDashboard } from '../features/dashboard/create-dashboard';
@@ -63,9 +65,6 @@ import type { ImpLists } from '../services/access/types';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
-import { isBrokerRequired } from '../services/programs/build-broker-env';
-import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
-import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
@@ -74,9 +73,7 @@ import type { SecretsAndGrantsCalls } from '../services/secrets-and-grants/types
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
-import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
-import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import { assembleHttps } from './assemble-https';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
@@ -86,9 +83,9 @@ import type { SessionsAssembly } from './create-sessions-link';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import { buildProgramDrivers } from './programs/build-program-drivers';
-import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import type { ProgramBindings } from './programs/types';
+import { wireProgramBackend } from './programs/wire-program-backend';
+import { wireProgramOpener } from './programs/wire-program-opener';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { toLifeEvent } from './to-life-event';
@@ -153,6 +150,9 @@ interface PartCore
 
   // where build contexts wait; undefined where nothing builds
   readonly uploadFolder?: string | undefined;
+
+  // where a restore that was cut off left files; undefined where nothing restores
+  readonly dataDir?: string | undefined;
 }
 
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
@@ -177,6 +177,7 @@ interface RuntimeWiring {
   readonly images: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
   readonly imageBuilds: ImageBuildDeps;
   readonly checkpoints: CheckpointDeps;
+  readonly backups: Parameters<typeof createBackups>[0]['service'];
 }
 
 type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
@@ -367,12 +368,20 @@ export function createParts(
     createLeases(buildLeaseDeps(core)),
   ];
 
+  const dataDir = core.dataDir;
+
   const earlyParts: readonly Part[] = [
     ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'checkpoints'].map((name) => ({
       name,
     })),
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
+    {
+      name: 'backups',
+      ...(dataDir !== undefined && {
+        beforeImps: () => Promise.try(removeRestoreFiles, dataDir),
+      }),
+    },
     ...services,
     ...features,
   ];
@@ -406,6 +415,11 @@ export function createParts(
         transact: core.transact,
       }),
       createCheckpoints(wiring.checkpoints),
+      createBackups({
+        service: wiring.backups,
+        requireLive: (principal, queries = core.db) =>
+          requireLiveCredential(queries, principal, now()),
+      }),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,
@@ -441,54 +455,6 @@ export function createParts(
     audit,
     revocations,
   };
-}
-
-type Programs = ReturnType<typeof createPrograms<ImpRecord, ConnectedExecStream>>;
-
-function wireProgramBackend(
-  db: ImpDatabase,
-  programs: Programs,
-  readExecEnv: ReadBrokerExecEnv,
-  startTimer: StartTimer,
-): CreateProgramBackend {
-  return (runtime) => {
-    const setUp = buildBrokerSetUp((imp, signal) =>
-      withConnectFailure({ imp: imp.name, op: 'exec' }, () =>
-        readExecEnv(imp, runtime.dial(imp), signal),
-      ),
-    );
-
-    programs.addSetUp({ ...setUp, startTimer });
-
-    const openProgram = wireProgramOpener(db, programs, runtime);
-
-    return {
-      openExec: (name, request, feature, target) =>
-        openProgram({
-          target: target ?? { kind: 'name', name },
-          start: { kind: pickLegacyStartKind(request), request, feature },
-          wakes: true,
-          needsSetUp: isBrokerRequired(request.require),
-        }),
-      openAttach: (name, request, target) =>
-        openProgram({
-          target: target ?? { kind: 'name', name },
-          start: { kind: 'attach', request },
-          wakes: request.wake ?? true,
-          needsSetUp: isBrokerRequired(request.require),
-        }),
-    };
-  };
-}
-
-function wireProgramOpener(
-  db: ImpDatabase,
-  programs: Pick<Programs, 'openProgram'>,
-  runtime: Parameters<typeof createProgramOpener>[0]['runtime'],
-) {
-  const drivers = buildProgramDrivers(db);
-
-  return createProgramOpener({ ...drivers, runtime, open: programs.openProgram });
 }
 
 function assembleSsh(config: SshConfig, host: RuntimeHost, wiring: RuntimeWiring) {

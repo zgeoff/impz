@@ -307,7 +307,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source`
       in `features/checkpoints/create-checkpoints.test.ts` and
       `#restoreBackup says which imps were public, and leaves them off the internet` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [ ] "it never serves a service or the API" tries both names on the public imp listeners.
 - [x] An expose is refused with no public address, and an imp can still be taken off:
       `#expose refuses when the host has a domain but no public IP` and

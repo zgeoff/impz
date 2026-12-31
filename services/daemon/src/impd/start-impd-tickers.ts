@@ -1,7 +1,6 @@
 import type { Config } from '../config';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
-import type { BackupService } from '../features/backups/backup-service';
 import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { Imps } from '../imps/imps/imp-service';
 import { startTicker } from '../platform/process/ticker';
@@ -22,7 +21,6 @@ export interface ImpdTickerParts {
     readonly images: { readonly runImageEviction: () => Promise<void> };
     readonly retryImagePublicationCleanup: () => Promise<void>;
   };
-  readonly backups: Pick<BackupService, 'runScheduled'> | null;
 }
 
 export function startImpdTickers(
@@ -60,17 +58,6 @@ export function startImpdTickers(
   // a guest that writes to its disk calls nothing in impd, so only a timer sees that growth
   if (config.imageEviction !== null) {
     start('image-eviction', 60_000, parts.storage.images.runImageEviction);
-  }
-
-  if (parts.backups !== null) {
-    start(
-      'backup',
-
-      // a run falls due by the time since the last one, so a short tick keeps a restart
-      // from putting it off by a whole interval
-      Math.min(config.backup?.intervalS ?? 0, 300) * 1000,
-      parts.backups.runScheduled,
-    );
   }
 
   parts.storage.diskUsage.requestRefresh();
