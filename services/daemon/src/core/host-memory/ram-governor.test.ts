@@ -4701,11 +4701,31 @@ test('#readFit answers "now" only when a grant then sleeps nobody, on any host w
     checked.grants += 1;
   });
 
-  // 1000 runs grew a CI test worker by up to 141 MiB, past the unit lane's 100 MiB test memory limit
-  await fc.assert(nowProperty, { numRuns: 200 });
+  // Each of these asks fits an empty 1000 MiB host, so it answers "now" on every seed, and the grant
+  // count below can't fall short when a seed draws few such cases. fast-check runs the examples
+  // first, inside numRuns.
+  type CaseArgs = typeof caseArb extends fc.Arbitrary<infer Case> ? [Case] : never;
 
-  // About a quarter of the drawn cases answer "now": at 1000 runs, three seeds checked 197 to 255 grants.
-  expect(checked.grants).toBeGreaterThan(20);
+  const grantableAsks = [50, 100, 150, 200].flatMap((reserveMib) =>
+    (['ordinary', 'pool', 'elastic-pool'] as const).map((pages): CaseArgs => [
+      {
+        awake: [],
+        changes: [],
+        name: 'new',
+        reserveMib,
+        extraMib: 0,
+        pages,
+        poolMib: 800,
+        isPoolCapped: false,
+        priority: null,
+      },
+    ]),
+  );
+
+  // 1000 runs grew a CI test worker by up to 141 MiB, past the unit lane's 100 MiB test memory limit
+  await fc.assert(nowProperty, { numRuns: 200, examples: grantableAsks });
+
+  expect(checked.grants).toBeGreaterThanOrEqual(grantableAsks.length);
 });
 
 test('#readFit answers "after-sleep" on a host where only a sleep makes room', async () => {
