@@ -54,6 +54,7 @@ interface NewImpInput {
   readonly servicePorts?: ServicePorts | undefined;
 
   readonly slot?: number | undefined;
+  readonly slotReservationId?: string | undefined;
 
   // The principal behind the create. The transaction that writes the row checks its credential
   // first and decides the create again on the principal as its token's row holds it.
@@ -150,7 +151,7 @@ export async function createImpRecord(
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
-        ownTicketId: pickArrivalTicket(input.claimColumns),
+        ownTicketId: input.slotReservationId,
         now: context.now,
         check: (trx) => requireCreateCaller(context, trx, input),
 
@@ -214,13 +215,6 @@ export async function createImpRecord(
       throw error;
     }
   }
-}
-
-function pickArrivalTicket(columns: ImpClaimColumns | undefined): string | undefined {
-  const prefix = 'arriving/';
-  const key = columns?.claim_feature === 'moves' ? columns.claim_key : null;
-
-  return key?.startsWith(prefix) === true ? key.slice(prefix.length) : undefined;
 }
 
 function buildGoneImageError(name: string, refusal: string): ImpdError {

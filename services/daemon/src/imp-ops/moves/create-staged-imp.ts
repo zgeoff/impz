@@ -85,7 +85,7 @@ export async function createStagedImp(
     claim: deps.claims.buildClaim(`arriving/${row.id}`, { name: row.name, project: row.project }),
     onInserted: (trx: ImpTransaction, created: ImpRecord) =>
       updateMoveTicket(trx, row.id, { imp_id: created.id }),
-    ...(header.warm !== null && { slot: header.warm.move.slot }),
+    ...(header.warm !== null && { slot: header.warm.move.slot, slotReservationId: row.id }),
   };
 
   // A restart lets go of the hold, and the create then checks the room itself: the ledger holds

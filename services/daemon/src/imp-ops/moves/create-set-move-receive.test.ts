@@ -3099,6 +3099,7 @@ test.each(
       isShared: true,
       target: {
         env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+        cgroups: buildStubCpuCgroups().cgroups,
         wrapDatabase: killer.wrap,
       },
     });
@@ -3138,6 +3139,10 @@ test.each(
     await ctx.waitForCommitted(created.id);
 
     await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.targetApp.client.imps.wake({ name: 'dev' })).resolves.toMatchObject({
+      state: 'running',
+    });
   },
 );
 
@@ -3165,6 +3170,10 @@ test.each(
 
     const created = await ctx.createStopped('dev');
 
+    const sentDisk = Buffer.alloc(1024 ** 2, 7);
+
+    writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, sentDisk);
+
     const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
     await killer.stopped;
@@ -3175,9 +3184,12 @@ test.each(
     const sent = await sending;
     const moved = await readImpById(ctx.target.db, created.id);
 
-    expect({ sent, moved }).toStrictEqual({
+    const disk = readFileSync(ctx.target.storage.resolveImpPaths(created.id).disk);
+
+    expect({ sent, moved, isWhole: disk.equals(sentDisk) }).toStrictEqual({
       sent: { ticketId: expect.any(String), phase: 'committed' },
       moved: expect.objectContaining({ state: 'stopped', moveState: null }),
+      isWhole: true,
     });
 
     await ctx.waitForCommitted(created.id);
@@ -4296,6 +4308,58 @@ test('it moves a sleeping imp with its memory and its checkpoints', async () => 
     checkpoints: await ctx.readCheckpointDisks('target', created.id),
   }).toStrictEqual({ state: 'sleeping', memory: sentMemory, checkpoints: sentCheckpoints });
 });
+
+test.each([{ moment: 'before-commit' }, { moment: 'after-commit' }] as const)(
+  'it finishes a warm move with the memory and every checkpoint when impd restarts at the $moment of its replay step',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: MOVE_RECEIVE_KIND, name: 'replay' },
+    });
+
+    const ctx = await setupTest({
+      isShared: true,
+      isGrantsKept: true,
+      target: {
+        env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+        wrapDatabase: killer.wrap,
+      },
+    });
+
+    await ctx.stockImages();
+
+    const created = await ctx.createSleeping('dev');
+
+    writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+    await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+    const sentMemory = await readSleepMeta(ctx.source.db, created.id);
+    const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    await sending;
+
+    await ctx.waitForCommitted(created.id);
+
+    const moved = await readImpById(ctx.target.db, created.id);
+
+    expect({
+      state: moved?.state,
+      memory: await readSleepMeta(ctx.target.db, created.id),
+      checkpoints: await ctx.readCheckpointDisks('target', created.id),
+    }).toStrictEqual({ state: 'sleeping', memory: sentMemory, checkpoints: sentCheckpoints });
+
+    await expect(ctx.requireSettled('dev')).resolves.toBeUndefined();
+  },
+);
 
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
   const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 2 } } } });

@@ -66,6 +66,9 @@ export interface CreateImpInput {
 
   readonly id?: string;
   readonly slot?: number;
+
+  // the reservation that keeps the named slot for this imp; any other one on it refuses the create
+  readonly slotReservationId?: string;
   readonly isDiskGrowPending?: boolean;
 
   readonly priorityName?: string;

@@ -437,8 +437,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A target that is killed once, before and after the commit of each step of its receive and of
       its create, ends the move with one usable imp:
       `it finishes a cold move with the disk of the imp when impd restarts at the before-commit of its imp.new disk step`,
-      the same for each step of a cold and of a warm move, and
+      the same for each step of a cold and of a warm move,
       `it finishes the move with every checkpoint and one owner when impd restarts at the before-commit of its replay step`,
+      and
+      `it finishes a warm move with the memory and every checkpoint when impd restarts at the before-commit of its replay step`,
       in `imp-ops/moves/create-set-move-receive.test.ts`
 - [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice.
