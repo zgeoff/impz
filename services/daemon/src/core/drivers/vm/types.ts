@@ -77,7 +77,7 @@ interface TemplateIdentity {
 }
 
 // Guests that wait, booted, for a disk. Neither call is safe to repeat, so the core sends each once
-// for a VM: when one was cut, it stops that VM and starts over with another.
+// for a VM. When one was cut, it stops that VM, and the work that asked decides what comes next.
 export interface VmTemplates {
   // Boots a guest with a link and a placeholder disk of the driver's own, writes its memory into the
   // folder, and ends the VM. A failed build leaves a VM only when that VM won't die.
