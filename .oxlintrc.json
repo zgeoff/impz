@@ -129,7 +129,7 @@
           {
             "key": "dir",
             "files": [
-              "services/daemon/src/imp-ops/backup/backup-service.test.ts",
+              "services/daemon/src/features/backups/backup-service.test.ts",
               "services/daemon/src/features/backups/legacy-manifest.{test.,}ts",
               "services/daemon/src/features/backups/parse-backup-manifest.test.ts",
               "services/daemon/src/test-utils/imp-ops/write-legacy-snapshot.ts"
@@ -741,8 +741,22 @@
             "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
+          "daemon-backup-entry": ["services/daemon/src/features/backups/backup-service.ts"],
+          "daemon-backup-entry-consumers": [
+            "services/daemon/src/impd/start-impd-tickers.ts",
+            "services/daemon/src/surface/create-backup-routes.ts",
+            "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts"
+          ],
+          "daemon-backup-runs": ["services/daemon/src/features/backups/{backup-service,types}.ts"],
+          "daemon-backup-run-inputs": [
+            "services/daemon/src/core/capture/create-synced-disk-capture.ts",
+            "services/daemon/src/core/turns/types.ts",
+            "services/daemon/src/vm/storage/disk-budget.ts"
+          ],
+          "daemon-backup-service-test": [
+            "services/daemon/src/features/backups/backup-service.test.ts"
+          ],
           "daemon-legacy-backups": [
-            "services/daemon/src/imp-ops/backup/**",
             "services/daemon/src/imp-ops/imp-ops-config.ts",
             "services/daemon/src/impd/create-impd.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
@@ -1606,7 +1620,11 @@
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-ssh-backend,create-test-image-builds}.ts",
-              "services/daemon/src/imp-ops/{backup,moves}/**",
+              "services/daemon/src/imp-ops/moves/**",
+              "services/daemon/src/impd/start-impd-tickers.ts",
+              "services/daemon/src/surface/create-backup-routes.ts",
+              "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",
+              "services/daemon/src/features/backups/backup-service.test.ts",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
@@ -1653,10 +1671,11 @@
               "daemon-move-trust",
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-backup-entry",
               "daemon-checkpoint-service",
               "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, checkpoints and Access."
+            "reason": "The router uses move trust, checkpoints, Access, and the backup service until backups answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1764,13 +1783,29 @@
               "daemon-secret-files",
               "daemon-secret-types"
             ],
-            "ignore": ["services/daemon/src/imp-ops/backup/backup-service.test.ts"],
-            "reason": "The existing runs and restores use the readers of the backups feature until they move there."
+            "reason": "The composition root and the test helpers join backups with the host until the feature is a registered part."
+          },
+          {
+            "name": "daemon-backup-entry-imports",
+            "from": ["daemon-backup-entry-consumers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-backup-entry"],
+            "reason": "The ticker, the routes and the identity test use the backup service alone, until backups answers its own calls."
+          },
+          {
+            "name": "daemon-backup-service-test-imports",
+            "from": ["daemon-backup-service-test"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-backups", "daemon-secret-storage"],
+            "reason": "The test reads the secrets that a restore wrote."
           },
           {
             "name": "daemon-backups-dependencies",
             "from": ["daemon-backups"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              "services/daemon/src/features/backups/{backup-service,types}.ts"
+            ],
             "allow": [
               "daemon-backups",
               "daemon-platform",
@@ -1782,6 +1817,21 @@
               "daemon-secret-storage"
             ],
             "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
+          },
+          {
+            "name": "daemon-backup-runs-dependencies",
+            "from": ["daemon-backup-runs"],
+            "allow": [
+              "daemon-backups",
+              "daemon-platform",
+              "daemon-access-entries",
+              "daemon-definition-readers",
+              "daemon-file-hold-contract",
+              "daemon-create-request",
+              "daemon-backup-storage",
+              "daemon-backup-run-inputs"
+            ],
+            "reason": "A run also takes the capture, the held imp and the room on the disk, by their types."
           },
           {
             "name": "daemon-legacy-trust-imports",
@@ -1946,6 +1996,7 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-backup-entry",
               "daemon-checkpoint-service",
               "daemon-platform",
               "daemon-host-net",

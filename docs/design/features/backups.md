@@ -395,54 +395,54 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       its secrets. Without a copy, impd reports that no token or secret came back:
       `#restoreBackup reads the backup written by v9.0.0-rc.16`, for each release, and
       `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
-      in `imp-ops/backup/run-restore.test.ts`
+      in `features/backups/run-restore.test.ts`
 - [x] A run skips a busy imp and a moving one, and waits for neither:
       `#runBackup leaves out an imp another job holds, without waiting on it` and
       `#runBackup leaves out an imp that is moving to another host, without waiting on it` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] A run is restored on an empty host with its templates, secrets and tokens, and the restore
       names each imp that the run skipped:
       `#restoreBackup brings a run back on an empty host with its templates, secrets and tokens, and names each imp that the run skipped`
-      in `imp-ops/backup/backup-service.test.ts`
+      in `features/backups/backup-service.test.ts`
 - [x] A checkpoint that is removed during the upload stays until the upload ends:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
 - [x] A restore that is killed at any write before the commit that makes the imp leaves no imp and
       no files. One that is killed from that commit on leaves the whole imp:
       `#restoreBackup leaves no imp and no files when impd is killed at point 1` and the points
-      after it, in `imp-ops/backup/run-restore.test.ts`
+      after it, in `features/backups/run-restore.test.ts`
 - [x] No files are held after a restore was refused:
       `#restoreBackup holds no files after a restore was refused` in
-      `imp-ops/backup/run-restore.test.ts`
+      `features/backups/run-restore.test.ts`
 - [x] A restore of all imps goes on with the backup that it began with, and nothing is forgotten
       until it ends:
       `#restoreBackup goes on with the backup a cut-off restore read when the host has backed itself up since`
       and `#runBackup forgets no backup while a restore of all imps is unfinished` in
-      `imp-ops/backup/run-restore.test.ts`
+      `features/backups/run-restore.test.ts`
 - [x] A copy beside its original gets a new identity:
       `#restoreBackup gives a copy restored beside its imp a new ID and guest identity` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] A fork that never woke gets an identity of its own when another host restores it:
       `#restoreBackup gives a fork that never woke an identity of its own on another host` in
-      `imp-ops/backup/run-restore.test.ts`
+      `features/backups/run-restore.test.ts`
 - [x] An excluded imp is refused, and no older snapshot is used:
       `#restoreBackup refuses a project imp that the newest backup leaves out, not restoring an older copy`
-      in `imp-ops/backup/backup-service.test.ts`
+      in `features/backups/backup-service.test.ts`
 - [x] An imp that the newest snapshot skipped is found in an older one:
       `#restoreBackup finds an imp that the newest backup skipped in an older one` in
-      `imp-ops/backup/run-restore.test.ts`
+      `features/backups/run-restore.test.ts`
 - [x] A version 1 snapshot, written out by the test, is restored with no database copy:
       `#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database`
-      in `imp-ops/backup/backup-service.test.ts`
+      in `features/backups/backup-service.test.ts`
 - [x] A version 1 snapshot that an old release wrote, kept as a sample, is restored with no database
       copy:
       `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
-      in `imp-ops/backup/run-restore.test.ts`
+      in `features/backups/run-restore.test.ts`
 - [x] A run whose forgetting alone failed is not made a second time:
       `#runScheduled waits for the next run interval when forget fails after upload` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [ ] "it reads nothing of a sleeping imp the second time", with the real restic on XFS and on ZFS

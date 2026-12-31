@@ -372,7 +372,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/state/write-imp-fact.test.ts`
 - [x] The backup of each release since 9.0.0 is read, from `v9.0.0-rc` to `v9.0.0-rc.16`:
       `#restoreBackup reads the backup written by v9.0.0-rc.16`, and the same for each release, in
-      `imp-ops/backup/run-restore.test.ts`
+      `features/backups/run-restore.test.ts`
 - [x] A search finds one insert into `imps`. `bun run lint:old-paths` runs the search, and
       `it refuses a second insert into imps` in
       [`check-old-paths.test.ts`](../../../scripts/ci/check-old-paths.test.ts) proves that it fails

@@ -229,9 +229,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/forks/create-fork.test.ts`
 - [x] A grant that this host has no secret for is reported, and the imp is still created:
       `#restoreBackup regrants a restored imp by name and skips a secret that is gone` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] `#restoreBackup leaves out a grant whose limit it can't read, and keeps the others` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] `it takes a grant from an imp that a move has claimed` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
 - [x] The target has no grant that was taken from the imp while it moved. Until a move in the new
