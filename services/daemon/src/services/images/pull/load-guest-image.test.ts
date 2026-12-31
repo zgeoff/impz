@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { createGuestExec } from '../../../imps/images/builders/create-guest-exec';
 import { loadGuestImage } from './load-guest-image';
 import { PIN_INSPECT_FORMAT } from './pick-repo-digest';
 
@@ -10,7 +9,7 @@ test('it pulls the ref for the platform, tags it and gives its registry digest',
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const digest = await loadGuestImage(createGuestExec(builder.guest.open), {
+  const digest = await loadGuestImage(builder.exec, {
     ref: 'busybox:1.37',
     platform: 'linux/amd64',
     signal: new AbortController().signal,
@@ -33,7 +32,7 @@ test('it refuses a ref whose pull in the builder fails as BAD_REQUEST', async ()
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'busybox:9',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -52,7 +51,7 @@ test('it keeps the last 4000 characters of a long pull failure', async () => {
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'busybox:9',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -75,7 +74,7 @@ test("it refuses a ref the registry denies to the builder's engine", async () =>
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'private/x:1',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -99,7 +98,7 @@ test("it refuses a ref whose registry the builder's engine cannot reach", async 
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'localhost:5320/x:1',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -119,7 +118,7 @@ test('it fails when the inspect after the pull exits non-zero', async () => {
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -138,7 +137,7 @@ test('it refuses an image the builder pulled for another platform', async () => 
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
@@ -157,7 +156,7 @@ test('it fails when the tag in the builder exits non-zero', async () => {
   });
 
   await expect(
-    loadGuestImage(createGuestExec(builder.guest.open), {
+    loadGuestImage(builder.exec, {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,

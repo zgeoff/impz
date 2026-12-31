@@ -401,18 +401,27 @@
           "daemon-images-contract": ["services/daemon/src/services/images/{constants,types}.ts"],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
           "daemon-image-disks": [
-            "services/daemon/src/services/images/create-image-adds.ts",
-            "services/daemon/src/services/images/{pull,rootfs}/**"
+            "services/daemon/src/services/images/derive-image-name.ts",
+            "services/daemon/src/services/images/{builders,pull,rootfs}/**"
+          ],
+          "daemon-image-tar-writer": [
+            "services/daemon/src/services/images/rootfs/write-tar-rootfs.ts"
+          ],
+          "daemon-image-start-check": [
+            "services/daemon/src/services/images/rootfs/read-mke2fs-tar-failure.ts"
           ],
           "daemon-legacy-images": [
             "services/daemon/src/imps/images/image-service.ts",
-            "services/daemon/src/imps/images/{build,builders}/**"
+            "services/daemon/src/imps/images/create-image-adds.ts",
+            "services/daemon/src/imps/images/build/{build-engine,create-image-builds,run-guest-build}.ts",
+            "services/daemon/src/imps/images/builders/create-builders.ts"
           ],
           "daemon-image-inputs": [
             "services/daemon/src/platform/db/{create-image,image-record,open-database,probe-image-alias,remove-image-name,types,with-imp-transaction,write-image-name}.ts",
             "services/daemon/src/platform/arch/require-guest-arch.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
+            "services/daemon/src/vm/agent-client/exec-stream.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-program-adapters": [
@@ -1218,7 +1227,7 @@
             "from": ["daemon-images"],
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-images", "daemon-part-contracts", "daemon-image-inputs"],
-            "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the caller checks, the builders and the tag writer."
+            "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1351,7 +1360,9 @@
               "services/daemon/src/imp-ops/{backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/imps/images/image-service.ts",
-              "services/daemon/src/imps/images/{build,builders}/**",
+              "services/daemon/src/imps/images/build/{build-engine,create-image-builds,create-image-builds.test,run-guest-build,run-guest-build.test}.ts",
+              "services/daemon/src/imps/images/builders/create-builders.{test.,}ts",
+              "services/daemon/src/imps/images/create-image-adds.{test.,}ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -1418,7 +1429,7 @@
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-entries",
-              "daemon-image-disks",
+              "daemon-image-tar-writer",
               "daemon-move-peers",
               "daemon-move-sets"
             ],
@@ -1482,13 +1493,13 @@
               "daemon-images-entry",
               "daemon-image-disks"
             ],
-            "reason": "The existing builds and builders use the pulls and disks of the images service until they move out of imps."
+            "reason": "The existing adds, builds and builders use the pulls and disks of the images service until they move out of imps."
           },
           {
             "name": "daemon-legacy-backup-imports",
             "from": ["daemon-legacy-backups"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-backups", "daemon-image-disks"],
+            "allow": ["daemon-access-entries", "daemon-backups", "daemon-image-start-check"],
             "reason": "The existing runs and restores use the readers of the backups feature until they move there."
           },
           {

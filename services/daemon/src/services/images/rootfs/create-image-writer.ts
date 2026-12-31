@@ -65,7 +65,7 @@ interface ImageWrite extends StagedTar {
 export interface ImageWriterDeps {
   readonly config: {
     readonly dataDir: string;
-    readonly storageBackend: string;
+    readonly storageBackend: 'xfs' | 'zfs';
     readonly guestArch: GuestArch;
     readonly build: {
       readonly image: string;

@@ -1,10 +1,9 @@
 # Image names and what keeps an image
 
 An image is a set of saved files with a name. This service owns the names, the aliases, the pins and
-the eviction of images nobody uses. It also pulls an image from a registry, in a builder that the
-composition root lends it, and writes the image's disk. Builds and templates start elsewhere, then
-name their files here. An imp has a disk of its own, so it still starts after its image has lost its
-name.
+the eviction of images nobody uses. It also pulls an image inside a builder that its caller lends
+it, and writes the image's disk. Builds and templates start elsewhere, then name their files here.
+An imp has a disk of its own, so it still starts after its image has lost its name.
 
 ## What keeps the files
 

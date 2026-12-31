@@ -12,7 +12,6 @@ import {
 } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { createGuestExec } from '../../../imps/images/builders/create-guest-exec';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createTarStarter } from './create-tar-starter';
@@ -46,7 +45,7 @@ test('it writes the builder export to the staged tar', async () => {
 
   await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -72,7 +71,7 @@ test('it gives the image config the builder inspected', async () => {
 
   const image = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -81,7 +80,21 @@ test('it gives the image config the builder inspected', async () => {
     countTreeBytes,
   });
 
-  expect(image.config).toStrictEqual({ Cmd: ['sh'], Env: ['A=1'] });
+  expect(image).toStrictEqual({
+    digest: expect.stringMatching(/^imp-build-[0-9a-f]{64}$/v),
+    config: { Cmd: ['sh'], Env: ['A=1'] },
+    usage: {
+      bytes: 8192,
+      allocatedBytes: 8192,
+      inodes: 2,
+      etc: 'missing',
+      etcImp: 'missing',
+      imageConfig: 'missing',
+      implicitDirectories: [],
+      linkFixes: [],
+      attributeFixes: [],
+    },
+  });
 });
 
 test('it gives a build digest of 64 hex characters', async () => {
@@ -97,7 +110,7 @@ test('it gives a build digest of 64 hex characters', async () => {
 
   const image = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -106,7 +119,21 @@ test('it gives a build digest of 64 hex characters', async () => {
     countTreeBytes,
   });
 
-  expect(image.digest).toMatch(/^imp-build-[0-9a-f]{64}$/v);
+  expect(image).toStrictEqual({
+    digest: expect.stringMatching(/^imp-build-[0-9a-f]{64}$/v),
+    config: { Cmd: ['/bin/sh'], Env: ['PATH=/bin'] },
+    usage: {
+      bytes: 8192,
+      allocatedBytes: 8192,
+      inodes: 2,
+      etc: 'missing',
+      etcImp: 'missing',
+      imageConfig: 'missing',
+      implicitDirectories: [],
+      linkFixes: [],
+      attributeFixes: [],
+    },
+  });
 });
 
 test('it gives the same digest for the same config and export', async () => {
@@ -127,7 +154,7 @@ test('it gives the same digest for the same config and export', async () => {
 
   const first = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits,
     signal,
@@ -138,7 +165,7 @@ test('it gives the same digest for the same config and export', async () => {
 
   const second = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
@@ -177,7 +204,7 @@ test('it gives another digest for another config of the same export', async () =
 
   const first = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(shell.guest.open),
+    exec: shell.exec,
     tarPath: ctx.tarPath,
     limits,
     signal,
@@ -188,7 +215,7 @@ test('it gives another digest for another config of the same export', async () =
 
   const second = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(bash.guest.open),
+    exec: bash.exec,
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
@@ -225,7 +252,7 @@ test('it gives another digest for another export of the same config', async () =
 
   const first = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(hello.guest.open),
+    exec: hello.exec,
     tarPath: ctx.tarPath,
     limits,
     signal,
@@ -236,7 +263,7 @@ test('it gives another digest for another export of the same config', async () =
 
   const second = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(bye.guest.open),
+    exec: bye.exec,
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
@@ -260,7 +287,7 @@ test('it inspects, creates and exports the built image in the builder', async ()
 
   await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -291,7 +318,7 @@ test("it lists through the given tar starter with tar's listing flags", async ()
 
   await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -325,7 +352,7 @@ test('it holds disk ahead of the export in 256 MiB steps', async () => {
 
   await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -357,7 +384,7 @@ test('it grows the hold with the written bytes that the given tree counter reads
 
   await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -391,7 +418,7 @@ test('it refuses an export past the byte cap', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -420,7 +447,7 @@ test('it ends the export exec at the byte cap', async () => {
 
   const writing = writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -452,7 +479,7 @@ test('it refuses an export of more entries than the file cap', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 10 },
     signal: new AbortController().signal,
@@ -480,7 +507,7 @@ test('it counts a sparse file at its full size against the cap', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
     signal: new AbortController().signal,
@@ -510,7 +537,7 @@ test('it counts a block for each small file against the cap', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
     signal: new AbortController().signal,
@@ -544,7 +571,7 @@ test('it counts the directories that a member lies in as entries', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 3 },
     signal: new AbortController().signal,
@@ -580,7 +607,7 @@ test('it counts the directories that a member lies in as blocks', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 64 * 1024, maxFiles: 1000 },
     signal: new AbortController().signal,
@@ -607,7 +634,7 @@ test('it ends an export that stalls past a limit', async () => {
 
   const writing = writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
     signal: new AbortController().signal,
@@ -637,7 +664,7 @@ test('it ends an export that sends nothing for its idle limit', async () => {
 
   const writing = writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 1000 },
     signal: new AbortController().signal,
@@ -673,7 +700,7 @@ test("it refuses a builder's config that is not one JSON object", async () => {
 
   const writing = writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -698,7 +725,7 @@ test('it fails when the inspect in the builder exits non-zero', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -723,7 +750,7 @@ test('it fails when the create in the builder exits non-zero', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024, maxFiles: 100 },
     signal: new AbortController().signal,
@@ -746,7 +773,7 @@ test('it fails when the export in the builder exits non-zero', async () => {
 
   const failure = await writeGuestTar({
     run: runCommand,
-    exec: createGuestExec(builder.guest.open),
+    exec: builder.exec,
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,

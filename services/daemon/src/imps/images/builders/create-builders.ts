@@ -14,13 +14,13 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
+import { createGuestExec } from '../../../services/images/builders/create-guest-exec';
 import { BUILDER_IMAGE } from '../../../services/images/constants';
 import type { Builders, GuestExec } from '../../../services/images/types';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import type { ImpsConfig } from '../../imps-config';
 import type { ImpService } from '../../imps/imp-service';
 import type { ImageService } from '../image-service';
-import { createGuestExec } from './create-guest-exec';
 
 const REMOVE_RETRY_MS = 30_000;
 
