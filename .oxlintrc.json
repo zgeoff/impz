@@ -399,10 +399,6 @@
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
           "daemon-core-vms": ["services/daemon/src/core/life/vms/**"],
-          "daemon-vms-dependencies": [
-            "services/daemon/src/vm/runtime/index.ts",
-            "services/daemon/src/vm/storage/build-imp-paths.ts"
-          ],
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
@@ -990,8 +986,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-vm-contract",
-              "daemon-disk-contract",
-              "daemon-driver-types"
+              "daemon-disk-contract"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -1328,12 +1323,7 @@
             "name": "daemon-layer-core-vms",
             "from": ["daemon-core-vms"],
             "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-core-vms",
-              "daemon-vms-dependencies",
-              "daemon-platform",
-              "daemon-vm-contract"
-            ],
+            "allow": ["daemon-core-vms", "daemon-platform", "daemon-vm-contract"],
             "reason": "Ask for the memory of a VM, size its limits and write its end from here. The VM calls are passed in."
           },
           {

@@ -39,6 +39,7 @@ const plan = {
 await vm.wakes.launch(plan, lease);
 await vm.wakes.loadMemory(plan, lease);
 await vm.wakes.resume(plan);
+vm.wakes.applyLimit(plan); // the launch lifted the CPU limit for the load
 await vm.wakes.waitForGuest(plan); // { bootId: '0f3c…', agentVersion: '9.0.0', … }
 await vm.wakes.claimGuest(plan, { claimId, hostname: 'web-2', machineId, … });
 await network.openLease(lease);
@@ -78,7 +79,7 @@ tests.
 
 - The calls sit in three groups, `boots`, `wakes` and `sleeps`, one for each kind of work that runs
   on a VM. The core hands each kind of work only its own group.
-- A call takes its plan again, and the driver keeps no plan between two calls. After a restart, the
+- Each call is passed its plan, and the driver keeps no plan between two calls. After a restart, the
   step that goes on runs in an impd that didn't launch the VM, and it has the plan in its stored
   parameters. The driver looks nothing up. The core reads the notes of the saved memory, and puts
   what the driver needs of them in the plan.
@@ -86,8 +87,9 @@ tests.
   the last thing that goes, so a cut launch and a cut stop are both found again. `records` reads
   what a record says, stops the VM that it names, and removes it.
 - `adoptVms` finds every VM that an earlier impd left, from those records and from the processes
-  that run, even when no row names them. It resumes nothing. When it can't tell whose a process is,
-  it reports the VM, and its phase is `unresponsive`. A failed scan throws.
+  that run, even when no row names them. It resumes nothing. A VM that doesn't answer has the phase
+  `unresponsive`. A process that it can't match to an imp stays out, and `listMemoryVMs` still
+  reports it, so its memory counts. A failed scan throws.
 - Give an unrecorded process a temporary VM ID that the host driver can measure. On adoption, return
   `previousVMID` with the adopted VM only when the PID and start time prove the same process changed
   IDs. A socket alone cannot join two records. Keep distinct sightings separate until verified.
@@ -105,8 +107,9 @@ tests.
 - `dialAgent` reaches the guest's agent, with one connection for one request. The core freezes and
   thaws a guest through it: a freeze ends by itself after 10 s, and a thaw always succeeds and says
   whether the freeze had held.
-- `setupCgroup` makes a VM's cgroup ahead of the calls that use it, and `forgetCgroup` ends that.
-  The driver never runs the core's work inside a call of its own.
+- `setupCgroup` makes the cgroup of an imp's next launch, or of a VM that sleeps. The core calls it
+  before it asks for memory, so a start that can have no cgroup is refused before other imps sleep
+  for it. The driver keeps the cgroup until a launch takes it or the core calls `forgetCgroup`.
 - `hotplug` sets a guest's memory while it runs, and reads what the guest has and could spare.
 
 **What stays inside the Firecracker driver:** jails and their users, the page handler and its watch,
@@ -115,7 +118,7 @@ memory ahead of the next wake. The driver reads the records that older releases 
 file with no record of the VM's process.
 
 **The core keeps the boot templates.** It decides when to build one, asks for its memory in the
-background, and holds its files. `listMemoryVMs` gives such a VM with no imp. Through
+background, and holds its files. `listMemoryVMs` gives the VM of a build with no imp. Through
 `VmDriver.templates`, the driver builds one in a single call, with a link and an empty disk of its
 own, and gives a waiting guest its disk and its identity. The guest booted with another link, so
 `claim` takes the imp's network settings too. Neither call may come twice, because a second `build`
