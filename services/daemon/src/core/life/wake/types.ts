@@ -29,6 +29,7 @@ export interface WakesDependencies
       | 'observeGuest'
       | 'prepareMemoryDrop'
       | 'probeUffdDevice'
+      | 'readImage'
       | 'startHooks'
       | 'updateState'
     >,

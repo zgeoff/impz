@@ -175,6 +175,11 @@ export interface StartDependencies {
   readonly findAddress: (slot: number) => SlotAddress;
   readonly findPaths: (impID: string) => ImpPaths;
 
+  // the image whose files an imp's disk came from, by their ID
+  readonly readImage: (
+    filesID: string,
+  ) => Promise<{ readonly ref: string; readonly arch: GuestArch } | undefined>;
+
   // impd is on its way out, so no start begins
   readonly isStopping: () => boolean;
 

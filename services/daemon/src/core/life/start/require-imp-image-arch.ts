@@ -1,5 +1,4 @@
 import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
-import { readImageArtifact } from '../../../platform/db/create-image';
 import type { HeldRecord } from '../../turns/types';
 import type { StartDependencies } from './types';
 
@@ -8,7 +7,7 @@ import type { StartDependencies } from './types';
 // has no architecture to check.
 export async function requireImpImageArch(
   context: Readonly<{
-    db: StartDependencies['db'];
+    readImage: StartDependencies['readImage'];
     config: Pick<StartDependencies['config'], 'guestArch'>;
   }>,
   imp: Pick<HeldRecord, 'imageArtifactId' | 'imageName' | 'name'>,
@@ -17,7 +16,7 @@ export async function requireImpImageArch(
     return;
   }
 
-  const image = await readImageArtifact(context.db, imp.imageArtifactId);
+  const image = await context.readImage(imp.imageArtifactId);
 
   if (image !== undefined) {
     requireGuestArch(

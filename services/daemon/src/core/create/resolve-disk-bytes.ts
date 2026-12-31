@@ -1,5 +1,5 @@
+import type { ImageSource } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { ImageRecord } from '../../platform/db/create-image';
 import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 
 const MIB = 1024 * 1024;
@@ -7,6 +7,12 @@ const MIB = 1024 * 1024;
 interface CreateDiskLimits {
   readonly defaultDiskBytes: number;
   readonly readImageDiskBytes: (storageKey: string) => Promise<number>;
+}
+
+interface DiskImage {
+  readonly name: string;
+  readonly source: ImageSource;
+  readonly storageKey: string;
 }
 
 // The length of a new imp's disk: the one asked for, or the host's default, and never less than
@@ -17,7 +23,7 @@ export async function resolveDiskBytes(
     diskMib?: number | undefined;
     diskFiles?: { readonly diskBytes: number };
   }>,
-  image: ImageRecord | null,
+  image: DiskImage | null,
 ): Promise<number | undefined> {
   const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
 
