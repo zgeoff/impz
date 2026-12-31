@@ -623,7 +623,12 @@
           ],
           "daemon-move-readers": [
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
-            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest}.ts"
+          ],
+          "daemon-move-set-types": ["services/daemon/src/features/moves/sets/types.ts"],
+          "daemon-move-set-type-inputs": [
+            "services/daemon/src/platform/db/with-imp-transaction.ts",
+            "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
           "daemon-legacy-backups": [
@@ -653,7 +658,7 @@
             "services/daemon/src/platform/guest-link-schema.ts",
             "services/daemon/src/platform/db/{checkpoint-identity-schema,create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
-            "services/daemon/src/vm/storage/artifacts/{constants,types}.ts"
+            "services/daemon/src/vm/storage/artifacts/constants.ts"
           ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
           "daemon-surface": ["services/daemon/src/surface/**"],
@@ -1411,7 +1416,7 @@
             "name": "daemon-move-set-test-imports",
             "from": ["daemon-move-set-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-move-sets"],
+            "allow": ["daemon-move-sets"],
             "reason": "These stand-ins hold the artifact sets of a test."
           },
           {
@@ -1529,9 +1534,20 @@
             "reason": "A move holds its imp through the claim contract of the core. Pass the host work in."
           },
           {
+            "name": "daemon-layer-move-set-types",
+            "from": ["daemon-move-set-types"],
+            "allow": ["daemon-move-set-types", "daemon-move-set-type-inputs"],
+            "reason": "The types of a set name only a saved file and the transaction it commits in."
+          },
+          {
             "name": "daemon-layer-move-readers",
             "from": ["daemon-move-readers"],
-            "allow": ["daemon-move-readers", "daemon-grant-formats", "daemon-move-inputs"],
+            "allow": [
+              "daemon-move-readers",
+              "daemon-move-set-types",
+              "daemon-grant-formats",
+              "daemon-move-inputs"
+            ],
             "reason": "Read only the stored move formats, grant records and VM metadata."
           },
           {
@@ -1540,6 +1556,7 @@
             "allow": [
               "daemon-move-transfers",
               "daemon-move-readers",
+              "daemon-move-set-types",
               "daemon-move-inputs",
               "daemon-move-transfer-inputs"
             ],

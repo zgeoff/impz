@@ -127,8 +127,9 @@ interface FetchRequest {
   // declare. A fetch without it refuses a set that carries a history.
   readonly history?: { readonly layers: number; readonly maxBytes: number };
 
-  // The digest of the index the caller read and checked: the fetch refuses any other index before it
-  // reads a manifest.
+  // The digest of the index the caller read and checked, taken over the parsed index written as JSON
+  // again, never over the bytes it came in: the fetch refuses any other index before it reads a
+  // manifest.
   readonly indexDigest?: string;
 }
 

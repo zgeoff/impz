@@ -374,6 +374,18 @@ test.each([
     'daemon-move-peer-test-imports',
   ],
   [
+    'features/moves/sets/types.ts',
+    'vm/storage/read-data-blocks.ts',
+    "import '../../../vm/storage/read-data-blocks';",
+    'daemon-layer-move-set-types',
+  ],
+  [
+    'features/moves/claim-and-halt.ts',
+    'vm/storage/artifacts/types.ts',
+    "import type { Item } from '../../vm/storage/artifacts/types';",
+    'daemon-layer-move-claims',
+  ],
+  [
     'vm/storage/next.ts',
     'features/moves/sets/to-sha256-digest.ts',
     "import '../../features/moves/sets/to-sha256-digest';",
