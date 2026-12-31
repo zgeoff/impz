@@ -164,7 +164,7 @@ doesn't end it.
 | A helper takes the memory priority of its image      | kept, as `chargeAs`                        | `create-image-adds.test.ts`                                                                                   |
 | Moving a name moves its aliases                      | kept                                       | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                            |
 | A refused create records no use                      | kept: the use commits with the imp         | "#resolveCallerImage reads the image an alias names, and records no use"                                      |
-| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `image-service.test.ts`                                                                    |
+| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `create-image-service.test.ts`                                                             |
 | Every imp holds its image's files                    | changed: only when its disk needs them     | "#publishImage keeps the files that it replaced on ZFS until the last imp whose disk is a clone of them goes" |
 | Storage calls image code to write the disk           | dropped: the maker writes the staged files | `write-tar-rootfs.test.ts`                                                                                    |
 

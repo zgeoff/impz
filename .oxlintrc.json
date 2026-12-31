@@ -421,6 +421,16 @@
           "daemon-image-start-check": [
             "services/daemon/src/services/images/rootfs/read-mke2fs-tar-failure.ts"
           ],
+          "daemon-image-build-runs": [
+            "services/daemon/src/features/image-builds/create-build-runs.ts"
+          ],
+          "daemon-image-build-entry": [
+            "services/daemon/src/features/image-builds/create-image-builds.ts"
+          ],
+          "daemon-image-service-inputs": [
+            "services/daemon/src/services/images/adds/create-image-adds.ts",
+            "services/daemon/src/services/images/rootfs/create-image-writer.ts"
+          ],
           "daemon-image-service": ["services/daemon/src/impd/create-image-service.ts"],
           "daemon-image-builders": [
             "services/daemon/src/services/images/builders/create-builders.ts"
@@ -431,6 +441,8 @@
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
+            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,to-engine-run}.ts",
+            "services/daemon/src/services/images/rootfs/create-image-writer.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-budget}.ts"
           ],
           "daemon-image-inputs": [
@@ -1583,8 +1595,8 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-disks",
-              "daemon-image-builds"
+              "daemon-image-service-inputs",
+              "daemon-image-build-entry"
             ],
             "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
           },
@@ -1596,7 +1608,6 @@
               "daemon-image-builds",
               "daemon-part-contracts",
               "daemon-images-contract",
-              "daemon-image-disks",
               "daemon-image-build-inputs"
             ],
             "reason": "Builds use the pulls and the disk writer of the images service until create-parts.ts passes them in."
@@ -1794,7 +1805,7 @@
               "daemon-core-create",
               "daemon-core-host-memory",
               "daemon-api",
-              "daemon-image-builds",
+              "daemon-image-build-runs",
               "daemon-image-service",
               "daemon-part-contracts",
               "daemon-stop-refusal",

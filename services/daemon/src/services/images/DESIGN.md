@@ -57,8 +57,8 @@ ends, however it ends. The service holds each builder with a claim, so a caller 
 The claim is stored with the imp. After a kill, the next start finds each builder by its claim and
 removes it, and never touches a user's imp that has the same name.
 
-A removal that fails is tried again every 30 seconds, until the builder is gone or its claim has
-ended.
+A removal that fails is tried again every 30 seconds, until the builder is gone, its claim has ended
+or impd stops. The next start removes a builder that is still there.
 
 ## Done when
 

@@ -21,7 +21,16 @@ export type { ImageHolds } from '../services/images/types';
 export type ImageService = Images & ImageAdds & ImageBuilds;
 
 export interface ImageServiceDeps {
-  readonly config: Config;
+  readonly config: Pick<
+    Config,
+    | 'build'
+    | 'buildContextMaxBytes'
+    | 'dataDir'
+    | 'defaultImage'
+    | 'guestArch'
+    | 'imageEviction'
+    | 'storageBackend'
+  >;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'readUsage' | 'readPartState'>;
   readonly readRetention: () => () => Promise<void>;
