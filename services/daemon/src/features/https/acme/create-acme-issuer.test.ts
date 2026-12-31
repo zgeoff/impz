@@ -322,7 +322,7 @@ test('it removes the TXT values of an order that was cut', async () => {
 
   const scope = await dns.readTxtScope?.('_acme-challenge.imp.test');
 
-  invariant(scope);
+  invariant(scope !== undefined, 'Cloudflare names the scope of a TXT value');
 
   const child = Bun.spawn(
     [
@@ -337,10 +337,9 @@ test('it removes the TXT values of an order that was cut', async () => {
         const { createCertStore } = await import(storePath);
         const dns = {
           readTxtScope: () => Promise.resolve(scope),
-          addTxt: async (fqdn, value) => {
-            await Bun.write(Bun.stdout, JSON.stringify({ fqdn, value }));
-            process.kill(process.pid, 'SIGKILL');
-            throw new Error('The DNS write must not return to the order.');
+          addTxt: async (_fqdn, value) => {
+            await Bun.write(Bun.stdout, value);
+            await new Promise(() => setInterval(() => {}, 1000));
           },
         };
         const issue = createAcmeIssuer({
@@ -366,22 +365,26 @@ test('it removes the TXT values of an order that was cut', async () => {
     await child.exited;
   });
 
-  const [written] = await Promise.all([child.stdout.json(), child.exited]);
+  const sent = await child.stdout.getReader().read();
 
-  // the kill hit after Cloudflare took the first value, before the order read the answer
+  // Cloudflare takes the value, and the order dies before it reads the answer
   await api.records.create({
     zone_id: zone.id,
     type: 'TXT',
-    name: written.fqdn,
-    content: written.value,
+    name: '_acme-challenge.imp.test',
+    content: new TextDecoder().decode(sent.value),
   });
 
   await api.records.create({
     zone_id: zone.id,
     type: 'TXT',
-    name: written.fqdn,
+    name: '_acme-challenge.imp.test',
     content: 'unrelated',
   });
+
+  child.kill('SIGKILL');
+
+  await child.exited;
 
   const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 

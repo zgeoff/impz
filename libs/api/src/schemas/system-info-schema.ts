@@ -38,7 +38,7 @@ const HttpsInfoSchema = z.object({
   apiHost: z.string(),
   dnsToken: PassStatusSchema.nullable(),
 
-  // a null nextTryAt with an error means that the next pass, at most ten minutes away, tries again
+  // a null nextTryAt with an error means that impd is trying now, or will within ten minutes
   certificate: z.object({
     expiresAt: z.date().nullable(),
     lastError: z.string().nullable(),

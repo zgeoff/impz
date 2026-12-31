@@ -612,7 +612,10 @@ test('#formatHttps says that impd tries again soon once the wait after a failure
 
   expect(rows).toStrictEqual([
     ['https', 'imp.example.com'],
-    ['certificate', 'none yet, ERROR: the CA is down; impd tries again within 10 minutes'],
+    [
+      'certificate',
+      'none yet, ERROR: the CA is down; impd is trying again, or will within 10 minutes',
+    ],
   ]);
 });
 

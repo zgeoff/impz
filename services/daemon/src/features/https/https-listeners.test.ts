@@ -642,7 +642,7 @@ test('it logs an address it cannot bind once', async () => {
   ]);
 });
 
-test('it names an address it cannot bind, until the address goes away', async () => {
+test('it names an address it cannot bind', async () => {
   const ctx = await setupTest();
 
   const squatter = Bun.serve({
@@ -669,16 +669,40 @@ test('it names an address it cannot bind, until the address goes away', async ()
   listeners.setCertificate(certificate);
   listeners.setAddresses(['127.0.0.1']);
 
-  const failures = listeners.readFailures();
+  expect(listeners.readFailures()).toStrictEqual([
+    { address: `127.0.0.1:${String(squatter.port)}`, error: expect.stringContaining('in use') },
+  ]);
+});
 
+test('it stops naming an address it could not bind when the address goes away', async () => {
+  const ctx = await setupTest();
+
+  const squatter = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    routes: { '/*': () => new Response('') },
+  });
+
+  ctx.stack.defer(() => squatter.stop(true));
+
+  const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: squatter.port ?? 0,
+    httpPort: 0,
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+  listeners.setAddresses(['127.0.0.1']);
   listeners.setAddresses([]);
 
-  expect({ failures, left: listeners.readFailures() }).toStrictEqual({
-    failures: [
-      { address: `127.0.0.1:${String(squatter.port)}`, error: expect.stringContaining('in use') },
-    ],
-    left: [],
-  });
+  expect(listeners.readFailures()).toBeEmpty();
 });
 
 test('it binds an address it could not bind once the port is free, and says so', async () => {

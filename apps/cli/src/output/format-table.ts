@@ -129,7 +129,9 @@ function formatCertificate(certificate: HttpsInfo['certificate']): string {
     return `${expiry}${failure}; impd tries again after ${certificate.nextTryAt.toISOString()}`;
   }
 
-  return failure === '' ? expiry : `${expiry}${failure}; impd tries again within 10 minutes`;
+  return failure === ''
+    ? expiry
+    : `${expiry}${failure}; impd is trying again, or will within 10 minutes`;
 }
 
 export function formatArtifactFiles(files: SystemInfo['artifacts'], impdVersion: string): string {

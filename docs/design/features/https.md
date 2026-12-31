@@ -230,8 +230,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] "it shows a failed renewal and its next try in host info" passes: that test in
       `features/https/wire-https-service.test.ts`
 - [x] "it removes the TXT values of an order that was cut" passes after a kill in the order: that
-      test in `features/https/acme/create-acme-issuer.test.ts`, which kills the process in the order
-      with `SIGKILL`
+      test in `features/https/acme/create-acme-issuer.test.ts`, which kills the process with
+      `SIGKILL` after its DNS value is made
 - [x] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
       fork, a restore and a move: `it refuses an imp named like the API host’s first label` in
       `surface/create-app.test.ts` and `it refuses to publish a service under the API label` in
