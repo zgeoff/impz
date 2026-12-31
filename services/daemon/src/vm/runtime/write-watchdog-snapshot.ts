@@ -8,24 +8,31 @@ import type { DiskRoom } from '../../platform/process/disk-room';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import { buildSnapshotIdentity, writeSnapshotMeta } from '../sleep/snapshot-meta';
 import { readVmIdentity } from '../sleep/vm-identity';
 import type { HostIdentity } from '../sleep/vm-identity';
 import { buildWatchdogSlot } from '../storage/build-imp-paths';
-import type { ImpPaths } from '../storage/build-imp-paths';
+import type { ImpPaths, SnapshotPaths } from '../storage/build-imp-paths';
 import { isDiskFullError } from '../storage/disk-full-error';
 import { BootChildSchema } from './boot-params';
 import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
-import type { VmRuntime } from './vm-runtime';
+import type { BootParent } from './types';
+import type { VmPlacement } from './vm-runtime';
 
 interface WatchdogSnapshotDeps {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly identity: HostIdentity;
-  readonly vms: Pick<VmRuntime, 'sleepVm'>;
   readonly diskBudget: DiskRoom;
   readonly findPaths: (impId: string) => ImpPaths;
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
+
+  // writes the memory of the VM to the target as a stored child of the parent, and stops the VM
+  readonly saveMemory: (
+    handle: VmHandle,
+    plan: VmPlacement & { readonly target: SnapshotPaths; readonly parent: BootParent },
+  ) => Promise<unknown>;
 }
 
 export async function writeWatchdogSnapshot(
@@ -83,7 +90,7 @@ export async function writeWatchdogSnapshot(
     mkdirSync(slot.snapshotDir, { recursive: true, mode: 0o711 });
 
     await deps.withSleepSlot(() =>
-      deps.vms.sleepVm(handle, {
+      deps.saveMemory(handle, {
         impId: imp.id,
         slot: imp.slot,
         cpu: imp.cpu,

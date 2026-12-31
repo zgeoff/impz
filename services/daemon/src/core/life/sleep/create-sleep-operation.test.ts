@@ -5,17 +5,17 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { buildCatalogStop } from '../../test-utils/platform/build-catalog-stop';
-import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
-import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
-import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { removeGroupRecord } from '../backends/firecracker/group-record';
-import { buildSleepTag } from '../sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../storage/artifacts/read-tagged-artifact';
-import { buildImpVmPaths } from '../storage/vm-paths';
+import { readImpByName } from '../../../platform/db/list-imps';
+import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
+import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
+import { buildImpVmPaths } from '../../../vm/storage/vm-paths';
 
 async function setupTest(
   stack: AsyncDisposableStack,

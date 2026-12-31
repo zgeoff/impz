@@ -269,7 +269,11 @@ export function createImpService(
         createCalls: buildCreateCalls(context),
         fitHost: (imp) => fitHostDisk(context, imp),
         snapshot: (imp, operationId) =>
-          writeWatchdogSnapshot({ ...context, withSleepSlot: ops.withSleepSlot }, imp, operationId),
+          writeWatchdogSnapshot(
+            { ...context, withSleepSlot: ops.withSleepSlot, saveMemory: context.saves.sleepVM },
+            imp,
+            operationId,
+          ),
         registered: parts,
         context,
         turns,

@@ -359,6 +359,14 @@
             "services/daemon/src/vm/sleep/build-sleep-tag.ts",
             "services/daemon/src/vm/storage/artifacts/remove-hold.ts"
           ],
+          "daemon-core-sleep": ["services/daemon/src/core/life/sleep/**"],
+          "daemon-sleep-dependencies": [
+            "services/daemon/src/vm/imps-contract/{sleep-oom-kill-error,vm-handle,vm-survived-error}.ts",
+            "services/daemon/src/vm/runtime/{find-survivor,sleep-params,types,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/{build-sleep-tag,snapshot-meta}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,storage-backend}.ts",
+            "services/daemon/src/vm/storage/artifacts/types.ts"
+          ],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
             "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
@@ -1207,6 +1215,18 @@
             "reason": "Load a saved memory into a new VM through the VM calls that are passed in. A wake and a start decide which memory."
           },
           {
+            "name": "daemon-layer-core-sleep",
+            "from": ["daemon-core-sleep"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-sleep",
+              "daemon-sleep-dependencies",
+              "daemon-platform",
+              "daemon-state-input"
+            ],
+            "reason": "Pass the VM calls to a sleep. The caller holds the imp's turn."
+          },
+          {
             "name": "daemon-layer-core-start",
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
@@ -1284,6 +1304,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",
               "daemon-core-grow",
@@ -2216,7 +2237,7 @@
             "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
+            "reason": "run a VM through the lifecycle operations of VmRuntime (boots, wakes, sleeps and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",
@@ -2374,6 +2395,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",
               "daemon-core-grow",

@@ -8,6 +8,7 @@ import type { GroupProcess } from '../backends/firecracker/group-record';
 import type {
   BootConfig,
   GuestReady,
+  MemoryBase,
   ParkedClaim,
   ParkedGuest,
   ReidentifiedGuest,
@@ -17,11 +18,8 @@ import type { GuestMemory, StartedVm, VmRunner } from '../backends/firecracker/v
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
-import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { MemoryCapture } from './create-memory-capture';
-import type { OptionalSleepHow } from './sleep-params';
-import type { BootParent, ForcedSleepRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -205,35 +203,77 @@ export interface VmWakes {
   ) => Promise<T>;
 }
 
-// What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
-interface SleepCommit {
-  // what asked for the sleep, for the event
-  readonly trigger: string;
-
-  // how long the imps layer prepared the sleep, for the event
-  readonly prepareMs: number;
-
-  // the snapshot meta as JSON, which the sleep stamps with its createdAt and keeps as the meta of
-  // the sleep artifact
-  readonly meta: Omit<SnapshotMetaJson, 'createdAt'>;
+export interface SleepingVm extends PlacedVm {
+  // what the guest holds plugged, which the memory limit of its cgroup allows; null leaves the limit
+  // to the size that the imp's snapshot recorded
+  readonly pluggedMib: number | null;
 }
 
-interface SleepPlan extends VmPlacement {
-  readonly parent?: BootParent;
-  readonly forced?: ForcedSleepRequest | undefined;
-  readonly stopHow?: OptionalSleepHow;
+// The memory that a guest woke from, which its next snapshot can be a diff on
+interface SnapshotBase {
+  readonly artifactId: string;
 
-  // where a sleep that commits no artifact writes its snapshot
-  readonly target?: SnapshotPaths;
+  // copies the memory to where the snapshot goes
+  readonly clone: () => Promise<void>;
+}
 
-  // the sleep artifact that the guest woke from, which the snapshot's diff builds on
-  readonly base?: { readonly artifactId: string; readonly storageKey: string };
+// What a sleep runs on its VM. The core holds their order, what a restart does to each one, and when
+// to undo.
+export interface VmSleeps {
+  // Runs the sleep of a caller that waits for it, and gives it the VM's process. Throws before the
+  // run for a VM that no record names or that has no process.
+  readonly runForCaller: <T>(vm: PlacedVm, run: (pid: number) => Promise<T>) => Promise<T>;
 
-  // what the guest holds plugged, which the memory limit of its cgroup allows
-  readonly pluggedMib?: number;
+  // refuses a VM whose page handler is gone, and changes nothing
+  readonly checkMemory: (vmID: string) => Promise<void>;
+  readonly inspect: (vmID: string) => Promise<VmPhase>;
+  readonly liftLimits: (vm: SleepingVm) => Promise<void>;
 
-  // without it the sleep only writes the snapshot, and the caller settles the imp's row
-  readonly commit?: SleepCommit;
+  // gives the limits back that `liftLimits` took
+  readonly applyLimit: (vm: SleepingVm) => Promise<void>;
+
+  // Makes the files of the snapshot while the guest runs, and keeps beside them the type that it
+  // returns. Without a base that the VM can still build on, the snapshot is a full one.
+  readonly copyMemoryBase: (
+    vm: PlacedVm,
+    target: SnapshotPaths,
+    base: SnapshotBase | null,
+  ) => Promise<MemoryBase>;
+  readonly pause: (vmID: string) => Promise<void>;
+  readonly resume: (vmID: string) => Promise<void>;
+
+  // whether a process other than the VM holds the VM's API socket
+  readonly probeSharedSocket: (vmID: string) => boolean;
+
+  // snapshots the paused VM into the files that `copyMemoryBase` made, as the type kept with them
+  readonly writeMemory: (vmID: string, target: SnapshotPaths) => Promise<void>;
+
+  // Marks the memory that the VM woke from as no base for a diff. A snapshot that failed late may
+  // have cleared the log of dirty pages.
+  readonly loseBase: (impID: string, artifactId: string) => void;
+
+  // Stops the VM and keeps its record, for `probeStopped`. Safe to repeat. A stop that fails throws
+  // VmSurvivedError.
+  readonly stop: (vmID: string) => Promise<void>;
+
+  // whether impd itself stopped the VM, as its record says
+  readonly probeStopped: (vmID: string) => boolean;
+
+  // Flushes the files of the snapshot once the VM has stopped. With an imp's ID, it also works for a
+  // VM whose record is gone.
+  readonly commitMemory: (
+    vmID: string,
+    target: SnapshotPaths,
+    stoppedImpID: string | undefined,
+  ) => Promise<StepTimings>;
+
+  // removes the files of a snapshot that landed nowhere
+  readonly removeFiles: (target: SnapshotPaths) => void;
+
+  // Removes the jail and the record of a VM that stopped. A jail that will not go is logged, and
+  // the record stays for the next startup to find.
+  readonly removeGroup: (vmID: string) => Promise<void>;
+  readonly removeRecord: (vmID: string) => void;
 }
 
 interface VmTemplates {
@@ -278,10 +318,7 @@ export interface VmRuntime {
     memory: MemoryIdentity,
     host: MemoryIdentity,
   ) => UnusableMemory | null;
-  readonly sleepVm: (
-    handle: VmHandle,
-    plan: SleepPlan,
-  ) => Promise<Readonly<Record<string, number>>>;
+  readonly sleeps: VmSleeps;
 
   // removes the jail of an imp that has no VM to stop, such as one that an earlier removal left
   readonly removeJail: (impId: string) => Promise<void>;

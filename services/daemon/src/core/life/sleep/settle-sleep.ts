@@ -1,25 +1,23 @@
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
-import { buildStoppingError } from '../../platform/errors/build-not-found-error';
-import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import { SleepOomKillError } from '../imps-contract/sleep-oom-kill-error';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import type { Group } from './create-group-finder';
-import type { createSleepOperation } from './create-sleep-operation';
-import { FORCED_SLEEP_KIND } from './sleep-params';
-import type { WakeDependencies } from './types';
+import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
+import { SleepOomKillError } from '../../../vm/imps-contract/sleep-oom-kill-error';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { FORCED_SLEEP_KIND } from '../../../vm/runtime/sleep-params';
+import type { VmSleeps } from '../../../vm/runtime/vm-runtime';
+import type { SleepCalls, SleepOperation } from './types';
 
 interface SettleDeps {
-  readonly groups: GroupIndex;
-  readonly sleep: ReturnType<typeof createSleepOperation>;
-  readonly wake: WakeDependencies;
+  readonly sleep: Pick<SleepOperation, 'findFailure' | 'findSurvivor' | 'readTimings'>;
+  readonly vms: Pick<VmSleeps, 'removeRecord'>;
+  readonly calls: Pick<SleepCalls, 'readOomKills'>;
 }
 
 interface FinishedSleep {
   readonly operation: Operation;
-  readonly handle: VmHandle;
-  readonly group: Group;
+  readonly impID: string;
+  readonly vmID: string;
+  readonly pid: number;
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });
@@ -31,8 +29,6 @@ export function settleSleep(
 ): Readonly<Record<string, number>> {
   const operation = finished.operation;
   const operationId = operation.id;
-  const handle = finished.handle;
-  const group = finished.group;
 
   if (operation.state === 'succeeded') {
     return deps.sleep.readTimings(operationId);
@@ -57,7 +53,7 @@ export function settleSleep(
 
   // an undo that failed to stop the VM leaves the operation open: the group may hold the disk
   if (operation.state === 'running') {
-    throw new VmSurvivedError(group.pid ?? 0, message, handle.vmId);
+    throw new VmSurvivedError(finished.pid, message, finished.vmID);
   }
 
   // the VM is gone, so its record goes whether or not the snapshot landed in place; a stop that
@@ -65,11 +61,11 @@ export function settleSleep(
   const stop = operation.steps.find((step) => step.name === 'stop');
 
   if (stop?.state === 'succeeded') {
-    deps.groups.remove(group.paths, group.record);
+    deps.vms.removeRecord(finished.vmID);
   }
 
   const failure = deps.sleep.findFailure(operationId) ?? new Error(message);
-  const kills = deps.wake.readOomKills(group.record.impId);
+  const kills = deps.calls.readOomKills(finished.impID);
 
   const counted = operation.steps.flatMap((step) => {
     const record = OomRecordSchema.safeParse(step.undoRecord);

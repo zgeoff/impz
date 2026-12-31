@@ -90,7 +90,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         throw new Error('no host identity');
       },
       findIncompatibility: () => null,
-      sleepVm: () => Promise.reject(new Error('no sleep')),
+      sleeps: harness.vms.sleeps,
       stopVm,
       listMemoryVMs: () => Promise.resolve([]),
       adoptVms: () => Promise.resolve([]),
@@ -147,6 +147,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         wakeVM: () => Promise.reject(new Error('no wake')),
         readRefusal: () => null,
       },
+      saves: { definitions: [], sleepVM: () => Promise.reject(new Error('no sleep')) },
       vms: runtime,
       readVMStart: (id, vmID) => {
         const row = readGroupRecord(buildTestVmPaths(harness.dataDir, id));

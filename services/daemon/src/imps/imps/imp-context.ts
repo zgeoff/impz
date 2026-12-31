@@ -11,6 +11,7 @@ import type { MemoryLoads } from '../../core/life/load/types';
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+import type { MemorySaves } from '../../core/life/sleep/types';
 import { TEMPLATES_OFF_REASON } from '../../core/life/start/templates-off-reason';
 import type { Boots } from '../../core/life/start/types';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
@@ -105,6 +106,7 @@ export interface ImpServiceDeps {
   readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
   readonly loads: MemoryLoads;
+  readonly saves: MemorySaves;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -191,6 +193,7 @@ export interface ImpVms {
   readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
   readonly loads: MemoryLoads;
+  readonly saves: MemorySaves;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -346,6 +349,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     startHooks: deps.startHooks,
     boots: deps.boots,
     loads: deps.loads,
+    saves: deps.saves,
     vms: deps.vms,
     storage: deps.storage,
     cgroups,

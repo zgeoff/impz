@@ -185,7 +185,7 @@ export function makeSleepImpVm(deps: SleepDeps): SleepImpVm {
       // touched-block list, starts no memory warm-up and logs nothing, so its next wake on huge
       // pages reads cold.
       timings = await deps.withSleepSlot(() =>
-        context.vms.sleepVm(handle, {
+        context.saves.sleepVM(handle, {
           ...buildPlacement(imp),
           ...(typeof request === 'object' ? { forced: request } : { stopHow: request }),
           ...(base !== null && {
