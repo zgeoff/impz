@@ -277,6 +277,10 @@ export function createWakeProxy(deps: WakeProxyDeps) {
   const ingress: ProxyIngress = {
     findLabel,
     listen: (options): ProxyListener => {
+      if (state.stopped !== null) {
+        throw new Error('impd is stopping, so it opens no more listeners');
+      }
+
       const until = new AbortController();
 
       const server = startServer(options, until.signal);

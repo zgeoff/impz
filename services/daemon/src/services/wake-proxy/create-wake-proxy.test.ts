@@ -2292,27 +2292,51 @@ test('it ends the connections of every way in when it stops', async () => {
 
   ctx.stack.defer(() => proxy.stop());
 
+  await proxy.syncListeners();
+
   const path = join(ctx.dataDir, 'web.sock');
 
   proxy.listen({ unix: path, route: () => buildMockImpRoute({ id: imp.id, label: 'web' }) });
 
-  const socket = new WebSocket(`ws+unix://${path}:/`);
-
-  const closed = Promise.withResolvers<void>();
-
-  socket.addEventListener('close', () => {
-    closed.resolve();
-  });
+  const sockets = {
+    name: new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
+      headers: { host: 'web.imp.localhost' },
+    }),
+    port: new WebSocket(`ws://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`),
+    unix: new WebSocket(`ws+unix://${path}:/`),
+  };
 
   await waitFor(() => {
-    expect(socket.readyState).toBe(WebSocket.OPEN);
+    expect(Object.values(sockets)).toSatisfyAll(
+      (socket: WebSocket) => socket.readyState === WebSocket.OPEN,
+    );
   });
 
   await proxy.stop();
 
-  await closed.promise;
+  await waitFor(() => {
+    expect(Object.values(sockets)).toSatisfyAll(
+      (socket: WebSocket) => socket.readyState === WebSocket.CLOSED,
+    );
+  });
+});
 
-  await expect(fetch('http://localhost/', { unix: path })).rejects.toThrow();
+test('it opens no listener once it has stopped', async () => {
+  const ctx = await setupTest();
+
+  const proxy = startTestWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  await proxy.stop();
+
+  expect(() =>
+    proxy.listen({ port: 0, route: () => buildMockImpRoute({ id: 'imp-1', label: 'web' }) }),
+  ).toThrow();
 });
 
 test('it frees a slot whose client has stopped reading', async () => {
