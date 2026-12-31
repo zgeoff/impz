@@ -204,6 +204,18 @@ const ArtifactFilesSchema = z.object({
 
 export type ArtifactFiles = z.infer<typeof ArtifactFilesSchema>;
 
+const FailedPortSchema = z
+  .object({ port: z.int().positive(), imp: z.string(), error: z.string() })
+  .readonly();
+
+export type FailedPort = z.infer<typeof FailedPortSchema>;
+
+const ProxyInfoSchema = z.object({
+  // Each imp's own port that impd can't listen on, as when another program holds it. impd tries
+  // again every 30 seconds.
+  failedPorts: z.array(FailedPortSchema),
+});
+
 // A fault that stays until somebody acts. Its code never changes, and its message names no imp.
 const HostWarningSchema = z.object({
   code: z.string(),
@@ -310,6 +322,9 @@ export const SystemInfoSchema = z.object({
   // the ready artifacts whose disk file is missing or unreadable; an impd that predates the check
   // leaves it out
   artifacts: ArtifactFilesSchema.optional(),
+
+  // an older impd leaves it out
+  proxy: ProxyInfoSchema.optional(),
 });
 
 export type SystemInfo = z.infer<typeof SystemInfoSchema>;

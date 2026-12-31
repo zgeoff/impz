@@ -143,6 +143,7 @@ interface PartCore
     GuestServiceCore,
     Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions'> {
   readonly checkList: () => void;
+  readonly wakeProxy: Parameters<typeof createWakeProxy>[0];
 
   // null while impd exports no telemetry
   readonly flushSpans: (() => Promise<void>) | null;
@@ -227,7 +228,7 @@ export function createParts(
     createSecretsAndGrantsPart(secrets),
   ];
 
-  const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
+  const wakeProxy = createWakeProxy(core.wakeProxy);
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -278,7 +279,7 @@ export function createParts(
   }
 
   const activity = createGuestActivity();
-  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
+  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions, wakeProxy) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
   const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);

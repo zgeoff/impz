@@ -9,11 +9,11 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
+import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
@@ -932,7 +932,7 @@ test('it answers a tool call through the wake proxy’s API route', async () => 
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: {
       ...ctx.config,
       apiPort: Number(new URL(ctx.url).port),
@@ -945,13 +945,13 @@ test('it answers a tool call through the wake proxy’s API route', async () => 
 
   ctx.stack.defer(() => proxy.stop());
 
-  const front = proxy.startListener({
+  const front = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  ctx.stack.defer(() => front.stop(true));
+  ctx.stack.defer(() => front.close('now'));
 
   const via = `http://127.0.0.1:${String(front.port)}`;
 
@@ -1029,7 +1029,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
     agent.close();
   });
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: {
       ...ctx.config,
       apiPort: Number(new URL(ctx.url).port),
@@ -1042,13 +1042,13 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
 
   ctx.stack.defer(() => proxy.stop());
 
-  const front = proxy.startListener({
+  const front = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  ctx.stack.defer(() => front.stop(true));
+  ctx.stack.defer(() => front.close('now'));
 
   const via = `http://127.0.0.1:${String(front.port)}`;
 
@@ -1124,7 +1124,7 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
     agent.close();
   });
 
-  const proxy = startWakeProxy({
+  const proxy = startTestWakeProxy({
     config: {
       ...ctx.config,
       apiPort: Number(new URL(ctx.url).port),
@@ -1137,13 +1137,13 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
 
   ctx.stack.defer(() => proxy.stop());
 
-  const front = proxy.startListener({
+  const front = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  ctx.stack.defer(() => front.stop(true));
+  ctx.stack.defer(() => front.close('now'));
 
   const server = ctx.impd.app.server;
 

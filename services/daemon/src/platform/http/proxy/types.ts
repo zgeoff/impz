@@ -1,99 +1,69 @@
-import type { Server } from 'bun';
-import type { ImpRecord } from '../../db/list-imps';
-import type { PublicImp } from '../../db/read-public-imp';
-import type { UpstreamSocket } from '../types';
-
-type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
-
-export type RoutedAddress = RoutedIdentity & { readonly claim?: object | undefined };
-
-export interface ResolvedRoute {
-  readonly imp: RoutedIdentity;
-  readonly service: Readonly<{ name: string; port: number }> | null;
-  readonly isStill: (imp: RoutedAddress) => boolean;
+interface RoutedImp {
+  readonly id: string;
+  readonly name: string;
+  readonly project: string | null;
+  readonly claim?: object | null | undefined;
 }
 
-interface PublicRequest {
-  readonly dropAuthorization: boolean;
-  readonly release: () => void;
+export interface FoundLabel {
+  // what the pages and the log lines of a request call the imp
+  readonly label: string;
+  readonly id: string;
+
+  // null: the imp's own port
+  readonly service: string | null;
+
+  // asked of the imp that answers; no gives a 404
+  readonly isStill: (imp: RoutedImp) => boolean;
+}
+
+export interface ImpRoute extends FoundLabel {
+  readonly kind: 'imp';
+
+  // a public one learns neither the name nor the port
+  readonly visitor: 'tailnet' | 'public';
+  readonly dropsAuthorization: boolean;
+
+  // The forwarded host becomes the Host the imp sees. Only a listener that tailscaled alone
+  // reaches says yes.
+  readonly keepsForwardedHost: boolean;
+
+  // ends the request, however long it has run
+  readonly until?: AbortSignal;
+
+  // called once, when the request has ended or was refused, also when a step throws
+  readonly release?: () => void;
 }
 
 export type ProxyRoute =
-  | {
-      readonly kind: 'imp';
-      readonly label: string;
-      readonly until?: AbortSignal;
-      readonly resolveRoute?: () => Promise<ResolvedRoute | undefined>;
-
-      // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
-      readonly authorized?: Readonly<RoutedIdentity>;
-      readonly public?: PublicRequest;
-
-      // the imp that held the listener's slot when it started; a request gets 404 when the imp the label names has another ID
-      readonly ownerId?: string;
-
-      // The forwarded host becomes the Host the imp sees. Only a listener that tailscaled alone
-      // reaches sets it.
-      readonly forwardsHost?: boolean;
-    }
+  | ImpRoute
   | { readonly kind: 'api' }
   | { readonly kind: 'none'; readonly hint: string }
   | { readonly kind: 'unauthorized'; readonly challenge: string }
   | { readonly kind: 'limited'; readonly detail: string; readonly retryAfterS: number };
 
-export type ProxyImpRoute = Extract<ProxyRoute, { kind: 'imp' }>;
+type PickRoute = (request: Request) => ProxyRoute | Promise<ProxyRoute>;
 
-export interface ProxyListenOptions {
+export interface ListenOnPort {
   readonly port: number;
   readonly hostname?: string;
   readonly tls?: { readonly key: string; readonly cert: string };
   readonly reusePort?: boolean;
-  readonly route: (request: Request) => ProxyRoute | Promise<ProxyRoute>;
+  readonly route: PickRoute;
 }
 
-interface ProxyListener {
+export interface ListenOnSocket {
+  readonly unix: string;
+  readonly route: PickRoute;
+}
+
+export interface ProxyListener {
+  // null for a Unix socket
   readonly port: number | null;
   readonly close: (how: 'now' | 'after-requests') => Promise<void>;
 }
 
-export interface ProxyLabels {
-  readonly tailnet: ResolvedRoute;
-  readonly public: PublicImp;
-}
-
 export interface ProxyIngress {
-  readonly listen: (options: ProxyListenOptions) => ProxyListener;
-  readonly findLabel: <Scope extends keyof ProxyLabels>(
-    label: string,
-    scope: Scope,
-  ) => Promise<ProxyLabels[Scope] | undefined>;
+  readonly listen: (options: ListenOnPort | ListenOnSocket) => ProxyListener;
+  readonly findLabel: (label: string) => Promise<FoundLabel | null>;
 }
-
-export interface SocketData {
-  readonly upstream: UpstreamSocket;
-  readonly release: () => void;
-
-  readonly pending: (string | ArrayBuffer)[];
-  readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
-}
-
-export type ProxyServer = Server<SocketData>;
-
-export interface ForwardOptions {
-  readonly release: () => void;
-  readonly signal?: AbortSignal;
-  readonly until?: AbortSignal;
-  readonly wokeMs: number | null;
-  readonly formatFailure: (reason: string) => string;
-  readonly toApi: boolean;
-  readonly public: Pick<PublicRequest, 'dropAuthorization'> | null;
-  readonly forwardsHost: boolean;
-  readonly imp: string | null;
-}
-
-export type ProxyRequestHandler = (
-  request: Request,
-  route: ProxyRoute,
-  forward: (address: string, options: ForwardOptions) => Promise<Response | undefined>,
-  readRoute: (route: ProxyImpRoute) => Promise<ResolvedRoute | undefined>,
-) => Promise<Response | undefined>;

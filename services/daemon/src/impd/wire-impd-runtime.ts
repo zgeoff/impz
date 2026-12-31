@@ -1,7 +1,10 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
+import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
+import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';
+import type { ProxyDrivers } from './build-wake-proxy-assembly';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
@@ -17,6 +20,7 @@ type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
+  Pick<ProxyDrivers, 'openGuest'> &
   GuestServiceDrivers['runtime'] & {
     readonly sendToAgent: CommandDrivers['sendToAgent'];
     readonly readSleptServices: GuestServiceDrivers['readLegacyServices'];
@@ -29,6 +33,7 @@ interface RuntimePorts extends Pick<
   readonly readImps: () => Runtime;
   readonly readFiles: () => Pick<Files, 'withRoom'>;
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
+  readonly peers: ForwardedPeers;
   readonly boundaries: Pick<
     ImpdBoundaries,
     'parts' | 'startParts' | 'stopParts' | 'extraTablePart' | 'claimOwners'
@@ -36,7 +41,7 @@ interface RuntimePorts extends Pick<
 }
 
 export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports: RuntimePorts) {
-  const { boundaries, readImps, readFiles, createAudit, ...registration } = ports;
+  const { boundaries, readImps, readFiles, createAudit, peers, ...registration } = ports;
   const { counters, ...bindings } = buildRuntimeBindings(deps, readImps, createAudit);
 
   return createImpdTables(deps.db, counters, findHttpsLabel(config.https), {
@@ -47,6 +52,11 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     extraTablePart: boundaries.extraTablePart,
     claimOwners: boundaries.claimOwners,
     ...bindings,
+    wakeProxy: buildWakeProxyAssembly(config, {
+      ...deps,
+      peers,
+      openGuest: (target, options) => readImps().openGuest(target, options),
+    }),
     idleSleep: {
       settings: config,
       trySleep: (attempt) => readImps().trySleep(attempt),

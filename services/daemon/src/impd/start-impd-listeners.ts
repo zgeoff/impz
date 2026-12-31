@@ -1,18 +1,10 @@
 import type { Config } from '../config';
-import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
 import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
-import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { ProxyIngress } from '../platform/http/proxy/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
-import { prepareWakeProxy } from '../services/wake-proxy/wake-proxy';
-import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
 import type { createImpdApp } from './create-impd-app';
-import { createWakeProxy } from './create-parts';
-import { createProxyRequestHandler } from './create-proxy-request-handler';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
@@ -21,12 +13,10 @@ export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
   readonly broker: BrokerService;
-  readonly tailnetNames: TailnetNames | null;
-  readonly proxy: Pick<ReturnType<typeof prepareWakeProxy>, 'start'>;
-  readonly proxyHolder: { proxy: (WakeProxy & ProxyIngress) | null };
+  readonly tailnetNames: Pick<TailnetNames, 'trySync'> | null;
 }
 
-type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy'>;
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp'>;
 
 export async function startImpdListeners(
   config: Config,
@@ -79,13 +69,6 @@ export async function startImpdListeners(
 
   plan.publicMcp = publicMcp;
 
-  const proxy = parts.proxy.start();
-
-  parts.proxyHolder.proxy = proxy;
-  plan.proxy = proxy;
-
-  await proxy.syncListeners();
-
   // not awaited, so a Tailscale API or tailscaled outage never holds up impd
   deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
 
@@ -95,66 +78,5 @@ export async function startImpdListeners(
     port: brokerPort,
   });
 
-  return { app: api.app, stopApi: api.stop, publicMcp, proxy, brokerPort };
-}
-
-type ListenerOptions = Parameters<typeof prepareWakeProxy>[0];
-
-interface WakeProxyDeps extends Omit<ListenerOptions, 'handleRequest' | 'openSockets'> {
-  readonly tailnetSockets?: Parameters<typeof serveTailnetSockets>[0]['settings'];
-  readonly config: ListenerOptions['config'] &
-    Pick<Config, 'apiPort'> &
-    Partial<Pick<Config, 'tailnetNames' | 'dataDir'>>;
-  readonly imps: Pick<Imps, 'openGuest'>;
-  readonly serviceStartTimeoutMs?: number;
-  readonly proxyPorts?: ListenerOptions['ports'];
-}
-
-export function wireWakeProxy(deps: Readonly<WakeProxyDeps>, service = createWakeProxy()) {
-  return prepareWakeProxyIngress(deps, service).start();
-}
-
-function prepareWakeProxyIngress(
-  deps: Readonly<WakeProxyDeps>,
-  service: ReturnType<typeof createWakeProxy>,
-) {
-  const ports = deps.ports ?? deps.proxyPorts;
-  const tailnetNames = deps.config.tailnetNames;
-  const dataDir = deps.config.dataDir;
-
-  const configuredSockets =
-    tailnetNames && dataDir !== undefined ? { dataDir, prefix: tailnetNames.prefix } : null;
-
-  const tailnetSockets =
-    deps.tailnetSockets === undefined ? configuredSockets : deps.tailnetSockets;
-
-  return prepareWakeProxy({
-    ...deps,
-    openSockets: (startSocket) =>
-      serveTailnetSockets({ db: deps.db, settings: tailnetSockets, startSocket }),
-    ...(ports !== undefined && { ports }),
-    handleRequest: createProxyRequestHandler(
-      {
-        ...deps,
-        apiPort: deps.config.apiPort,
-        openGuest: (imp, signal) =>
-          deps.imps.openGuest(
-            { kind: 'resolved', imp },
-            { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
-          ),
-      },
-      service,
-    ),
-  });
-}
-
-export function prepareImpdProxy(
-  config: Config,
-  deps: Pick<ImpdDeps, 'db' | 'proxyPorts'> & { readonly peers: ForwardedPeers },
-  openGuest: Imps['openGuest'],
-) {
-  const wakeRequests = createWakeProxy();
-  const proxy = prepareWakeProxyIngress({ ...deps, config, imps: { openGuest } }, wakeRequests);
-
-  return { wakeRequests, proxy };
+  return { app: api.app, stopApi: api.stop, publicMcp, brokerPort };
 }

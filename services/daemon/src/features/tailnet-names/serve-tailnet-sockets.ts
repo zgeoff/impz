@@ -3,14 +3,9 @@ import { basename, join } from 'node:path';
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type {
-  ProxyListenOptions,
-  ResolvedRoute,
-  RoutedAddress,
-} from '../../platform/http/proxy/types';
+import type { FoundLabel, ProxyIngress, ProxyListener } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { createSemaphore } from '../../platform/process/semaphore';
 import { buildTailnetSocketPath, buildTailnetSocketsDir } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
 
@@ -19,17 +14,9 @@ interface TailnetSocketSettings {
   readonly prefix: string;
 }
 
-interface SocketServer {
-  readonly stop: (closeActive: boolean) => Promise<void>;
-}
-
 interface ServeTailnetSocketsDeps {
-  readonly db: ImpDatabase;
-
-  // null when the host has no tailnet names: no socket is served
-  readonly settings: TailnetSocketSettings | null;
-
-  readonly startSocket: (path: string, route: ProxyListenOptions['route']) => SocketServer;
+  readonly settings: TailnetSocketSettings;
+  readonly listen: ProxyIngress['listen'];
 }
 
 export interface TailnetSockets {
@@ -39,6 +26,8 @@ export interface TailnetSockets {
   // closes the imp's socket and its open connections; the next sync serves a new one when the imp
   // still has a service
   readonly closeSocket: (impId: string) => Promise<void>;
+
+  // a sync that comes after it serves nothing
   readonly stopSockets: () => Promise<void>;
 }
 
@@ -46,19 +35,12 @@ export interface TailnetSockets {
 export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSockets {
   const settings = deps.settings;
 
-  if (settings === null) {
-    return {
-      syncSockets: () => Promise.resolve(),
-      readSocketPath: () => null,
-      closeSocket: () => Promise.resolve(),
-      stopSockets: () => Promise.resolve(),
-    };
-  }
-
-  const sockets = new Map<string, { readonly path: string; readonly server: SocketServer }>();
+  const sockets = new Map<string, { readonly path: string; readonly listener: ProxyListener }>();
   const failed = new Set<string>();
 
   const directory = buildTailnetSocketsDir(settings.dataDir);
+  const turns = createSemaphore(1);
+  const state = { stopped: false };
 
   const removeSocket = async (id: string): Promise<void> => {
     const socket = sockets.get(id);
@@ -70,7 +52,7 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
     sockets.delete(id);
 
     try {
-      await socket.server.stop(true);
+      await socket.listener.close('now');
 
       await rm(socket.path, { force: true });
     } catch (error) {
@@ -83,14 +65,21 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       // a socket file that a killed impd left would fail the bind
       await rm(path, { force: true });
 
-      const server = deps.startSocket(path, () => ({
-        kind: 'imp',
-        label,
-        forwardsHost: true,
-        resolveRoute: () => readSocketRoute(deps.db, settings, id, path),
-      }));
+      const listener = deps.listen({
+        unix: path,
+        route: () => ({
+          kind: 'imp',
+          label,
+          id,
+          service: null,
+          isStill: (imp) => isSocketImp(settings, imp, path),
+          visitor: 'tailnet',
+          dropsAuthorization: false,
+          keepsForwardedHost: true,
+        }),
+      });
 
-      sockets.set(id, { path, server });
+      sockets.set(id, { path, listener });
       failed.delete(id);
     } catch (error) {
       if (!failed.has(id)) {
@@ -105,54 +94,64 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
     }
   };
 
+  const runSync = async (imps: readonly ImpRecord[]): Promise<void> => {
+    if (state.stopped) {
+      return;
+    }
+
+    const wanted = new Map<string, { readonly path: string; readonly label: string }>();
+
+    for (const [service, imp] of collectTailnetServices(imps, settings.prefix).wanted) {
+      wanted.set(imp.id, {
+        path: buildTailnetSocketPath(settings.dataDir, imp.id, service),
+        label: formatImpRef(imp),
+      });
+    }
+
+    for (const [id, socket] of sockets) {
+      if (wanted.get(id)?.path !== socket.path) {
+        await removeSocket(id);
+      }
+    }
+
+    for (const id of failed) {
+      if (!wanted.has(id)) {
+        failed.delete(id);
+      }
+    }
+
+    try {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+
+      // a file that no imp's service uses is what a killed impd or a removed imp left
+      const kept = new Set([...wanted.values()].map((entry) => basename(entry.path)));
+
+      for (const file of await readdir(directory)) {
+        if (!kept.has(file)) {
+          await rm(join(directory, file), { recursive: true, force: true });
+        }
+      }
+    } catch (error) {
+      warnSocketFailure(`cannot prepare the sockets folder ${directory}`, error);
+    }
+
+    for (const [id, entry] of wanted) {
+      if (!sockets.has(id)) {
+        await startSocket(id, entry.path, entry.label);
+      }
+    }
+  };
+
   return {
-    syncSockets: async (imps) => {
-      const wanted = new Map<string, { readonly path: string; readonly label: string }>();
-
-      for (const [service, imp] of collectTailnetServices(imps, settings.prefix).wanted) {
-        wanted.set(imp.id, {
-          path: buildTailnetSocketPath(settings.dataDir, imp.id, service),
-          label: formatImpRef(imp),
-        });
-      }
-
-      for (const [id, socket] of sockets) {
-        if (wanted.get(id)?.path !== socket.path) {
-          await removeSocket(id);
-        }
-      }
-
-      for (const id of failed) {
-        if (!wanted.has(id)) {
-          failed.delete(id);
-        }
-      }
-
-      try {
-        await mkdir(directory, { recursive: true, mode: 0o700 });
-
-        // a file that no imp's service uses is what a killed impd or a removed imp left
-        const kept = new Set([...wanted.values()].map((entry) => basename(entry.path)));
-
-        for (const file of await readdir(directory)) {
-          if (!kept.has(file)) {
-            await rm(join(directory, file), { recursive: true, force: true });
-          }
-        }
-      } catch (error) {
-        warnSocketFailure(`cannot prepare the sockets folder ${directory}`, error);
-      }
-
-      for (const [id, entry] of wanted) {
-        if (!sockets.has(id)) {
-          await startSocket(id, entry.path, entry.label);
-        }
-      }
-    },
+    syncSockets: (imps) => turns.run(() => runSync(imps)),
     readSocketPath: (impId) => sockets.get(impId)?.path ?? null,
-    closeSocket: removeSocket,
-    stopSockets: async () => {
-      await Promise.all([...sockets.keys()].map((id) => removeSocket(id)));
+    closeSocket: (impId) => turns.run(() => removeSocket(impId)),
+    stopSockets: () => {
+      state.stopped = true;
+
+      return turns.run(async () => {
+        await Promise.all([...sockets.keys()].map((id) => removeSocket(id)));
+      });
     },
   };
 }
@@ -162,23 +161,13 @@ function warnSocketFailure(what: string, error: unknown): void {
   getImpdLogger('proxy').warning('{what}: {error}', { what, error: getErrorMessage(error) });
 }
 
-async function readSocketRoute(
-  db: ImpDatabase,
+function isSocketImp(
   settings: TailnetSocketSettings,
-  id: string,
+  imp: Parameters<FoundLabel['isStill']>[0],
   path: string,
-): Promise<ResolvedRoute | undefined> {
-  const imp = await readImpById(db, id);
-
-  return imp !== undefined && isSocketImp(settings, imp, path)
-    ? { imp, service: null, isStill: (running) => isSocketImp(settings, running, path) }
-    : undefined;
-}
-
-function isSocketImp(settings: TailnetSocketSettings, imp: RoutedAddress, path: string): boolean {
+): boolean {
   const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
+  const isClaimed = (imp.claim ?? null) !== null;
 
-  return (
-    imp.claim === undefined && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path
-  );
+  return !isClaimed && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path;
 }

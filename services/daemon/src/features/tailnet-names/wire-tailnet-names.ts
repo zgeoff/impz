@@ -1,11 +1,13 @@
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
+import type { ProxyIngress } from '../../platform/http/proxy/types';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { runChecked } from '../../platform/process/run-checked';
 import { isSlotTarget } from './is-slot-target';
 import { readOAuthCredential } from './oauth-credential';
+import { serveTailnetSockets } from './serve-tailnet-sockets';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
 import { createTailnetNames } from './tailnet-names';
@@ -23,12 +25,7 @@ interface BuildTailnetNamesOptions {
   readonly names: TailnetNamesConfig;
   readonly hostId: string;
   readonly config: Parameters<typeof isSlotTarget>[1] & { readonly dataDir: string };
-  readonly proxyHolder: {
-    readonly proxy: {
-      readonly syncListeners: () => Promise<void>;
-      readonly readSocketPath: (impId: string) => string | null;
-    } | null;
-  };
+  readonly listen: ProxyIngress['listen'];
   readonly db: ImpDatabase;
   readonly imps: ImpTurns;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -55,12 +52,10 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
       runChecked(argv, runOptions ?? {}, options.runCommand),
     ),
     dataDir: options.config.dataDir,
-    sockets: {
-      sync: async () => {
-        await options.proxyHolder.proxy?.syncListeners();
-      },
-      readPath: (impId) => options.proxyHolder.proxy?.readSocketPath(impId) ?? null,
-    },
+    sockets: serveTailnetSockets({
+      settings: { dataDir: options.config.dataDir, prefix: names.prefix },
+      listen: options.listen,
+    }),
 
     isSlotTarget: (target) => isSlotTarget(target, options.config),
     isImpPresent: makePresenceCheck(options.imps, options.db),

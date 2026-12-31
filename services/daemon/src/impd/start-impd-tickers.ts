@@ -6,7 +6,6 @@ import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import type { Imps } from '../imps/imps/imp-service';
 import { startTicker } from '../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../platform/process/ticker';
-import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import type { ImpdServices } from './create-impd-services';
@@ -16,7 +15,6 @@ export interface ImpdTickerParts {
   readonly governor: Pick<RamGovernor, 'enforce'>;
   readonly imps: Pick<Imps, 'sampleResources' | 'retryPausedVMs'>;
   readonly memory: Pick<MemoryController, 'runTick'>;
-  readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
   readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
   readonly storage: {
@@ -47,7 +45,6 @@ export function startImpdTickers(
 
   start('resources', 5000, parts.imps.sampleResources);
   start('memory', 500, parts.memory.runTick);
-  start('proxy', 30_000, parts.proxy.syncListeners);
 
   if (parts.tailnetNames !== null) {
     start('tailnet-names', 600_000, parts.tailnetNames.runSync);

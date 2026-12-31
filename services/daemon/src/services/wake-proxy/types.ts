@@ -1,48 +1,65 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ProxyListenOptions } from '../../platform/http/proxy/types';
+import type { Server } from 'bun';
+import type { Imp } from '../../core/write-imp/imp';
+import type { ImpRoute } from '../../platform/http/proxy/types';
+import type { UpstreamSocket } from '../../platform/http/types';
 
-export type StartSocket = (
-  path: string,
-  route: ProxyListenOptions['route'],
-) => { readonly stop: (closeActive: boolean) => Promise<void> };
-
-export interface ProxySockets {
-  readonly syncSockets: (imps: readonly ImpRecord[]) => Promise<void>;
-  readonly readSocketPath: (impId: string) => string | null;
-  readonly closeSocket: (impId: string) => Promise<void>;
-  readonly stopSockets: () => Promise<void>;
+export interface OpenedGuest {
+  readonly imp: {
+    readonly id: string;
+    readonly name: string;
+    readonly project: string | null;
+    readonly claim?: object | null | undefined;
+    readonly slot: number;
+    readonly ip: string;
+    readonly httpPort: number;
+    readonly servicePorts: Readonly<Record<string, number>>;
+  };
+  readonly wokeMs: number | null;
+  readonly end: () => void;
 }
 
-export interface ImpIdentity {
-  readonly id: string;
-  readonly name: string;
-  readonly project: string | null;
+export interface ImpChange {
+  readonly before: Imp | null;
+  readonly after: Imp | null;
 }
 
-export interface GuestAddress extends ImpIdentity {
-  readonly ip: string;
-  readonly httpPort: number;
-  readonly servicePorts: Readonly<Record<string, number>>;
-  readonly claim?: object | undefined;
+export interface ProxyImps {
+  readonly listImps: (which: 'shown') => Promise<readonly Imp[]>;
+  readonly followImps: (which: 'shown', listener: (change: ImpChange) => void) => () => void;
+  readonly readImp: (id: string) => Promise<Imp | null>;
+
+  // wakes the imp, and counts the request as a use before any wait
+  readonly openGuest: (
+    route: Pick<ImpRoute, 'id' | 'label'>,
+    signal: AbortSignal,
+  ) => Promise<OpenedGuest>;
 }
 
-export interface ResolvedProxyImp {
-  readonly imp: ImpIdentity;
-  readonly service: { readonly name: string; readonly port: number } | null;
-  readonly isStill: (imp: GuestAddress) => boolean;
-}
-
-export interface PublicRequest {
-  readonly dropAuthorization: boolean;
+export interface ForwardOptions {
+  // called once the connection to the target has ended, and maybe again after that
   readonly release: () => void;
-}
+  readonly signal: AbortSignal;
 
-export interface ImpRoute {
-  readonly label: string;
-  readonly public: PublicRequest | null;
-  readonly forwardsHost: boolean;
+  // cuts a WebSocket that is open; the client's own signal can't, once it is upgraded
   readonly until?: AbortSignal;
-  readonly resolve: () => ResolvedProxyImp | undefined | Promise<ResolvedProxyImp | undefined>;
+  readonly wokeMs: number | null;
+  readonly formatFailure: (reason: string) => string;
+
+  // null: impd's own API
+  readonly route: Pick<
+    ImpRoute,
+    'label' | 'visitor' | 'dropsAuthorization' | 'keepsForwardedHost'
+  > | null;
 }
 
-export type BuildErrorPage = (status: number, detail: string, title?: string) => Response;
+export type Forward = (address: string, options: ForwardOptions) => Promise<Response | undefined>;
+
+export interface SocketData {
+  readonly upstream: UpstreamSocket;
+  readonly release: () => void;
+
+  readonly pending: (string | ArrayBuffer)[];
+  readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
+}
+
+export type ProxyServer = Server<SocketData>;

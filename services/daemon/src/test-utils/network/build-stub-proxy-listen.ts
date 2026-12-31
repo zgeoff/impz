@@ -1,4 +1,5 @@
-import type { ProxyListenOptions } from '../../platform/http/proxy/types';
+import invariant from 'tiny-invariant';
+import type { ListenOnPort, ListenOnSocket } from '../../platform/http/proxy/types';
 
 export function buildStubProxyListen() {
   const events: string[] = [];
@@ -7,8 +8,10 @@ export function buildStubProxyListen() {
   return {
     events,
     routes,
-    findLabel: () => Promise.resolve(undefined),
-    listen: (options: ProxyListenOptions) => {
+    findLabel: () => Promise.resolve(null),
+    listen: (options: ListenOnPort | ListenOnSocket) => {
+      invariant('port' in options, 'the stub serves no Unix socket');
+
       const hostname = options.hostname ?? '';
 
       const handleRequest = async (request: Request) => {

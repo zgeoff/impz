@@ -5,7 +5,6 @@ import { isHostLabelChange } from '../platform/db/is-host-label-change';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
 import type { EgressService } from '../services/network-policy/egress-service';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
-import type { WakeProxy } from '../services/wake-proxy/wake-proxy';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
 import { isUsageChange } from '../vm/storage/is-usage-change';
 
@@ -13,8 +12,7 @@ interface FollowDeps {
   readonly log: Pick<ImpEventLog, 'subscribe'>;
   readonly writeWork: Pick<BackgroundWork, 'run'>;
   readonly diskUsage: Pick<DiskUsageCache, 'requestRefresh'>;
-  readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'syncListeners' | 'closeImp'> | null };
-  readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync'> | null };
+  readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync' | 'closeSocket'> | null };
   readonly egress: Pick<EgressService, 'refreshTable'>;
   readonly secrets: Pick<Grants, 'applyGrants'>;
 }
@@ -30,14 +28,12 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
     // before the sync that serves the imp's new host label, so a move that a sync never sees, such
     // as a move out and back, still ends the connections made through the old one
     if (isHostLabelChange(event)) {
-      deps.writeWork.run('close the listeners of a moved imp', () =>
-        deps.proxyHolder.proxy?.closeImp(event.imp.id),
+      deps.writeWork.run('close the tailnet socket of a moved imp', () =>
+        deps.namesHolder.names?.closeSocket(event.imp.id),
       );
     }
 
     if (isImpSetChange(event)) {
-      deps.writeWork.run('sync the listeners', () => deps.proxyHolder.proxy?.syncListeners());
-
       // the grants keep a connection by its imp, host and lease, none of which a new label changes
       if (!isHostLabelChange(event)) {
         deps.writeWork.run('apply the grants', () => deps.secrets.applyGrants());

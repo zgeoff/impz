@@ -1,19 +1,27 @@
 import { getErrorMessage } from '@impz/shared';
-import { MOVING_RETRY_AFTER_S } from '../../platform/errors/build-not-found-error';
+import { isRecord } from '@zgeoff/std';
+import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import { isImpdError } from '../../platform/errors/impd-error';
-import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
+import type { ImpRoute } from '../../platform/http/proxy/types';
+import { buildNotFoundPage, buildRoutePage } from './build-route-page';
 
-export function buildWakeErrorPage(name: string, error: unknown): Response {
+export function buildWakeErrorPage(
+  route: Pick<ImpRoute, 'label' | 'visitor'>,
+  error: unknown,
+): Response {
   if (isImpdError(error, 'NOT_FOUND')) {
-    return buildErrorPage(404, `There is no imp named ${name}.`);
+    return buildNotFoundPage(route);
   }
 
-  const reason = getErrorMessage(error);
-  const page = buildErrorPage(503, `${name} could not wake: ${reason}`);
+  return buildRoutePage(route, 503, `${route.label} could not wake: ${getErrorMessage(error)}`, {
+    ...(error instanceof ImpClaimError && { retryAfterS: pickRetryAfterS(error.data) }),
+  });
+}
 
-  if (isImpdError(error, 'MOVING')) {
-    page.headers.set('retry-after', String(MOVING_RETRY_AFTER_S));
-  }
+const CLAIM_RETRY_AFTER_S = 30;
 
-  return page;
+function pickRetryAfterS(data: unknown): number {
+  const seconds = isRecord(data) ? data['retryAfterS'] : undefined;
+
+  return typeof seconds === 'number' ? seconds : CLAIM_RETRY_AFTER_S;
 }

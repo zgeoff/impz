@@ -11,6 +11,7 @@ import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { collectServiceActions } from './collect-service-actions';
 import type { ServiceAction, ServiceFacts } from './collect-service-actions';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
+import type { TailnetSockets } from './serve-tailnet-sockets';
 import type { ServiceServe } from './service-serve';
 import type { ServiceDefinition, ServicesApi, TailnetService } from './services-api';
 import type { TailnetNamesConfig } from './tailnet-names-config';
@@ -38,6 +39,10 @@ export interface TailnetNames {
   // one that the imp left, and no longer answers
   readonly readUrl: (imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>) => string | null;
   readonly readStatus: () => TailnetNamesStatus;
+
+  // ends the connections made through the imp's last name
+  readonly closeSocket: (impId: string) => Promise<void>;
+  readonly stop: () => Promise<void>;
 }
 
 export interface TailnetNamesDeps {
@@ -49,11 +54,7 @@ export interface TailnetNamesDeps {
 
   readonly dataDir: string;
 
-  // the wake proxy's socket listeners, one per imp that has a service
-  readonly sockets: {
-    readonly sync: () => Promise<void>;
-    readonly readPath: (impId: string) => string | null;
-  };
+  readonly sockets: TailnetSockets;
 
   // a serve target on a slot's port, which an impd from before the sockets wrote
   readonly isSlotTarget: (target: string) => boolean;
@@ -145,7 +146,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
         return;
       }
 
-      if (deps.sockets.readPath(imp.id) !== path) {
+      if (deps.sockets.readSocketPath(imp.id) !== path) {
         throw new Error(`impd does not serve the socket for ${service} yet`);
       }
 
@@ -155,7 +156,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
         written.value = true;
 
         // the imp can go while the service is written, and its socket with it
-        if (deps.sockets.readPath(imp.id) !== path) {
+        if (deps.sockets.readSocketPath(imp.id) !== path) {
           throw new Error(
             `impd stopped serving the socket for ${service} while the service was written`,
           );
@@ -194,9 +195,12 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
   };
 
   const runPass = async (): Promise<void> => {
-    view.suffix = await deps.readSuffix();
+    const current = await listImps(deps.db);
 
-    await deps.sockets.sync();
+    // the sockets come first, so tailscaled being down holds up none of them
+    await deps.sockets.syncSockets(current);
+
+    view.suffix = await deps.readSuffix();
 
     const listed = await listImps(deps.db);
 
@@ -296,6 +300,8 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
 
       return { live, failed };
     },
+    closeSocket: deps.sockets.closeSocket,
+    stop: deps.sockets.stopSockets,
   };
 }
 

@@ -1,201 +1,362 @@
+import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { Logger } from '@logtape/logtape';
+import { ignoreRejection } from '@zgeoff/std';
+import { match } from 'ts-pattern';
+import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
 import type {
-  BuildErrorPage,
-  GuestAddress,
-  ImpIdentity,
+  FoundLabel,
   ImpRoute,
-  PublicRequest,
-  ResolvedProxyImp,
-} from './types';
-import { waitForService } from './wait-for-service';
+  ListenOnPort,
+  ListenOnSocket,
+  ProxyIngress,
+  ProxyListener,
+  ProxyRoute,
+} from '../../platform/http/proxy/types';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { createSemaphore } from '../../platform/process/semaphore';
+import { startRealTimer } from '../../platform/process/start-real-timer';
+import type { StartTimer } from '../../platform/process/start-timer';
+import { createConnections } from './create-connections';
+import { createImpSender } from './create-imp-sender';
+import { createLabelMap } from './create-label-map';
+import { createPortListeners } from './create-port-listeners';
+import { createProxyForwarder } from './create-proxy-forwarder';
+import { createSocketHandler } from './create-socket-handler';
+import { PEER_HEADER, isCallerPath } from './forwarded-peers';
+import type { ForwardedPeers } from './forwarded-peers';
+import { parseHostName } from './parse-host-name';
+import { startProxyServer } from './start-proxy-server';
+import type { ImpChange, ProxyImps, ProxyServer } from './types';
+import { waitForPort } from './wait-for-port';
 
-export function createWakeProxy() {
-  return { name: 'wake-proxy', createRequestHandler } as const;
-}
+const SERVICE_START_TIMEOUT_MS = 30_000;
+const SYNC_INTERVAL_MS = 30_000;
 
-interface OpenedGuest {
-  readonly imp: GuestAddress;
-  readonly wokeMs: number | null;
-  readonly end: () => void;
-}
+export interface WakeProxyDeps {
+  readonly settings: {
+    readonly mainPort: number;
 
-interface RequestDeps {
-  readonly apiPort: number;
-  readonly openGuest: (imp: ImpIdentity, signal: AbortSignal) => Promise<OpenedGuest>;
-  readonly waitForPort: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
-  readonly buildErrorPage: BuildErrorPage;
-  readonly buildWakeErrorPage: (name: string, error: unknown) => Response;
-  readonly logWake: (label: string, request: Request, wokeMs: number) => void;
-  readonly warnService: (label: string, reason: string) => void;
-}
-
-interface ForwardOptions {
-  readonly release: () => void;
-  readonly signal?: AbortSignal;
-  readonly until?: AbortSignal;
-  readonly wokeMs: number | null;
-  readonly formatFailure: (reason: string) => string;
-  readonly toApi: boolean;
-  readonly public: Pick<PublicRequest, 'dropAuthorization'> | null;
-  readonly forwardsHost: boolean;
-  readonly imp: string | null;
-}
-
-type Forward = (address: string, options: ForwardOptions) => Promise<Response | undefined>;
-
-function createRequestHandler(deps: Readonly<RequestDeps>) {
-  return {
-    sendToImp: (request: Request, route: ImpRoute, forward: Forward) =>
-      sendToImp(deps, request, route, forward),
-    sendToApi: (forward: Forward) =>
-      forward(`127.0.0.1:${String(deps.apiPort)}`, {
-        release: () => {},
-        wokeMs: null,
-        formatFailure: (reason) => `impd's API did not answer (${reason}).`,
-        toApi: true,
-        public: null,
-        forwardsHost: false,
-        imp: null,
-      }),
+    // the port that the main page tells a caller to use
+    readonly shownPort: number;
+    readonly portOfSlot: (slot: number) => number;
+    readonly apiPort: number;
   };
+  readonly imps: ProxyImps;
+  readonly peers: ForwardedPeers;
+  readonly logger?: Pick<Logger, 'warning'> | undefined;
+  readonly startTimer?: StartTimer | undefined;
+  readonly serviceStartTimeoutMs?: number | undefined;
+  readonly upstreamSocketTimeoutMs?: number | undefined;
+  readonly maxUpstreamQueueBytes?: number | undefined;
 }
 
-async function sendToImp(
-  deps: Readonly<RequestDeps>,
-  request: Request,
-  route: ImpRoute,
-  forward: Forward,
-): Promise<Response | undefined> {
-  const until = route.until;
-  const signal = until === undefined ? request.signal : AbortSignal.any([request.signal, until]);
-  const publicRequest = route.public;
-  const label = route.label;
-  const unavailable = 'This site is not available right now.';
-  let guest: OpenedGuest | undefined;
-  let released = false;
-  let forwarded = false;
+interface FreedLease {
+  readonly impId: string;
+  readonly slot: number;
+}
 
-  const release = () => {
-    if (released) {
+export function createWakeProxy(deps: WakeProxyDeps) {
+  const settings = deps.settings;
+  const logger = deps.logger ?? getImpdLogger('proxy');
+  const startTimer = deps.startTimer ?? startRealTimer;
+  const labels = createLabelMap();
+  const connections = createConnections();
+  const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
+  const reading = createSemaphore(1);
+
+  const listeners = new Set<ProxyListener>();
+
+  const state: {
+    main: ProxyServer | null;
+    unfollow: (() => void) | null;
+    nextRead: Promise<void> | null;
+    stopped: Promise<void> | null;
+  } = { main: null, unfollow: null, nextRead: null, stopped: null };
+
+  const forward = createProxyForwarder({
+    peerHeader: PEER_HEADER,
+    registerPeer: (path, address) =>
+      isCallerPath(path) ? deps.peers.register(address) : undefined,
+    logger,
+    startTimer,
+    ...(deps.upstreamSocketTimeoutMs !== undefined && {
+      upstreamSocketTimeoutMs: deps.upstreamSocketTimeoutMs,
+    }),
+  });
+
+  const sendToImp = createImpSender({
+    imps: deps.imps,
+    waitForPort: (host, port, signal) =>
+      waitForPort({
+        host,
+        port,
+        signal,
+        startTimer,
+        timeoutMs: deps.serviceStartTimeoutMs ?? SERVICE_START_TIMEOUT_MS,
+      }),
+    addConnection: connections.addConnection,
+    logger,
+  });
+
+  const answerRoute = (
+    request: Request,
+    server: ProxyServer,
+    route: ProxyRoute,
+  ): Promise<Response | undefined> =>
+    match(route)
+      .with({ kind: 'imp' }, (imp) =>
+        sendToImp(request, imp, (address, options) => forward(request, server, address, options)),
+      )
+      .with({ kind: 'api' }, () =>
+        forward(request, server, `127.0.0.1:${String(settings.apiPort)}`, {
+          release: () => {},
+          signal: request.signal,
+          wokeMs: null,
+          formatFailure: (reason) => `impd's API did not answer (${reason}).`,
+          route: null,
+        }),
+      )
+      .with({ kind: 'none' }, (missing) => Promise.resolve(buildErrorPage(404, missing.hint)))
+      .with({ kind: 'unauthorized' }, (unauthorized) => {
+        const response = buildErrorPage(401, 'This imp asks for a token or a password.');
+
+        response.headers.set('www-authenticate', unauthorized.challenge);
+
+        return Promise.resolve(response);
+      })
+      .with({ kind: 'limited' }, (limited) => {
+        const response = buildErrorPage(429, limited.detail);
+
+        response.headers.set('retry-after', String(limited.retryAfterS));
+
+        return Promise.resolve(response);
+      })
+      .exhaustive();
+
+  const startServer = (
+    at: ListenOnPort | ListenOnSocket,
+    until: AbortSignal | null = null,
+  ): ProxyServer =>
+    startProxyServer(
+      at,
+      async (request, server) => {
+        let route: ProxyRoute;
+
+        try {
+          route = await at.route(request);
+        } catch (error) {
+          logger.warning('cannot find where a request goes: {error}', {
+            error: getErrorMessage(error),
+          });
+
+          return buildErrorPage(503, 'Send the request again.', 'impd could not read its imps');
+        }
+
+        return answerRoute(request, server, endRouteWith(route, until));
+      },
+      websocket,
+    );
+
+  const ports = createPortListeners({
+    portOfSlot: settings.portOfSlot,
+    logger,
+    startServer: (port, owner) =>
+      startServer({ port, route: () => buildImpRoute(buildOwnLabel(owner.id, owner.label)) }),
+  });
+
+  // A caller that comes during a read waits for the next one, which starts after its request.
+  const readImpsAgain = (): Promise<void> => {
+    state.nextRead ??= reading.run(async () => {
+      // An idle queue calls this before it returns, so the line above has stored no promise yet.
+      await Promise.resolve();
+
+      state.nextRead = null;
+
+      await labels.runPass(() => deps.imps.listImps('shown'));
+    });
+
+    return state.nextRead;
+  };
+
+  const findLabel = async (label: string): Promise<FoundLabel | null> => {
+    if (labels.findHolder(label) === null) {
+      await readImpsAgain();
+    }
+
+    const holder = labels.findHolder(label);
+
+    if (holder === null) {
+      return null;
+    }
+
+    const service = holder.service;
+
+    return service === null
+      ? buildOwnLabel(holder.id, label)
+      : {
+          label,
+          id: holder.id,
+          service,
+          isStill: (imp) => formatServiceLabel(imp, service) === label,
+        };
+  };
+
+  const readMainRoute = async (request: Request): Promise<ProxyRoute> => {
+    const label = parseHostName(request.headers.get('host'));
+    const hint = `Use http://<imp>.imp.localhost:${String(settings.shownPort)}/.`;
+
+    if (label === null) {
+      return { kind: 'none', hint };
+    }
+
+    const found = await findLabel(label);
+
+    return found === null
+      ? { kind: 'none', hint: `There is no imp named ${label}. ${hint}` }
+      : buildImpRoute(found);
+  };
+
+  const followImp = (change: ImpChange): void => {
+    const id = change.after?.id ?? change.before?.id;
+
+    if (id === undefined) {
       return;
     }
 
-    released = true;
+    labels.followImp(id, change.after);
 
-    signal.removeEventListener('abort', release);
-
-    try {
-      guest?.end();
-    } finally {
-      publicRequest?.release();
-    }
+    ignoreRejection(
+      (async () => {
+        try {
+          await ports.followImp(id, change.after);
+        } catch (error) {
+          logger.warning('cannot change the port of {imp}: {error}', {
+            imp: id,
+            error: getErrorMessage(error),
+          });
+        }
+      })(),
+      'the call logs its own failure',
+    );
   };
 
-  signal.addEventListener('abort', release, { once: true });
+  const runSync = async (): Promise<void> => {
+    await labels.runPass(() => deps.imps.listImps('shown'));
+    await ports.syncPorts(labels.listImps());
+  };
 
-  try {
-    let resolved: ResolvedProxyImp | undefined;
-
-    try {
-      signal.throwIfAborted();
-
-      resolved = await route.resolve();
-
-      if (resolved === undefined) {
-        return buildNotFoundPage(deps.buildErrorPage, route);
-      }
-
-      signal.throwIfAborted();
-
-      guest = await deps.openGuest(resolved.imp, signal);
-    } catch (error) {
-      if (until?.aborted === true) {
-        return buildNotFoundPage(deps.buildErrorPage, route);
-      }
-
-      return publicRequest === null
-        ? deps.buildWakeErrorPage(label, error)
-        : deps.buildErrorPage(503, unavailable);
+  const startMain = (): ProxyServer => {
+    if (state.main !== null) {
+      return state.main;
     }
 
-    if (released) {
-      guest.end();
+    state.main = startServer({ port: settings.mainPort, route: readMainRoute });
 
-      return buildNotFoundPage(deps.buildErrorPage, route);
-    }
-
-    const imp = guest.imp;
-    const wokeMs = guest.wokeMs;
-
-    if (wokeMs !== null) {
-      deps.logWake(label, request, wokeMs);
-    }
-
-    const service = resolved.service?.name;
-    const port = service === undefined ? imp.httpPort : imp.servicePorts[service];
-
-    if (imp.id !== resolved.imp.id || !resolved.isStill(imp) || typeof port !== 'number') {
-      return buildNotFoundPage(deps.buildErrorPage, route);
-    }
-
-    if (service !== undefined) {
-      const refusal = await waitForService({
-        imp,
-        service,
-        port,
-        signal,
-        readRoute: route.resolve,
-        waitForPort: deps.waitForPort,
-        buildErrorPage: deps.buildErrorPage,
-      }).catch((error: unknown) => {
-        deps.warnService(label, getErrorMessage(error));
-
-        const message =
-          publicRequest === null ? `Could not check the service for ${label}.` : unavailable;
-
-        return deps.buildErrorPage(503, message, 'The service is unavailable');
-      });
-
-      if (until?.aborted === true) {
-        return buildNotFoundPage(deps.buildErrorPage, route);
-      }
-
-      if (refusal !== null) {
-        return refusal;
-      }
-    }
-
-    if (released) {
-      return buildNotFoundPage(deps.buildErrorPage, route);
-    }
-
-    const response = await forward(`${imp.ip}:${String(port)}`, {
-      release,
-      signal,
-      ...(until !== undefined && { until }),
-      wokeMs,
-      formatFailure: (reason) =>
-        publicRequest === null
-          ? `${label} is awake, but nothing answered on port ${String(port)} (${reason}).`
-          : 'This site did not answer.',
-      toApi: false,
-      public: publicRequest,
-      forwardsHost: route.forwardsHost,
-      imp: label,
+    getImpdLogger('proxy').info('proxy on :{proxyPort}', {
+      proxyPort: String(settings.shownPort),
     });
 
-    forwarded = true;
+    return state.main;
+  };
 
-    return response;
-  } finally {
-    if (!forwarded) {
-      release();
-    }
-  }
+  const stop = (): Promise<void> => {
+    state.stopped ??= (async () => {
+      state.unfollow?.();
+
+      await Promise.all([
+        state.main?.stop(true),
+        ports.closePorts(),
+        ...[...listeners].map((listener) => listener.close('now')),
+      ]);
+    })();
+
+    return state.stopped;
+  };
+
+  const ingress: ProxyIngress = {
+    findLabel,
+    listen: (options): ProxyListener => {
+      if (state.stopped !== null) {
+        throw new Error('impd is stopping, so it opens no more listeners');
+      }
+
+      const until = new AbortController();
+
+      const server = startServer(options, until.signal);
+
+      const listener: ProxyListener = {
+        port: server.port ?? null,
+        close: async (how) => {
+          if (how === 'now') {
+            until.abort();
+          }
+
+          await server.stop(how === 'now');
+
+          listeners.delete(listener);
+        },
+      };
+
+      listeners.add(listener);
+
+      return listener;
+    },
+  };
+
+  return {
+    ...ingress,
+    name: 'wake-proxy',
+    hostSection: 'proxy',
+    hooks: {
+      afterSlotFreed: (lease: FreedLease) =>
+        connections.cutLease({ impID: lease.impId, slot: lease.slot }),
+    },
+    readHostInfo: () => Promise.resolve({ failedPorts: ports.listFailures() }),
+
+    // the follow comes first, so no change falls between the pass and it
+    afterImps: async (): Promise<void> => {
+      state.unfollow ??= deps.imps.followImps('shown', followImp);
+
+      await runSync();
+    },
+    open: async () => {
+      startMain();
+
+      await ports.openPorts();
+
+      return stop;
+    },
+    loops: [{ name: 'ports', everyMs: SYNC_INTERVAL_MS, run: runSync }],
+    startMain,
+    syncListeners: runSync,
+    readPort: (): number | null => state.main?.port ?? null,
+    readImpPort: ports.readPort,
+    stop,
+  } as const;
 }
 
-function buildNotFoundPage(buildErrorPage: BuildErrorPage, route: ImpRoute): Response {
-  return route.public === null
-    ? buildErrorPage(404, `There is no imp named ${route.label}.`)
-    : buildErrorPage(503, 'This site is not available right now.');
+function endRouteWith(route: ProxyRoute, until: AbortSignal | null): ProxyRoute {
+  if (route.kind !== 'imp' || until === null) {
+    return route;
+  }
+
+  return {
+    ...route,
+    until: route.until === undefined ? until : AbortSignal.any([until, route.until]),
+  };
+}
+
+function buildImpRoute(found: FoundLabel): ImpRoute {
+  return {
+    ...found,
+    kind: 'imp',
+    visitor: 'tailnet',
+    dropsAuthorization: false,
+    keepsForwardedHost: false,
+  };
+}
+
+function buildOwnLabel(id: string, label: string): FoundLabel {
+  return { label, id, service: null, isStill: (imp) => formatHostLabel(imp) === label };
 }

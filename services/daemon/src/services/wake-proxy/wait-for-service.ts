@@ -1,14 +1,17 @@
 import { formatImpRef } from '@impz/api';
-import type { BuildErrorPage, GuestAddress, ResolvedProxyImp } from './types';
+import type { ImpRoute } from '../../platform/http/proxy/types';
+import { buildRoutePage } from './build-route-page';
+import { findServicePort } from './find-service-port';
+import type { OpenedGuest, ProxyImps } from './types';
 
 interface ServiceWait {
-  readonly imp: GuestAddress;
+  readonly route: ImpRoute;
+  readonly imp: OpenedGuest['imp'];
   readonly service: string;
   readonly port: number;
   readonly signal: AbortSignal;
-  readonly readRoute: () => ResolvedProxyImp | undefined | Promise<ResolvedProxyImp | undefined>;
+  readonly readImp: ProxyImps['readImp'];
   readonly waitForPort: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
-  readonly buildErrorPage: BuildErrorPage;
 }
 
 export async function waitForService(wait: Readonly<ServiceWait>): Promise<Response | null> {
@@ -18,41 +21,32 @@ export async function waitForService(wait: Readonly<ServiceWait>): Promise<Respo
 
   const isListening = await wait.waitForPort(imp.ip, port, wait.signal);
 
-  if (!isListening) {
-    const name = formatImpRef(imp);
-
-    const page = wait.buildErrorPage(
-      503,
-      `Service ${service} of imp ${name} is not listening on port ${String(port)}. It may still be starting. If this goes on, read its log with impz services logs ${name} ${service}.`,
-      'The service is not ready',
-    );
-
-    page.headers.set('retry-after', '5');
-
-    return page;
-  }
-
   if (wait.signal.aborted) {
     return null;
   }
 
-  const current = await wait.readRoute();
+  const name = formatImpRef(imp);
 
-  if (
-    current?.imp.id === imp.id &&
-    current.service?.name === service &&
-    current.service.port === port
-  ) {
-    return null;
+  if (!isListening) {
+    return buildRoutePage(
+      wait.route,
+      503,
+      `Service ${service} of imp ${name} is not listening on port ${String(port)}. It may still be starting. If this goes on, read its log with impz services logs ${name} ${service}.`,
+      { title: 'The service is not ready', retryAfterS: 5 },
+    );
   }
 
-  const page = wait.buildErrorPage(
-    503,
-    `The address of service ${service} of imp ${formatImpRef(imp)} changed while this request waited. Send the request again.`,
-    'The service changed',
-  );
+  // the address may have gone to another program during the wait
+  const current = await wait.readImp(imp.id);
 
-  page.headers.set('retry-after', '0');
-
-  return page;
+  return current !== null &&
+    findServicePort(current, service) === port &&
+    wait.route.isStill(current)
+    ? null
+    : buildRoutePage(
+        wait.route,
+        503,
+        `The address of service ${service} of imp ${name} changed while this request waited. Send the request again.`,
+        { title: 'The service changed', retryAfterS: 0 },
+      );
 }

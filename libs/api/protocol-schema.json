@@ -20275,6 +20275,41 @@
               "badCount"
             ],
             "additionalProperties": false
+          },
+          "proxy": {
+            "type": "object",
+            "properties": {
+              "failedPorts": {
+                "type": "array",
+                "items": {
+                  "readOnly": true,
+                  "type": "object",
+                  "properties": {
+                    "port": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "imp": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "port",
+                    "imp",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "failedPorts"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

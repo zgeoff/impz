@@ -239,6 +239,9 @@ export interface ImpFieldSnapshot {
 
 export interface ApiPart {
   readonly readHostInfo?: () => Promise<Wire | undefined>;
+
+  // the section of host info that readHostInfo answers, when it isn't the part's name
+  readonly hostSection?: string;
   readonly flags?: Readonly<Record<string, boolean>>;
   readonly listWarnings?: () => readonly { readonly code: string; readonly message: string }[];
   readonly isReady?: () => boolean;

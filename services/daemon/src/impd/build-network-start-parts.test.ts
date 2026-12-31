@@ -53,15 +53,6 @@ async function setupTest() {
       },
     },
     dialImp: () => ({ connect: () => Promise.reject(new Error('no dial')) }),
-    proxyHolder: {
-      proxy: {
-        closeSlot: (slot) => {
-          calls.push(`listeners of slot ${String(slot)}`);
-
-          return Promise.resolve();
-        },
-      },
-    },
   });
 
   return {
@@ -174,7 +165,6 @@ test.each([
     outsideIp6: null,
     expected: ['connections of 10.66.0.18', 'trust of lease-9 imp-9'],
   },
-  { part: 'wake-proxy', outsideIp6: null, expected: ['listeners of slot 4'] },
 ])('it lets go of what $part keeps for a slot, with the IPv6 address $outsideIp6', async (row) => {
   const ctx = await setupTest();
 

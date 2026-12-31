@@ -5,12 +5,13 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { seedProjectImp } from '../platform/seed-project-imp';
+import { buildMockImpRoute } from './build-mock-imp-route';
 import { startStubCutStream } from './start-stub-cut-stream';
+import { startTestWakeProxy } from './start-test-wake-proxy';
 
 setupLogging();
 
@@ -30,7 +31,7 @@ const row = await seedProjectImp({ db }, { name: 'web' });
 
 const imp = { ...row, ip: '127.0.0.1', httpPort: upstream.port };
 
-const proxy = startWakeProxy({
+const proxy = startTestWakeProxy({
   config: loadConfig({ IMP_DATA_DIR: dataDir }),
   db,
   imps: {
@@ -43,13 +44,13 @@ const proxy = startWakeProxy({
 
 stack.defer(() => proxy.stop());
 
-const listener = proxy.startListener({
+const listener = proxy.listen({
   port: 0,
   hostname: '127.0.0.1',
-  route: () => ({ kind: 'imp', label: 'web' }),
+  route: () => buildMockImpRoute({ id: imp.id, label: 'web' }),
 });
 
-stack.defer(() => listener.stop(true));
+stack.defer(() => listener.close('now'));
 
 const response = await fetch(`http://127.0.0.1:${String(listener.port)}/rpc/records/follow`);
 
