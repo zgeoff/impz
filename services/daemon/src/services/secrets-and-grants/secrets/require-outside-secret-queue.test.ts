@@ -2,7 +2,11 @@ import { expect, test } from 'bun:test';
 import { requireOutsideSecretQueue, runInSecretQueue } from './require-outside-secret-queue';
 
 test('it throws inside a queue', async () => {
-  const running = runInSecretQueue(() => Promise.resolve(requireOutsideSecretQueue()));
+  const running = runInSecretQueue(() => {
+    requireOutsideSecretQueue();
+
+    return Promise.resolve();
+  });
 
   await expect(running).rejects.toThrow("inside a secret's queue");
 });
