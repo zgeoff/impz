@@ -16,6 +16,7 @@ import type { createRestoreOperation } from '../../core/life/restore/create-rest
 import { STOP_KIND, parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
+import { isRefused } from '../../core/tables/refused';
 import { buildRecoveryTurn } from '../../core/turns/build-recovery-turn';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
@@ -105,7 +106,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const prepareRestart = async (imp: HeldRecord) => {
     const finish = await prepareStop(imp, parts.registered, { to: 'stopped', how: 'restart' });
 
-    invariant(finish !== null);
+    invariant(!isRefused(finish));
 
     return (trx: ImpTransaction) => finish((write) => withImpSavepoint(trx, write));
   };

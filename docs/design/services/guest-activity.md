@@ -11,8 +11,8 @@ behaviour.
 - When claims move into the core, use the common claim and visibility checks for builders and moves.
 - When the core supplies cumulative CPU time for a VM, replace the host counter adapter without
   consuming the resource sampler’s interval.
-- When you move [sessions](../features/sessions.md), [the watchdog](../features/watchdog.md) and
-  [idle sleep](../features/idle-sleep.md), give each feature its own follower. Preserve follower
-  order and the distinction between `skipped` and `silent`.
+- When you move [the watchdog](../features/watchdog.md), give it a follower of its own, as sessions
+  and [idle sleep](../features/idle-sleep.md) have. Preserve follower order and the distinction
+  between `skipped` and `silent`.
 - When the [imps API](../features/imps-api.md) takes over presentation, have it call the registered
   guest activity provider with the original VM in responses, snapshots and replay.

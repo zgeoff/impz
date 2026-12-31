@@ -15,6 +15,8 @@ import { buildStoppingError } from '../../../platform/errors/build-not-found-err
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { KernelFault, ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
+import { isRefused } from '../../tables/refused';
+import type { Refused } from '../../tables/refused';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { ClaimToken } from '../../write-imp/claim';
@@ -87,7 +89,7 @@ export function createStoredStops(deps: StopDeps) {
     notice: StopNotice,
     names: readonly string[],
     recovery: boolean,
-  ): Promise<StopRows | null> => {
+  ): Promise<StopRows | Refused> => {
     const scope = new AbortController();
 
     const guest = await deps.readGuest(imp, scope.signal);
@@ -109,7 +111,7 @@ export function createStoredStops(deps: StopDeps) {
   ): Promise<StopRows> => {
     const rows = await prepareRowsWithGuest(imp, notice, names, recovery);
 
-    invariant(rows !== null);
+    invariant(!isRefused(rows));
 
     return rows;
   };
@@ -119,11 +121,11 @@ export function createStoredStops(deps: StopDeps) {
     notice: StopNotice,
     names: readonly string[],
     recovery: boolean,
-  ): Promise<StopRows | null> => {
+  ): Promise<StopRows | Refused> => {
     const finish = await prepareStop(imp, deps.parts, notice, { required: names, recovery });
 
-    if (finish === null) {
-      return null;
+    if (isRefused(finish)) {
+      return finish;
     }
 
     return async (trx) => {
@@ -300,8 +302,8 @@ export function createStoredStops(deps: StopDeps) {
         ? await prepareRowsWithGuest(imp, notice, names, false)
         : await prepareRows(imp, notice, names, false);
 
-      if (rows === null) {
-        return imp;
+      if (isRefused(rows)) {
+        return rows;
       }
 
       sleepRows.set(imp.id, rows);
@@ -347,7 +349,7 @@ export function createStoredStops(deps: StopDeps) {
 
       const recovered = await prepareRows(imp, { to: 'sleeping', how, guest: null }, names, true);
 
-      invariant(recovered !== null);
+      invariant(!isRefused(recovered));
 
       return recovered;
     },

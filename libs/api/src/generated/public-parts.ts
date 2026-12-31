@@ -5,13 +5,14 @@ import { PUBLIC as part3 } from './guest-activity/public';
 import { PUBLIC as part4 } from './guest-services/public';
 import { PUBLIC as part5 } from './host-upkeep/public';
 import { PUBLIC as part6 } from './https/public';
-import { PUBLIC as part7 } from './images/public';
-import { PUBLIC as part8 } from './leases/public';
-import { PUBLIC as part9 } from './programs/public';
-import { PUBLIC as part10 } from './sessions/public';
-import { PUBLIC as part11 } from './ssh/public';
-import { PUBLIC as part12 } from './tunnels/public';
-import { PUBLIC as part13 } from './wake-proxy/public';
+import { PUBLIC as part7 } from './idle-sleep/public';
+import { PUBLIC as part8 } from './images/public';
+import { PUBLIC as part9 } from './leases/public';
+import { PUBLIC as part10 } from './programs/public';
+import { PUBLIC as part11 } from './sessions/public';
+import { PUBLIC as part12 } from './ssh/public';
+import { PUBLIC as part13 } from './tunnels/public';
+import { PUBLIC as part14 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
@@ -21,13 +22,14 @@ export const publicParts = {
   'guest-services': part4,
   'host-upkeep': part5,
   https: part6,
-  images: part7,
-  leases: part8,
-  programs: part9,
-  sessions: part10,
-  ssh: part11,
-  tunnels: part12,
-  'wake-proxy': part13,
+  'idle-sleep': part7,
+  images: part8,
+  leases: part9,
+  programs: part10,
+  sessions: part11,
+  ssh: part12,
+  tunnels: part13,
+  'wake-proxy': part14,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;

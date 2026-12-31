@@ -7,6 +7,7 @@ import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { createInstanceClient, readState, runImp } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
+import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
@@ -60,4 +61,53 @@ test('it wakes a sleeping imp on a WebSocket upgrade, and relays the server’s 
   expect(greeting).toBe('hello');
   expect(text).toBe('echo woken');
   expect(state).toBe('running');
+});
+
+test('it keeps an imp awake for a quiet WebSocket, and sleeps it after the socket closes', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}quiet-socket`;
+
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await waitForExec(name);
+  await waitFor(`${name} to serve HTTP`, () => readThroughProxy(name));
+
+  const connection = await openProxySocket(name);
+
+  ctx.stack.defer(() => {
+    connection.socket.close();
+  });
+
+  const greeting = await connection.readMessage();
+
+  await waitAwakePastIdle(name, Date.now());
+
+  const readyState = connection.socket.readyState;
+
+  connection.socket.close();
+
+  await connection.closed;
+
+  const slept = await waitFor(
+    `${name} to sleep after the WebSocket closes`,
+    async () => {
+      const state = await readState(name);
+
+      if (state !== 'sleeping') {
+        throw new Error(`${name} is ${state}`);
+      }
+
+      return state;
+    },
+    { timeoutMs: (config.idleTimeoutS + 15) * 1000 },
+  );
+
+  expect({ greeting, readyState, slept }).toStrictEqual({
+    greeting: 'hello',
+    readyState: WebSocket.OPEN,
+    slept: 'sleeping',
+  });
 });

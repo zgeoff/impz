@@ -21,6 +21,7 @@ import { createGuestServices } from '../features/guest-services/create-guest-ser
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
+import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createLeases } from '../features/leases/create-leases';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
@@ -91,7 +92,7 @@ import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, HttpsAssembly, Part } from './types';
+import type { CommandDrivers, HttpsAssembly, IdleSleepAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -127,6 +128,9 @@ interface PartCore
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
+
+  // undefined where nothing runs a guest, so nothing is put to sleep
+  readonly idleSleep: IdleSleepAssembly | undefined;
 }
 
 interface ProgramBindings {
@@ -229,6 +233,7 @@ export function createParts(
       createRuntimeParts,
       https: null,
       activity: null,
+      idleSleep: null,
       sessions: null,
       access,
       writeImageMetadata,
@@ -244,6 +249,11 @@ export function createParts(
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
 
+  const idleSleep =
+    core.idleSleep === undefined
+      ? null
+      : createIdleSleep({ ...core.idleSleep, transact: core.transact, imps: core.imps });
+
   programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
@@ -254,6 +264,7 @@ export function createParts(
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
+    idleSleep ?? { name: 'idle-sleep' },
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
@@ -408,6 +419,7 @@ export function createParts(
     createRuntimeParts,
     https,
     activity,
+    idleSleep,
     sessions,
     access,
     writeImageMetadata,

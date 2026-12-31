@@ -1,6 +1,13 @@
 import type { TryResult } from '../../platform/process/keyed-mutex';
 
-export type SleepOutcome = 'slept' | 'skipped' | 'failed' | 'diskFull';
+// what a part that objected to the sleep answered
+interface PartRefusal {
+  readonly kind: 'refused';
+  readonly code: string;
+  readonly message: string;
+}
+
+export type SleepOutcome = 'slept' | 'skipped' | 'failed' | 'diskFull' | PartRefusal;
 
 export type SleepPolicy =
   | { readonly by: 'governor' }

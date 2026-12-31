@@ -1,3 +1,4 @@
+import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
 import type { SleepRequest, StopOwner, StoredStops } from './create-stored-stops';
 import type { OptionalSleepHow } from './types';
@@ -28,7 +29,7 @@ export interface StopOperations<Wait> {
     how: OptionalSleepHow | ForcedBy,
     reason: string,
     youngGuest?: Wait,
-  ) => Promise<HeldRecord>;
+  ) => Promise<HeldRecord | Refused>;
 }
 
 export function buildStopOperations<Wait>(

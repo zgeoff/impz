@@ -7,6 +7,7 @@ import { growNewDisk } from '../../core/create/grow-new-disk';
 import { requireFreeName } from '../../core/create/require-free-name';
 import type { CreateDiskSizing } from '../../core/create/types';
 import { requireTransition } from '../../core/state/require-transition';
+import { isRefused } from '../../core/tables/refused';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
@@ -396,6 +397,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         const how = force ? { how: 'forced' as const, caller: name.caller } : 'asked';
 
         const asleep = await ops.sleepImpVm(imp, how, 'requested');
+
+        invariant(!isRefused(asleep));
 
         return presenter.readApi(asleep);
       }),

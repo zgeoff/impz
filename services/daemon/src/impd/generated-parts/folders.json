@@ -6,6 +6,7 @@
   "guest-services": "features",
   "host-upkeep": "features",
   "https": "features",
+  "idle-sleep": "features",
   "images": "services",
   "leases": "features",
   "programs": "services",

@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
+import type { Imp } from '../core/write-imp/imp';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -34,21 +35,19 @@ interface ActivityLoopDeps {
     readonly watchdog: Pick<AgentWatchdog, 'observe' | 'forget'>;
   };
   readonly host: Pick<HostResources, 'readCpuTicks'>;
-  readonly idle: {
-    readonly follow: (
-      imp: ImpRecord,
-      cpuMs: number | null,
-      tcpConnections: number | null,
-      atMs: number,
-    ) => Promise<void>;
-    readonly forget: (id: string) => void;
-  };
 }
+
+type Parts = ReturnType<typeof createParts>;
 
 export function createActivityLoop(
   deps: ActivityLoopDeps,
-  parts: Pick<ReturnType<typeof createParts>, 'activity'> &
-    Partial<Pick<ReturnType<typeof createParts>, 'sessions'>>,
+  parts: Pick<Parts, 'activity'> &
+    Partial<Pick<Parts, 'sessions'>> & {
+      readonly idleSleep: Pick<NonNullable<Parts['idleSleep']>, 'follow' | 'forget'> | null;
+      readonly tableCore: {
+        readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
+      };
+    },
 ) {
   const activity = parts.activity;
 
@@ -56,7 +55,6 @@ export function createActivityLoop(
     return { runCheck: () => Promise.resolve() };
   }
 
-  const idle = deps.idle;
   const imps = deps.imps;
 
   return activity.createLoop({
@@ -108,7 +106,7 @@ export function createActivityLoop(
     },
     forget: (id) => {
       imps.watchdog.forget(id);
-      idle.forget(id);
+      parts.idleSleep?.forget(id);
     },
     followers: [
       {
@@ -133,14 +131,14 @@ export function createActivityLoop(
       },
       {
         name: 'idle-sleep',
-        follow: (imp, seen) =>
-          match(seen)
-            .with({ kind: 'answered' }, (answer) =>
-              idle.follow(imp, answer.cpuMs, answer.reading.tcpConnections, answer.atMs),
-            )
-            .with({ kind: 'silent' }, (answer) => idle.follow(imp, answer.cpuMs, null, answer.atMs))
-            .with({ kind: 'skipped' }, () => {})
-            .exhaustive(),
+        follow: async (imp, seen) => {
+          // read after the guest answered, so a use that began since the pass started counts
+          const [current] = await parts.tableCore.readViewImps([imp.id]);
+
+          if (current?.vmID === imp.vmId) {
+            await parts.idleSleep?.follow(current, seen);
+          }
+        },
       },
     ],
     logError: (id, follower, error) => {
