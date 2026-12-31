@@ -25,6 +25,7 @@ interface FitCheckParts {
   readonly stored: {
     readonly images: {
       readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
+      readonly requireImageFiles: (image: ImageRecord) => Promise<void>;
     };
     readonly diskBudget: { readonly checkRoom: (bytes: number) => Promise<void> };
   };
@@ -51,6 +52,15 @@ export function createFitChecks(
   const readImage = (ask: FitAsk) =>
     withRefusal(() => parts.stored.images.resolveCallerImage(ask.image ?? undefined));
 
+  const readImageWithFiles = (ask: FitAsk) =>
+    withRefusal(async () => {
+      const image = await parts.stored.images.resolveCallerImage(ask.image ?? undefined);
+
+      await parts.stored.images.requireImageFiles(image);
+
+      return image;
+    });
+
   const readImageDiskBytes = async (storageKey: string) => {
     const path = await deps.storage.openPart(storageKey, 'disk');
     const disk = await stat(path);
@@ -60,7 +70,7 @@ export function createFitChecks(
 
   return {
     images: async (ask) => {
-      const image = await readImage(ask);
+      const image = await readImageWithFiles(ask);
 
       return isRefused(image) ? image : null;
     },
@@ -79,7 +89,7 @@ export function createFitChecks(
           parts.egress.requirePolicy(ask.policy);
         }
       }),
-      makeImageCheck(readImage, async (image, ask) => {
+      makeImageCheck(readImageWithFiles, async (image, ask) => {
         await resolveDiskBytes(
           { defaultDiskBytes: config.defaultDiskBytes, readImageDiskBytes },
           { diskMib: ask.diskMib ?? undefined },

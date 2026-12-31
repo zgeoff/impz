@@ -12,11 +12,12 @@ import {
 } from '@impz/local-tar';
 import type { Clock } from '@zgeoff/std';
 import type { ImageRecord } from '../../../platform/db/create-image';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../../platform/db/open-database';
 import type { LiveGuard } from '../../../platform/db/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { requireAllowed } from '../../../services/access/principal/require-allowed';
+import type { Images } from '../../../services/images/types';
 import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import { checkReferenceRegistry } from '../../docker-contract/check-reference-registry';
@@ -33,8 +34,6 @@ import {
   requireImagePlatform,
 } from '../pull/pick-repo-digest';
 import type { ImageStore, Pin, PinInspect } from '../pull/pick-repo-digest';
-import { requireClientImageName } from '../require-client-image-name';
-import { requireUnaliasedName } from '../require-unaliased-name';
 import type { ImageWriter } from '../rootfs/create-image-writer';
 import { createBuildEngine, toEngineRun } from './build-engine';
 import type { BuildEngine } from './build-engine';
@@ -80,7 +79,7 @@ export interface ImageBuilds {
 
 interface ImageBuildsDeps {
   readonly config: ImpsConfig;
-  readonly db: ImpDatabase;
+  readonly requireNewName: Images['requireNewName'];
 
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
 
@@ -101,9 +100,8 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
     options: Readonly<ImageOpOptions> & { readonly signal: AbortSignal },
   ): Promise<ImageRecord> => {
     const signal = options.signal;
-    const imageName = requireClientImageName(name);
 
-    await requireUnaliasedName(deps.db, imageName);
+    const imageName = await deps.requireNewName(name, 'oci');
 
     const tag = `imp/${imageName}:latest`;
     const tarBytes = statSync(tarPath).size;
@@ -240,7 +238,7 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
     dockerfile: string | undefined,
     options: Readonly<ImageOpOptions>,
   ): Promise<ImageRecord> => {
-    await requireUnaliasedName(deps.db, requireClientImageName(name));
+    await deps.requireNewName(name, 'oci');
 
     if (!contextDir.startsWith('/')) {
       throw new ImpdError('BAD_REQUEST', {

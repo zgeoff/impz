@@ -449,11 +449,21 @@ async function startImpdParts(
   );
 
   const fitChecks = createFitChecks(config, deps, { host, stored, egress, services });
-  const wiring = { imps, access, hostId: self.id, audit: services.audit, fitChecks, governed };
+
+  const wiring = {
+    imps,
+    access,
+    hostId: self.id,
+    audit: services.audit,
+    fitChecks,
+    images: stored.imagesPart,
+    governed,
+  };
+
   const runtime = parts.createRuntimeParts(config, deps, wiring, broker.applyGrants);
 
   // before the moves, which start every deferred operation
-  await lifecycle.runPhase('afterImps', [...runtime.parts, stored.imageRecovery]);
+  await lifecycle.runPhase('afterImps', runtime.parts);
   await governed.creates.resumeCreates();
   await moves.recover();
 

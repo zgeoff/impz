@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { truncateSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import type { Fit, FitInput } from '@impz/api';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -101,6 +102,24 @@ test('it gives every reason that a create would meet', async () => {
     freeMemoryMib: 200,
     freeDiskBytes: expect.any(Number),
   });
+});
+
+test('it gives FILES_MISSING as the one reason for an image whose files are gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await rm(`${ctx.dataDir}/images/base/rootfs.ext4`);
+
+  const fit = await ctx.client.system.fits({ name: 'next', image: 'base' });
+
+  expect(fit.reasons).toStrictEqual([
+    {
+      code: 'FILES_MISSING',
+      message:
+        'the files of image base are missing from this host; make the image again under this name',
+    },
+  ]);
 });
 
 test('it gives the reason that a create is then refused for first', async () => {

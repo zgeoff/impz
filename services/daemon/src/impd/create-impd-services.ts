@@ -90,6 +90,7 @@ export function createImpdServices(
     transactions,
     hold: saved.templateHold,
     diskBudget: parts.storage.diskBudget,
+    requireNewName: parts.storage.images.requireNewName,
     runImageEviction: parts.storage.images.runImageEviction,
     clock: { now: deps.clock.now },
   });

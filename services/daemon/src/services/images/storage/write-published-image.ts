@@ -7,6 +7,7 @@ import { withImpSavepoint } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { BUILDER_IMAGE } from '../constants';
 import type { ImageHoldsDeps, NewImage, WriteImageName } from '../types';
 import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 
@@ -32,7 +33,7 @@ export async function writePublishedImage(
 
   if (
     !NameSchema.safeParse(image.name).success ||
-    (image.name === 'imp-builder' && image.isBuilder !== true)
+    (image.name === BUILDER_IMAGE && image.isBuilder !== true)
   ) {
     throw new ImpdError('BAD_REQUEST', {
       message: `Image name ${image.name} is invalid or reserved.`,

@@ -125,8 +125,10 @@ doesn't end it.
 ## Constraints
 
 - `isReady` turns true when the default image is there or has failed.
-- `checkFit` answers `NOT_FOUND` for an image that isn't here, and `listWarnings` gives
-  `FILES_MISSING` for each image whose files are gone. A create from one answers with the same code.
+- `checkFit` answers `NOT_FOUND` for an image that isn't here. For an image whose files are gone, it
+  answers `FILES_MISSING`, and so does a create. `listWarnings` gives one `FILES_MISSING` with the
+  number of such images, because a [warning](../features/host-upkeep.md) names no image.
+  `system.info` names them.
 - `by` gets the name and the ref that the caller asked for, and the image that has the name now.
 - `recordUse` and an eviction each run in one transaction. Either the eviction sees the use, or it
   has taken the image and the create is refused with NOT_FOUND.
@@ -228,8 +230,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The files of an image that was cut before it got its name are dropped at the next start:
       `#afterImps releases files whose publication was interrupted while transferring the name` in
       `imps/images/image-service.test.ts`
-- [ ] "it drops the files of a template whose capture ended at the start"
-- [ ] "it says that an image's files are gone", in the warnings and in the refusal of a create
+- [x] The files of a template whose capture ended are dropped at the start:
+      `it removes an unpublished template capture after restart` in
+      `imps/images/template-service.test.ts`
+- [x] impd says that an image's files are gone, in the warnings and in the refusal of a create:
+      `it says from the start that an image's files are gone, in the health warnings`,
+      `it says within a minute that a running host's image lost its files` and
+      `it refuses a create from an image whose files are gone, and says that they're gone` in
+      `imps/images/image-service.test.ts`
 - [x] A helper that a kill left is removed, and a user's imp of the same name stays:
       `it removes a builder cut $moment of $kind $name as $state, and keeps a user imp of the same name`
       in `imps/images/builders/create-builders.test.ts`
@@ -241,7 +249,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] An alias moves with its name:
       `#publishImage replaces a name and its hold together and keeps it across recovery` in
       `imps/images/image-service.test.ts`
-- [ ] "it refuses a name that an alias, a template or imp-builder has, before any helper boots"
-- [ ] "it records the use of an image in the commit of the create", and none for a refused one
+- [x] A name that an alias, a template or `imp-builder` has is refused before any helper boots:
+      `#addImage refuses the name $taken, which $holder has, before any builder boots` and
+      `#buildImageFromContext refuses the name $taken, which $holder has, before any builder boots`
+      in `imps/images/image-service.test.ts`
+- [x] The use of an image is recorded in the commit of the create, and none for a refused one:
+      `it records the use of an image in the commit of the create` and
+      `it records no use of an image for a create that its own commit refuses` in
+      `imps/images/image-service.test.ts`
 - [ ] "it gives a known digest a second name, and writes no files"
-- [ ] "it starts an imp whose image has gone"
+- [x] An imp whose image has gone starts: `it starts an imp whose image has gone` and
+      `it starts an imp after its image's files are gone` in `imps/images/image-service.test.ts`

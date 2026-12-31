@@ -26,6 +26,7 @@ import { createImpdCapture } from './create-impd-capture';
 import type { CaptureCore, CheckpointCaptureHooks } from './create-impd-capture';
 import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import type { Part } from './types';
 
 type SavedFilesService = Pick<ReturnType<typeof createSavedFiles>, 'files' | 'openHolds'>;
 
@@ -44,7 +45,7 @@ export interface ImpdStorage {
   readonly readRetention: () => () => Promise<void>;
   readonly setRetention: (run: () => Promise<void>) => void;
   readonly openImageFiles: (saved: SavedFilesService, transact: Transactions['transact']) => void;
-  readonly imageRecovery: { readonly name: string; readonly afterImps: () => Promise<void> };
+  readonly imagesPart: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
   readonly retryImagePublicationCleanup: () => Promise<void>;
   readonly imagePublishing: ImagePublishing;
   readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
@@ -153,6 +154,7 @@ export function createImpdStorage(
 
         return { availableBytes: room.freeBytes, usedBytes: room.totalBytes - room.freeBytes };
       },
+      readPartState: storage.readPartState,
     },
     diskBudget,
     findArtifacts: () => {
@@ -213,15 +215,18 @@ export function createImpdStorage(
 
       return { newHold: holds.newHold, publishImage: holds.publishImage };
     },
-    imageRecovery: {
-      name: 'images',
+    imagesPart: {
       afterImps: async () => {
         const pending = await requireImageFiles().holds.afterImps();
 
         if (pending) {
           await trySweepImages('startup');
         }
+
+        await images.runFileCheck();
       },
+      loops: [{ name: 'files', everyMs: 60_000, run: images.runFileCheck }],
+      listWarnings: images.listWarnings,
     },
     retryImagePublicationCleanup: async () => {
       const released = await requireImageFiles().holds.retryUnpublished();

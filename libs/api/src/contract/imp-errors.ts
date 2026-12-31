@@ -141,7 +141,7 @@ export const CAPTURE_ERRORS = {
 } satisfies ErrorMap;
 
 export const RESTORE_ERRORS = {
-  FILES_MISSING: { message: 'The checkpoint files are missing' },
+  FILES_MISSING: { message: 'The saved files are missing' },
   TOO_LATE: { message: 'The operation can no longer be cancelled' },
 } satisfies ErrorMap;
 
