@@ -20,15 +20,14 @@ import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
-import { createForkOperation } from './create-fork-operation';
 import { createGroupFinder } from './create-group-finder';
 import { createLaunchSteps } from './create-launch-steps';
+import { createMemoryCapture } from './create-memory-capture';
 import { createRestoreBoot } from './create-restore-boot';
 import { createSleepOperation } from './create-sleep-operation';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
 import { createWakeOperation } from './create-wake-operation';
-import { makeForkVm } from './make-fork-vm';
 import { makeSleepVm } from './make-sleep-vm';
 import { makeWakeVm, readUnusableMemory } from './make-wake-vm';
 import { pickPhase } from './pick-phase';
@@ -65,7 +64,7 @@ export interface VmRuntimeDeps {
   // the sleep's staging folder and its commit as an artifact
   readonly storage: Pick<
     StorageBackend,
-    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory' | 'createImpDisk' | 'removeImpDisk'
+    'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
   >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findAddress: (slot: number) => SlotAddress;
@@ -88,11 +87,8 @@ export interface VmRuntimeDeps {
   // match against the VM it finds: only this runtime reads it
   readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
 
-  // gives a memory fork the `vm.json` of its source
-  readonly copyIdentity: (sourceId: string, forkId: string) => void;
-
-  // whether the host forks memory: the setting is on, and guests run in a jail and a namespace
-  readonly hasForks: boolean;
+  // whether the host captures memory that another imp wakes with
+  readonly hasMemoryCapture: boolean;
 
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
@@ -257,8 +253,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
   });
 
-  const fork = createForkOperation({
+  const memoryCapture = createMemoryCapture({
     ...snapshotDeps,
+    requireGroup,
+    closeAgentStreams: agentStreams.close,
     removeStoppedSource: async (params) => {
       const group = findGroup(buildFirecrackerHandle(params.vmId));
 
@@ -270,7 +268,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       await deps.cgroups.remove(params.impId);
     },
-    copyIdentity: deps.copyIdentity,
   });
 
   const restoreBoot = createRestoreBoot(boot.definition, deps.wake.hasGrant);
@@ -283,7 +280,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     wake.templateDefinition,
     sleep.definition,
     sleep.forcedDefinition,
-    fork.definition,
   ];
 
   const operations = deps.operations.createRunner(definitions);
@@ -424,6 +420,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       hasHugePages: true,
       hasJail: true,
       isRestoreStrict: false,
+      hasMemoryCapture: deps.hasMemoryCapture,
     },
     bootVm: async (plan, lease) => {
       requireLeasePlacement(plan, lease);
@@ -552,19 +549,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     growDisk: driver.growDisk,
     hotplug: driver.hotplug,
-    forks: deps.hasForks
-      ? {
-          forkVm: makeForkVm({
-            fork,
-            operations,
-            readOperation: deps.operations,
-            setupCgroup: cgroupSetup.setupLiveCgroup,
-            requireGroup,
-            findVmPaths,
-            closeAgentStreams: agentStreams.close,
-          }),
-        }
-      : null,
+    memoryCapture,
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
       probeBuildGone: (vmID, apiSocket, processes) =>

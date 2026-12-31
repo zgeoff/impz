@@ -1,5 +1,6 @@
 import type { Imp } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
+import type { createPausedCapture } from '../../core/capture/create-paused-capture';
 import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
 import { toCreateParams } from '../../core/create/to-create-params';
 import type { RunCreateRequest } from '../../core/create/types';
@@ -10,32 +11,47 @@ import type { HeldRecord } from '../../core/turns/types';
 import { readCheckpoint } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { GuestLink } from '../../platform/db/slot-lease';
 import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import {
+  buildInvalidStateError,
+  buildNotFoundError,
+} from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { requireCopySource } from './require-copy-source';
 import { resolveForkInput } from './resolve-fork-input';
-import { resolveLiveForkInput } from './resolve-live-fork-input';
 import { toCopyTarget } from './to-copy-target';
-import type { ForkRequest, ForkedImp, LiveForkDeps } from './types';
+import type { ForkRequest, ForkedImp } from './types';
 
 type ForkInput = Awaited<ReturnType<typeof resolveForkInput>>['input'];
 
-// the saved files that the fork's disk is copied from
-interface DiskFiles {
+// the saved files that the fork is made from
+interface SavedFiles {
   readonly diskFiles: Pick<CheckpointRecord, 'id' | 'diskBytes'>;
+
+  // the memory that goes with the disk, for a fork that starts asleep
+  readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
 }
 
-export interface DiskForkDeps extends LiveForkDeps {
+export interface ForkDeps {
+  readonly db: ImpDatabase;
+
+  // Refuses while an address of a service changes, and keeps each as it is while the hold is open
+  readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
   readonly withImp: <T>(target: ImpTarget, action: (imp: HeldRecord) => Promise<T>) => Promise<T>;
   readonly requireCreatable: (input: ForkInput) => Promise<void>;
-  readonly runCreate: (request: RunCreateRequest<DiskFiles & ForkInput>) => Promise<ImpRecord>;
+  readonly runCreate: (request: RunCreateRequest<ForkInput & SavedFiles>) => Promise<ImpRecord>;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+
+  // Captures the memory of a running imp with its disk. Refuses memory that no other imp could wake
+  // with, before the imp pauses.
+  readonly capturePaused: ReturnType<typeof createPausedCapture>;
   readonly readPartState: StorageBackend['readPartState'];
   readonly dropFiles: Files['dropFiles'];
   readonly transact: Transactions['transact'];
@@ -49,13 +65,14 @@ export interface DiskForkDeps extends LiveForkDeps {
 interface ForkSource {
   readonly id: string;
   readonly left: ForkedImp['left'];
-  readonly input: DiskFiles & ForkInput;
+  readonly input: ForkInput & SavedFiles;
 }
 
-// Copies the source's disk into saved files, and then creates an imp from them. Each step holds one
-// imp, and the source is free again before the new imp exists.
-export function createDiskFork(deps: DiskForkDeps) {
-  const createFork = async (
+// Copies the source's disk, and its memory when the request asks, into saved files, and then
+// creates an imp from them. Each step holds one imp, and the source is free again before the new
+// imp exists.
+export function createFork(deps: ForkDeps) {
+  const createImp = async (
     request: Readonly<ForkRequest>,
     source: ForkSource,
   ): Promise<ForkedImp> => {
@@ -64,6 +81,7 @@ export function createDiskFork(deps: DiskForkDeps) {
         source: formatImpTarget(request.source),
         name: request.name,
         checkpoint: request.checkpoint,
+        memory: request.memory,
         project: request.project,
         labels: request.labels,
       }),
@@ -80,37 +98,75 @@ export function createDiskFork(deps: DiskForkDeps) {
     deps.withImp(toCopyTarget(request.source), async (imp) => {
       using portsHold = new DisposableStack();
 
-      const resolved = await resolveLiveForkInput(deps, request, imp, portsHold);
+      if (imp.state === 'creating') {
+        throw buildInvalidStateError(
+          imp.state,
+          ['running', 'sleeping', 'stopped', 'error'],
+          'fork',
+        );
+      }
+
+      const servicePorts =
+        deps.holdServicePorts === null
+          ? imp.servicePorts
+          : await deps.holdServicePorts(imp.id, portsHold);
+
+      if (request.memory === true && imp.state !== 'running') {
+        throw new ImpdError('INVALID_STATE', {
+          message: 'a fork with memory needs a running imp: start it first, or fork its disk',
+          data: { state: imp.state, allowed: ['running'] },
+        });
+      }
+
+      const resolved = await resolveForkInput(deps.db, request, imp, servicePorts);
 
       await deps.requireCreatable(resolved.input);
 
-      await deps.captureDisk(imp, {
+      const files = {
         id: filesId,
-        kind: 'template',
+        kind: 'template' as const,
         isHidden: true,
         holds: [{ holder: deps.hold.holder, label: null }],
         principal: 'impd',
-      });
+      };
+
+      const source = { id: imp.id, left: resolved.copy.left };
+      const input = { ...resolved.input, diskFiles: { id: filesId, diskBytes: imp.diskBytes } };
+
+      if (request.memory !== true) {
+        await deps.captureDisk(imp, files);
+
+        return { ...source, input };
+      }
+
+      const saved = await deps.capturePaused(imp, { ...files, trigger: 'memory fork' });
 
       return {
-        id: imp.id,
-        left: resolved.copy.left,
-        input: {
-          ...resolved.input,
-          diskFiles: { id: filesId, diskBytes: imp.diskBytes },
-        },
+        ...source,
+        input: { ...input, memoryFiles: { id: saved.memoryID, link: saved.link } },
       };
     });
 
   const forkCapture = async (request: Readonly<ForkRequest>): Promise<ForkedImp> => {
     const filesId = toTagged<FilesID>(`tpl-${Bun.randomUUIDv7()}`);
+    const saved = [filesId];
 
     try {
       const source = await captureSource(request, filesId);
 
-      return await createFork(request, source);
+      const memory = source.input.memoryFiles;
+
+      if (memory !== undefined) {
+        saved.push(toTagged<FilesID>(memory.id));
+      }
+
+      return await createImp(request, source);
     } finally {
-      await deps.transact((trx) => deps.dropFiles(trx, deps.hold, filesId));
+      await deps.transact(async (trx) => {
+        for (const id of saved) {
+          await deps.dropFiles(trx, deps.hold, id);
+        }
+      });
     }
   };
 
@@ -120,6 +176,12 @@ export function createDiskFork(deps: DiskForkDeps) {
     request: Readonly<ForkRequest>,
     ref: string,
   ): Promise<ForkedImp> => {
+    if (request.memory === true) {
+      throw new ImpdError('BAD_REQUEST', {
+        message: 'a memory fork copies a running imp; it takes no checkpoint',
+      });
+    }
+
     const target = request.source;
 
     const live =
@@ -154,7 +216,7 @@ export function createDiskFork(deps: DiskForkDeps) {
 
     await deps.requireCreatable(input);
 
-    return createFork(request, { id: imp.id, left: resolved.copy.left, input });
+    return createImp(request, { id: imp.id, left: resolved.copy.left, input });
   };
 
   return (request: Readonly<ForkRequest>): Promise<ForkedImp> =>

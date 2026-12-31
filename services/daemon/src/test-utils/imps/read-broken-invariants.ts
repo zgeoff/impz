@@ -5,7 +5,6 @@ import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readOpenForks } from '../../vm/runtime/read-open-forks';
 import {
   CLAIM_WAKE_KIND,
   TEMPLATE_RESTORE_KIND,
@@ -39,11 +38,6 @@ export async function readBrokenInvariants(
   const imps = await listImps(ctx.db);
   const leases = await listSlotLeases(ctx.db);
 
-  // an imp that an open fork makes is still creating, and the fork's operation owns it
-  const openForks = await readOpenForks(ctx.db);
-
-  const forking = new Set(openForks.map((fork) => fork.forkId));
-
   const broken: string[] = [];
 
   const owned = new Set<number>();
@@ -53,7 +47,7 @@ export async function readBrokenInvariants(
   for (const imp of imps) {
     const where = `${imp.name} (${imp.state})`;
 
-    if (imp.state === 'creating' && !forking.has(imp.id)) {
+    if (imp.state === 'creating') {
       broken.push(`${where}: still creating`);
     }
 
@@ -118,7 +112,7 @@ export async function readBrokenInvariants(
         owned.add(pid);
       }
 
-      // a guest that a cut sleep or fork left paused never runs again, though its imp does
+      // a guest that a cut sleep or capture left paused never runs again, though its imp does
       if (livenessRan && pid !== null && ctx.fake.readState(pid) === 'Paused') {
         broken.push(`${where}: its VM is paused`);
       }

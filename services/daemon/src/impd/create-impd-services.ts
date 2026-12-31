@@ -1,8 +1,8 @@
 import type { Config } from '../config';
 import type { Transactions } from '../core/tables/create-transactions';
-import { createDiskFork } from '../features/forks/create-disk-fork';
+import { createFork } from '../features/forks/create-fork';
+import type { ForkDeps } from '../features/forks/create-fork';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
-import type { CheckpointServiceDeps } from '../imp-ops/checkpoints/checkpoint-service';
 import { createTemplateService } from '../imps/images/template-service';
 import type { Imps } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
@@ -41,7 +41,7 @@ export function createImpdServices(
     egress: EgressService;
     secretFiles: SecretFiles;
     audit: ApiAudit;
-    holdServicePorts: CheckpointServiceDeps['holdServicePorts'];
+    holdServicePorts: ForkDeps['holdServicePorts'];
   }>,
 ) {
   const db = deps.db;
@@ -50,13 +50,14 @@ export function createImpdServices(
   const saved = work.saved;
   const transactions = work.transactions;
 
-  const forkDisk = createDiskFork({
+  const forkImp = createFork({
     db,
     withImp: parts.imps.withImp,
     toApi: parts.imps.toApi,
     requireCreatable: work.creates.requireCreatable,
     runCreate: work.creates.runCreate,
     captureDisk: capture.captureDisk,
+    capturePaused: capture.capturePaused,
     readPartState: storage.readPartState,
     dropFiles: saved.files.dropFiles,
     transact: transactions.transact,
@@ -72,8 +73,7 @@ export function createImpdServices(
     imps: parts.imps,
     startRestore: work.creates.startRestore,
     captureCheckpoint: capture.captureCheckpoint,
-    forkDisk,
-    holdServicePorts: parts.holdServicePorts,
+    forkImp,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,

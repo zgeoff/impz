@@ -1,3 +1,4 @@
+import type { ImpEventDetail } from '@impz/api';
 import { OperationStepError, readOperation } from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
@@ -9,6 +10,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ObservedImpFact, WriteWithFact } from '../state/types';
+import { writeImpFact } from '../state/write-imp-fact';
 import { toHeldRecord } from '../turns/to-held-record';
 import type { HeldRecord } from '../turns/types';
 import { findBootFailure } from './find-boot-failure';
@@ -25,8 +27,18 @@ interface NewBootOptions {
   readonly prepareFailure: (error: unknown) => Promise<WriteWithFact>;
 }
 
+// The saved memory of an imp that starts asleep, in place of a boot
+interface NewImpMemory {
+  readonly probe: (impId: string) => Promise<boolean>;
+
+  // makes the memory ready for the imp's first wake; safe to repeat
+  readonly setUp: (imp: HeldRecord) => Promise<void>;
+  readonly readDetail: (impId: string) => Promise<ImpEventDetail>;
+}
+
 interface CreateStepDeps {
   readonly db: ImpDatabase;
+  readonly now: () => number;
   readonly addSlot: (slot: number) => Promise<void>;
 
   // ends each VM that a cut run may have left, then removes what it left of the disk
@@ -46,6 +58,8 @@ interface CreateStepDeps {
     fact: ObservedImpFact,
     writeAlso: WriteWithFact,
   ) => Promise<HeldRecord>;
+
+  readonly memory: NewImpMemory;
 
   // removes the imp and everything it claimed
   readonly removeImp: (imp: HeldRecord) => Promise<void>;
@@ -172,6 +186,31 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       );
   };
 
+  // The disk was saved with the memory, so its size is the imp's own and no filesystem grows
+  const setUpSleepingImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+    if (!create.hasDisk) {
+      await createDiskCopy(create, imp);
+    }
+
+    await growNewDisk(deps.diskSizing, imp, {
+      diskBytes: imp.diskBytes,
+      isGrowPending: imp.isDiskGrowPending,
+    });
+
+    await deps.memory.setUp(imp);
+  };
+
+  const startNewImp = async (
+    create: HeldCreate,
+    imp: HeldRecord,
+    operation: Operation,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const hasMemory = await deps.memory.probe(imp.id);
+
+    await (hasMemory ? setUpSleepingImp(create, imp) : bootNewImp(create, imp, operation, signal));
+  };
+
   return {
     setUpDisk: async (ctx) => {
       try {
@@ -243,7 +282,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       // in any later state the boot has ended, and a restart came before the step did
       const booted =
         imp.state === 'creating'
-          ? await toSettledResult(bootNewImp(create, imp, queued, ctx.signal))
+          ? await toSettledResult(startNewImp(create, imp, queued, ctx.signal))
           : null;
 
       if (booted?.status === 'rejected') {
@@ -268,6 +307,28 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       const operation = await readCreate(ctx.operationId);
 
       const failure = findBootFailure(operation);
+
+      // the boot step ended with no boot, so the imp starts asleep
+      if (failure === null && imp.state === 'creating') {
+        const detail = await deps.memory.readDetail(imp.id);
+
+        return {
+          kind: 'done',
+          write: async (trx) => {
+            const at = deps.now();
+
+            const asleep = await writeImpFact(trx, {
+              id: imp.id,
+              at,
+              fact: { kind: 'sleeping', vmID: null, detail, sleptAt: new Date(at) },
+            });
+
+            invariant(asleep, `imp ${imp.id} changed while its create held its lock`);
+
+            await deps.releaseDiskSource(trx, imp.id);
+          },
+        };
+      }
 
       if (failure === null && imp.state !== 'error') {
         return { kind: 'done', write: (trx) => deps.releaseDiskSource(trx, imp.id) };

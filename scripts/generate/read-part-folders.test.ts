@@ -107,10 +107,10 @@ test.each(['sets/extra.ts', 'trust/extra.ts', 'trust/nested/load-or-create-host-
   },
 );
 
-test('it excludes the disk forks until the feature declares its public surface', () => {
+test('it excludes the forks until the feature declares its public surface', () => {
   const ctx = setupTest();
 
-  ctx.declare('features/forks', 'create-disk-fork.ts');
+  ctx.declare('features/forks', 'create-fork.ts');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({});
 });

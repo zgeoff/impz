@@ -33,9 +33,7 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isMemoryRefusal } from '../../vm/imps-contract/ram-budget-error';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
-import { createMemoryForkedImp } from './create-memory-forked-imp';
 import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
@@ -127,7 +125,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       invariant(claim?.ownerMay !== 'remove', 'An imp cannot be created only for removal.');
 
       invariant(
-        claim?.ownerMay !== 'keep' || (input.start === false && input.memoryFork === undefined),
+        claim?.ownerMay !== 'keep' || input.start === false,
         'An imp under a keep claim must be created stopped.',
       );
 
@@ -158,18 +156,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             await ops.writeFailure(imp, error);
 
             throw error;
-          }
-
-          if (input.memoryFork !== undefined) {
-            return createMemoryForkedImp({
-              context,
-              presenter,
-              imp,
-              memoryFork: input.memoryFork,
-              isDiskGrowPending: input.isDiskGrowPending === true,
-              releaseSlot: () => releaseImpSlot(context, imp),
-              removeFiles: () => removeImpFiles(context, imp.id, []),
-            });
           }
 
           const timing = { cloneMs: 0, sizeMs: 0 };
@@ -501,7 +487,7 @@ export function wireImpTurns(context: ImpContext) {
   return createImpTurns(context, (imp) => checkLiveness(context, imp));
 }
 
-export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'holdSurvivor'>) {
+export function buildRemovalSteps(context: ImpContext) {
   return {
     db: context.db,
     now: context.now,
@@ -521,21 +507,6 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),
     dropStage: context.disk.dropStage,
-    probeSurvivor: async (source: ImpRecord) => {
-      invariant(source.vmId !== null);
-
-      context.cgroups.apply(source.id, source.cpu);
-
-      const phase = await context.vms.readVmPhase(buildFirecrackerHandle(source.vmId));
-
-      if (phase === 'running') {
-        return false;
-      }
-
-      ops.holdSurvivor(source);
-
-      return true;
-    },
     findAdoptedVmId: (id: string) => context.adoptedHandles.get(id)?.vmId,
   };
 }

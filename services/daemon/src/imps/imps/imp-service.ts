@@ -10,7 +10,7 @@ import type {
   StopPart,
 } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
-import type { ForkSource, HeldRecord } from '../../core/turns/types';
+import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -51,8 +51,6 @@ import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
-import { makeMemoryFork } from './make-memory-fork';
-import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
 
 export interface ImpServiceDeps extends ServiceDeps {
@@ -70,7 +68,6 @@ type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 
 interface CallerTurn {
   readonly signal?: AbortSignal;
-  readonly fork?: ForkSource;
   readonly token?: ClaimToken;
 }
 
@@ -108,8 +105,7 @@ export interface ImpCheckpointHooks {
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  // forks a running imp's memory into a new imp
-  readonly memoryFork: MemoryFork;
+  readonly pausedGuests: ImpVmOps['pausedGuests'];
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
   readonly readRecordApi: (imp: ImpRecord, atMs: number) => Imp;
@@ -214,8 +210,7 @@ export function createImpService(
 
   const resourceListeners = new Set<ResourceListener>();
 
-  const removals = connectRemovals(buildRemovalSteps(context, ops));
-  const memoryFork = makeMemoryFork(context, ops, readSnapshotMetadata);
+  const removals = connectRemovals(buildRemovalSteps(context));
 
   const commands = createImpCommands({
     encodeClaim: deps.encodeClaim,
@@ -236,7 +231,6 @@ export function createImpService(
     turns,
     ops,
     createPrograms: deps.createPrograms,
-    removeFailedFork: removals.remove,
   });
 
   return {
@@ -295,7 +289,7 @@ export function createImpService(
       }
     },
     requireRunningImp: ops.requireRunningImp,
-    memoryFork,
+    pausedGuests: ops.pausedGuests,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
     readRecordApi: presenter.readRecordApi,
@@ -311,9 +305,7 @@ export function createImpService(
         turns,
         ops,
         operations,
-        removeFailedFork: removals.remove,
         resumeRemoval: removals.resume,
-        writeForkFailure: memoryFork.writeFailure,
       });
 
       return creates;

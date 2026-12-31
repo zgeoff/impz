@@ -87,9 +87,9 @@ export function decideImpChange(
       };
     })
     .with({ kind: 'sleeping' }, (sleep) => {
-      const isFork = sleep.vmID === null;
+      const isNew = sleep.vmID === null;
 
-      if (imp.vmId !== sleep.vmID || imp.state !== (isFork ? 'creating' : 'running')) {
+      if (imp.vmId !== sleep.vmID || imp.state !== (isNew ? 'creating' : 'running')) {
         return null;
       }
 
@@ -100,7 +100,7 @@ export function decideImpChange(
         sleptAt: sleep.sleptAt,
         detail: sleep.detail,
         ...buildFaultHold(sleep.fault, sleep.vmID, sleep.unexpected === true, imp.awakeSince),
-        ...(isFork && { via: 'memory fork' as const }),
+        ...(isNew && { via: 'saved memory' as const }),
       };
     })
     .with({ kind: 'running' }, (wake) => {

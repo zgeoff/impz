@@ -28,8 +28,6 @@ interface TestVmRuntimeOptions {
   readonly wake?: VmRuntimeDeps['wake'];
   readonly storage?: VmRuntimeDeps['storage'];
   readonly artifacts?: VmRuntimeDeps['artifacts'];
-  readonly copyIdentity?: VmRuntimeDeps['copyIdentity'];
-  readonly hasForks?: boolean;
 }
 
 export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): VmRuntime {
@@ -60,8 +58,7 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
     operations: createTestVmOperations(),
     wake: options.wake ?? buildStubWakeDependencies(),
-    copyIdentity: options.copyIdentity ?? (() => {}),
-    hasForks: options.hasForks ?? false,
+    hasMemoryCapture: false,
   });
 }
 
@@ -72,8 +69,7 @@ function buildStubSleepStorage(): VmRuntimeDeps['storage'] {
     openPart: refuse,
     cloneMemory: refuse,
     removeArtifact: () => Promise.resolve(),
-    createImpDisk: refuse,
-    removeImpDisk: refuse,
+    renameArtifact: refuse,
   };
 }
 

@@ -96,12 +96,12 @@ saved disk directly. impd asks the agent to reset the identity when a disk-only 
 Take the disk and memory for a memory fork from the same pause of the running source. impd refuses a
 checkpoint as the source of a memory fork. impd requires memory forks to be enabled. It also
 requires a jail, an open namespace lease with the standard guest addresses, and an agent that can
-take a new identity. In `vm.fork-memory`, impd resumes the source before it publishes the child as
-sleeping, so storage publication does not lengthen the source’s pause. During recovery, discard an
-interrupted capture or disk copy because the fork needs a complete pair. Snapshotting can reset the
-source’s agent connections and clear its dirty-page log even if the fork later fails. impd closes
-those connections after a capture attempt and uses a full capture next time if the source relied on
-that log.
+take a new identity. In `files.capture`, impd resumes the source before it publishes the saved pair,
+so storage publication does not lengthen the source’s pause. It then creates the child asleep from
+that pair. During recovery, discard an interrupted capture because the fork needs a complete pair.
+Snapshotting can reset the source’s agent connections and clear its dirty-page log even if the fork
+later fails. impd closes those connections after a capture attempt and uses a full capture next time
+if the source relied on that log.
 
 On the child’s first wake, the snapshot still contains the source’s drive path and identity. Point
 the VM at the child’s own drive before resume and keep the network lease closed to normal traffic

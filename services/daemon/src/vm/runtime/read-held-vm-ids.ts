@@ -1,14 +1,15 @@
 import { readOpenOperations } from '@impz/durable';
-import type { DurableQueries } from '@impz/durable';
+import type { DurableQueries, Operation } from '@impz/durable';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
-import { FORK_KIND } from './fork-params';
+import { parseCapturedMemory } from './memory-capture-params';
 import { FORCED_SLEEP_KIND, SLEEP_KIND } from './sleep-params';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
 
@@ -45,6 +46,12 @@ export async function readHeldVmIds(db: DurableQueries): Promise<ReadonlySet<str
 
     if (held.success) {
       ids.add(held.data.vmId);
+    }
+
+    const captured = findCapturedGuest(operation);
+
+    if (captured !== undefined) {
+      ids.add(captured.vmId);
     }
   }
 
@@ -136,8 +143,6 @@ const VmOwner = z.object({
   vmId: z.string(),
 });
 
-const ForkOwner = VmOwner.extend({ forkId: z.string() });
-
 const Launch = VmOwner.extend({
   hugePages: z.enum(['2M', 'None', 'Transparent']).nullable(),
 });
@@ -175,7 +180,7 @@ export async function readVmHolds(db: DurableQueries) {
     }
 
     const undo = work.ending !== null;
-    const owner = pickVmOwner(work.kind, work.params, impID, undo);
+    const owner = pickVmOwner(work, impID, undo);
 
     if (owner !== undefined) {
       held.set(owner.vmId, {
@@ -198,17 +203,19 @@ export async function readVmHolds(db: DurableQueries) {
   return held;
 }
 
-function pickVmOwner(kind: string, params: unknown, targetID: string, undo: boolean) {
-  if (undo && kind === FORK_KIND) {
-    const source = ForkOwner.safeParse(params).data;
+type HeldWork = Pick<Operation, 'kind' | 'params'>;
 
-    return source?.forkId === targetID ? source : undefined;
-  }
+function pickVmOwner(work: HeldWork, targetID: string, undo: boolean) {
+  const isSleep = work.kind === SLEEP_KIND || work.kind === FORCED_SLEEP_KIND;
 
-  const owner =
-    undo && (kind === SLEEP_KIND || kind === FORCED_SLEEP_KIND)
-      ? VmOwner.safeParse(params).data
-      : Launch.safeParse(params).data;
+  const owner = undo
+    ? (findCapturedGuest(work) ??
+      (isSleep ? VmOwner.safeParse(work.params).data : Launch.safeParse(work.params).data))
+    : Launch.safeParse(work.params).data;
 
   return owner?.impId === targetID ? owner : undefined;
+}
+
+function findCapturedGuest(work: HeldWork): z.infer<typeof VmOwner> | undefined {
+  return work.kind === CAPTURE_KIND ? parseCapturedMemory(work.params) : undefined;
 }

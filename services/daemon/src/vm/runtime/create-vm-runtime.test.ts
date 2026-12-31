@@ -268,8 +268,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
             return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
           },
           removeArtifact: () => Promise.resolve(),
-          createImpDisk: () => Promise.reject(new Error('this runtime clones no disk')),
-          removeImpDisk: () => Promise.reject(new Error('this runtime removes no disk')),
+          renameArtifact: () => Promise.reject(new Error('this runtime publishes no memory')),
         },
         artifacts: buildStubSleepArtifacts(),
         findAddress: (slot) =>
@@ -281,8 +280,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         readImpRows: () => Promise.resolve(options.rows ?? new Map()),
         readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
         stateWaitMs: 300,
-        copyIdentity: () => {},
-        hasForks: false,
+        hasMemoryCapture: false,
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies({
           writeVmEnd: (end) => {
@@ -1227,6 +1225,7 @@ test('#traits describe the firecracker backend', () => {
     hasDiffMemory: true,
     hasHugePages: true,
     hasJail: true,
+    hasMemoryCapture: false,
     isRestoreStrict: false,
   });
 });

@@ -20,7 +20,7 @@ import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
 import { requireTargetCaller } from '../write-imp/require-target-caller';
 import { createTurns } from './create-turns';
-import type { ForkSource, HeldRecord } from './types';
+import type { HeldRecord } from './types';
 
 interface TurnContext {
   readonly db: ImpDatabase;
@@ -40,7 +40,6 @@ type CheckLiveness = (imp: HeldRecord) => Promise<ImpRecord>;
 const UNAVAILABLE: unique symbol = Symbol('unavailable');
 
 interface WithImpOptions {
-  readonly fork?: ForkSource;
   readonly signal?: AbortSignal;
   readonly removal?: 'ordinary' | 'internal';
   readonly isSettings?: boolean;
@@ -321,14 +320,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
       const found = await readImp(target);
 
-      if (options.fork !== undefined && options.fork.sourceID !== found.id) {
-        throw buildNotFoundError('imp', formatImpTarget(target));
-      }
-
       const takeTurn = (id: string, task: () => Promise<T>) =>
         options.removal === 'ordinary'
           ? withRemovalTurns(id, task, options.signal)
-          : turns.withImp(id, task, { signal: options.signal, fork: options.fork });
+          : turns.withImp(id, task, { signal: options.signal });
 
       const guest = options.startsGuest === true ? target : undefined;
 
@@ -357,17 +352,13 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     withImpId: (id, action, options = {}) => withImpId(id, action, options),
     withMatchTurn: (id, action) => withImpId(id, action, {}, true),
     withNewImp: (id, insert, action, token) =>
-      turns.withImp(
-        id,
-        async () => {
-          requireAvailable(id);
+      turns.withImp(id, async () => {
+        requireAvailable(id);
 
-          const imp = await insert();
+        const imp = await insert();
 
-          return runAbout(imp, action, token);
-        },
-        { creating: true },
-      ),
+        return runAbout(imp, action, token);
+      }),
 
     tryWithImp: async (id, action, options = {}) => {
       const result = await turns.tryWithImp(id, async () => {

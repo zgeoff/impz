@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { copyFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -11,6 +11,7 @@ import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -23,7 +24,6 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { PoolCap } from '../../vm/host/host-resources';
-import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
@@ -64,7 +64,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   return Object.assign(ctx, {
     cgroups,
-    readForkOperations: () => readOperationsOfKind(ctx.db, FORK_KIND),
+    readCaptures: () => readOperationsOfKind(ctx.db, CAPTURE_KIND),
     readImpState: async (name: string) => {
       const imp = await readImpByName(ctx.db, name);
 
@@ -123,6 +123,31 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
     sourcePath: expect.stringMatching(/\/disk\.ext4$/u),
     broken: [],
   });
+});
+
+test('it copies the disk while the source is paused for its memory, and makes the fork from the copy once the source runs on', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const phases: unknown[] = [];
+  const source = { readPhase: (): Promise<unknown> => Promise.resolve('no source yet') };
+
+  const ctx = await setupTest(stack, {
+    cloneDisk: async (from, to) => {
+      const phase = await source.readPhase();
+
+      phases.push(phase);
+
+      await copyFile(from, to);
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  source.readPhase = () => ctx.readVmState('dev');
+
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  expect(phases).toStrictEqual(['no source yet', 'Paused', 'Running']);
 });
 
 test('it keeps lifecycle fields out of a memory fork contribution', async () => {
@@ -316,7 +341,7 @@ test.each([
 
   expect({
     copy: await readImpByName(ctx.db, 'copy'),
-    operations: await ctx.readForkOperations(),
+    operations: await ctx.readCaptures(),
   }).toStrictEqual({ copy: undefined, operations: [] });
 
   const vm = await ctx.readVmState('dev');
@@ -438,7 +463,7 @@ test('it ends the open agent connections of a source when the commit fails after
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack, {
-    // a transaction that would make the fork sleep rolls back, as a failed commit does
+    // a transaction that would publish the capture rolls back, as a failed commit does
     wrapDatabase: (db) =>
       new Proxy(db, {
         get: (target, property) => {
@@ -454,13 +479,13 @@ test('it ends the open agent connections of a source when the commit fails after
               target.transaction().execute(async (trx) => {
                 const result = await run(trx);
 
-                const copy = await trx
-                  .selectFrom('imps')
-                  .select('state')
-                  .where('name', '=', 'copy')
+                const published = await trx
+                  .selectFrom('artifacts')
+                  .select('id')
+                  .where('id', 'like', 'tpl-%')
                   .executeTakeFirst();
 
-                if (copy?.state === 'sleeping') {
+                if (published !== undefined) {
                   throw new Error('the commit failed');
                 }
 
@@ -501,7 +526,7 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   const ctx = await setupTest(stack);
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  await ctx.createWokenDev();
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -511,15 +536,12 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   const connection = await ctx.imps.dialImp(source).connect(1024);
 
-  // the pause has landed and the snapshot step has not begun: its type file is lost
+  // the pause has landed and the snapshot has not begun: a folder lies where its marker goes
   const hold = ctx.fake.holdCall('pause', 'after');
   const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   await hold.reached;
-
-  for await (const file of new Bun.Glob('**/mem.type.new').scan(ctx.dataDir)) {
-    await rm(join(ctx.dataDir, file));
-  }
+  await mkdir(join(buildImpPaths(ctx.dataDir, source.id).snapshotDir, 'mem.base-lost'));
 
   hold.release();
 

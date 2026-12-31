@@ -2,11 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { HeldRecord } from '../../core/turns/types';
-import { buildSourceChangedError } from '../../features/forks/build-source-changed-error';
-import { requireSameCopySource } from '../../features/forks/require-same-copy-source';
-import { resolveLiveForkInput } from '../../features/forks/resolve-live-fork-input';
-import { toCopyTarget } from '../../features/forks/to-copy-target';
-import type { ForkRequest, ForkedImp, LiveForkDeps } from '../../features/forks/types';
+import type { ForkRequest, ForkedImp } from '../../features/forks/types';
 import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
 import {
   appendCheckpointEvent,
@@ -21,6 +17,7 @@ import {
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../../platform/db/types';
@@ -36,7 +33,6 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { isImpNotFound } from './is-imp-not-found';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
 export { captureHooks } from './create-checkpoint-artifact';
@@ -68,17 +64,14 @@ export interface CheckpointService {
   readonly listKeptCheckpoints: () => Promise<KeptCheckpoint[]>;
   readonly unpinKeptCheckpoint: (checkpointId: string, guard?: LiveGuard) => Promise<void>;
 
-  // A fork copies the disk. With `memory`, it copies the memory of a running source too, and the
-  // fork's first wake gives its guest a new identity.
-  readonly forkImp: (
-    request: Readonly<ForkRequest & { readonly memory?: boolean | undefined }>,
-  ) => Promise<ForkedImp>;
+  readonly forkImp: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
 }
 
-export interface CheckpointServiceDeps extends LiveForkDeps {
+export interface CheckpointServiceDeps {
+  readonly db: ImpDatabase;
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
-  readonly forkDisk: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
+  readonly forkImp: CheckpointService['forkImp'];
   readonly imps: ImpCheckpointHooks;
   readonly startRestore: StartRestore;
   readonly captureCheckpoint: (
@@ -99,53 +92,6 @@ export function isValidCheckpointLabel(label: string): boolean {
 }
 
 export function createCheckpointService(deps: CheckpointServiceDeps): CheckpointService {
-  const forkMemory = async (request: Readonly<ForkRequest>): Promise<ForkedImp> => {
-    if (request.checkpoint !== undefined) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: 'a memory fork copies a running imp; it takes no checkpoint',
-      });
-    }
-
-    const { caller, ...target } = request.source;
-
-    using portsHold = new DisposableStack();
-
-    const source = await deps.imps.withImp(toCopyTarget(request.source), async (imp) => {
-      const resolved = await resolveLiveForkInput(deps, request, imp, portsHold);
-
-      // refused before the fork's row exists
-      await deps.imps.memoryFork.require(imp);
-
-      return { ...resolved, imp };
-    });
-
-    const copyMemory = async (fork: HeldRecord): Promise<void> => {
-      try {
-        await deps.imps.withImp(
-          target,
-          async (imp) => {
-            requireSameCopySource(target, imp, source.imp, undefined);
-
-            await deps.imps.memoryFork.run(imp, fork);
-          },
-          { fork: { kind: 'memory', sourceID: source.imp.id, destinationID: fork.id } },
-        );
-      } catch (error) {
-        throw isImpNotFound(error) ? buildSourceChangedError(target) : error;
-      } finally {
-        portsHold.dispose();
-      }
-    };
-
-    const fork = await deps.imps.createImp({
-      ...source.input,
-      diskMib: Math.ceil(source.copy.definition.diskBytes / (1024 * 1024)),
-      memoryFork: copyMemory,
-    });
-
-    return { imp: fork, sourceId: source.imp.id, left: source.copy.left };
-  };
-
   const runRetention = async (impName: string): Promise<void> => {
     try {
       await deps.readRetention()();
@@ -360,6 +306,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         return deps.imps.toApi(restored);
       }),
 
-    forkImp: (request) => (request.memory === true ? forkMemory(request) : deps.forkDisk(request)),
+    forkImp: deps.forkImp,
   };
 }

@@ -63,9 +63,13 @@ test('it waits for an existing reader of a compatible WAL to close', async () =>
   await expect(requireCompatibleDatabase(ctx.path, runCommand)).resolves.toBeUndefined();
 });
 
-test.each(['a WAL', 'no WAL'] as const)(
-  'it refuses a released database with %s and an open imp.create, names its imp and leaves the files as they were',
-  async (journal) => {
+test.each([
+  { journal: 'a WAL', kind: 'imp.create' },
+  { journal: 'no WAL', kind: 'imp.create' },
+  { journal: 'a WAL', kind: 'vm.fork-memory' },
+] as const)(
+  'it refuses a released database with $journal and an open $kind, names its imp and leaves the files as they were',
+  async (row) => {
     const ctx = await setupTest();
 
     const db = createUnmigratedDatabase(ctx.source);
@@ -75,14 +79,14 @@ test.each(['a WAL', 'no WAL'] as const)(
     const imp = await seedImp({ db }, { name: 'web' });
 
     const id = await seedOperation(db, {
-      kind: 'imp.create',
+      kind: row.kind,
       params: {},
       targetId: imp.id,
       state: 'queued',
       nowMs: 1000,
     });
 
-    if (journal === 'no WAL') {
+    if (row.journal === 'no WAL') {
       db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
     } else {
       await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
@@ -102,7 +106,7 @@ test.each(['a WAL', 'no WAL'] as const)(
     await expect(
       requireCompatibleDatabase(ctx.path, runCommand, REGISTERED_MIGRATIONS),
     ).rejects.toThrow(
-      `cannot upgrade this host while it has work that this impd can't finish. Run the release it ran before, settle each of these, then upgrade: imp web (${imp.id}) has the open imp.create ${id}: let it finish, or remove the imp when it is parked`,
+      `cannot upgrade this host while it has work that this impd can't finish. Run the release it ran before, settle each of these, then upgrade: imp web (${imp.id}) has the open ${row.kind} ${id}: let it finish, or remove the imp when it is parked`,
     );
 
     expect(readFiles()).toStrictEqual(before);

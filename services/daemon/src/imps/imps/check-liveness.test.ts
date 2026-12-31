@@ -77,6 +77,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         hasDiffMemory: true,
         hasHugePages: true,
         hasJail: true,
+        hasMemoryCapture: false,
         isRestoreStrict: false,
       },
       bootVm: () => Promise.reject(new Error('no boot')),
@@ -101,7 +102,13 @@ async function setupTest(options: TestImpdOptions = {}) {
       probeVmGone: () => true,
       growDisk: () => Promise.resolve(),
       hotplug: null,
-      forks: null,
+      memoryCapture: {
+        write: () => Promise.reject(new Error('no capture')),
+        undo: () => Promise.reject(new Error('no capture')),
+        finish: () => Promise.reject(new Error('no capture')),
+        discard: () => Promise.reject(new Error('no capture')),
+        runLive: () => Promise.reject(new Error('no capture')),
+      },
       templates: null,
     };
 
@@ -1866,7 +1873,7 @@ test.each([
   });
 });
 
-test('it refuses a live fork when another VM occupies the source cgroup', async () => {
+test('it refuses a memory fork when another VM occupies the source cgroup', async () => {
   const stub = buildStubCpuCgroups();
   let isShared = false;
 
@@ -1877,43 +1884,29 @@ test('it refuses a live fork when another VM occupies the source cgroup', async 
 
   ctx.fake.agent.version = '0.22.0';
 
-  const image = await ctx.createTestImage('ubuntu');
-  const source = await ctx.imps.createImp({ name: 'alder' });
+  await ctx.createTestImage('ubuntu');
 
-  const copy = await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'sprout',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      slot: 67,
-      ip: '10.66.1.14',
-    }),
-  );
+  const source = await ctx.imps.createImp({ name: 'alder' });
 
   const before = [...stub.calls];
 
   isShared = true;
 
-  const attempt = ctx.imps.withImpId(source.id, (running) => {
-    invariant(running);
-
-    return ctx.imps.tryWithImp(copy.id, (fork) => {
-      invariant(fork);
-
-      return ctx.imps.memoryFork.run(running, fork);
-    });
-  });
-
-  await expect(attempt).rejects.toThrow('does not exclusively own');
+  await expect(
+    ctx.client.imps.fork({ source: 'alder', name: 'sprout', memory: true }),
+  ).rejects.toThrow();
 
   const retained = await readImpById(ctx.db, source.id);
+  const copy = await readImpByName(ctx.db, 'sprout');
 
-  expect(stub.calls).toStrictEqual(before);
-  expect(retained).toMatchObject({ state: 'running' });
+  expect({ calls: stub.calls, source: retained?.state, copy }).toStrictEqual({
+    calls: before,
+    source: 'running',
+    copy: undefined,
+  });
 });
 
-test('it holds a fork source that died before the copy step could record an undo', async () => {
+test('it holds a fork source that died before the capture could record an undo', async () => {
   const failure = buildTransactionFailure();
 
   const ctx = await setupTest({
@@ -1924,7 +1917,7 @@ test('it holds a fork source that died before the copy step could record an undo
 
   ctx.fake.agent.version = '0.22.0';
 
-  const image = await ctx.createTestImage('ubuntu');
+  await ctx.createTestImage('ubuntu');
 
   writeFileSync(ctx.taintPath, '0');
 
@@ -1932,32 +1925,16 @@ test('it holds a fork source that died before the copy step could record an undo
 
   const source = await ctx.imps.createImp({ name: 'alder' });
 
-  const copy = await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'sprout',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      slot: 67,
-      ip: '10.66.1.14',
-    }),
-  );
+  writeFileSync(ctx.taintPath, '128');
 
-  const attempt = ctx.imps.withImpId(source.id, (running) => {
-    invariant(running);
+  ctx.fake.alive.clear();
 
-    return ctx.imps.tryWithImp(copy.id, (fork) => {
-      invariant(fork);
-      writeFileSync(ctx.taintPath, '128');
+  // the capture is queued and its first step starts, and then the undo record is lost
+  failure.arm(2);
 
-      ctx.fake.alive.clear();
-      failure.arm();
-
-      return ctx.imps.memoryFork.run(running, fork);
-    });
-  });
-
-  await expect(attempt).rejects.toThrow('the database failed');
+  await expect(
+    ctx.client.imps.fork({ source: 'alder', name: 'sprout', memory: true }),
+  ).rejects.toThrow();
 
   const stopped = await readImpById(ctx.db, source.id);
 

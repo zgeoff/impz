@@ -44,7 +44,6 @@ interface QueuedCreate {
 }
 
 interface ImpCreationDeps<TInput> extends Omit<Parameters<typeof createCreateSteps>[0], 'held'> {
-  readonly now: () => number;
   readonly ids: OperationIdSource;
   readonly definition: CreateOperation;
   readonly findRunner: () => OperationRunner<ImpTransaction>;

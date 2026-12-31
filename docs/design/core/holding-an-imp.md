@@ -296,15 +296,15 @@ claim.
   would let a type refuse it, and would bring each new kind of work back to the core.
 - Each list says which imps it wants, and has no default. A default would let a list show an imp
   that has moved away, or let the firewall forget a helper.
-- Assumption: no caller nests two imps but the memory fork. The builder runs the guard first in a
-  mode that only logs, through the tests and on one host, and lists what it finds. Each find gets an
-  exemption with a step that removes it.
+- No caller nests two imps, and the guard has no exemption:
+  `#withImp refuses to wait for a second imp while it holds one` in
+  `core/turns/create-turns.test.ts`.
 
 ## Build it
 
 1. Put today's lock, counts and "running and free" test behind `withImp`, `tryWithImp` and
    `openGuest`. Change nothing else.
-2. Add the guard, logging only, and then throwing with the list of exemptions.
+2. Add the guard, logging only, and then throwing.
 3. Add nullable claim columns, then enforce and recover claims. Keep the old checks for moves and
    builders until conversion.
 4. Give policy, exposure and grants `writeImp` with the proof. Prepare images to recover builder
@@ -313,8 +313,6 @@ claim.
    [stops on an open move](../route.md#12-claims) and names its row. Give a move its claim from its
    first step, with the ticket's ID in the token. Stop using the old columns and leave them in place
    until step 18.
-6. Remove the exemption of memory forks when they capture first and create after, as disk forks do
-   ([`features/forks`](../features/forks.md)).
 
 ## Done when
 

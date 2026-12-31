@@ -1,19 +1,27 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { readContainerGateway, readImpdPid, runInContainer } from '@impz/e2e-harness/instance';
+import { waitForImpd } from '@impz/e2e-harness/plan-chaos-round';
 import { readSessionOutput } from '@impz/e2e-harness/read-shape-template-keys';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
   assertState,
   createInstanceClient,
+  listImps,
+  requireImp,
   runImp,
   runShellInImp,
   startImp,
 } from '@impz/e2e-harness/run-imp';
+import { startStubPrivateService } from '@impz/e2e-harness/start-stub-private-service';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { writeMetric } from '@impz/e2e-harness/write-metric';
+import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -52,8 +60,12 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   await runImp('sleep', source, '--human');
   await waitForExec(source);
 
-  // the agent writes a new machine ID only over a file that the image has
-  await runShellInImp(source, 'echo 0123456789abcdef0123456789abcdef > /etc/machine-id && sync');
+  // the agent writes a new machine ID only over a file that the image has, and the other file tells
+  // the disk of the fork from the one that the source writes on
+  await runShellInImp(
+    source,
+    'echo 0123456789abcdef0123456789abcdef > /etc/machine-id && echo captured > /fork-disk && sync',
+  );
 
   // a value only the guest's memory holds, changed after the wake
   await runShellInImp(source, 'echo before > /dev/shm/value');
@@ -87,7 +99,11 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   const sourceBefore = await runShellInImp(source, factsScript);
   const sourceBoot = await readSessionOutput(source);
 
+  const forkStarted = performance.now();
+
   await ctx.client.imps.fork({ source, name: fork, memory: true });
+
+  writeMetric('memoryForkMs', Math.round(performance.now() - forkStarted));
 
   await assertState(fork, 'sleeping');
 
@@ -96,16 +112,26 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   expect(openExecExit).not.toBe(0);
 
-  await runImp('wake', fork, '--human');
+  await runShellInImp(source, 'echo source-after-fork > /fork-disk && sync');
+
+  const wakeStarted = performance.now();
+
+  await ctx.client.imps.wake({ name: fork });
+
+  writeMetric('memoryForkFirstWakeMs', Math.round(performance.now() - wakeStarted));
+
   await waitForExec(fork);
 
   const forkFacts = await runShellInImp(fork, factsScript);
   const forkBoot = await readSessionOutput(fork);
 
+  // the page cache came with the memory, so it goes before the read of the fork's own disk
   const forkChecks = await runShellInImp(
     fork,
     [
+      'echo 1 > /proc/sys/vm/drop_caches || exit 1',
       'echo value=$(cat /dev/shm/value)',
+      'echo disk=$(cat /fork-disk)',
       'echo runner=$(kill -0 $(cat /dev/shm/runner) 2>/dev/null && echo alive || echo gone)',
       'echo listener=$(nc 127.0.0.1 9000 </dev/null)',
     ].join('; '),
@@ -155,11 +181,13 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
     isMachineIdNew: forkMachine !== sourceMachine,
     isBootIDNew: forkBoot.bootId !== sourceBoot.bootId,
   }).toStrictEqual({
-    forkChecks: 'value=changed\nrunner=alive\nlistener=hello',
+    forkChecks: 'value=changed\ndisk=captured\nrunner=alive\nlistener=hello',
     isHostnameNew: true,
     isMachineIdNew: true,
     isBootIDNew: true,
   });
+
+  await runShellInImp(fork, 'echo fork-after-wake > /fork-disk && sync');
 
   // a fork through the CLI, which explain names once it has woken
   const cliFork = `${ctx.prefix}cli-fork`;
@@ -178,7 +206,140 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   // the source sleeps and wakes with the value that it had when the fork was made
   await runImp('sleep', source, '--human');
 
-  const wokenValue = await runShellInImp(source, 'cat /dev/shm/value');
+  const wokenValues = await runShellInImp(
+    source,
+    'echo 1 > /proc/sys/vm/drop_caches && cat /dev/shm/value /fork-disk',
+  );
 
-  expect(wokenValue).toBe('changed');
+  expect(wokenValues).toBe('changed\nsource-after-fork');
+});
+
+test('it gives a memory fork its own machine ID before its network opens', async () => {
+  const ctx = await setupTest();
+
+  const source = `${ctx.prefix}id-source`;
+  const fork = `${ctx.prefix}id-fork`;
+
+  const gateway = await readContainerGateway();
+
+  const listener = startStubPrivateService(gateway);
+
+  ctx.stack.defer(() => {
+    listener.stop();
+  });
+
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--policy',
+    'box',
+    '--human',
+  );
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fork));
+
+  await waitForExec(source);
+  await holdImp(source);
+  await runShellInImp(source, 'echo 0123456789abcdef0123456789abcdef > /etc/machine-id && sync');
+
+  // Each time the guest gets through to the listener, it notes the machine ID that it then has. The
+  // policy of the source lets nothing through, so only the fork ever writes the file.
+  await runShellInImp(
+    source,
+    `nohup sh -c 'while :; do echo | nc -w 1 ${gateway} ${String(listener.port)} >/dev/null 2>&1 && cat /etc/machine-id >> /dev/shm/reached; done' >/dev/null 2>&1 &`,
+  );
+
+  await ctx.client.imps.fork({ source, name: fork, memory: true });
+  await ctx.client.imps.setPolicy({ name: fork, policy: { mode: 'open' } });
+  await ctx.client.imps.wake({ name: fork });
+
+  await waitForExec(fork);
+
+  await waitFor('the fork to reach the listener', async () => {
+    const reached = await runShellInImp(fork, 'cat /dev/shm/reached 2>/dev/null || true');
+
+    expect(reached).not.toBe('');
+  });
+
+  const reachedIDs = await runShellInImp(fork, 'sort -u /dev/shm/reached');
+  const forkID = await runShellInImp(fork, 'cat /etc/machine-id');
+  const sourceReached = await runShellInImp(source, 'cat /dev/shm/reached 2>/dev/null || true');
+
+  expect({ reachedIDs, sourceReached }).toStrictEqual({ reachedIDs: forkID, sourceReached: '' });
+  expect(forkID).not.toBe('0123456789abcdef0123456789abcdef');
+});
+
+test('it lets the paused source of a memory fork run on when impd dies while the memory is written, and leaves no fork', async () => {
+  const ctx = await setupTest();
+
+  const source = `${ctx.prefix}cut-source`;
+  const fork = `${ctx.prefix}cut-fork`;
+
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '1024',
+    '--human',
+  );
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fork));
+
+  await waitForExec(source);
+  await holdImp(source);
+
+  // a process that counts for as long as the guest runs
+  // rate: one count, then a 1 s pause, so the count shows a running guest without a busy loop
+  await runShellInImp(
+    source,
+    "nohup sh -c 'n=0; while :; do n=$((n+1)); echo $n > /dev/shm/count.new; mv /dev/shm/count.new /dev/shm/count; sleep 1; done' >/dev/null 2>&1 &",
+  );
+
+  const sourceBoot = await readSessionOutput(source);
+  const imp = await requireImp(source);
+  const impdPid = await readImpdPid();
+
+  invariant(impdPid !== null, 'no impd runs');
+
+  const forking = toSettledResult(ctx.client.imps.fork({ source, name: fork, memory: true }));
+
+  // Firecracker writes the file only while the guest is paused
+  const killing = await runInContainer([
+    'timeout',
+    '40',
+    'sh',
+    '-c',
+    `until [ -s /var/lib/imp/imps/${imp.id}/snapshot/new-*/mem ]; do :; done 2>/dev/null; kill -9 ${impdPid}`,
+  ]);
+
+  const cut = await forking;
+
+  await waitForImpd();
+  await waitForExec(source);
+
+  const countBefore = await runShellInImp(source, 'cat /dev/shm/count');
+
+  await waitFor('the source to go on counting', async () => {
+    const count = await runShellInImp(source, 'cat /dev/shm/count');
+
+    expect(Number(count)).toBeGreaterThan(Number(countBefore));
+  });
+
+  const recoveredBoot = await readSessionOutput(source);
+  const imps = await listImps();
+
+  expect({
+    killExit: killing.exitCode,
+    fork: cut.status,
+    isBootKept: recoveredBoot.bootId === sourceBoot.bootId,
+    imps: imps.map((row) => row.name).filter((name) => name.startsWith(`${ctx.prefix}cut-`)),
+  }).toStrictEqual({ killExit: 0, fork: 'rejected', isBootKept: true, imps: [source] });
 });

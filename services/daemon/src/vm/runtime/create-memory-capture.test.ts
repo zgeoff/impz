@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readOperationsOfKind } from '@impz/durable';
+import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -10,21 +10,17 @@ import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
-import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
+import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { runSql } from '../../test-utils/platform/run-sql';
-import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { buildImpPaths } from '../storage/build-imp-paths';
 import { baseLostFile } from './base-lost-file';
-import { FORK_KIND, ForkParamsSchema } from './fork-params';
 
 interface TestOptions {
   readonly frozenClockMs?: number;
@@ -73,22 +69,37 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     return imp;
   };
 
+  const forkDev = () => ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  // three tries of an undo that can neither resume the paused guest nor stop it
+  const queueFailedUndo = () => {
+    ctx.fake.queue('guestResume', 'fail', 'fail', 'fail');
+    ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+  };
+
   return Object.assign(ctx, {
     cgroups,
     taint,
     readSource,
+    forkDev,
+    queueFailedUndo,
+    readCapture: async () => {
+      const [capture] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+      invariant(capture);
+
+      return capture;
+    },
+
+    // leaves the capture of a fork parked, with the source still paused
     interruptFork: async () => {
       const held = ctx.fake.hold('sleep');
 
-      ignoreRejection(
-        ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
-        'restart cuts the fork',
-      );
+      ignoreRejection(forkDev(), 'restart cuts the fork');
 
       await held.reached;
 
-      ctx.fake.queue('guestResume', 'fail', 'fail', 'fail');
-      ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+      queueFailedUndo();
 
       await ctx.restartImpd();
     },
@@ -100,10 +111,9 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
       await ctx.client.imps.sleep({ name: 'dev' });
       await ctx.client.imps.wake({ name: 'dev' });
     },
-    forkDev: () => ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
     snapshot: {
       sleep: () => ctx.client.imps.sleep({ name: 'dev' }),
-      fork: () => ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+      fork: forkDev,
     },
     readOperationHolders: async () => {
       const rows = await ctx.db
@@ -280,7 +290,7 @@ test.each(['sleep', 'fork'] as const)(
   },
 );
 
-test('it runs every step of a fork and leaves no holder and an unpaused source', async () => {
+test('it takes the memory in the step that copies the disk, and leaves no holder and an unpaused source', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -288,23 +298,15 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
   await ctx.createWokenDev();
   await ctx.forkDev();
 
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+  const capture = await ctx.readCapture();
 
   expect({
-    steps: operation?.steps.map((step) => step.name),
-    state: operation?.state,
+    steps: capture.steps.map((step) => step.name),
+    state: capture.state,
     holders: await ctx.readOperationHolders(),
     vm: await ctx.readSourceVmState(),
   }).toStrictEqual({
-    steps: [
-      'checkMemory',
-      'copyMemoryBase',
-      'pause',
-      'writeMemory',
-      'cloneDisk',
-      'resume',
-      'commit',
-    ],
+    steps: ['stage', 'commit'],
     state: 'succeeded',
     holders: [],
     vm: 'Running',
@@ -395,6 +397,7 @@ test.each(
 
     const source = await ctx.readSource();
 
+    const snapshotsBefore = ctx.fake.snapshotTypes.length;
     const forking = Promise.allSettled([ctx.forkDev()]);
 
     const ended = await Promise.race([
@@ -404,12 +407,16 @@ test.each(
 
     await ctx.restartImpd();
 
-    const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+    // impd serves before the create of the fork ends
+    await waitFor(async () => {
+      const open = await readOpenOperations(ctx.db);
+
+      expect(open).toBeEmpty();
+    });
+
     const copy = await readImpByName(ctx.db, 'copy');
 
-    const hasWriteBegun = operation?.steps.some(
-      (step) => step.name === 'writeMemory' && step.state !== 'queued',
-    );
+    const hasWritten = ctx.fake.snapshotTypes.length > snapshotsBefore;
 
     const sourceAfter = await ctx.readSource();
     const hasMarker = await ctx.readMarker(source.id);
@@ -421,13 +428,9 @@ test.each(
       vm: await ctx.readSourceVmState(),
       isGrouped: ctx.cgroups.readGroup(source.id) !== null,
 
-      // a restart leaves the fork whole, or no row of it, even when impd died before the operation
-      // was queued
+      // a restart leaves the fork whole, or no row of it
       copy: copy?.state ?? 'none',
-
-      // the marker comes before the transaction that starts the write, which a death can roll back
-      isMarkerLost: hasWriteBegun === true && !hasMarker,
-      isMarkerUnexplained: hasMarker && hasWriteBegun !== true && row.moment === 'after-commit',
+      hasMarker,
       holders: await ctx.readOperationHolders(),
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
@@ -437,116 +440,38 @@ test.each(
       vm: 'Running',
       isGrouped: true,
       copy: expect.stringMatching(/^(?:none|sleeping)$/u),
-      isMarkerLost: false,
-      isMarkerUnexplained: false,
+      hasMarker: hasWritten,
       holders: [],
       broken: [],
     });
   },
 );
 
-test('it leaves the creating row of a fork to its operation on the restart that replays it', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await baselineCtx.createWokenDev();
-
-  const setupWrites = baseline.countWrites();
-
+test('it keeps the same VM parked through two restarts when an undo can neither resume nor stop it', async () => {
   await using stack = new AsyncDisposableStack();
 
-  const killer = buildOperationKiller({ stopAt: setupWrites + 3, moment: 'after-commit' });
-
-  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
-
-  await ctx.createWokenDev();
-
-  ignoreRejection(
-    ctx.forkDev(),
-    'the test replaces impd during this call, and reads what the next impd finds',
-  );
-
-  await killer.stopped;
-
-  const [cut] = await readOperationsOfKind(ctx.db, FORK_KIND);
-
-  invariant(cut);
-
-  await seedOperationParams(ctx.db, cut.id, ForkParamsSchema.parse(cut.params));
-
-  await ctx.restartImpd();
-
-  const [recovered] = await readOperationsOfKind(ctx.db, FORK_KIND);
-  const copy = await readImpByName(ctx.db, 'copy');
-
-  expect({
-    operation: recovered?.state,
-    copy: copy?.state ?? 'none',
-    broken: await readBrokenInvariants(ctx, true),
-  }).toStrictEqual({
-    operation: 'succeeded',
-    copy: 'sleeping',
-    broken: [],
-  });
-});
-
-test('it keeps the same VM parked through two restarts when a fork undo can neither resume nor stop it', async () => {
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
-    moment: 'after-commit',
-  });
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
-
-  await baselineCtx.createWokenDev();
-
-  const setupWrites = baseline.countWrites();
-
-  await using stack = new AsyncDisposableStack();
-
-  // the cut falls in the write that fails the snapshot, so the restart undoes the fork
-  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
-
-  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+  const ctx = await setupTest(stack);
 
   await ctx.createWokenDev();
 
   const source = await ctx.readSource();
 
-  ctx.fake.queue('guestResume', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
-  ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
+  await ctx.interruptFork();
 
-  ignoreRejection(
-    ctx.forkDev(),
-    'the test replaces impd during this call, and reads what the next impd finds',
-  );
+  ctx.queueFailedUndo();
 
-  await killer.stopped;
-
-  await ctx.restartImpd();
   await ctx.restartImpd();
 
   const recovered = await ctx.readSource();
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
-
-  invariant(operation);
-
-  const seen = await ctx.client.operations.get({ id: operation.id });
+  const capture = await ctx.readCapture();
+  const seen = await ctx.client.operations.get({ id: capture.id });
   const phase = await ctx.readSourceVmState();
 
   expect({
     state: recovered.state,
     vmId: recovered.vmId,
     phase,
-    stored: operation.state,
+    stored: capture.state,
     public: seen.state,
     alive: ctx.fake.alive.size,
   }).toStrictEqual({
@@ -560,41 +485,11 @@ test('it keeps the same VM parked through two restarts when a fork undo can neit
 
   await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: operation.id },
-  });
-
-  await expect(ctx.client.imps.wake({ name: 'copy' })).rejects.toMatchObject({
-    code: 'PARKED',
-    data: { operationId: operation.id },
+    data: { operationId: capture.id },
   });
 });
 
-test('it keeps the paused source protected after removing the destination of a parked fork', async () => {
-  await using stack = new AsyncDisposableStack();
-
-  const ctx = await setupTest(stack);
-
-  await ctx.createWokenDev();
-
-  const source = await ctx.readSource();
-
-  await ctx.interruptFork();
-  await ctx.client.imps.remove({ name: 'copy' });
-
-  const after = await ctx.readSource();
-  const phase = await ctx.readSourceVmState();
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
-
-  expect([after.state, after.vmId, phase, operation?.state, ctx.fake.alive.size]).toStrictEqual([
-    'error',
-    source.vmId,
-    'Paused',
-    'failed',
-    1,
-  ]);
-});
-
-test('it stops the source VM before ending its parked fork when the source is removed', async () => {
+test('it stops the source VM before ending its parked capture when the source is removed', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -603,19 +498,13 @@ test('it stops the source VM before ending its parked fork when the source is re
   await ctx.interruptFork();
   await ctx.client.imps.remove({ name: 'dev' });
 
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+  const capture = await ctx.readCapture();
   const source = await readImpByName(ctx.db, 'dev');
-  const copy = await readImpByName(ctx.db, 'copy');
 
-  expect([source, copy, ctx.fake.alive.size, operation?.state]).toStrictEqual([
-    undefined,
-    undefined,
-    0,
-    'failed',
-  ]);
+  expect([source, ctx.fake.alive.size, capture.state]).toStrictEqual([undefined, 0, 'failed']);
 });
 
-test('it stops a fork source whose resume fails but whose stop succeeds on a minute retry', async () => {
+test('it stops a source whose resume fails but whose stop succeeds on a minute retry', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -633,20 +522,13 @@ test('it stops a fork source whose resume fails but whose stop succeeds on a min
   await ctx.imps.waitForLifecycle();
 
   const after = await ctx.readSource();
-  const copy = await readImpByName(ctx.db, 'copy');
 
   expect(ctx.fake.removedJails).toContain(after.id);
   expect(ctx.cgroups.listGroups()).not.toContain(after.id);
-
-  expect([after.state, after.vmId, ctx.fake.alive.size, copy?.state]).toStrictEqual([
-    'stopped',
-    null,
-    0,
-    undefined,
-  ]);
+  expect([after.state, after.vmId, ctx.fake.alive.size]).toStrictEqual(['stopped', null, 0]);
 });
 
-test('it keeps a fork parked until admission lets the same source resume on a minute retry', async () => {
+test('it keeps a capture parked until admission lets the same source resume on a minute retry', async () => {
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
   updateEnv('IMP_RAM_BUDGET_MIB', '4096');
@@ -689,9 +571,9 @@ test('it keeps a fork parked until admission lets the same source resume on a mi
 
   const after = await ctx.readSource();
   const phase = await ctx.readSourceVmState();
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+  const capture = await ctx.readCapture();
 
-  expect([after.state, after.vmId, phase, operation?.state, ctx.fake.alive.size]).toStrictEqual([
+  expect([after.state, after.vmId, phase, capture.state, ctx.fake.alive.size]).toStrictEqual([
     'running',
     source.vmId,
     'Running',
@@ -700,125 +582,55 @@ test('it keeps a fork parked until admission lets the same source resume on a mi
   ]);
 });
 
-test.each(['retry', 'remove'])(
-  'it keeps an already resumed source running after a cut and a failed disk undo on %s',
-  async (action) => {
-    updateEnv('IMP_HUGE_PAGES', '2M');
-    updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
-    updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+test('it asks no admission for a source that had resumed when a restart cut the capture', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
 
-    const pool = { totalMib: 4096, freeMib: 4096 };
+  const pool = { totalMib: 4096, freeMib: 4096 };
 
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
+  await using stack = new AsyncDisposableStack();
 
-    await using baselineStack = new AsyncDisposableStack();
+  const ctx = await setupTest(stack, { env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
 
-    const baselineCtx = await setupTest(baselineStack, {
-      wrapDatabase: baseline.wrap,
-      env: readImpEnv(),
-      readHugePagePool: () => ({ ...pool }),
-    });
+  await ctx.createWokenDev();
 
-    await baselineCtx.createWokenDev();
+  const source = await ctx.readSource();
 
-    const setupWrites = baseline.countWrites();
+  const flush = ctx.fake.holdCall('finishMemory', 'before');
 
-    await using stack = new AsyncDisposableStack();
+  ignoreRejection(ctx.forkDev(), 'the test replaces impd during this call');
 
-    // the cut falls in the write that starts the commit, after the source resumed
-    const killer = buildOperationKiller({ stopAt: setupWrites + 13, moment: 'after-commit' });
+  await flush.reached;
 
-    const ctx = await setupTest(stack, {
-      wrapDatabase: killer.wrap,
-      env: readImpEnv(),
-      readHugePagePool: () => ({ ...pool }),
-    });
+  pool.freeMib = 1;
 
-    await ctx.createWokenDev();
-    await ctx.client.imps.update({ name: 'dev', cpuLimit: 0.5 });
+  const lines = captureImpdLogs();
+  const restarting = ctx.restartImpd();
 
-    const source = await ctx.readSource();
+  flush.release();
 
-    ignoreRejection(
-      ctx.forkDev(),
-      'the test replaces impd during this call, and reads what the next impd finds',
-    );
+  await restarting;
 
-    await killer.stopped;
+  const after = await ctx.readSource();
+  const capture = await ctx.readCapture();
 
-    const copy = await readImpByName(ctx.db, 'copy');
-
-    invariant(copy);
-
-    const copyPaths = buildImpPaths(ctx.dataDir, copy.id);
-
-    // a directory where a file belongs fails the rerun commit's identity write and the undo's disk
-    // removal, so the fork stays open after recovery
-    for (const path of [copyPaths.vmIdentity, copyPaths.disk]) {
-      rmSync(path, { force: true });
-      mkdirSync(join(path, 'held'), { recursive: true });
-    }
-
-    await ctx.restartImpd();
-
-    const [open] = await readOperationsOfKind(ctx.db, FORK_KIND);
-    const pending = await readImpByName(ctx.db, 'copy');
-    const before = await ctx.readSource();
-    const running = await ctx.readSourceVmState();
-
-    expect([
-      open?.state,
-      pending?.state,
-      existsSync(copyPaths.disk),
-      before.state,
-      before.vmId,
-      running,
-    ]).toStrictEqual(['running', 'creating', true, 'running', source.vmId, 'Running']);
-
-    pool.freeMib = 1;
-
-    const lines = captureImpdLogs();
-
-    rmSync(copyPaths.disk, { recursive: true, force: true });
-
-    await ctx.client.imps.update({ name: 'dev', cpuLimit: 0.75 });
-
-    ctx.cgroups.calls.length = 0;
-
-    if (action === 'remove') {
-      await ctx.client.imps.remove({ name: 'copy' });
-
-      expect(ctx.cgroups.calls).toContain(`apply ${source.id} 0.75/${String(source.cpu.weight)}`);
-    } else {
-      ctx.advance(60_000);
-
-      await waitFor(() => {
-        expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
-      });
-
-      await ctx.imps.waitForLifecycle();
-    }
-
-    const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
-    const recovered = await ctx.readSource();
-    const copyAfter = await readImpByName(ctx.db, 'copy');
-    const phase = await ctx.readSourceVmState();
-
-    const refusals = lines.filter((line) => line.includes('could not admit its paused VM'));
-
-    expect([
-      operation?.state,
-      copyAfter,
-      recovered.state,
-      recovered.vmId,
-      phase,
-      refusals,
-    ]).toStrictEqual(['failed', undefined, 'running', source.vmId, 'Running', []]);
-  },
-);
+  expect({
+    capture: capture.state,
+    source: after.state,
+    vmId: after.vmId,
+    phase: await ctx.readSourceVmState(),
+    refusals: lines.filter((line) => line.includes('could not admit its paused VM')),
+    copy: await readImpByName(ctx.db, 'copy'),
+  }).toStrictEqual({
+    capture: 'failed',
+    source: 'running',
+    vmId: source.vmId,
+    phase: 'Running',
+    refusals: [],
+    copy: undefined,
+  });
+});
 
 test.each([
   { freeMib: 4096, expected: 'Running', refusals: 0 },
@@ -868,7 +680,7 @@ test.each([
 );
 
 test.each(['network', 'disk'])(
-  'it never resumes the fork after removal commits its %s step',
+  'it never resumes the capture after removal commits its %s step',
   async (name) => {
     await using stack = new AsyncDisposableStack();
 
@@ -887,57 +699,24 @@ test.each(['network', 'disk'])(
 
     await killer.stopped;
 
-    const [abandoned] = await readOperationsOfKind(ctx.db, FORK_KIND);
+    const abandoned = await ctx.readCapture();
 
     await ctx.restartImpd();
     await ctx.impd.imps.waitForLifecycle();
 
     const source = await readImpByName(ctx.db, 'dev');
-    const copy = await readImpByName(ctx.db, 'copy');
     const removals = await readOperationsOfKind(ctx.db, 'imp.remove');
 
     expect([
-      abandoned?.state,
+      abandoned.state,
       source,
-      copy,
       ctx.fake.alive.size,
       removals.map((entry) => entry.state),
-    ]).toStrictEqual(['failed', undefined, undefined, 0, ['succeeded', 'succeeded']]);
+    ]).toStrictEqual(['failed', undefined, 0, ['succeeded']]);
   },
 );
 
-test('it serializes simultaneous removals of the source and destination of a parked fork', async () => {
-  await using stack = new AsyncDisposableStack();
-
-  const ctx = await setupTest(stack);
-
-  await ctx.createWokenDev();
-  await ctx.interruptFork();
-
-  const outcomes = await Promise.allSettled([
-    ctx.client.imps.remove({ name: 'dev' }),
-    ctx.client.imps.remove({ name: 'copy' }),
-  ]);
-
-  const source = await readImpByName(ctx.db, 'dev');
-  const copy = await readImpByName(ctx.db, 'copy');
-  const removals = await readOperationsOfKind(ctx.db, 'imp.remove');
-
-  expect([source, copy, ctx.fake.alive.size, removals.map((entry) => entry.state)]).toStrictEqual([
-    undefined,
-    undefined,
-    0,
-    ['succeeded', 'succeeded'],
-  ]);
-
-  expect(
-    outcomes.filter((entry) => entry.status === 'rejected').map((entry): unknown => entry.reason),
-  ).toSatisfyAll(
-    (reason: unknown) => reason instanceof Error && 'code' in reason && reason.code === 'NOT_FOUND',
-  );
-});
-
-test('it retries a live fork whose source was left in error with a surviving VM', async () => {
+test('it retries a capture whose source was left in error with a surviving VM', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -945,8 +724,7 @@ test('it retries a live fork whose source was left in error with a surviving VM'
   await ctx.createWokenDev();
 
   ctx.fake.queue('sleep', 'fail');
-  ctx.fake.queue('guestResume', 'fail', 'fail', 'fail');
-  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+  ctx.queueFailedUndo();
 
   await expect(ctx.forkDev()).rejects.toMatchObject({ code: 'PARKED' });
 
@@ -960,16 +738,12 @@ test('it retries a live fork whose source was left in error with a surviving VM'
 
   await ctx.imps.waitForLifecycle();
 
-  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+  const capture = await ctx.readCapture();
 
-  expect([before.state, ctx.fake.alive.size, operation?.state]).toStrictEqual([
-    'error',
-    0,
-    'failed',
-  ]);
+  expect([before.state, ctx.fake.alive.size, capture.state]).toStrictEqual(['error', 0, 'failed']);
 });
 
-test('it keeps the source charged against the huge page pool after its parked destination goes', async () => {
+test('it keeps the source charged against the huge page pool while its capture is parked', async () => {
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
   updateEnv('IMP_RAM_BUDGET_MIB', '4096');
@@ -994,7 +768,6 @@ test('it keeps the source charged against the huge page pool after its parked de
   pool.freeMib = 1;
 
   await ctx.restartImpd();
-  await ctx.client.imps.remove({ name: 'copy' });
 
   pool.freeMib = 1024;
 
@@ -1003,7 +776,7 @@ test('it keeps the source charged against the huge page pool after its parked de
   });
 });
 
-test('it records only the OOM stop when the source dies while a fork waits', async () => {
+test('it records only the OOM stop when the source dies while its capture waits', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -1039,162 +812,4 @@ test('it records only the OOM stop when the source dies while a fork waits', asy
     'stopped',
     'its memory limit killed firecracker',
   ]);
-});
-
-test('it retries the destination cleanup when an obstruction remains after the fork undo', async () => {
-  await using stack = new AsyncDisposableStack();
-
-  const ctx = await setupTest(stack);
-
-  await ctx.createWokenDev();
-  await ctx.interruptFork();
-
-  const copy = await readImpByName(ctx.db, 'copy');
-
-  invariant(copy);
-
-  const disk = buildImpPaths(ctx.dataDir, copy.id).disk;
-
-  mkdirSync(join(disk, 'held'), { recursive: true });
-
-  ctx.advance(60_000);
-
-  await waitFor(() => {
-    expect(ctx.impd.governed.operations.listParked().map((entry) => entry.kind)).toStrictEqual([
-      'imp.remove',
-    ]);
-  });
-
-  await ctx.imps.waitForLifecycle();
-
-  rmSync(disk, { recursive: true, force: true });
-
-  ctx.advance(60_000);
-
-  await waitFor(() => {
-    expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
-  });
-
-  await ctx.imps.waitForLifecycle();
-
-  const gone = await readImpByName(ctx.db, 'copy');
-
-  expect(gone).toBeUndefined();
-});
-
-test.each(['minute', 'restart'])(
-  'it resumes cleanup at the next %s after losing the transaction that queues removal',
-  async (recovery) => {
-    await using stack = new AsyncDisposableStack();
-
-    const ctx = await setupTest(stack);
-
-    await ctx.createWokenDev();
-
-    const source = await ctx.readSource();
-
-    await ctx.interruptFork();
-
-    await runSql(
-      ctx.db,
-      `CREATE TRIGGER refuse_removal BEFORE INSERT ON operations WHEN NEW.kind = 'imp.remove'
-    BEGIN SELECT RAISE(ABORT, 'removal interrupted'); END`,
-    );
-
-    const lines = captureImpdLogs();
-
-    ctx.advance(60_000);
-
-    await waitFor(() => {
-      expect(lines.some((line) => line.includes('removal interrupted'))).toBeTrue();
-    });
-
-    await ctx.imps.waitForLifecycle();
-
-    const [fork] = await readOperationsOfKind(ctx.db, FORK_KIND);
-    const removals = await readOperationsOfKind(ctx.db, 'imp.remove');
-    const pending = await readImpByName(ctx.db, 'copy');
-
-    expect([fork?.state, removals, pending?.state]).toStrictEqual(['failed', [], 'creating']);
-
-    await runSql(ctx.db, 'DROP TRIGGER refuse_removal');
-
-    if (recovery === 'minute') {
-      ctx.advance(60_000);
-    } else {
-      await ctx.restartImpd();
-    }
-
-    await waitFor(async () => {
-      const copy = await readImpByName(ctx.db, 'copy');
-
-      expect(copy).toBeUndefined();
-    });
-
-    const after = await ctx.readSource();
-
-    expect([after.state, after.vmId]).toStrictEqual(['running', source.vmId]);
-  },
-);
-
-test('it stamps the same-size fork disk at completion after the sleep event', async () => {
-  await using stack = new AsyncDisposableStack();
-
-  const start = Date.UTC(2026, 5, 2);
-
-  const ctx = await setupTest(stack, { frozenClockMs: start });
-
-  await ctx.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.client.imps.sleep({ name: 'dev' });
-  await ctx.client.imps.wake({ name: 'dev' });
-
-  const source = await ctx.readSource();
-
-  observeImpWrites(ctx.db, async (trx) => {
-    const before = await readImpByName(trx, 'copy');
-
-    return async () => {
-      const after = await readImpByName(trx, 'copy');
-
-      return () => () => {
-        if (before?.state === 'creating' && after?.state === 'sleeping') {
-          ctx.advance(50);
-        }
-      };
-    };
-  });
-
-  const head = await ctx.db.log.readHead();
-
-  const barrier = ctx.fake.hold('sleep');
-  const fork = ctx.forkDev();
-
-  await barrier.reached;
-
-  ctx.advance(100);
-  barrier.release();
-
-  await fork;
-
-  const events = await readLoggedEvents(ctx.db, head);
-  const copy = await readImpByName(ctx.db, 'copy');
-
-  const times = events.flatMap((event) =>
-    event.ev === 'ImpChanged' && event.reason === 'slept' && event.imp.name === 'copy'
-      ? [{ created: event.imp.createdAt.getTime(), changed: event.imp.diskChangedAtMs }]
-      : [],
-  );
-
-  expect(times).toStrictEqual([{ created: start, changed: start + 100 }]);
-
-  expect([
-    copy?.state,
-    copy?.diskBytes,
-    copy?.isDiskGrowPending,
-    copy?.diskChangedAtMs,
-  ]).toStrictEqual(['sleeping', source.diskBytes, source.isDiskGrowPending, start + 150]);
-
-  expect(
-    events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'resized'),
-  ).toBeEmpty();
 });

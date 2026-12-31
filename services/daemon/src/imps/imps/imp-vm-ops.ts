@@ -42,7 +42,7 @@ import { holdColdTemplate } from './hold-cold-template';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { makeSleepImpVm } from './make-sleep-imp-vm';
-import type { YoungGuestWait } from './make-sleep-imp-vm';
+import type { PausedGuests, YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickTemplatesOffReason } from './pick-templates-off-reason';
 import { startCounting } from './read-running-imp-usage';
@@ -106,6 +106,7 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
   readonly fitGuest: (imp: HeldRecord) => Promise<void>;
+  readonly pausedGuests: PausedGuests;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 
@@ -453,7 +454,7 @@ export function createImpVmOps(
     return fact;
   };
 
-  const sleepImpVm = makeSleepImpVm({
+  const sleeps = makeSleepImpVm({
     context,
     readSnapshotMetadata,
     updateState,
@@ -577,7 +578,8 @@ export function createImpVmOps(
     startNewImpVm: (imp, diskReady, options = {}) =>
       startColdImpVm(imp, 'start', null, { ...options, diskReady }),
     observeStop,
-    ...buildStopOperations({ sleepImpVm }, stored),
+    ...buildStopOperations({ sleepImpVm: sleeps.sleepImpVm }, stored),
+    pausedGuests: sleeps.pausedGuests,
     requireRunningImp,
     fitGuest,
     withSleepSlot: sleepSlots.run,

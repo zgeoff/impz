@@ -182,7 +182,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     },
     writeVmEnd: async (end) => {
       const unexpected = end.how === 'lost';
-      const source = end.kind === 'sleep' || end.kind === 'fork';
+      const source = end.kind === 'sleep' || end.kind === 'capture';
       const replacedVM = end.kind === 'boot' ? end.replacedVM : undefined;
 
       const imp = await readImpById(context.db, end.impID);

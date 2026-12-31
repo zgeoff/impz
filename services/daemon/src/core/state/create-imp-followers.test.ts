@@ -233,29 +233,20 @@ test('it closes the old VM before a same-turn restart and queues a fresh listene
   ]);
 });
 
-test('it leaves both nested fork turns and the inner try turn outside the listener', async () => {
+test('it leaves a turn and the try turn inside it outside the listener', async () => {
   const ctx = await setupTest();
   const imp = await ctx.seed.imp();
 
   const visits: Promise<string>[] = [];
 
   ctx.core.imps.followImps('all', () => {
-    const visit = ctx.turns.withImp('copy', () => Promise.resolve('free'));
+    const visit = ctx.turns.withImp('other', () => Promise.resolve('free'));
 
     visits.push(visit);
   });
 
-  await ctx.turns.withImp(
-    'copy',
-    () =>
-      ctx.turns.withImp(
-        imp.id,
-        () => ctx.turns.tryWithImp('other', () => updateImpMove(ctx.db, imp.id, 'sending')),
-        {
-          fork: { kind: 'memory', sourceID: imp.id, destinationID: 'copy' },
-        },
-      ),
-    { creating: true },
+  await ctx.turns.withImp(imp.id, () =>
+    ctx.turns.tryWithImp('other', () => updateImpMove(ctx.db, imp.id, 'sending')),
   );
 
   const entered = await Promise.all(visits);

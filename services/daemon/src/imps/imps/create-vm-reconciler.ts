@@ -29,7 +29,7 @@ interface OperationVms {
   readonly booted: ReadonlySet<string>;
   readonly wakes: ReadonlySet<string>;
   readonly sleeps: ReadonlySet<string>;
-  readonly forks: ReadonlySet<string>;
+  readonly captures: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -338,17 +338,17 @@ export function createVmReconciler(
         return holdSurvivor(found, vm, 'could not stop a VM a sleep left');
       }
 
-      // A fork that is open after recovery may have left its source's VM paused, and one that
-      // neither resumes nor stops may hold the disk: the row names it, as it does for a sleep. A
-      // source that runs again is fine, and what the fork left is its open operation's to undo.
+      // A memory capture that is open after recovery may have left its VM paused, and one that
+      // neither resumes nor stops may hold the disk: the row names it, as it does for a sleep. A VM
+      // that runs again is fine, and what the capture left is its open operation's to undo.
       if (
         vm !== undefined &&
         imp.state === 'running' &&
         vm.handle.vmId === owned &&
         vm.phase !== 'running' &&
-        operationVms.forks.has(vm.handle.vmId)
+        operationVms.captures.has(vm.handle.vmId)
       ) {
-        return holdSurvivor(found, vm, 'could not stop a VM a fork left');
+        return holdSurvivor(found, vm, 'could not stop a VM a memory capture left');
       }
 
       // an operation that is undoing owns this VM, and the sweep after the settle agrees

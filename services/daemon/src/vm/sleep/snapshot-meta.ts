@@ -65,6 +65,11 @@ const ServicesListJsonSchema = z.json().transform((json, ctx): ServicesList => {
   }
 });
 
+const WrittenMemorySchema = z.object({
+  trigger: z.string(),
+  steps: z.record(z.string(), z.number()),
+});
+
 export const SnapshotMetaSchema = SnapshotIdentitySchema.extend({
   createdAt: z.int(),
   memoryMib: z.int(),
@@ -76,6 +81,10 @@ export const SnapshotMetaSchema = SnapshotIdentitySchema.extend({
   // Set on the memory of a memory fork: the machine ID that the fork's guest takes on its first
   // wake, and the source's disk path that the memory names for its root drive.
   fork: z.object({ machineId: z.string(), sourceDiskPath: z.string() }).optional(),
+
+  // Set on memory that another imp starts with, for the event that the imp sleeps: what asked for
+  // the memory, and the milliseconds of each step that wrote it.
+  written: WrittenMemorySchema.optional(),
 });
 
 export type SnapshotIdentity = z.infer<typeof SnapshotIdentitySchema>;

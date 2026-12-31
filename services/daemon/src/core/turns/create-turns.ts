@@ -6,11 +6,10 @@ import { requireOutsideTransaction } from '../tables/require-outside-transaction
 import type { ClaimToken } from '../write-imp/claim';
 import { HOLD, recordTurns } from './constants';
 import { createTurnQueue } from './create-turn-queue';
-import type { ForkSource, HeldRecord } from './types';
+import type { HeldRecord } from './types';
 
 interface Scope {
   readonly id: string;
-  readonly creating: boolean;
   readonly outer: Scope | undefined;
   readonly commits: Set<Promise<void>>;
   isOver: boolean;
@@ -20,8 +19,6 @@ interface TakeTurn {
   readonly isShutdown?: boolean | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly together?: readonly string[];
-  readonly creating?: boolean;
-  readonly fork?: ForkSource | undefined;
 }
 
 export function createTurns(reportWait: (held: string, requested: string) => void) {
@@ -37,10 +34,9 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     }
   };
 
-  const runHeld = async <T>(id: string, work: () => Promise<T>, creating = false): Promise<T> => {
+  const runHeld = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const scope: Scope = {
       id,
-      creating,
       outer: scopes.getStore(),
       commits: new Set(),
       isOver: false,
@@ -57,24 +53,13 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     }
   };
 
-  const checkWait = (id: string, fork?: ForkSource) => {
+  const checkWait = (id: string) => {
     for (let scope = scopes.getStore(); scope !== undefined; scope = scope.outer) {
-      if (scope.isOver) {
-        continue;
-      }
-
-      const isForkSource =
-        fork?.kind === 'memory' &&
-        id === fork.sourceID &&
-        scope.creating &&
-        scope.id === fork.destinationID &&
-        scope.id !== id;
-
-      if (!isForkSource) {
+      if (!scope.isOver) {
         reportWait(scope.id, id);
       }
 
-      invariant(isForkSource, `nested wait for imp ${id} while holding ${scope.id}`);
+      invariant(scope.isOver, `nested wait for imp ${id} while holding ${scope.id}`);
     }
   };
 
@@ -87,12 +72,11 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
     const signal = options.signal;
     const together = options.together ?? [];
-    const fork = together.length === 0 && options.creating !== true ? options.fork : undefined;
 
-    checkWait(id, fork);
+    checkWait(id);
 
     if (together.length === 0) {
-      return mutex.runExclusive(id, () => runHeld(id, work, options.creating), signal);
+      return mutex.runExclusive(id, () => runHeld(id, work), signal);
     }
 
     const ids = [...new Set([id, ...together])].toSorted();
