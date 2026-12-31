@@ -1,7 +1,4 @@
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import invariant from 'tiny-invariant';
 import type { CommandOptions, CommandResult } from '../../platform/process/command-runner';
 import { buildStubDatasetGUID } from './build-stub-dataset-guid';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
@@ -59,6 +56,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
   const files = buildStubZfsFiles(options.rootDir, mounts);
   const buildStashDir = files.buildStashDir;
+  const copyFiles = files.copyFiles;
   const stashFiles = files.stashFiles;
   const restoreFiles = files.restoreFiles;
 
@@ -91,10 +89,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
       snapshots.set(to, snapshot);
     }
 
-    // a snapshot's files go with it, so a clone of it after the rename starts with them
-    if (existsSync(buildStashDir(from))) {
-      renameSync(buildStashDir(from), buildStashDir(to));
-    }
+    files.renameStash(from, to);
 
     for (const dataset of datasets.values()) {
       if (dataset.origin === from) {
@@ -162,6 +157,24 @@ export function buildStubZfs(options: FakeZfsOptions) {
     return buildSuccess();
   };
 
+  const runRename = (from: string, to: string): CommandResult => {
+    if (!from.includes('@')) {
+      return updateDatasetName(from, to);
+    }
+
+    if (!snapshots.has(from)) {
+      return buildFailure(`cannot open '${from}': dataset does not exist`);
+    }
+
+    if (snapshots.has(to)) {
+      return buildFailure(`cannot rename to '${to}': dataset already exists`);
+    }
+
+    updateSnapshotName(from, to);
+
+    return buildSuccess();
+  };
+
   const updateDatasetName = (from: string, to: string): CommandResult => {
     const dataset = datasets.get(from);
 
@@ -185,11 +198,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
     datasets.delete(from);
     datasets.set(to, dataset);
-
-    if (existsSync(buildStashDir(from))) {
-      mkdirSync(join(options.rootDir, '.fake-zfs-stash'), { recursive: true });
-      renameSync(buildStashDir(from), buildStashDir(to));
-    }
+    files.renameStash(from, to);
 
     for (const name of findSnapshotsOf(from)) {
       updateSnapshotName(name, `${to}${name.slice(from.length)}`);
@@ -476,7 +485,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
 
     if (verb === 'rename') {
-      return updateDatasetName(rest[0] ?? '', last);
+      return runRename(rest[0] ?? '', last);
     }
 
     if (verb === 'promote') {
@@ -645,14 +654,6 @@ function getParent(name: string): string {
 
 function buildSuccess(stdout = ''): CommandResult {
   return { exitCode: 0, stdout, stderr: '' };
-}
-
-// cp keeps a disk's holes, which Bun's copy fills with zeros on a tmpfs, such as CI's TMPDIR
-function copyFiles(from: string, to: string): void {
-  if (existsSync(from)) {
-    mkdirSync(dirname(to), { recursive: true });
-    invariant(Bun.spawnSync(['cp', '-rT', '--sparse=always', from, to]).exitCode === 0);
-  }
 }
 
 export type StubZfs = ReturnType<typeof buildStubZfs>;

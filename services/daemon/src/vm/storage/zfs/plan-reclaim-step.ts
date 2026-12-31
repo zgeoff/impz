@@ -1,3 +1,4 @@
+import { buildSpentBaseName } from './build-spent-base-name';
 import type { ZfsEntry } from './zfs-commands';
 
 interface ReclaimRoots {
@@ -7,7 +8,8 @@ interface ReclaimRoots {
 
 export type ReclaimStep =
   | { readonly kind: 'destroy'; readonly name: string }
-  | { readonly kind: 'promote'; readonly name: string };
+  | { readonly kind: 'promote'; readonly name: string }
+  | { readonly kind: 'rename'; readonly name: string; readonly to: string };
 
 export function planReclaimStep(
   entries: readonly ZfsEntry[],
@@ -49,9 +51,17 @@ export function planReclaimStep(
       (filesystem) => !filesystem.name.startsWith(`${roots.staging}/`),
     );
 
-    if (clone !== undefined) {
-      return { kind: 'promote', name: clone.name };
+    if (clone === undefined) {
+      continue;
     }
+
+    // A promote moves the snapshots to the clone. The clone can have a `@base` of its own, which
+    // stops the promote, and a clone without one would take this `@base` for its own.
+    const base = snapshots.find((snapshot) => snapshot.name === `${retired.name}@base`);
+
+    return base === undefined
+      ? { kind: 'promote', name: clone.name }
+      : { kind: 'rename', name: base.name, to: buildSpentBaseName(base) };
   }
 
   return null;

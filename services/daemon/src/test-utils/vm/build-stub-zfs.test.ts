@@ -491,6 +491,34 @@ test('#buildStubZfs points the clones of a renamed dataset at their origin by it
   expect(fake.readOrigin('tank/imp/b')).toBe('tank/imp/c@one');
 });
 
+test('#buildStubZfs renames a snapshot that has a clone', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  await fake.run(['zfs', 'create', 'tank/imp/a']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a@one']);
+  await fake.run(['zfs', 'clone', 'tank/imp/a@one', 'tank/imp/b']);
+  await fake.run(['zfs', 'rename', 'tank/imp/a@one', 'tank/imp/a@two']);
+
+  expect(fake.listSnapshots()).toStrictEqual(['tank/imp/a@two']);
+  expect(fake.readOrigin('tank/imp/b')).toBe('tank/imp/a@two');
+});
+
+test('#buildStubZfs refuses to rename a snapshot onto another', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  await fake.run(['zfs', 'create', 'tank/imp/a']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a@one']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a@two']);
+
+  const result = await fake.run(['zfs', 'rename', 'tank/imp/a@one', 'tank/imp/a@two']);
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    stderr: "cannot rename to 'tank/imp/a@two': dataset already exists",
+  });
+});
+
 test('#buildStubZfs refuses to rename a dataset that does not exist', async () => {
   const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
 

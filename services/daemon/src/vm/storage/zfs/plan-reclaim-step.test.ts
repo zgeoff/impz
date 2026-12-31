@@ -40,6 +40,27 @@ test('it promotes the clone of the newest snapshot once all are marked', () => {
   ).toStrictEqual({ kind: 'promote', name: 'tank/imp/disks/c' });
 });
 
+test('it gives the base of a removed image a name of its own before it promotes a clone', () => {
+  const entries = [
+    buildMockZfsEntry({ name: 'tank/imp/retired/r' }),
+    buildMockZfsEntry({
+      name: 'tank/imp/retired/r@base',
+      type: 'snapshot',
+      deferDestroy: true,
+      guid: '17',
+    }),
+    buildMockZfsEntry({ name: 'tank/imp/artifacts/tpl', origin: 'tank/imp/retired/r@base' }),
+  ];
+
+  expect(
+    planReclaimStep(entries, { retired: 'tank/imp/retired', staging: 'tank/imp/staging' }),
+  ).toStrictEqual({
+    kind: 'rename',
+    name: 'tank/imp/retired/r@base',
+    to: 'tank/imp/retired/r@base-17',
+  });
+});
+
 test('it destroys a marked snapshot that no clone holds any more', () => {
   const entries = [
     buildMockZfsEntry({ name: 'tank/imp/retired/r' }),
