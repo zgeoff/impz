@@ -1,15 +1,12 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode } from '@impz/api';
+import type { RegistryAddress } from '../../services/network-policy/egress-enforcement';
+import { splitFamilies } from './split-families';
 
 // The table only drops and rejects: an accept in one base chain still passes
 // the packet to the next, and a drop in any base chain is final.
 const EGRESS_TABLE = 'inet imp_egress';
 const PEER_MARK = '0x01000000';
-
-export interface RegistryAddress {
-  readonly address: string;
-  readonly port: number;
-}
 
 export interface FirewallSlot {
   readonly slot: number;
@@ -24,7 +21,7 @@ export interface FirewallSlot {
   readonly testRegistry?: RegistryAddress | null;
 }
 
-export interface NetworkPeer {
+interface NetworkPeer {
   readonly tap: string;
   readonly guestIp: string;
 }
@@ -242,13 +239,6 @@ function buildBoxSets(slot: FirewallSlot, setSize: number): readonly string[] {
     ...buildSet({ name: `cidr${id}`, type: 'ipv4_addr', elements: cidrs, properties: interval }),
     ...buildSet({ name: `allow6${id}`, type: 'ipv6_addr', elements: addresses6, properties: size }),
     ...buildSet({ name: `cidr6${id}`, type: 'ipv6_addr', elements: cidrs6, properties: interval }),
-  ];
-}
-
-function splitFamilies(entries: readonly string[]): readonly [string[], string[]] {
-  return [
-    entries.filter((entry) => !entry.includes(':')),
-    entries.filter((entry) => entry.includes(':')),
   ];
 }
 

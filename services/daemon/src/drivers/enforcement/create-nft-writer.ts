@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { buildExitError } from '../../platform/process/build-exit-error';
 import type { SpawnProcess } from '../../platform/process/types';
 
@@ -44,8 +44,12 @@ export function createNftWriter(run: NftRunner): (script: string) => Promise<voi
 
       return;
     } catch (error) {
-      if (batch.length === 1) {
-        batch[0]?.reject(error);
+      // A killed nft may have applied the whole batch, and a second run would answer as if it hadn't:
+      // it refuses to delete an element that the first run deleted.
+      if (batch.length === 1 || error instanceof NftKilledError) {
+        for (const item of batch) {
+          item.reject(error);
+        }
 
         return;
       }
@@ -79,6 +83,9 @@ export function createNftWriter(run: NftRunner): (script: string) => Promise<voi
   };
 }
 
+// Bun reports a program that a signal ended as 128 and the signal's number
+const SIGNAL_EXIT_BASE = 128;
+
 export function createNftRunner(spawn: SpawnNft, nftBin = 'nft'): NftRunner {
   return async (script) => {
     const child = spawn([nftBin, '-f', '-'], {
@@ -91,12 +98,26 @@ export function createNftRunner(spawn: SpawnNft, nftBin = 'nft'): NftRunner {
       env: process.env,
     });
 
-    const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+    // the exit code alone says whether the script was applied, so a lost stderr costs only the reason
+    const [stderr, exitCode] = await Promise.all([
+      toSettledResult(new Response(child.stderr).text()),
+      child.exited,
+    ]);
 
-    if (exitCode !== 0) {
-      throw buildExitError(['nft'], { exitCode, stderr: stderr.trim().split('\n')[0] ?? '' });
+    if (exitCode === 0) {
+      return;
     }
+
+    const text = stderr.status === 'fulfilled' ? stderr.value : '';
+    const error = buildExitError(['nft'], { exitCode, stderr: text.trim().split('\n')[0] ?? '' });
+
+    throw exitCode > SIGNAL_EXIT_BASE ? new NftKilledError(error.message) : error;
   };
+}
+
+// nft was killed, so its script may have been applied
+export class NftKilledError extends Error {
+  override readonly name = 'NftKilledError';
 }
 
 export function formatNftError(error: unknown): string {

@@ -26,44 +26,16 @@ flowchart LR
 ```ts
 await enforcement.apply(policy); // { kind: 'applied' }
 await enforcement.allow(grant); // { kind: 'applied' }
-await enforcement.flush(leaseId, peerLeaseId); // { kind: 'applied' }
+await enforcement.withdraw(grant); // { kind: 'applied' }
+await enforcement.flush(lease, peer); // { kind: 'applied' }
 ```
 
-```ts
-// egress. Inject the macOS adapter at composition.
-interface EgressEnforcement {
-  apply(policy: ForwarderPolicy): Promise<EnforcementResult>;
-  allow(grant: AddressGrant): Promise<EnforcementResult>;
-  flush(leaseId: string, peerLeaseId?: string): Promise<EnforcementResult>; // omit peer to flush all flows of the lease
-}
-
-type EnforcementResult =
-  | { kind: 'applied' }
-  | { kind: 'refused'; reason: string }
-  | { kind: 'unknown' }; // the request may have applied
-
-interface ForwarderPolicy {
-  readonly subnet: string;
-  readonly dnsServers: readonly string[];
-  readonly gatewayPorts: Pick<GatewayPorts, 'broker' | 'resolver'>;
-  readonly privateRanges: readonly string[];
-  readonly publicDenyRanges: readonly string[]; // includes configured denies and connected ranges
-  // Entries, grants and private network pairs refer to lease IDs.
-  readonly leases: readonly {
-    leaseId: string;
-    mode: EgressPolicy['mode'];
-    cidrs: readonly string[];
-  }[];
-  readonly peerPairs: readonly (readonly [string, string])[];
-  readonly grants: readonly AddressGrant[];
-}
-
-interface AddressGrant {
-  readonly leaseId: string; // current open box lease only
-  readonly addresses: readonly string[];
-  readonly expiresAt: number; // Unix time in milliseconds
-}
-```
+Implement `EgressEnforcement` from
+[`egress-enforcement.ts`](../../../services/daemon/src/services/network-policy/egress-enforcement.ts),
+and inject the macOS adapter at composition. When you build this driver, add the broker's port to
+`ForwarderPolicy` and `expiresAtMs` to `AddressGrant`. Linux has no use for either. On Linux the
+firewall leaves the broker's port to the host's own rules, and impd withdraws each expired address.
+`imp-net` keeps its last policy while impd is away, so it must know when a grant ends.
 
 ```ts
 await control.send({ v: 1, op: 'slot.bind', leaseId, peer: { pid: 4121, pidVersion: 9 } });
@@ -76,7 +48,8 @@ type ForwarderRequest = { v: 1 } & (
   | { op: 'slot.bind'; leaseId: string; peer: { pid: number; pidVersion: number } }
   | { op: 'slot.open' | 'slot.close' | 'slot.remove'; leaseId: string }
   | { op: 'apply'; epoch: number; version: number; policy: ForwarderPolicy }
-  | { op: 'allow'; grant: AddressGrant }
+  | { op: 'allow'; grant: AddressGrant; evicted: readonly string[] }
+  | { op: 'withdraw'; grant: AddressGrant }
   | { op: 'flush'; leaseId: string; peerLeaseId?: string }
 );
 
@@ -106,9 +79,9 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
   leases from storage starting with the first policy build.
 - Capture lease IDs before queuing address-based flushes. Flush both directions for a peer pair, or
   all flows of the lease for a restrictive policy change.
-- Serialize policy rebuilds and DNS grants. Replace all grants on `apply`. Use `apply` to revoke
-  grants. Reject stale grants. Wait for the reply before answering DNS queries or announcing new
-  peers through DNS.
+- Serialize policy rebuilds and DNS grants. Replace all grants on `apply`. Use `withdraw` to revoke
+  one. Reject stale grants. Wait for the reply before answering DNS queries or announcing new peers
+  through DNS.
 - Apply the policy atomically. Acknowledge `apply` after removing disallowed flows, pending dials,
   UDP mappings and queued frames. Use the service's rollback path if a policy or membership update
   fails. If the result is unknown, reconnect and send the current state before reporting that

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { NftKilledError } from '../../drivers/enforcement/create-nft-writer';
 import { buildStubNft } from './build-stub-nft';
 
 test('it records each script it takes, in order', async () => {
@@ -77,6 +78,27 @@ test('it takes scripts again once its refusals are spent', async () => {
 
   expect(results.map((result) => result.status)).toStrictEqual(['rejected', 'fulfilled']);
   expect(nft.scripts).toStrictEqual(['second\n']);
+});
+
+test('it takes a script and reports a killed nft, for the one script that the match picks', async () => {
+  const nft = buildStubNft();
+
+  nft.kill((script) => script.includes('second'));
+
+  const results = await Promise.allSettled([
+    nft.runNft('first\n'),
+    nft.runNft('second\n'),
+    nft.runNft('second\n'),
+  ]);
+
+  expect({ results, scripts: nft.scripts }).toStrictEqual({
+    results: [
+      { status: 'fulfilled', value: undefined },
+      { status: 'rejected', reason: new NftKilledError('nft exited 137: ') },
+      { status: 'fulfilled', value: undefined },
+    ],
+    scripts: ['first\n', 'second\n', 'second\n'],
+  });
 });
 
 test('it takes every script again after accept', async () => {

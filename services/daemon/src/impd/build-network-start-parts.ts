@@ -12,7 +12,7 @@ interface NetworkStartDeps {
   readonly egress: {
     readonly prepareSlot: (impID: string) => Promise<Refused | null>;
     readonly releaseSlot: (slot: number) => Promise<void>;
-    readonly flushFlows: (address: string) => Promise<void>;
+    readonly flushFlows: (lease: SlotLease) => Promise<void>;
     readonly drainResolver: (lease: SlotLease) => Promise<void>;
   };
   readonly broker: {
@@ -32,12 +32,7 @@ export function buildNetworkStartParts(deps: Readonly<NetworkStartDeps>): readon
   // after the guest's link is gone, so no new query or connection carries the address
   const freePolicy = async (lease: SlotLease): Promise<void> => {
     await egress.releaseSlot(lease.slot);
-    await egress.flushFlows(lease.outsideIp);
-
-    if (lease.outsideIp6 !== null) {
-      await egress.flushFlows(lease.outsideIp6);
-    }
-
+    await egress.flushFlows(lease);
     await egress.drainResolver(lease);
   };
 

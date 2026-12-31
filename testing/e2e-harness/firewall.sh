@@ -110,8 +110,7 @@ docker exec -i "$host" impz secrets add key --kind static --hosts api.example.co
 impz grants add box-db key > /dev/null
 impz grants add shut-alone key --methods GET > /dev/null
 impz fork box-db box-fork > /dev/null
-impz fork --memory public-app public-fork > /dev/null
-imps+=(box-fork public-fork)
+imps+=(box-fork)
 impz networks leave ops public-app > /dev/null
 impz networks join ops public-app > /dev/null
 impz stop shut-lab > /dev/null
@@ -122,11 +121,18 @@ run_sql "UPDATE imps SET egress_allow = '[\"NOT A HOST\"]' WHERE name = 'unreada
 run_sql "UPDATE imps SET egress_allow = '[\"203.000.113.0/24\"]' WHERE name = 'zero-padded'"
 impz set-policy box-empty box > /dev/null
 
+# A memory fork gets its lease on its first wake, and its rules with it. So the first table after the
+# upgrade holds what this one does, and once every imp ran, it holds the fork's rules too.
+read_rules > "$root/rules-before-fork"
+impz fork --memory public-app public-fork > /dev/null
+imps+=(public-fork)
+
 read_rules > "$root/rules-released"
 read_rights > "$root/rights-released"
 # An empty reading would equal another empty one. The first is the rule for a guest's own IPv6.
 grep -qF '"op":"!=","left":{"payload":{"protocol":"ip6","field":"saddr"}}' "$root/rules-released"
 grep -q '"name":"net1"' "$root/rules-released"
+grep -qF '"chain":"slot11"' "$root/rules-released"
 grep -q -- '--comment imp-network' "$root/rules-released"
 [ "$(jq -sr 'map(.policy.mode? // empty) | unique | join(",")' <(grep '"policy"' "$root/rights-released"))" = box,none,open,public ]
 
@@ -136,7 +142,7 @@ docker rm "$host"
 start_host "$candidate"
 read_rules > "$root/rules-upgraded"
 read_rights > "$root/rights-upgraded"
-check_same rules-released rules-upgraded
+check_same rules-before-fork rules-upgraded
 check_same rights-released rights-upgraded
 
 echo "Start every imp, and expect the rules it had"

@@ -9,8 +9,6 @@ import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { HostNetConfig } from '../../host-net/host-net-config';
 import type { SlotLease } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
-import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
-import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
@@ -22,29 +20,26 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { startInterval } from '../../platform/process/start-interval';
 import { buildAllowRules } from './build-allow-rules';
-import { buildRuleset } from './build-ruleset';
-import type { RegistryAddress } from './build-ruleset';
-import { checkPeerAccept } from './check-peer-accept';
+import { buildForwarderPolicy } from './build-forwarder-policy';
+import type { ForwarderPolicyDeps } from './build-forwarder-policy';
 import { createDnsForward } from './create-dns-forward';
 import type { DnsForward } from './create-dns-forward';
 import { createExactResolver } from './create-exact-resolver';
 import { createNameGate } from './create-name-gate';
-import { createNftWriter, formatNftError } from './create-nft-writer';
-import type { NftRunner } from './create-nft-writer';
 import { createQueryHandler, startResolverServer } from './create-query-handler';
 import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
+import type { EgressEnforcement, EnforcementResult, RegistryAddress } from './egress-enforcement';
 import { createEgressSets } from './egress-sets';
 import type { AddressAnswer, HeldAnswer } from './egress-sets';
 import { isForwardedFreely } from './is-forwarded-freely';
 import { isMissingHostAddresses } from './is-missing-host-addresses';
-import { listPeerGroups } from './list-peer-groups';
 import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeReadHostRanges } from './make-read-host-ranges';
-import type { HostRanges } from './make-read-host-ranges';
 import { makeSetPolicy } from './make-set-policy';
 import type { SetPolicy } from './make-set-policy';
 import { pickRenamedMembers } from './pick-renamed-members';
+import { requireApplied } from './require-applied';
 import { resolveNetworkName } from './resolve-network-name';
 import { createOwedFlushes } from './storage/create-owed-flushes';
 import type { OwedFlushes } from './storage/create-owed-flushes';
@@ -54,6 +49,7 @@ import type {
   NetworkMember,
   PolicyGuests,
   PolicyImps,
+  PolicyLease,
   PolicyLeases,
   PolicyStore,
   SlotView,
@@ -61,7 +57,7 @@ import type {
 
 const MIN_TTL_S = 300;
 const MAX_TTL_S = 86_400;
-const SET_SIZE = 4096;
+const MAX_ADDRESSES = 4096;
 const SWEEP_MS = 30_000;
 const CLOSED_RATE: BucketSpec = { size: 500, refillMs: 10 };
 const OPEN_RATE: BucketSpec = { size: 2000, refillMs: 1 };
@@ -88,10 +84,7 @@ export interface EgressDeps {
 
   readonly testRegistry?: RegistryAddress | null;
 
-  readonly runNft: NftRunner;
-  readonly flushConnections: (guestIp: string) => Promise<void>;
-  readonly flushPair: (first: string, second: string) => Promise<void>;
-  readonly readForwardRules: () => Promise<string>;
+  readonly enforcement: EgressEnforcement;
   readonly forward?: DnsForward;
   readonly resolveExact?: (name: string) => Promise<readonly AddressAnswer[]>;
   readonly now: () => number;
@@ -121,8 +114,10 @@ export interface EgressService {
   // closes the slot's rules and clears its address sets; idempotent
   readonly releaseSlot: (slot: number) => Promise<void>;
 
-  // closes every connection tracked from the guest address
-  readonly flushFlows: (guestIp: string) => Promise<void>;
+  // closes every connection tracked from the lease's addresses
+  readonly flushFlows: (
+    lease: Pick<SlotLease, 'leaseId' | 'outsideIp' | 'outsideIp6'>,
+  ) => Promise<void>;
 
   // Refuses the resolver queries of the lease's address, and returns once those that it sent before
   // are read; then drops the resolver's state for the lease. None when the resolver is not running.
@@ -146,13 +141,17 @@ export interface EgressService {
 export function createEgressService(deps: EgressDeps): EgressService {
   const now = deps.now;
   const repeat = deps.repeat ?? startInterval;
-  const write = createNftWriter(deps.runNft);
   const flushes = createOwedFlushes(deps);
-  const readForwardRules = deps.readForwardRules;
   const forward = deps.forward ?? createDnsForward(deps.config.dns);
   const ipv6 = deps.ipv6 ?? null;
   const reach = deps.reach;
-  const sets = createEgressSets({ minTtlS: MIN_TTL_S, maxTtlS: MAX_TTL_S, maxPerSlot: SET_SIZE });
+
+  const sets = createEgressSets({
+    minTtlS: MIN_TTL_S,
+    maxTtlS: MAX_TTL_S,
+    maxPerSlot: MAX_ADDRESSES,
+  });
+
   const mutex = buildKeyedMutex();
   const startRanges = reach.buildRanges(NO_HOST_ROUTES);
   const readHostRanges = makeReadHostRanges(reach);
@@ -165,7 +164,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     members: readonly NetworkMember[];
     networkNames: ReadonlySet<string>;
 
-    peerAcceptMissing: boolean;
     unenforced: string | null;
     server: ResolverServer | null;
     handle: LeaseQueryHandler | null;
@@ -176,8 +174,14 @@ export function createEgressService(deps: EgressDeps): EgressService {
     publicUnenforced: string | null;
     denyListMissing: boolean;
 
-    // the last table was refused, so the one in force may allow what the database no longer does
+    // the last change was refused, so the table in force may allow what impd no longer does
     isTableOwed: boolean;
+
+    // the firewall never answered for the last table, so no guest is known to have its rules
+    isTableUnknown: boolean;
+
+    // the imps left out of the table until they have a lease
+    leaseless: readonly string[];
 
     // a sweep meets the same fault every 30 s, so it is logged once until it changes
     loggedFault: string | null;
@@ -187,7 +191,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     slots: new Map(),
     members: [],
     networkNames: new Set(),
-    peerAcceptMissing: false,
     unenforced: null,
     server: null,
     handle: null,
@@ -196,6 +199,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
     publicUnenforced: null,
     denyListMissing: false,
     isTableOwed: false,
+    isTableUnknown: false,
+    leaseless: [],
     loggedFault: null,
     unfollow: null,
   };
@@ -206,43 +211,13 @@ export function createEgressService(deps: EgressDeps): EgressService {
     runOwed: (change) => (state.isTableOwed ? Promise.resolve(null) : flushes.runOwed(change)),
   };
 
-  const findGuestIp6 = (guestIp: string): string | null => {
-    const ip = parseIpv4(guestIp);
-
-    return ipv6 === null || ip === null ? null : deriveGuestIp6(ipv6.prefix, ip);
+  const policyDeps: ForwarderPolicyDeps = {
+    config: deps.config,
+    ipv6,
+    testRegistry: deps.testRegistry ?? null,
+    listAddresses: sets.listAddresses,
+    maxAddresses: MAX_ADDRESSES,
   };
-
-  const buildScript = (
-    views: ReadonlyMap<number, SlotView>,
-    host: HostRanges,
-    members: readonly NetworkMember[],
-  ): string =>
-    buildRuleset({
-      networks: listPeerGroups(members),
-      subnet: formatSubnet(deps.config.subnet),
-      dnsServers: deps.config.dns,
-      privateRanges: host.ranges.private4,
-      blocked6: host.ranges.blocked6,
-      public4: host.ranges.public4,
-      public6: host.ranges.public6,
-      uplinks4: host.uplinks.ipv4,
-      uplinks6: host.uplinks.ipv6,
-      dnsPort: deps.config.egressDnsPort,
-      hostTcpPorts: deps.config.hostTcpPorts,
-      setSize: SET_SIZE,
-      slots: [...views.values()].map((view) => ({
-        slot: view.entry.slot,
-        tap: `imp${String(view.entry.slot)}`,
-        guestIp: view.entry.guestIp,
-        guestIp6: findGuestIp6(view.entry.guestIp),
-        mode: view.entry.policy.mode,
-        cidrs: EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList ? view.rules.cidrs : [],
-        addresses: EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList
-          ? sets.listAddresses(view.entry.slot)
-          : [],
-        testRegistry: view.entry.isBuilder ? (deps.testRegistry ?? null) : null,
-      })),
-    });
 
   // On a host whose firewall failed at the start, only a retry writes a table.
   const applyTable = (isRetry = false): Promise<void> =>
@@ -252,22 +227,28 @@ export function createEgressService(deps: EgressDeps): EgressService {
       state.isTableOwed ||= isWritten;
 
       const rows = await deps.store.listSlots();
+      const leaseIDs = await deps.leases.listLeaseIDs();
 
       const slots = new Map<number, SlotView>();
 
       for (const entry of rows) {
-        if (!released.has(entry.slot)) {
-          slots.set(entry.slot, { entry, rules: buildAllowRules(entry.policy.allow) });
+        const leaseID = leaseIDs.get(entry.impId);
+
+        // an imp gets its lease in its first start, and its rules after that
+        if (leaseID !== undefined && !released.has(entry.slot)) {
+          slots.set(entry.slot, { leaseID, entry, rules: buildAllowRules(entry.policy.allow) });
         }
       }
 
+      state.leaseless = rows.map((entry) => entry.impId).filter((impId) => !leaseIDs.has(impId));
+
       const allMembers = await deps.store.listMembers();
 
-      const members = allMembers.filter((member) => slots.has(member.slot));
+      const members = allMembers.filter((member) => !released.has(member.slot));
 
       const networks = await deps.store.listNetworks();
 
-      // A renamed member takes its new name before the write, which can wait on nft; a member that
+      // A renamed member takes its new name before the write, which can take time; a member that
       // joins waits for it, so no name resolves to a pair the table does not yet connect.
       state.members = pickRenamedMembers(state.members, members);
 
@@ -282,7 +263,15 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
           const host = await readHostRanges(hasPublic);
 
-          await write(buildScript(slots, host, members));
+          const policy = buildForwarderPolicy(policyDeps, { views: slots, members, host });
+
+          const result = await deps.enforcement.apply(policy);
+
+          // a table that was refused leaves the one that nobody knows
+          state.isTableUnknown =
+            result.kind === 'unknown' || (state.isTableUnknown && result.kind === 'refused');
+
+          requireApplied(result);
 
           state.unenforced = null;
           state.isTableOwed = false;
@@ -312,13 +301,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
       }
 
       state.slots = slots;
-
-      if (state.unenforced === null && members.length > 0) {
-        state.peerAcceptMissing = await checkPeerAccept({
-          readForwardRules,
-          wasMissing: state.peerAcceptMissing,
-        });
-      }
     });
 
   // why this host can't hold a guest to the policy, or null when it can
@@ -352,7 +334,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
         return why;
       }
 
-      state.unenforced = formatNftError(error);
+      state.unenforced = why;
 
       return policy === null ? why : findFault(policy);
     }
@@ -362,10 +344,23 @@ export function createEgressService(deps: EgressDeps): EgressService {
     return policy === null ? null : findFault(policy);
   };
 
+  // The sets have changed by the time the firewall refuses a change of them, so the next table puts
+  // the two in line.
+  const watchChange = async (change: Promise<EnforcementResult>): Promise<EnforcementResult> => {
+    const result = await change;
+
+    state.isTableOwed ||= result.kind !== 'applied';
+
+    return result;
+  };
+
   const gate = createNameGate({
     findSlot: (slot) => state.slots.get(slot),
     sets,
-    write,
+    enforcement: {
+      allow: (grant, evicted) => watchChange(deps.enforcement.allow(grant, evicted)),
+      withdraw: (grant) => watchChange(deps.enforcement.withdraw(grant)),
+    },
     isGranted: deps.isGranted,
     resolveExact: deps.resolveExact ?? createExactResolver(deps.config.dns, ipv6 !== null),
     now,
@@ -402,14 +397,16 @@ export function createEgressService(deps: EgressDeps): EgressService {
     }
   };
 
-  const isInForce = (imp: EgressSlot): boolean => {
-    const held = state.slots.get(imp.slot)?.entry;
+  const isInForce = (imp: EgressSlot, lease: PolicyLease | null): boolean => {
+    const held = state.slots.get(imp.slot);
 
     return (
+      !state.isTableUnknown &&
       !released.has(imp.slot) &&
-      held?.impId === imp.impId &&
-      held.guestIp === imp.guestIp &&
-      isDeepStrictEqual(held.policy, imp.policy) &&
+      held !== undefined &&
+      held.leaseID === lease?.leaseID &&
+      held.entry.guestIp === imp.guestIp &&
+      isDeepStrictEqual(held.entry.policy, imp.policy) &&
       findFault(imp.policy) === null
     );
   };
@@ -417,8 +414,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
   // runs in the queue, so the imp is read again: a change that ran before may have applied its rules
   const applySlot = async (impId: string): Promise<string | null> => {
     const imp = await deps.store.readSlot(impId);
+    const lease = await deps.leases.readImpLease(impId);
 
-    if (imp === undefined || isInForce(imp)) {
+    if (imp === undefined || isInForce(imp, lease)) {
       return null;
     }
 
@@ -437,8 +435,16 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   // brings the host in line with the rows where an earlier try failed
   const applyOwed = async (): Promise<void> => {
+    // a start of impd writes the leases of imps from before leases after its first table
+    const leaseIDs = await deps.leases.listLeaseIDs();
+
+    const hasNewLease = state.leaseless.some((impId) => leaseIDs.has(impId));
+
     const isBehind =
-      state.isTableOwed || state.publicUnenforced !== null || state.unenforced !== null;
+      state.isTableOwed ||
+      state.publicUnenforced !== null ||
+      state.unenforced !== null ||
+      hasNewLease;
 
     const why = isBehind ? await tryApply(null) : null;
 
@@ -486,7 +492,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       try {
         await applyTable();
       } catch (error) {
-        state.unenforced = formatNftError(error);
+        state.unenforced = getErrorMessage(error);
 
         await applyTable();
 
@@ -530,8 +536,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     prepareSlot: async (impId) => {
       const imp = await deps.store.readSlot(impId);
+      const lease = await deps.leases.readImpLease(impId);
 
-      if (imp === undefined || isInForce(imp)) {
+      if (imp === undefined || isInForce(imp, lease)) {
         return null;
       }
 
@@ -552,7 +559,15 @@ export function createEgressService(deps: EgressDeps): EgressService {
         await applyTable();
       }),
 
-    flushFlows: deps.flushConnections,
+    flushFlows: async (lease) => {
+      const result = await deps.enforcement.flush({
+        leaseID: lease.leaseId,
+        address: lease.outsideIp,
+        address6: lease.outsideIp6,
+      });
+
+      requireApplied(result);
+    },
 
     drainResolver: async (lease) => {
       await state.server?.drainSource(lease.outsideIp);

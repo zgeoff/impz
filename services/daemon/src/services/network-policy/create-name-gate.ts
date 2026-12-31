@@ -3,9 +3,10 @@ import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isNameAllowed, listExactNames } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
-import { buildElementChange } from './build-ruleset';
 import type { QueryVerdict } from './create-query-handler';
+import type { EgressEnforcement, EnforcementResult } from './egress-enforcement';
 import type { AddressAnswer, EgressSets } from './egress-sets';
+import { requireApplied } from './require-applied';
 import type { SlotView } from './types';
 
 export interface NameGateDeps {
@@ -13,8 +14,7 @@ export interface NameGateDeps {
   readonly findSlot: (slot: number) => SlotView | undefined;
   readonly sets: Pick<EgressSets, 'isAlias' | 'record' | 'sweep'>;
 
-  // rejects when nft refuses the script
-  readonly write: (script: string) => Promise<void>;
+  readonly enforcement: Pick<EgressEnforcement, 'allow' | 'withdraw'>;
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
   readonly resolveExact: (name: string) => Promise<readonly AddressAnswer[]>;
   readonly now: () => number;
@@ -62,12 +62,12 @@ export function createNameGate(deps: NameGateDeps): NameGate {
 
     const change = deps.sets.record(slot, names, answers, deps.now());
 
-    const script =
-      (change.removed.length > 0 ? buildElementChange('delete', slot, change.removed) : '') +
-      (change.added.length > 0 ? buildElementChange('add', slot, change.added) : '');
+    if (change.added.length > 0 || change.removed.length > 0) {
+      const grant = { leaseID: view.leaseID, addresses: change.added };
 
-    if (script !== '') {
-      await deps.write(script);
+      const result = await deps.enforcement.allow(grant, change.removed);
+
+      requireApplied(result);
     }
   };
 
@@ -113,7 +113,7 @@ export function createNameGate(deps: NameGateDeps): NameGate {
 
           // The lookup took time, and the slot may have a new occupant by now, whose policy would
           // admit these answers.
-          if (deps.findSlot(slot)?.entry.impId !== view.entry.impId) {
+          if (deps.findSlot(slot)?.leaseID !== view.leaseID) {
             return;
           }
 
@@ -137,17 +137,25 @@ export function createNameGate(deps: NameGateDeps): NameGate {
     removeExpired: async () => {
       const due = deps.sets.sweep(deps.now());
 
-      const scripts = [...due].flatMap(([slot, addresses]) =>
-        hasAllowList(deps.findSlot(slot)) ? [buildElementChange('delete', slot, addresses)] : [],
-      );
+      await requireAll(
+        [...due].flatMap(([slot, addresses]) => {
+          const view = deps.findSlot(slot);
 
-      if (scripts.length > 0) {
-        await deps.write(scripts.join(''));
-      }
+          return view !== undefined && hasAllowList(view)
+            ? [deps.enforcement.withdraw({ leaseID: view.leaseID, addresses })]
+            : [];
+        }),
+      );
     },
   };
 }
 
-function hasAllowList(view: SlotView | undefined): boolean {
-  return view !== undefined && EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList;
+function hasAllowList(view: SlotView): boolean {
+  return EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList;
+}
+
+async function requireAll(changes: readonly Promise<EnforcementResult>[]): Promise<void> {
+  for (const result of await Promise.all(changes)) {
+    requireApplied(result);
+  }
 }
