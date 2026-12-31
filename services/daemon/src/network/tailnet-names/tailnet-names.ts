@@ -25,7 +25,7 @@ interface TailnetNameFailure {
   readonly error: string;
 }
 
-export interface TailnetNamesStatus {
+interface TailnetNamesStatus {
   readonly live: number;
   readonly failed: readonly TailnetNameFailure[];
 }

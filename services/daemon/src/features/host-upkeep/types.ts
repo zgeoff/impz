@@ -92,7 +92,7 @@ export interface HostFacts {
   readonly isEgressEnforced: () => boolean;
 }
 
-export interface UpkeepWork {
+interface UpkeepWork {
   readonly runGc: (ask: CleanUpAsk) => Promise<StorageGc>;
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
 }
