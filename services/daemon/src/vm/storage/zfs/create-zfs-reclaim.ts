@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { planReclaimStep } from './plan-reclaim-step';
 import type { ReclaimStep } from './plan-reclaim-step';
@@ -58,12 +59,25 @@ export function createZfsReclaim(ctx: ZfsReclaimContext) {
       return true;
     }
 
-    await (next.kind === 'promote' ? ctx.zfs.promote(next.name) : ctx.zfs.destroy(next.name));
+    const action = await match(next)
+      .with({ kind: 'promote' }, async (step) => {
+        await ctx.zfs.promote(step.name);
 
-    getImpdLogger('zfs').info('reclaim: {action} {name}', {
-      action: next.kind === 'promote' ? 'promoted' : 'destroyed',
-      name: next.name,
-    });
+        return 'promoted';
+      })
+      .with({ kind: 'rename' }, async (step) => {
+        await ctx.zfs.rename(step.name, step.to);
+
+        return 'renamed';
+      })
+      .with({ kind: 'destroy' }, async (step) => {
+        await ctx.zfs.destroy(step.name);
+
+        return 'destroyed';
+      })
+      .exhaustive();
+
+    getImpdLogger('zfs').info('reclaim: {action} {name}', { action, name: next.name });
 
     return false;
   };

@@ -8,7 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import invariant from 'tiny-invariant';
 
 // The files of the stub ZFS's datasets and snapshots, in real folders under its root dir. `mounts`
 // maps each mount folder to the dataset mounted there.
@@ -31,6 +32,21 @@ export function buildStubZfsFiles(rootDir: string, mounts: ReadonlyMap<string, s
   return {
     buildStashDir,
     readFilesDir,
+
+    // cp keeps a disk's holes, which Bun's copy fills with zeros on a tmpfs, such as CI's TMPDIR
+    copyFiles: (from: string, to: string): void => {
+      if (existsSync(from)) {
+        mkdirSync(dirname(to), { recursive: true });
+        invariant(Bun.spawnSync(['cp', '-rT', '--sparse=always', from, to]).exitCode === 0);
+      }
+    },
+
+    // the files of a renamed dataset or snapshot go with it
+    renameStash: (from: string, to: string): void => {
+      if (existsSync(buildStashDir(from))) {
+        renameSync(buildStashDir(from), buildStashDir(to));
+      }
+    },
 
     stashFiles: (directory: string, name: string): void => {
       if (!existsSync(directory)) {

@@ -2093,8 +2093,13 @@ test('#removeArtifact of a legacy image hands its blocks to the first imp cloned
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/images/9f2c');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'images', '9f2c'))).toBeNull();
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBeNull();
-  expect(ctx.fake.readOrigin('tank/imp/disks/b')).toBe('tank/imp/disks/a@base');
-  expect(ctx.fake.isDeferred('tank/imp/disks/a@base')).toBeTrue();
+
+  const base = ctx.fake.readOrigin('tank/imp/disks/b');
+
+  invariant(base !== null);
+
+  expect(base).toMatch(/^tank\/imp\/disks\/a@base-.+$/v);
+  expect(ctx.fake.isDeferred(base)).toBeTrue();
 });
 
 test('#removeImpDisk frees a removed image once its clones go, the promoted one first', async () => {
@@ -2180,6 +2185,76 @@ test('#removeArtifact of a legacy image reclaims a template, its source and the 
 
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/artifacts/tpl-1');
   expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
+});
+
+test('#removeArtifact of an image leaves the disks of two templates that no imp has used yet', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'disk of a');
+  writeFileSync(ctx.backend.resolveImpPaths('b').disk, 'disk of b');
+
+  await ctx.backend.captureArtifactDisk('tpl-a', 'a');
+  await ctx.backend.captureArtifactDisk('tpl-b', 'b');
+  await ctx.backend.removeImpDisk('a', []);
+  await ctx.backend.removeImpDisk('b', []);
+  await ctx.backend.waitForReclaim();
+  await ctx.backend.removeArtifact('sha256:9f2c');
+  await ctx.backend.waitForReclaim();
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-a' });
+  await ctx.backend.createImpDisk('d', { kind: 'artifact', key: 'tpl-b' });
+
+  expect([
+    readFileSync(ctx.backend.resolveImpPaths('c').disk, 'utf8'),
+    readFileSync(ctx.backend.resolveImpPaths('d').disk, 'utf8'),
+  ]).toStrictEqual(['disk of a', 'disk of b']);
+});
+
+test('#removeArtifact of an image frees it behind a template that an imp was made from', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.captureArtifactDisk('tpl-1', 'a');
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'tpl-1' });
+  await ctx.backend.removeImpDisk('a', []);
+  await ctx.backend.removeArtifact('sha256:9f2c');
+  await ctx.backend.waitForReclaim();
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
+  ).toStrictEqual([]);
 });
 
 test('#start remounts every disk and image after a container restart', async () => {
@@ -4347,6 +4422,63 @@ test.skipIf(readZfsTestPool() === null)(
 
     expect(readFileSync(pool.backend.resolveImpPaths('b').disk, 'utf8')).toBe('golden');
     expect(readFileSync(pool.backend.resolveImpPaths('c').disk, 'utf8')).toBe('golden');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it frees an image behind two templates, one of them used, and keeps the disk of each',
+  async () => {
+    const ctx = setupTest();
+
+    const pool = await ctx.createPoolBackend();
+
+    await pool.backend.start({
+      impIds: new Set(['a', 'b', 'c', 'd', 'e']),
+      checkpointIds: new Set(),
+      imageDigests: new Set(['sha256:real']),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+      templateKeys: new Set(),
+    });
+
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
+      writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+      return Promise.resolve();
+    });
+
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:real' });
+
+    writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'disk of a');
+    writeSyncedFile(pool.backend.resolveImpPaths('b').disk, 'disk of b');
+
+    await pool.backend.captureArtifactDisk('tpl-a', 'a');
+    await pool.backend.captureArtifactDisk('tpl-b', 'b');
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-b' });
+    await pool.backend.removeImpDisk('a', []);
+    await pool.backend.removeImpDisk('b', []);
+    await pool.backend.waitForReclaim();
+    await pool.backend.removeArtifact('sha256:real');
+    await pool.backend.waitForReclaim();
+    await pool.backend.createImpDisk('d', { kind: 'artifact', key: 'tpl-a' });
+    await pool.backend.createImpDisk('e', { kind: 'artifact', key: 'tpl-b' });
+
+    const retired = await runChecked(
+      ['zfs', 'list', '-H', '-r', '-d', '1', '-o', 'name', `${pool.root}/retired`],
+      {},
+      runCommand,
+    );
+
+    expect({
+      retired: retired.trim().split('\n'),
+      disks: ['c', 'd', 'e'].map((imp) =>
+        readFileSync(pool.backend.resolveImpPaths(imp).disk, 'utf8'),
+      ),
+    }).toStrictEqual({
+      retired: [`${pool.root}/retired`],
+      disks: ['disk of b', 'disk of a', 'disk of b'],
+    });
   },
 );
 

@@ -3,6 +3,7 @@ import { buildArtifactsDir, buildImagePaths, toDigestHex } from '../build-imp-pa
 import { parseStorageKey } from '../parse-storage-key';
 import { resolveSleepKeyDirectory } from '../resolve-sleep-key-directory';
 import { resolveTemplateKeyDirectory } from '../resolve-template-key-directory';
+import { buildSpentBaseName } from './build-spent-base-name';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 import { getCheckpointSnapshot } from './zfs-commands';
 
@@ -71,10 +72,19 @@ export function createZfsKeys(ctx: ZfsKeysContext): ZfsKeys {
 
   const ensureBase = async (key: string, entries: readonly ZfsEntry[]): Promise<void> => {
     const base = buildBaseName(key);
+    const found = entries.find((entry) => entry.name === base);
 
-    if (!entries.some((entry) => entry.name === base)) {
-      await ctx.zfs.snapshot(base);
+    if (found?.deferDestroy === false) {
+      return;
     }
+
+    // only a removal marks a `@base`, so a marked one came here with a promote and holds the files
+    // of what was removed
+    if (found !== undefined) {
+      await ctx.zfs.rename(base, buildSpentBaseName(found));
+    }
+
+    await ctx.zfs.snapshot(base);
   };
 
   return {

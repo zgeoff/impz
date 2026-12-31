@@ -79,6 +79,21 @@ test('#readOrigin takes the base snapshot of a new artifact when it has none', a
   expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/artifacts/img-one@base']);
 });
 
+test('#readOrigin takes a base snapshot of its own when the one it finds is marked to go', async () => {
+  const ctx = await setupTest();
+
+  await ctx.zfs.create('tank/imp/artifacts/tpl-one');
+  await ctx.zfs.snapshot('tank/imp/artifacts/tpl-one@base');
+  await ctx.zfs.clone('tank/imp/artifacts/tpl-one@base', 'tank/imp/disks/b');
+  await ctx.zfs.destroyDeferred('tank/imp/artifacts/tpl-one@base');
+
+  const origin = await ctx.keys.readOrigin('tpl-one');
+
+  expect(origin).toBe('tank/imp/artifacts/tpl-one@base');
+  expect(ctx.fake.isDeferred('tank/imp/artifacts/tpl-one@base')).toBeFalse();
+  expect(ctx.fake.readOrigin('tank/imp/disks/b')).toMatch(/\/tpl-one@base-.+$/v);
+});
+
 test('#readOrigin takes the base snapshot of a migrated image from its dataset', async () => {
   const ctx = await setupTest();
 
