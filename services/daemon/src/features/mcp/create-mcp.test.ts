@@ -15,11 +15,11 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
 import { createMcpLink } from '../../impd/create-mcp-link';
-import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
+import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -106,7 +106,7 @@ async function setupTest(options: SetupOptions) {
 
   // the wake proxy, with a listener that sends each request to the API
   const startFront = (): string => {
-    const proxy = startWakeProxy({
+    const proxy = startTestWakeProxy({
       config: {
         ...harness.config,
         apiPort: Number(new URL(harness.url).port),
@@ -119,13 +119,13 @@ async function setupTest(options: SetupOptions) {
 
     stack.defer(() => proxy.stop());
 
-    const front = proxy.startListener({
+    const front = proxy.listen({
       port: 0,
       hostname: '127.0.0.1',
       route: () => ({ kind: 'api' }),
     });
 
-    stack.defer(() => front.stop(true));
+    stack.defer(() => front.close('now'));
 
     return `http://127.0.0.1:${String(front.port)}`;
   };
