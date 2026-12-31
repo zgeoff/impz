@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
+import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import { shrinkGuest } from '../../../vm/memory/shrink-guest';
-import type { HeldRecord } from '../../turns/types';
 import { readPluggedMib } from './read-plugged-mib';
 import type { SleepsDependencies } from './types';
 
@@ -11,8 +11,10 @@ const SHRINK_LIMIT_MS = 2000;
 // Takes back what the guest holds plugged and doesn't use, so its memory file is smaller. Returns
 // what it still holds, or null for a guest that can't plug any.
 export async function shrinkForSleep(
-  deps: Pick<SleepsDependencies, 'now' | 'pluggedSizes' | 'sleep' | 'swapActivity' | 'vms'>,
-  imp: HeldRecord,
+  deps: Pick<SleepsDependencies, 'now' | 'pluggedSizes' | 'sleep' | 'swapActivity'> & {
+    readonly vms: Pick<SleepsDependencies['vms'], 'hotplug'>;
+  },
+  imp: Pick<ImpRecord, 'id' | 'name' | 'memoryMib' | 'maxMemoryMib'>,
   handle: VmHandle,
 ): Promise<number | null> {
   const hotplug = deps.vms.hotplug;
@@ -34,6 +36,15 @@ export async function shrinkForSleep(
     });
 
     deps.pluggedSizes.write(imp.id, shrunk.pluggedMib);
+
+    if (shrunk.unplug === 'stopped') {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .info('shrink before the sleep stopped at {pluggedMib} MiB of its {targetMib} MiB target', {
+          pluggedMib: String(shrunk.pluggedMib),
+          targetMib: String(shrunk.targetMib),
+        });
+    }
 
     return shrunk.pluggedMib;
   } catch (error) {

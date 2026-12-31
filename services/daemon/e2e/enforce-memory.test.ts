@@ -149,13 +149,15 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   const availableInGuest = await readMemAvailableMib(name);
 
   // The sleep sizes its unplug from the balloon statistics, which lag the
-  // guest; 64 MiB covers the guest's own churn.
+  // guest; this much covers the guest's own churn.
+  const statsLagMib = 64;
+
   await waitFor(
     `the balloon statistics of ${name} to show the freed memory`,
     async () => {
       const stats = await readBalloonStats(row.id);
 
-      if (stats.availableMib < availableInGuest - 64) {
+      if (stats.availableMib < availableInGuest - statsLagMib) {
         throw new Error(
           `${String(stats.availableMib)} MiB available, the guest has ${String(availableInGuest)}`,
         );
@@ -186,15 +188,20 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   invariant(slept);
   writeMetric('memory_sleep_after_unplug_ms', slept.durationMs);
 
+  // Statistics that lag count more in use than the guest holds, so the spare the sleep leaves
+  // grows by the lag. The unplug itself must still reach the target those statistics gave.
   expect(slept.pluggedMib).toBeLessThan(pluggedBeforeSleep);
-  expect(slept.pluggedMib).toBeLessThanOrEqual(256);
+  expect(slept.pluggedMib).toBeLessThanOrEqual(256 + statsLagMib);
+  expect(sleepLog).not.toContain(`imp=${name} shrink before the sleep stopped`);
+  expect(sleepLog).not.toContain(`imp=${name} no shrink before the sleep`);
 
   const wakeStarted = new Date();
 
   const totalAfterWake = await readMemTotalMib(name);
   const wakeLog = await readImpdLogSince(wakeStarted);
 
-  expect(totalAfterWake).toBeLessThan(256 + 256);
+  // the wake restores the spare the sleep left, lag included
+  expect(totalAfterWake).toBeLessThan(256 + 256 + statsLagMib);
 
   // From the snapshot, not a cold boot that would pass the same checks.
   expect(wakeLog).toContain(`imp=${name} woke VM `);

@@ -142,9 +142,17 @@ test('#shrinkGuest asks an unplug that stops partway back to what it reached', a
 
   const shrunk = await ctx.shrink();
 
-  expect(shrunk.pluggedMib).toBe(768);
-  expect(ctx.stub.requests).toStrictEqual([496, 768]);
-  expect(ctx.clock.now()).toBe(700);
+  expect({ shrunk, requests: ctx.stub.requests, nowMs: ctx.clock.now() }).toStrictEqual({
+    shrunk: {
+      unplug: 'stopped',
+      before: { pluggedMib: 1024, requestedMib: 1024, totalMib: 1536, availableMib: 936 },
+      targetMib: 496,
+      reachedMib: 1024,
+      pluggedMib: 768,
+    },
+    requests: [496, 768],
+    nowMs: 700,
+  });
 });
 
 test('#shrinkGuest ends a slow unplug at the time limit with what the guest holds then', async () => {
@@ -171,8 +179,15 @@ test('#shrinkGuest counts a plug under way at its request', async () => {
 
   const shrunk = await ctx.shrink();
 
-  expect(shrunk.pluggedMib).toBe(556);
-  expect(ctx.stub.requests).toStrictEqual([]);
+  expect({
+    unplug: shrunk.unplug,
+    pluggedMib: shrunk.pluggedMib,
+    requests: ctx.stub.requests,
+  }).toStrictEqual({
+    unplug: 'none',
+    pluggedMib: 556,
+    requests: [],
+  });
 });
 
 test('#shrinkGuest reports the most the guest held, when a plug moves after its first read', async () => {
@@ -189,7 +204,9 @@ test('#shrinkGuest reports the most the guest held, when a plug moves after its 
   const shrunk = await ctx.shrinkGuestMemory();
 
   expect(shrunk).toStrictEqual({
+    unplug: 'stopped',
     before: { pluggedMib: 64, requestedMib: 256, totalMib: 576, availableMib: 476, swapInMib: 0 },
+    targetMib: 0,
     reachedMib: 256,
     pluggedMib: 128,
   });

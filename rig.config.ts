@@ -31,6 +31,21 @@ export default defineRig({
         'services/daemon/src/vm/runtime/create-memory-capture.test.ts',
       ],
     },
+
+    // The main unit run peaked at 1.4 to 1.6 GB per shard, and at the cap on cf4d13a, where the
+    // kernel killed a worker. The platform and vm layers' files, a fifth of the unit files, run in
+    // a process of their own.
+    {
+      path: 'bunfig.layers.toml',
+      files: ['services/daemon/src/{platform,vm}/**/*.test.ts'],
+    },
+
+    // With those out, the main run of shard 1 still reached the cap on 604 files, so the features
+    // and services layers' files, about a quarter of what was left, run in a process too.
+    {
+      path: 'bunfig.features.toml',
+      files: ['services/daemon/src/{features,services}/**/*.test.ts'],
+    },
   ],
   lanes: {
     e2e: { limit: '60s' },
