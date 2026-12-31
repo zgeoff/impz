@@ -11,7 +11,6 @@ import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { runSettled } from '@impz/e2e-harness/run-settled';
 import {
   createInstanceClient,
   listCheckpoints,
@@ -22,6 +21,7 @@ import {
   runShellInImp,
   tryImp,
 } from '@impz/e2e-harness/run-imp';
+import { runSettled } from '@impz/e2e-harness/run-settled';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import {
