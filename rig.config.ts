@@ -39,6 +39,13 @@ export default defineRig({
       path: 'bunfig.layers.toml',
       files: ['services/daemon/src/{platform,vm}/**/*.test.ts'],
     },
+
+    // With those out, the main run of shard 1 still reached the cap on 604 files, so the features
+    // and services layers' files, about a quarter of what was left, run in a process too.
+    {
+      path: 'bunfig.features.toml',
+      files: ['services/daemon/src/{features,services}/**/*.test.ts'],
+    },
   ],
   lanes: {
     e2e: { limit: '60s' },
