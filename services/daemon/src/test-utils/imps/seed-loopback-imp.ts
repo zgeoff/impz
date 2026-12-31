@@ -1,7 +1,4 @@
-import type {
-  SeedImpInput,
-  SeedImps,
-} from '@impz/testing/stand-in/build-imps-with-resolved-images';
+import type { SeedImpInput, SeedImps } from '@impz/testing/stand-in/types';
 import invariant from 'tiny-invariant';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, updateImpAddress } from '../../platform/db/list-imps';

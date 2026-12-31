@@ -64,7 +64,6 @@ import type { TestGuests, TestGuestsOptions } from '../guest/create-test-guests'
 import { TEST_TOKEN } from '../test-token';
 import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
-import type { SeedImps } from './build-imps-with-resolved-images';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -74,6 +73,7 @@ import { openMigratedCopy } from './platform/open-migrated-copy';
 import { readRunOwner } from './platform/read-run-owner';
 import { startImpdLogCapture } from './platform/start-impd-log-capture';
 import { writeTemplateBrokerCa } from './platform/write-template-broker-ca';
+import type { SeedImps } from './types';
 import { buildStubVmm } from './vm/build-stub-vmm';
 import { createStubUffdHandler } from './vm/create-stub-uffd-handler';
 

@@ -528,6 +528,7 @@ test('it permits imp disk updates in the writer and migrations and initial value
 
 test.each([
   { file: 'core/copy.ts', source: "db.insertInto('imps').values(row).execute();" },
+  { file: 'core/copy.ts', source: 'db.insertInto(`imps`).values(row).execute();' },
   { file: 'core/copy.ts', source: 'sql`INSERT INTO imps (id) VALUES (1)`.execute(db);' },
   { file: 'core/copy.ts', source: 'db.run(\'insert or replace into "imps" (id) values (1)\');' },
   { file: 'core/copy.ts', source: 'sql`REPLACE INTO "main"."imps" VALUES (1)`.execute(db);' },
@@ -556,7 +557,7 @@ test('it permits the one insert into imps, a comment about it, and an insert int
 
   writeFileSync(
     join(ctx.daemon, 'platform/db/list-imps.ts'),
-    "// the one insert into imps\ntrx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);",
+    "// the one insert into imps\ntrx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);\ntrx.run('REPLACE INTO \"imps-seen\" VALUES (1)');",
   );
 
   const result = await ctx.runCheck();

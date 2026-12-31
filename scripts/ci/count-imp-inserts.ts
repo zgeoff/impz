@@ -1,4 +1,5 @@
 import { Visitor, parseSync } from 'oxc-parser';
+import type { Argument } from 'oxc-parser';
 
 const WRITERS = new Set(['insertInto', 'replaceInto']);
 
@@ -21,9 +22,7 @@ export function countImpInserts(file: string, source: string): number {
         callee.type === 'MemberExpression' &&
         callee.property.type === 'Identifier' &&
         WRITERS.has(callee.property.name) &&
-        table?.type === 'Literal' &&
-        typeof table.value === 'string' &&
-        TABLE.test(table.value)
+        TABLE.test(readTableName(table) ?? '')
       ) {
         count += 1;
       }
@@ -41,8 +40,18 @@ export function countImpInserts(file: string, source: string): number {
   return count;
 }
 
+function readTableName(node: Argument | undefined): string | null {
+  if (node?.type === 'Literal') {
+    return typeof node.value === 'string' ? node.value : null;
+  }
+
+  return node?.type === 'TemplateLiteral' && node.expressions.length === 0
+    ? (node.quasis[0]?.value.cooked ?? null)
+    : null;
+}
+
 const SQL_INSERT =
-  /\b(?:insert(?:\s+or\s+\w+)?|replace)\s+into\s+(?:["`[]?\w+["`\]]?\s*\.\s*)?["`[]?imps\b/giu;
+  /\b(?:insert(?:\s+or\s+\w+)?|replace)\s+into\s+(?:["`[]?\w+["`\]]?\s*\.\s*)?(?:"imps"|`imps`|\[imps\]|imps\b)/giu;
 
 function countSQLInserts(sql: string): number {
   return sql.match(SQL_INSERT)?.length ?? 0;
