@@ -88,8 +88,8 @@ tests.
   what a record says, stops the VM that it names, and removes it.
 - `adoptVms` finds every VM that an earlier impd left, from those records and from the processes
   that run, even when no row names them. It resumes nothing. A VM that doesn't answer has the phase
-  `unresponsive`. A process that it can't match to an imp stays out, and `listMemoryVMs` still
-  reports it, so its memory counts. A failed scan throws.
+  `unresponsive`, unless its record shows that it was paused. A process that it can't match to an
+  imp stays out. A failed scan throws.
 - Give an unrecorded process a temporary VM ID that the host driver can measure. On adoption, return
   `previousVMID` with the adopted VM only when the PID and start time prove the same process changed
   IDs. A socket alone cannot join two records. Keep distinct sightings separate until verified.
@@ -107,8 +107,8 @@ tests.
 - `dialAgent` reaches the guest's agent, with one connection for one request. The core freezes and
   thaws a guest through it: a freeze ends by itself after 10 s, and a thaw always succeeds and says
   whether the freeze had held.
-- `setupCgroup` makes the cgroup of an imp's next launch, or of a VM that sleeps. The core calls it
-  before it asks for memory, so a start that can have no cgroup is refused before other imps sleep
+- `setupCgroup` makes the cgroup of an imp's next launch, or of a VM that sleeps. A wake calls it
+  before it asks for memory, so a wake that can have no cgroup is refused before other imps sleep
   for it. The driver keeps the cgroup until a launch takes it or the core calls `forgetCgroup`.
 - `hotplug` sets a guest's memory while it runs, and reads what the guest has and could spare.
 
