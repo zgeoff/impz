@@ -12,7 +12,7 @@ import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { createSleepMemory } from '../../core/life/saved-memory/create-sleep-memory';
 import type { SleepMemory } from '../../core/life/saved-memory/types';
-import type { MemorySaves } from '../../core/life/sleep/types';
+import type { MemorySaves, SleepsDependencies } from '../../core/life/sleep/types';
 import type { Boots } from '../../core/life/start/types';
 import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
@@ -119,6 +119,7 @@ export interface ImpServiceDeps {
   readonly boots: Boots;
   readonly loads: MemoryLoads;
   readonly saves: MemorySaves;
+  readonly memoryCapture: SleepsDependencies['memoryCapture'];
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -209,6 +210,7 @@ export interface ImpVms {
   readonly boots: Boots;
   readonly loads: MemoryLoads;
   readonly saves: MemorySaves;
+  readonly memoryCapture: SleepsDependencies['memoryCapture'];
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -370,6 +372,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     boots: deps.boots,
     loads: deps.loads,
     saves: deps.saves,
+    memoryCapture: deps.memoryCapture,
     vms: deps.vms,
     storage: deps.storage,
     cgroups,

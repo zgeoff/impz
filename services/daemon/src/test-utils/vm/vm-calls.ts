@@ -16,7 +16,7 @@ type LifecycleStep =
   | 'claimGuest'
   | 'checkMemory'
   | 'readDirtyTracking'
-  | 'copyMemoryBase'
+  | 'createMemoryFiles'
   | 'writeMemory'
   | 'finishMemory'
   | 'commitMemory';

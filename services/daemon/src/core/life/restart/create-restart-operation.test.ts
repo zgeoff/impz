@@ -484,7 +484,8 @@ test.each(
 
       const wrapped: StubVmRunner = {
         ...runner,
-        copyMemoryBase: (...args) => visit('copyMemoryBase', () => runner.copyMemoryBase(...args)),
+        createMemoryFiles: (...args) =>
+          visit('createMemoryFiles', () => runner.createMemoryFiles(...args)),
         pause: (...args) => visit('pause', () => runner.pause(...args)),
         writeMemory: (...args) => visit('writeMemory', () => runner.writeMemory(...args)),
         finishMemory: (...args) => visit('finishMemory', () => runner.finishMemory(...args)),
@@ -561,7 +562,7 @@ test.each(
       'commit',
       'commit',
       'commit',
-      'copyMemoryBase',
+      'createMemoryFiles',
       'commit',
       'commit',
       'pause',

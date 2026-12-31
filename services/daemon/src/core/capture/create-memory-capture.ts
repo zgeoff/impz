@@ -5,45 +5,41 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createMarks } from '../../platform/process/create-marks';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
-import type { MemoryBase } from '../backends/firecracker/types';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { SnapshotMetaSchema } from '../sleep/snapshot-meta';
-import { buildStagedArtifactId } from '../storage/artifacts/build-staged-artifact-id';
-import { buildSnapshotPaths } from '../storage/build-imp-paths';
-import type { SnapshotPaths } from '../storage/build-imp-paths';
-import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
-import type { StorageBackend } from '../storage/storage-backend';
-import type { ImpVmPaths } from '../storage/vm-paths';
-import { baseLostFile } from './base-lost-file';
-import type { Group } from './create-group-finder';
-import { findSurvivor } from './find-survivor';
-import { MemoryCaptureParamsSchema } from './memory-capture-params';
-import type { MemoryCaptureParams } from './memory-capture-params';
-import { readBaseLost } from './read-base-lost';
-import type { CaptureCalls } from './types';
-import type { VmPlacement } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import { MemoryCaptureParamsSchema } from '../../vm/runtime/memory-capture-params';
+import type { MemoryCaptureParams } from '../../vm/runtime/memory-capture-params';
+import type { VmPlacement } from '../../vm/runtime/vm-runtime';
+import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
+import { buildStagedArtifactId } from '../../vm/storage/artifacts/build-staged-artifact-id';
+import { buildSnapshotPaths } from '../../vm/storage/build-imp-paths';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { SleepVMs, WakeDependencies } from '../life/vms/types';
 
 interface MemoryCaptureDeps {
-  readonly steps: VmSteps;
-  readonly isStopped: (vmID: string) => boolean;
-  readonly removeStoppedSource: (params: MemoryCaptureParams) => Promise<void>;
+  // the calls on the VM, whose runtime is built after the capture
+  readonly findVMs: () => SleepVMs;
+
+  // what the steps ask of the imp service, which is built after the VM runtime
+  readonly findCalls: () => Pick<
+    WakeDependencies,
+    | 'admitImp'
+    | 'commitSnapshotPool'
+    | 'probeRunningVm'
+    | 'readHugePages'
+    | 'readOomKills'
+    | 'stopOomKilledImp'
+    | 'writeVmEnd'
+  >;
+
+  // the staging folder of the memory
   readonly storage: Pick<
     StorageBackend,
     'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
   >;
-  readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly now: () => number;
-  readonly wake: CaptureCalls;
-  readonly setupCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
-  readonly requireGroup: (handle: VmHandle) => Group;
-
-  // the snapshot's vsock reset ends the guest's side of every connection, and the host's side
-  // would stay open for ever
-  readonly closeAgentStreams: (vmId: string) => void;
 }
 
 // the stored work that takes the memory, and what it stored for that
@@ -92,7 +88,6 @@ export interface MemoryCapture {
 
 // a guest that `runLive` holds, whose undo resumes it without asking for admission again
 interface LiveGuest {
-  readonly cgroup: ImpCgroup | null;
   readonly timer: ReturnType<typeof createMarks>;
 
   // from the call on, a snapshot may have reset the vsock
@@ -111,33 +106,24 @@ const UndoRecordSchema = z.object({
 
 const PARTS = ['vmstate', 'mem'] as const;
 
+// Takes a running guest's memory with its disk. It settles a cut capture on every host, whether or
+// not the host starts new ones.
 export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCapture {
   const live = new Map<string, LiveGuest>();
-
-  const takeCgroup = async (params: MemoryCaptureParams): Promise<ImpCgroup | null> => {
-    const held = live.get(params.impId);
-
-    if (held !== undefined) {
-      return held.cgroup;
-    }
-
-    await deps.wake.limitGuestMemory(params.impId, params.vmId, params.pluggedMib ?? undefined);
-
-    return deps.setupCgroup(toPlacement(params), params.vmId);
-  };
 
   const resumeGuest = async (
     params: MemoryCaptureParams,
   ): Promise<'resumed' | 'paused' | 'failed' | 'gone'> => {
-    const handle = buildFirecrackerHandle(params.vmId);
+    const vms = deps.findVMs();
+    const calls = deps.findCalls();
 
-    const phase = await deps.steps.inspect(handle);
+    const phase = await vms.inspect(params.vmId);
 
     if (phase === 'gone') {
       return 'gone';
     }
 
-    if (!(await deps.wake.probeRunningVm(params.impId, params.vmId))) {
+    if (!(await calls.probeRunningVm(params.impId, params.vmId))) {
       return 'failed';
     }
 
@@ -147,9 +133,9 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
 
     if (!live.has(params.impId)) {
       try {
-        await deps.wake.admitImp(params.impId, {
-          handle,
-          hugePages: deps.wake.readHugePages(params.impId),
+        await calls.admitImp(params.impId, {
+          handle: buildFirecrackerHandle(params.vmId),
+          hugePages: calls.readHugePages(params.impId),
         });
       } catch (error) {
         getImpdLogger('imps')
@@ -163,7 +149,7 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
     }
 
     try {
-      await deps.steps.resume(handle);
+      await vms.resume(params.vmId);
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: params.impId })
@@ -176,26 +162,19 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
   };
 
   // a VM that neither resumes nor stops is a survivor, and its imp's row names it
-  const stopVm = async (params: MemoryCaptureParams): Promise<void> => {
-    const handle = buildFirecrackerHandle(params.vmId);
+  const stopVM = async (params: MemoryCaptureParams): Promise<void> => {
     const held = live.get(params.impId);
 
     try {
-      await deps.steps.stop(handle, { isGraceful: false, keepOutcome: true });
+      await deps.findVMs().stop(params.vmId);
 
       // a retry that stops the VM ends the survivor that an earlier stop left
       if (held !== undefined) {
         held.survivor = null;
       }
     } catch (error) {
-      const survivor = findSurvivor(error);
-
-      if (held !== undefined) {
-        held.survivor = new VmSurvivedError(
-          survivor?.pid ?? 0,
-          survivor?.message ?? getErrorMessage(error),
-          handle.vmId,
-        );
+      if (held !== undefined && error instanceof VmSurvivedError) {
+        held.survivor = error;
       }
 
       throw error;
@@ -210,7 +189,7 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
     }
 
     if (outcome === 'failed' || outcome === 'gone') {
-      await stopVm(params);
+      await stopVM(params);
     }
   };
 
@@ -220,7 +199,8 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
     params: MemoryCaptureParams,
     oomKillsBefore: number,
   ): Promise<void> => {
-    const kills = deps.wake.readOomKills(params.impId);
+    const calls = deps.findCalls();
+    const kills = calls.readOomKills(params.impId);
 
     if (live.has(params.impId) || kills === null || kills <= oomKillsBefore) {
       return;
@@ -230,78 +210,45 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       .with({ imp: params.impId, operation: operationID })
       .warning('its memory limit killed the VM during a capture that a restart cut');
 
-    await deps.wake.stopOomKilledImp(params.impId, params.vmId);
-  };
-
-  const copyMemoryBase = async (
-    params: MemoryCaptureParams,
-    target: SnapshotPaths,
-    stageKey: string,
-  ): Promise<MemoryBase> => {
-    const handle = buildFirecrackerHandle(params.vmId);
-    const base = params.base;
-
-    // a snapshot that failed late may have cleared the dirty page log, so the memory that the guest
-    // woke from is no base, and this snapshot is a full one
-    const isBaseLost = await readBaseLost(
-      deps.steps,
-      handle,
-      deps.findVmPaths(params.impId).snapshotDir,
-      base,
-    );
-
-    const cloneBase =
-      base === null || isBaseLost
-        ? null
-        : () => deps.storage.cloneMemory(base.storageKey, stageKey);
-
-    return deps.steps.copyMemoryBase(handle, target, cloneBase);
-  };
-
-  // A snapshot of a guest that tracks dirty pages clears the log of its next diff, so the marker
-  // goes before it and nothing here removes it. A guest on 2 MiB pages tracks none, and gets none.
-  const writeBaseLost = async (params: MemoryCaptureParams): Promise<void> => {
-    if (params.base === null) {
-      return;
-    }
-
-    const isTracking = await deps.steps.readDirtyTracking(buildFirecrackerHandle(params.vmId));
-
-    if (isTracking) {
-      baseLostFile.write(deps.findVmPaths(params.impId).snapshotDir, params.base.artifactId);
-    }
+    await calls.stopOomKilledImp(params.impId, params.vmId);
   };
 
   return {
     write: async (work) => {
       const params = MemoryCaptureParamsSchema.parse(work.memory);
-      const handle = buildFirecrackerHandle(params.vmId);
       const held = live.get(params.impId);
 
       invariant(held !== undefined, `nothing holds the guest of imp ${params.impId}`);
 
+      const vms = deps.findVMs();
+      const calls = deps.findCalls();
       const timer = held.timer;
 
-      await deps.steps.checkMemory(handle);
+      await vms.checkMemory(params.vmId);
 
-      const oomKills = deps.wake.readOomKills(params.impId) ?? 0;
+      const oomKills = calls.readOomKills(params.impId) ?? 0;
 
       // before the lift, so a failure at any point gives the limit back to a guest that still runs
       await work.writeUndo({ oomKills });
+      await vms.liftLimits(params);
 
-      held.cgroup?.liftLimit();
-      held.cgroup?.liftMemoryLimit();
       const stageKey = buildSleepStageKey(params.impId, work.operationID);
 
       const stage = await deps.storage.openStage(stageKey);
 
       const target = buildSnapshotPaths(stage);
+      const memory = params.base;
 
-      const base = await copyMemoryBase(params, target, stageKey);
+      const wokenFrom = memory && {
+        artifactId: memory.artifactId,
+        clone: () => deps.storage.cloneMemory(memory.storageKey, stageKey),
+      };
+
+      const base = await vms.copyMemoryBase(params, target, wokenFrom);
 
       // before the pause, so a refusal leaves the guest running
       if (base.snapshotType === 'Full') {
-        await deps.wake.commitSnapshotPool(params.impId, params.vmId);
+        await calls.commitSnapshotPool(params.impId, params.vmId);
       }
 
       if (Object.keys(base.timings).length > 0) {
@@ -309,15 +256,23 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       }
 
       await work.writeUndo({ oomKills, isPaused: true });
-      await deps.steps.pause(handle);
+      await vms.pause(params.vmId);
 
       timer.setMark('pause');
 
-      await writeBaseLost(params);
+      // A snapshot clears the log that the guest's next diff needs, and the guest runs on after it. A
+      // guest on 2 MiB pages keeps no log, so its base stays good.
+      if (memory !== null) {
+        const isTracking = await vms.readDirtyTracking(params.vmId);
+
+        if (isTracking) {
+          vms.loseBase(params.impId, memory.artifactId);
+        }
+      }
 
       held.hasSnapshotBegun = true;
 
-      await deps.steps.writeMemory(handle, target, base.snapshotType);
+      await vms.writeMemory(params.vmId, target);
 
       timer.setMark('snapshot');
 
@@ -332,11 +287,12 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
         throw new Error(`imp ${params.impId} did not resume after its memory was written`);
       }
 
-      held.cgroup?.applyLimit();
+      await vms.applyLimit(params);
+
       timer.setMark('resume');
 
       // after the resume, so a slow flush never holds the guest paused
-      const flushed = await deps.steps.finishMemory(handle, target);
+      const flushed = await vms.finishMemory(params.vmId, target);
 
       timer.addMarks(flushed);
     },
@@ -352,27 +308,27 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
         await endPause(params);
       }
 
-      const phase = await deps.steps.inspect(buildFirecrackerHandle(params.vmId));
+      const vms = deps.findVMs();
+
+      const phase = await vms.inspect(params.vmId);
 
       if (phase !== 'gone') {
-        const cgroup = await takeCgroup(params);
-
-        cgroup?.applyLimit();
+        await vms.applyLimit(params);
 
         return;
       }
 
       await stopKilledGuest(work.operationID, params, record.oomKills);
 
-      await deps.wake.writeVmEnd({
+      await deps.findCalls().writeVmEnd({
         impID: params.impId,
         vmID: params.vmId,
         kind: 'capture',
-        how: deps.isStopped(params.vmId) ? 'stopped' : 'lost',
+        how: vms.probeStopped(params.vmId) ? 'stopped' : 'lost',
         recovered: !live.has(params.impId),
       });
 
-      await deps.removeStoppedSource(params);
+      await vms.removeStoppedVM(params);
     },
     finish: async (work) => {
       const params = MemoryCaptureParamsSchema.parse(work.memory);
@@ -405,45 +361,28 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       await deps.storage.removeArtifact(buildSleepStageKey(params.impId, work.operationID));
       await deps.storage.removeArtifact(buildStagedArtifactId('sleep', work.operationID));
     },
-    runLive: async (handle, placement, run) => {
-      const group = deps.requireGroup(handle);
+    runLive: (handle, placement, run) => {
+      const vms = deps.findVMs();
 
-      if (group.pid === null) {
-        throw new Error(`VM ${handle.vmId} has no firecracker process`);
-      }
+      return vms.runForCaller({ ...placement, vmId: handle.vmId }, async () => {
+        const held: LiveGuest = { timer: createMarks(), hasSnapshotBegun: false, survivor: null };
 
-      const held: LiveGuest = {
-        cgroup: deps.setupCgroup(placement, handle.vmId),
-        timer: createMarks(),
-        hasSnapshotBegun: false,
-        survivor: null,
-      };
+        live.set(placement.impId, held);
 
-      live.set(placement.impId, held);
+        try {
+          return await run();
+        } catch (error) {
+          // whichever way the capture ended, a VM that would not stop keeps its imp's disk
+          throw held.survivor ?? error;
+        } finally {
+          live.delete(placement.impId);
 
-      try {
-        return await run();
-      } catch (error) {
-        // whichever way the capture ended, a VM that would not stop keeps its imp's disk
-        throw held.survivor ?? error;
-      } finally {
-        live.delete(placement.impId);
-
-        // the reset comes whether or not the capture went on, and the guest runs on after both
-        if (held.hasSnapshotBegun) {
-          deps.closeAgentStreams(handle.vmId);
+          // the reset comes whether or not the capture went on, and the guest runs on after both
+          if (held.hasSnapshotBegun) {
+            vms.closeStreams(handle.vmId);
+          }
         }
-      }
+      });
     },
-  };
-}
-
-function toPlacement(params: MemoryCaptureParams): VmPlacement {
-  return {
-    impId: params.impId,
-    slot: params.slot,
-    cpu: params.cpu,
-    memoryMib: params.memoryMib,
-    jailUid: params.jailUid,
   };
 }

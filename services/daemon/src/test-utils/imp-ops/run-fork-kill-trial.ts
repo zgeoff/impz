@@ -159,7 +159,8 @@ function wrapVmRunner(runner: StubVmRunner, wrapCall: WrapCall): StubVmRunner {
     configureBoot: (...args) => wrapCall('configureBoot', () => runner.configureBoot(...args)),
     resume: (...args) => wrapCall('resume', () => runner.resume(...args)),
     waitForGuest: (...args) => wrapCall('waitForGuest', () => runner.waitForGuest(...args)),
-    copyMemoryBase: (...args) => wrapCall('copyMemoryBase', () => runner.copyMemoryBase(...args)),
+    createMemoryFiles: (...args) =>
+      wrapCall('createMemoryFiles', () => runner.createMemoryFiles(...args)),
     pause: (...args) => wrapCall('pause', () => runner.pause(...args)),
     writeMemory: (...args) => wrapCall('writeMemory', () => runner.writeMemory(...args)),
     finishMemory: (...args) => wrapCall('finishMemory', () => runner.finishMemory(...args)),

@@ -61,8 +61,17 @@ export interface SleepsDependencies extends Pick<
 
   readonly vms: Pick<
     VmRuntime,
-    'hotplug' | 'memoryCapture' | 'probeVm' | 'probeVmGone' | 'readGuestUptimeMs' | 'traits'
+    'hotplug' | 'probeVm' | 'probeVmGone' | 'readGuestUptimeMs' | 'traits'
   >;
+
+  // holds a guest while a capture takes its memory, and throws the VM that survived it
+  readonly memoryCapture: {
+    readonly runLive: <T>(
+      handle: VmHandle,
+      placement: VmPlacement,
+      run: () => Promise<T>,
+    ) => Promise<T>;
+  };
   readonly host: Pick<HostResources, 'readUnsharedRamMib' | 'readVmRam'>;
   readonly saves: Pick<MemorySaves, 'sleepVM'>;
   readonly sleepMemory: Pick<SleepMemory, 'read' | 'readBase'>;

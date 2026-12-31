@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
+import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
@@ -21,6 +21,8 @@ interface VmSleepsDeps {
     'findGroup' | 'probeSharedSocket' | 'requireGroup'
   >;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
+  readonly cgroups: Pick<CpuCgroups, 'remove'>;
+  readonly closeStreams: VmSleeps['closeStreams'];
 
   // sets up the cgroup of a VM that already runs
   readonly setUpLiveCgroup: (placement: VmPlacement, vmID: string) => ImpCgroup | null;
@@ -66,10 +68,10 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
     applyLimit: (vm) => {
       takeCgroup(vm)?.applyLimit();
     },
-    copyMemoryBase: async (vm, target, base) => {
+    createMemoryFiles: async (vm, target, base) => {
       const handle = buildFirecrackerHandle(vm.vmId);
 
-      // a sleep whose snapshot failed late may have cleared the dirty page log, so it has no memory
+      // a snapshot that failed late may have cleared the dirty page log, so the guest has no memory
       // to build a diff on
       const isBaseLost = await readBaseLost(
         steps,
@@ -78,13 +80,21 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
         base,
       );
 
-      const cloneBase = base === null || isBaseLost ? null : base.clone;
+      const plan = await steps.createMemoryFiles(handle, target);
 
-      const copied = await steps.copyMemoryBase(handle, target, cloneBase);
+      if (!plan.isOnBase) {
+        snapshotTypeFile.write(target, plan.type);
 
-      snapshotTypeFile.write(target, copied.snapshotType);
+        return plan;
+      }
 
-      return copied;
+      // a restart can cut the copy of the base, which leaves a file that no diff can build on
+      snapshotTypeFile.write(target, 'Full');
+
+      return base === null || isBaseLost ? { type: 'Full', isOnBase: false } : plan;
+    },
+    useMemoryBase: (target) => {
+      snapshotTypeFile.write(target, 'Diff');
     },
     pause: (vmID) => steps.pause(buildFirecrackerHandle(vmID)),
     resume: (vmID) => steps.resume(buildFirecrackerHandle(vmID)),
@@ -102,9 +112,18 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
 
       await steps.writeMemory(buildFirecrackerHandle(vmID), target, type);
     },
+    readDirtyTracking: (vmID) => steps.readDirtyTracking(buildFirecrackerHandle(vmID)),
     loseBase: (impID, artifactId) => {
       baseLostFile.write(deps.findVmPaths(impID).snapshotDir, artifactId);
     },
+    finishMemory: async (vmID, target) => {
+      const timings = await steps.finishMemory(buildFirecrackerHandle(vmID), target);
+
+      snapshotTypeFile.remove(target);
+
+      return timings;
+    },
+    closeStreams: deps.closeStreams,
     commitMemory: async (vmID, target, stoppedImpID) => {
       const timings = await steps.commitMemory(buildFirecrackerHandle(vmID), target, stoppedImpID);
 
@@ -126,6 +145,17 @@ export function createVmSleeps(deps: Readonly<VmSleepsDeps>): VmSleeps {
       if (group !== null) {
         await removeDeadGroup(deps, group.record, group.paths);
       }
+    },
+    removeStoppedVM: async (vm) => {
+      const group = deps.finder.findGroup(buildFirecrackerHandle(vm.vmId));
+
+      if (group !== null) {
+        await deps.runner.removeJail(group.paths);
+
+        deps.groups.remove(group.paths, group.record);
+      }
+
+      await deps.cgroups.remove(vm.impId);
     },
   };
 }

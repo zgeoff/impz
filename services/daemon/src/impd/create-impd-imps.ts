@@ -8,7 +8,6 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
-import type { WakeDependencies } from '../core/life/vms/types';
 import { createArtifactSets } from '../features/moves/sets/create-artifact-sets';
 import { createRegistryRepository } from '../features/moves/sets/create-registry-repository';
 import type { ArtifactSets } from '../features/moves/sets/types';
@@ -50,6 +49,7 @@ import { createCreatesLink } from './create-creates-link';
 import { createImpdBoots } from './create-impd-boots';
 import type { ImpdHost } from './create-impd-host';
 import { createImpdLoads } from './create-impd-loads';
+import { createImpdMemoryCapture } from './create-impd-memory-capture';
 import { createImpdNetwork } from './create-impd-network';
 import { createImpdSaves } from './create-impd-saves';
 import type { ImpdStorage } from './create-impd-storage';
@@ -186,10 +186,24 @@ export function createImpdImps(
     return runtimeHolder.vms;
   };
 
+  // the steps of a wake and a capture ask the imp service, which is built from the runtime
+  const holder: { service?: ReturnType<typeof createImpService> } = {};
+
+  const requireService = (): ReturnType<typeof createImpService> => {
+    invariant(holder.service, 'a VM operation ran before the imp service was built');
+
+    return holder.service;
+  };
+
+  const memoryCapture = createImpdMemoryCapture(deps, {
+    findRuntime,
+    findService: requireService,
+  });
+
   const capture = parts.storage.createCapture(
     artifactCreate.definition,
     findRunner,
-    () => findRuntime().memoryCapture,
+    () => memoryCapture,
   );
 
   const createsLink = createCreatesLink(deps, findRunner, parts, capture);
@@ -271,17 +285,6 @@ export function createImpdImps(
   );
 
   const moveReceive = createSetMoveReceive({ ...moveStores, readParts: receiveParts.read });
-
-  // the steps of a wake ask the imp service, which is built from the runtime
-  const holder: { service?: ReturnType<typeof createImpService> } = {};
-
-  const requireService = (): ReturnType<typeof createImpService> => {
-    invariant(holder.service, 'a VM operation ran before the imp service was built');
-
-    return holder.service;
-  };
-
-  const requireWake = (): WakeDependencies => requireService().wakeDependencies;
   const deferred = buildDeferredAdmission();
   const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const admission = deferred.admission;
@@ -308,16 +311,6 @@ export function createImpdImps(
       run: deps.runCommand,
     }),
     clock: deps.clock,
-    wake: {
-      admitImp: (impId, options) => requireWake().admitImp(impId, options),
-      readHugePages: (impId) => requireWake().readHugePages(impId),
-      commitSnapshotPool: (impId, vmID) => requireWake().commitSnapshotPool(impId, vmID),
-      limitGuestMemory: (...args) => requireWake().limitGuestMemory(...args),
-      probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
-      writeVmEnd: (end) => requireWake().writeVmEnd(end),
-      stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
-      readOomKills: (impId) => requireWake().readOomKills(impId),
-    },
     runner,
     backend: createFirecrackerBackend(identity),
     groups,
@@ -326,7 +319,6 @@ export function createImpdImps(
     isJailed: config.jailerBin !== null,
     dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
-    storage: deps.storage,
 
     // Another imp needs a jail and a namespace to reuse the drive and socket paths in the memory.
     hasMemoryCapture: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
@@ -384,6 +376,7 @@ export function createImpdImps(
     boots,
     loads,
     saves,
+    memoryCapture,
     vms,
     storage: deps.storage,
     artifacts,

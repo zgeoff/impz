@@ -1,4 +1,6 @@
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import { toSettledResult } from '@zgeoff/std';
+import { createMarks } from '../../../platform/process/create-marks';
+import type { VmRuntime, VmSleeps } from '../../../vm/runtime/vm-runtime';
 import type { LaunchCalls, SleepVMs } from './types';
 
 interface SleepVMsDependencies {
@@ -45,9 +47,38 @@ export function createSleepVMs(deps: Readonly<SleepVMsDependencies>): () => Slee
 
         sleeps.applyLimit(vm);
       },
+      copyMemoryBase: (vm, target, base) => copyMemoryBase(sleeps, vm, target, base),
       stop: records.stop,
       probeStopped: (vmID) => records.read(vmID)?.isStopped === true,
       removeRecord: records.remove,
     };
   };
+}
+
+// The copy is safe while the guest runs, because the guest never writes into the file it maps. One
+// that fails costs only time: the snapshot is then a full one.
+async function copyMemoryBase(
+  sleeps: Pick<VmSleeps, 'createMemoryFiles' | 'useMemoryBase'>,
+  ...[vm, target, base]: Parameters<SleepVMs['copyMemoryBase']>
+): ReturnType<SleepVMs['copyMemoryBase']> {
+  const timer = createMarks();
+
+  const plan = await sleeps.createMemoryFiles(vm, target, base);
+
+  if (base === null || !plan.isOnBase) {
+    return { snapshotType: plan.type, timings: {} };
+  }
+
+  const copied = await toSettledResult(base.clone());
+
+  if (copied.status === 'rejected') {
+    timer.setMark('copyBaseFailed');
+
+    return { snapshotType: 'Full', timings: timer.marks };
+  }
+
+  sleeps.useMemoryBase(target);
+  timer.setMark('copyBase');
+
+  return { snapshotType: 'Diff', timings: timer.marks };
 }

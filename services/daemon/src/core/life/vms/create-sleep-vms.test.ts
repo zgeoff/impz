@@ -1,9 +1,19 @@
 import { expect, test } from 'bun:test';
 import type { VmSleeps } from '../../../vm/runtime/vm-runtime';
+import { buildSnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import { createSleepVMs } from './create-sleep-vms';
+import type { SleepVMs } from './types';
+
+interface SnapshotPlan {
+  type: 'Full' | 'Diff';
+  isOnBase: boolean;
+}
 
 function setupTest() {
   const calls: string[] = [];
+
+  // what the driver says the snapshot can be, which a test changes
+  const snapshot: SnapshotPlan = { type: 'Diff', isOnBase: true };
 
   const sleeps: VmSleeps = {
     runForCaller: (_vm, run) => run(42),
@@ -15,11 +25,18 @@ function setupTest() {
     applyLimit: () => {
       calls.push('apply');
     },
-    copyMemoryBase: () => Promise.reject(new Error('the driver call is not stubbed')),
+    createMemoryFiles: () => Promise.resolve({ ...snapshot }),
+    useMemoryBase: () => {
+      calls.push('use base');
+    },
+    finishMemory: () => Promise.reject(new Error('the driver call is not stubbed')),
+    closeStreams: () => {},
+    removeStoppedVM: () => Promise.reject(new Error('the driver call is not stubbed')),
     pause: () => Promise.reject(new Error('the driver call is not stubbed')),
     resume: () => Promise.reject(new Error('the driver call is not stubbed')),
     probeSharedSocket: () => false,
     writeMemory: () => Promise.reject(new Error('the driver call is not stubbed')),
+    readDirtyTracking: () => Promise.reject(new Error('the driver call is not stubbed')),
     loseBase: () => {},
     commitMemory: () => Promise.reject(new Error('the driver call is not stubbed')),
     removeFiles: () => {},
@@ -44,8 +61,74 @@ function setupTest() {
     }),
   });
 
-  return { calls, findVMs };
+  const copyMemoryBase = (base: Parameters<SleepVMs['copyMemoryBase']>[2]) =>
+    findVMs().copyMemoryBase(
+      {
+        vmId: 'v_one',
+        impId: 'imp-1',
+        slot: 1,
+        cpu: { limit: null, weight: 100 },
+        memoryMib: 512,
+        jailUid: null,
+      },
+      buildSnapshotPaths('/stage'),
+      base,
+    );
+
+  return { calls, findVMs, snapshot, copyMemoryBase };
 }
+
+test('#copyMemoryBase copies the memory the guest woke from, then has the diff build on it', async () => {
+  const ctx = setupTest();
+
+  const base = await ctx.copyMemoryBase({
+    artifactId: 'sl-0',
+    clone: () => {
+      ctx.calls.push('clone');
+
+      return Promise.resolve();
+    },
+  });
+
+  expect({ base, calls: ctx.calls }).toStrictEqual({
+    base: { snapshotType: 'Diff', timings: { copyBase: expect.toBeNumber() } },
+    calls: ['clone', 'use base'],
+  });
+});
+
+test('#copyMemoryBase takes a full snapshot when the copy of the base fails', async () => {
+  const ctx = setupTest();
+
+  const base = await ctx.copyMemoryBase({
+    artifactId: 'sl-0',
+    clone: () => Promise.reject(new Error('the disk is full')),
+  });
+
+  expect({ base, calls: ctx.calls }).toStrictEqual({
+    base: { snapshotType: 'Full', timings: { copyBaseFailed: expect.toBeNumber() } },
+    calls: [],
+  });
+});
+
+test.each(['Full', 'Diff'] as const)(
+  '#copyMemoryBase copies nothing for a %s snapshot that builds on no base',
+  async (type) => {
+    const ctx = setupTest();
+
+    ctx.snapshot.type = type;
+    ctx.snapshot.isOnBase = false;
+
+    const base = await ctx.copyMemoryBase({
+      artifactId: 'sl-0',
+      clone: () => Promise.reject(new Error('nothing copies a base here')),
+    });
+
+    expect({ base, calls: ctx.calls }).toStrictEqual({
+      base: { snapshotType: type, timings: {} },
+      calls: [],
+    });
+  },
+);
 
 test('it sizes the limit to what the guest holds plugged before it lifts the limits of a cut sleep', async () => {
   const ctx = setupTest();

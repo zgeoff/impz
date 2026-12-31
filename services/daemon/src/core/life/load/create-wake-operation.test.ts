@@ -107,7 +107,7 @@ function setupTest(
     waitForParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
-    copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
+    createMemoryFiles: () => Promise.reject(new Error('the step call is not stubbed')),
     pause: () => Promise.reject(new Error('the step call is not stubbed')),
     writeMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     readDirtyTracking: () => Promise.reject(new Error('the step call is not stubbed')),

@@ -8,15 +8,12 @@ import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm, isPossibleImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { BUILD_JAIL_ID } from '../storage/constants';
 import { readImpIds } from '../storage/read-imp-ids';
-import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createGroupFinder } from './create-group-finder';
-import { createMemoryCapture } from './create-memory-capture';
 import { createVmBoots } from './create-vm-boots';
 import { createVmCgroupSetup } from './create-vm-cgroup-setup';
 import { createVmExitProbe } from './create-vm-exit-probe';
@@ -29,7 +26,6 @@ import { removeDeadGroup } from './remove-dead-group';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { CaptureCalls } from './types';
 import type { AdoptedVm, KnownImp, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
 
@@ -44,12 +40,6 @@ export interface VmRuntimeDeps {
   readonly dataDir: string;
   readonly findPaths: (impId: string) => ImpPaths;
 
-  // the staging folder of a memory capture
-  readonly storage: Pick<
-    StorageBackend,
-    'openStage' | 'openPart' | 'removeArtifact' | 'renameArtifact' | 'cloneMemory'
-  >;
-
   // whether the host captures memory that another imp wakes with
   readonly hasMemoryCapture: boolean;
 
@@ -58,9 +48,6 @@ export interface VmRuntimeDeps {
 
   // the time that the VM runtime reads, and the sleep that its waits take
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
-
-  // what the steps of a capture ask of impd
-  readonly wake: CaptureCalls;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -134,29 +121,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   };
 
   const records = createVMRecords({ steps, groups: deps.groups, finder });
-
-  const memoryCapture = createMemoryCapture({
-    isStopped: (vmID) => records.read(vmID)?.isStopped === true,
-    steps,
-    storage: deps.storage,
-    findVmPaths,
-    now: deps.clock.now,
-    wake: deps.wake,
-    setupCgroup: cgroupSetup.setupLiveCgroup,
-    requireGroup: finder.requireGroup,
-    closeAgentStreams: agentStreams.close,
-    removeStoppedSource: async (params) => {
-      const group = findGroup(buildFirecrackerHandle(params.vmId));
-
-      if (group !== null) {
-        await runner.removeJail(group.paths);
-
-        deps.groups.remove(group.paths, group.record);
-      }
-
-      await deps.cgroups.remove(params.impId);
-    },
-  });
 
   const adoptImp = async (
     impId: string,
@@ -315,6 +279,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       finder,
       findVmPaths,
       setUpLiveCgroup: cgroupSetup.setupLiveCgroup,
+      cgroups: deps.cgroups,
+      closeStreams: agentStreams.close,
     }),
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: driver.stopVm,
@@ -388,7 +354,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     growDisk: driver.growDisk,
     hotplug: driver.hotplug,
-    memoryCapture,
     setupMemoryFiles: runner.setupMemoryFiles,
     templates: driver.templates,
     probeBuildGone: (vmID, apiSocket, processes) =>

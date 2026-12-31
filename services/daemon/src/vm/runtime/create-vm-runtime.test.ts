@@ -110,7 +110,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     waitForGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     waitForParkedGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     checkMemory: () => {},
-    copyMemoryBase: () => Promise.reject(new Error('the runner call is not stubbed')),
+    createMemoryFiles: () => Promise.reject(new Error('the runner call is not stubbed')),
     pause: () => Promise.reject(new Error('the runner call is not stubbed')),
     writeMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     readDirtyTracking: () => Promise.reject(new Error('the runner call is not stubbed')),
@@ -347,10 +347,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       isJailed: true,
       dataDir,
       findPaths,
-      storage,
       stateWaitMs: 300,
       hasMemoryCapture: false,
-      wake,
     });
 
     // a wake commits its imp's row, so the imp that it names exists and sleeps
@@ -2289,7 +2287,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
         calls.push('checkMemory');
         stubRunner.checkMemory(paths);
       },
-      copyMemoryBase: record('copyMemoryBase', stubRunner.copyMemoryBase),
+      createMemoryFiles: record('createMemoryFiles', stubRunner.createMemoryFiles),
       pause: record('pause', stubRunner.pause),
       writeMemory: record('writeMemory', stubRunner.writeMemory),
       commitMemory: record('commitMemory', stubRunner.commitMemory),
@@ -2325,7 +2323,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
     'resume',
     'waitForGuest',
     'checkMemory',
-    'copyMemoryBase',
+    'createMemoryFiles',
     'pause',
     'writeMemory',
     'stop',
@@ -2343,8 +2341,8 @@ test('#sleepVM times the pause from the end of a base preparation that reports n
   const ctx = setupTest({
     runner: () => ({
       ...stubRunner,
-      copyMemoryBase: async (paths, target, cloneBase) => {
-        const base = await stubRunner.copyMemoryBase(paths, target, cloneBase);
+      createMemoryFiles: async (paths, target) => {
+        const plan = await stubRunner.createMemoryFiles(paths, target);
 
         const endsAtMs = performance.now() + 60;
 
@@ -2352,7 +2350,7 @@ test('#sleepVM times the pause from the end of a base preparation that reports n
           // the work of a base preparation that marks nothing
         }
 
-        return { ...base, timings: {} };
+        return plan;
       },
     }),
   });
