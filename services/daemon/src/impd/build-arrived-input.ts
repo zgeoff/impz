@@ -2,7 +2,7 @@ import type { GuestArch } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../core/definition/build-copy-input';
 import type { ImpCopy } from '../core/definition/export-imp';
-import { resolveImportedPolicy } from '../platform/db/resolve-imported-policy';
+import { resolveImportedPolicy } from '../services/network-policy/resolve-imported-policy';
 import { buildStagedArtifactId } from '../vm/storage/build-staged-artifact-id';
 import type { ArrivedImp } from './assemble-moves';
 import { buildArrivedMemoryName } from './build-arrived-memory-name';
