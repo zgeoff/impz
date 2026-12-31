@@ -331,7 +331,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
-      `imp-ops/backup/backup-service.test.ts`
+      `features/backups/backup-service.test.ts`
 - [x] A restore of a checkpoint whose disk came from another imp asks the guest for a new identity,
       and a rollback to the imp's own disk doesn't:
       `it requests a new identity when an imported checkpoint belongs to this imp but came from another`

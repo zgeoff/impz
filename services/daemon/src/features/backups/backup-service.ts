@@ -9,25 +9,6 @@ import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
-import type { BackupConfig } from '../../features/backups/backup-config';
-import type { BackupManifest } from '../../features/backups/backup-manifest';
-import { collectBackupImages } from '../../features/backups/collect-backup-images';
-import {
-  createBackupState,
-  readBackupDiskRevision,
-  readLastBackupAt,
-  writeBackupSuccess,
-} from '../../features/backups/create-backup-state';
-import { createTreeFiles } from '../../features/backups/create-tree-files';
-import { readAccessParts } from '../../features/backups/read-access-parts';
-import { readBackupImp } from '../../features/backups/read-backup-imp';
-import { readBackupManifest } from '../../features/backups/read-backup-manifest';
-import type { ArchivedImp, CapturedDisk } from '../../features/backups/read-backup-manifest';
-import { createRestic, isResticLocked } from '../../features/backups/restic';
-import type { Restic } from '../../features/backups/restic';
-import type { BackupGrants, RestoredImpDeps } from '../../features/backups/types';
-import type { Imps } from '../../imps/imps/imp-service';
-import type { NetworkService } from '../../network/networks/network-service';
 import { listImages } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
@@ -45,8 +26,24 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { BackupConfig } from './backup-config';
+import type { BackupManifest } from './backup-manifest';
+import { collectBackupImages } from './collect-backup-images';
+import {
+  createBackupState,
+  readBackupDiskRevision,
+  readLastBackupAt,
+  writeBackupSuccess,
+} from './create-backup-state';
+import { createTreeFiles } from './create-tree-files';
+import { readAccessParts } from './read-access-parts';
+import { readBackupImp } from './read-backup-imp';
+import { readBackupManifest } from './read-backup-manifest';
+import type { ArchivedImp, CapturedDisk } from './read-backup-manifest';
+import { createRestic, isResticLocked } from './restic';
+import type { Restic } from './restic';
 import { runRestore } from './run-restore';
-import type { RestoreInput } from './run-restore';
+import type { BackupGrants, BackupImps, RestoreInput, RestoredImpDeps } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -93,12 +90,12 @@ export interface BackupServiceDeps {
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<Imps, 'tryWithImp' | 'toApi' | 'requireFreeName' | 'readCpuHost'>;
+  readonly imps: BackupImps;
   readonly requireCreatable: RestoredImpDeps['requireCreatable'];
   readonly runCreate: RestoredImpDeps['runCreate'];
   readonly grants: BackupGrants;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
-  readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
+  readonly networks: RestoredImpDeps['networks'];
   readonly storage: StorageBackend;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
   readonly restic?: Restic;

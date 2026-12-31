@@ -14,7 +14,6 @@ import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
-import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
 import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -23,12 +22,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
-import { BackupManifestSchema } from '../../features/backups/backup-manifest';
-import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
-import { ResticError } from '../../features/backups/restic';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
-import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
-import { createNetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageByName } from '../../platform/db/create-image';
@@ -37,7 +31,6 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -67,8 +60,11 @@ import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-file
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
+import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
+import { parseBackupManifest } from './parse-backup-manifest';
+import { ResticError } from './restic';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
@@ -125,13 +121,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     openDatabase: openDatabaseFile,
     imps: host.imps,
     tokens: host.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: host.db,
-      egress: host.egress,
-      imps: host.imps,
-    }),
+    networks: host.impd.networks,
     storage: host.storage,
     artifacts: host.artifacts,
     diskBudget: host.diskBudget,
@@ -2427,13 +2417,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2488,13 +2472,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2546,13 +2524,7 @@ test.each(['web', 'api--web'])(
       openDatabase: openDatabaseFile,
       imps: fresh.imps,
       tokens: fresh.tokens,
-      networks: createNetworkService({
-        requireLiveCredential,
-        now: Date.now,
-        db: fresh.db,
-        egress: fresh.egress,
-        imps: fresh.imps,
-      }),
+      networks: fresh.impd.networks,
       ...fresh.impd.backupWork,
       diskBudget: fresh.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2601,13 +2573,7 @@ test('#restoreBackup brings an imp back without its image when both names the im
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2708,13 +2674,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -3788,17 +3748,8 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
-
-  await networks.createNetwork('lab');
-  await networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
+  await ctx.impd.networks.createNetwork('lab');
+  await ctx.impd.networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
 
   const run = await backups.runBackup();
 
@@ -3818,22 +3769,13 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-
-  const networks = createNetworkService({
-    requireLiveCredential,
-    now: Date.now,
-    db: ctx.db,
-    egress: ctx.egress,
-    imps: ctx.imps,
-  });
-
-  await networks.createNetwork('lab');
-  await networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
+  await ctx.impd.networks.createNetwork('lab');
+  await ctx.impd.networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
   await backups.runBackup();
-  await networks.removeNetwork('lab');
+  await ctx.impd.networks.removeNetwork('lab');
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const restored = await networks.listNetworks(() => true);
+  const restored = await ctx.impd.networks.listNetworks(() => true);
 
   expect(restored.map((network) => [network.name, network.imps])).toStrictEqual([
     ['lab', ['back']],
@@ -4053,13 +3995,7 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -4781,13 +4717,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -4870,13 +4800,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -4934,13 +4858,7 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -5083,13 +5001,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5132,13 +5044,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     openDatabase: openDatabaseFile,
     imps: fresh.imps,
     tokens: fresh.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: fresh.db,
-      egress: fresh.egress,
-      imps: fresh.imps,
-    }),
+    networks: fresh.impd.networks,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5151,105 +5057,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   expect(restored.database).toBeUndefined();
   expect(fresh.tokens.list()).toStrictEqual([]);
   expect(secrets).toStrictEqual([]);
-});
-
-test('#restoreBackup tells two imps with one id on two hosts apart by issuer, and refuses a session record without one', async () => {
-  const ctx = await setupTest();
-
-  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-
-  const hostB = await startTestImpd(ctx.stack, {
-    frozenClockMs: Date.UTC(2026, 9, 2),
-    env: { IMP_IDENTITY_ISSUER: 'imp-host-b' },
-  });
-
-  const backupsB = createBackupService({
-    runCommand,
-    artifacts: hostB.artifacts,
-    dataDir: hostB.dataDir,
-    backup: buildMockBackupConfig(),
-    db: hostB.db,
-    openDatabase: openDatabaseFile,
-    imps: hostB.imps,
-    tokens: hostB.tokens,
-    networks: createNetworkService({
-      requireLiveCredential,
-      now: Date.now,
-      db: hostB.db,
-      egress: hostB.egress,
-      imps: hostB.imps,
-    }),
-    ...hostB.impd.backupWork,
-    diskBudget: hostB.diskBudget,
-    restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: ctx.now,
-  });
-
-  await ctx.createTestImage('base');
-
-  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
-
-  const rule = {
-    host: 'tasks.imp.internal',
-    header: 'authorization',
-    scheme: 'bearer',
-    identity: true,
-  } as const;
-
-  await ctx.client.secrets.add({ name: 'tasks', kind: 'static', value: 'v1', rules: [rule] });
-  await hostB.client.secrets.add({ name: 'tasks', kind: 'static', value: 'v1', rules: [rule] });
-
-  const onA = await ctx.imps.createImp({ name: 'dev' });
-
-  await ctx.client.grants.add({ name: 'dev', secret: 'tasks' });
-
-  // the imp keeps running on host A while its backup restores on host B
-  await backups.runBackup();
-  await backupsB.restoreBackup({ all: true });
-
-  const onB = await readImpByName(hostB.db, 'dev');
-
-  invariant(onB);
-
-  // the same key files that each host's broker signs with
-  const identityA = loadOrCreateIdentity({
-    directory: join(ctx.dataDir, 'broker', 'identity'),
-    issuer: 'imp-host-a',
-    now: ctx.now,
-  });
-
-  const identityB = loadOrCreateIdentity({
-    directory: join(hostB.dataDir, 'broker', 'identity'),
-    issuer: 'imp-host-b',
-    now: hostB.now,
-  });
-
-  const audience = 'tasks.imp.internal';
-  const nowSeconds = Math.floor(ctx.now() / 1000);
-
-  const documentA = await ctx.client.identity.jwks();
-  const documentB = await hostB.client.identity.jwks();
-
-  const options = { issuers: [documentA, documentB], audience, nowSeconds };
-
-  const callerA = await verifyImpIdentity(identityA.mintToken(onA, audience), options);
-  const callerB = await verifyImpIdentity(identityB.mintToken(onB, audience), options);
-  const grantsOnB = await hostB.client.grants.listNames({ name: 'dev' });
-
-  const record = { impID: onA.id, impIssuer: 'imp-host-a', impName: 'dev' };
-
-  expect(onB.id).toBe(onA.id);
-  expect(grantsOnB).toStrictEqual(['tasks']);
-
-  expect([
-    checkSessionImp(callerA, record),
-    checkSessionImp(callerB, record),
-    checkSessionImp(callerA, { ...record, impIssuer: null }),
-  ]).toStrictEqual([
-    { kind: 'allowed' },
-    { kind: 'refused', reason: 'other-host' },
-    { kind: 'refused', reason: 'imp-issuer-unknown' },
-  ]);
 });
 
 test('#runBackup keeps the identity key and the host key out of a snapshot, a staged key as well', async () => {

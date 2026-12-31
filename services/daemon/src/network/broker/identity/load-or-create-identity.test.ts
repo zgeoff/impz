@@ -1,11 +1,20 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IdentityTrustDocument } from '@impz/api';
-import { verifyImpIdentity } from '@impz/client/identity';
+import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
+import { runCommand } from '@impz/process-bun';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
+import { createBackupService } from '../../../features/backups/backup-service';
+import { readImpByName } from '../../../platform/db/list-imps';
+import { buildMockBackupConfig } from '../../../test-utils/imp-ops/build-mock-backup-config';
+import { buildStubRestic } from '../../../test-utils/imp-ops/build-stub-restic';
 import { parseStubJwtSegment } from '../../../test-utils/network/parse-stub-jwt-segment';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { loadOrCreateIdentity } from './load-or-create-identity';
@@ -45,6 +54,7 @@ async function setupTest() {
     verifyImpIdentity(token, { issuers: [document], audience: 'tasks.imp.internal', nowSeconds });
 
   return {
+    repoDir: join(root, 'backups'),
     directory,
     clock,
     tickers,
@@ -472,4 +482,106 @@ test('it accepts, for a service with the staged document, the old key until 55 s
   ]);
 
   expect(results.map((result) => result !== null)).toStrictEqual([true, false, true, true]);
+});
+
+test('it tells an imp and its restored copy on another host apart by issuer, and refuses a session record without one', async () => {
+  const ctx = await setupTest();
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const hostA = await startTestImpd(stack, {
+    frozenClockMs: ctx.clock.nowMs,
+    env: { IMP_IDENTITY_ISSUER: 'imp-host-a' },
+  });
+
+  const hostB = await startTestImpd(stack, {
+    frozenClockMs: ctx.clock.nowMs,
+    env: { IMP_IDENTITY_ISSUER: 'imp-host-b' },
+  });
+
+  const createBackups = (host: TestImpd) =>
+    createBackupService({
+      ...host.impd.backupWork,
+      runCommand,
+      dataDir: host.dataDir,
+      backup: buildMockBackupConfig(),
+      db: host.db,
+      openDatabase: openDatabaseFile,
+      imps: host.imps,
+      tokens: host.tokens,
+      networks: host.impd.networks,
+      storage: host.storage,
+      artifacts: host.artifacts,
+      diskBudget: host.diskBudget,
+      restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(host.now()) }).restic,
+      now: host.now,
+    });
+
+  await hostA.createTestImage('base');
+
+  writeFileSync(join(hostA.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const rule = {
+    host: 'tasks.imp.internal',
+    header: 'authorization',
+    scheme: 'bearer',
+    identity: true,
+  } as const;
+
+  await hostA.client.secrets.add({ name: 'tasks', kind: 'static', value: 'v1', rules: [rule] });
+  await hostB.client.secrets.add({ name: 'tasks', kind: 'static', value: 'v1', rules: [rule] });
+
+  const onA = await hostA.imps.createImp({ name: 'dev' });
+
+  await hostA.client.grants.add({ name: 'dev', secret: 'tasks' });
+
+  // the imp keeps running on host A while its backup restores on host B
+  await createBackups(hostA).runBackup();
+  await createBackups(hostB).restoreBackup({ all: true });
+
+  const onB = await readImpByName(hostB.db, 'dev');
+
+  invariant(onB);
+
+  // the same key files that each host's broker signs with
+  const identityA = loadOrCreateIdentity({
+    directory: join(hostA.dataDir, 'broker', 'identity'),
+    issuer: 'imp-host-a',
+    now: hostA.now,
+  });
+
+  const identityB = loadOrCreateIdentity({
+    directory: join(hostB.dataDir, 'broker', 'identity'),
+    issuer: 'imp-host-b',
+    now: hostB.now,
+  });
+
+  const audience = 'tasks.imp.internal';
+  const nowSeconds = Math.floor(hostA.now() / 1000);
+
+  const documentA = await hostA.client.identity.jwks();
+  const documentB = await hostB.client.identity.jwks();
+
+  const options = { issuers: [documentA, documentB], audience, nowSeconds };
+
+  const callerA = await verifyImpIdentity(identityA.mintToken(onA, audience), options);
+  const callerB = await verifyImpIdentity(identityB.mintToken(onB, audience), options);
+  const grantsOnB = await hostB.client.grants.listNames({ name: 'dev' });
+
+  const record = { impID: onA.id, impIssuer: 'imp-host-a', impName: 'dev' };
+
+  expect(onB.id).toBe(onA.id);
+  expect(grantsOnB).toStrictEqual(['tasks']);
+
+  expect([
+    checkSessionImp(callerA, record),
+    checkSessionImp(callerB, record),
+    checkSessionImp(callerA, { ...record, impIssuer: null }),
+  ]).toStrictEqual([
+    { kind: 'allowed' },
+    { kind: 'refused', reason: 'other-host' },
+    { kind: 'refused', reason: 'imp-issuer-unknown' },
+  ]);
 });

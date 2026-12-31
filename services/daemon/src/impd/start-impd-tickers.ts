@@ -1,7 +1,7 @@
 import type { Config } from '../config';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
-import type { BackupService } from '../imp-ops/backup/backup-service';
+import type { BackupService } from '../features/backups/backup-service';
 import type { Imps } from '../imps/imps/imp-service';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
