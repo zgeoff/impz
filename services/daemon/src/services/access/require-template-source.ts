@@ -1,18 +1,18 @@
 import { formatImpRef } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
-import type { ImageRecord } from '../../platform/db/image-record';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
 import { isImpVisible } from './principal/is-imp-visible';
+import type { CopiedImage } from './types';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
   readonly nowMs: number;
-  readonly image: Readonly<Pick<ImageRecord, 'name' | 'source' | 'sourceImpID'>>;
+  readonly image: CopiedImage;
 }
 
 // The principal needs `manage` on the template's source imp while that imp exists. Once it is gone,

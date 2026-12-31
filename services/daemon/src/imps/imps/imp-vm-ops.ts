@@ -18,6 +18,7 @@ import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/st
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
@@ -156,9 +157,11 @@ export function createImpVmOps(
     | 'isStopping'
     | 'observeGuest'
     | 'prepareMemoryDrop'
+    | 'readImage'
     | 'updateState'
   > = {
     isStopping: () => isStopping,
+    readImage: (filesID) => readImageArtifact(context.db, filesID),
     dropMemory: (impID, kept) => dropMemory(impID, kept?.artifactId),
     prepareMemoryDrop: (impID) => prepareMemoryDrop(impID),
     holdSurvivor: (imp, vmID, pages) => {

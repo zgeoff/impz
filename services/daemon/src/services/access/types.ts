@@ -1,4 +1,4 @@
-import type { CallerAccess, Imp, ImpRef, ProcedureMeta } from '@impz/api';
+import type { CallerAccess, ImageSource, Imp, ImpRef, ProcedureMeta } from '@impz/api';
 import type {
   AnyCall,
   Caller,
@@ -9,7 +9,6 @@ import type {
   PartCaller,
 } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
-import type { ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpQueries } from '../../platform/db/open-database';
@@ -32,7 +31,14 @@ export interface ImpLists {
 export interface CallAccessReaders {
   readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
-  readonly readImage: (name: string) => Promise<Pick<ImageRecord, 'ref'> | undefined>;
+  readonly readImage: (name: string) => Promise<{ readonly ref: string } | undefined>;
+}
+
+// The image that a caller copies: a template names the imp it was made from, when anyone knows it.
+export interface CopiedImage {
+  readonly name: string;
+  readonly source: ImageSource;
+  readonly sourceImpID: string | null;
 }
 
 export interface CallAccessRequest {
