@@ -599,6 +599,16 @@ test.each([
     target: 'core/life/templates/probe',
     rule: 'daemon-layer-vm',
   },
+  {
+    file: 'platform/db/probe.ts',
+    target: 'services/access/check-access',
+    rule: 'daemon-layer-platform',
+  },
+  {
+    file: 'platform/db/probe.ts',
+    target: 'core/definition/define-copy-part',
+    rule: 'daemon-layer-platform',
+  },
 ])('it refuses an import of $target from $file', async (row) => {
   const ctx = setupTest();
   const file = `services/daemon/src/${row.file}`;
@@ -614,6 +624,83 @@ test.each([
   const failures = await ctx.readAllFailures();
 
   expect(failures).toContainEqual(expect.stringContaining(`${file}: ${row.rule}: `));
+});
+
+test.each([
+  {
+    title: 'a type of an imp',
+    source: 'export interface ImpRule {\n  readonly isAwake: boolean;\n}\n',
+    named: 'ImpRule',
+  },
+  {
+    title: "a part's word in a constant",
+    source: 'export const MAX_CHECKPOINTS = 3;\n',
+    named: 'MAX_CHECKPOINTS',
+  },
+  {
+    title: "a part's table in a query",
+    source: "export const read = (db) => db.selectFrom('networks as wide');\n",
+    named: 'the table networks',
+  },
+  {
+    title: "a part's table in raw SQL",
+    source: 'export const read = (sql) => sql`SELECT name FROM networks WHERE id = 3`;\n',
+    named: 'the table networks',
+  },
+  {
+    title: "a column type of a part's table",
+    source: "import type { DB } from './db';\n\nexport type Row = DB['networks'];\n",
+    named: 'the table networks',
+  },
+])('it refuses $title in platform', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'services/daemon/src/platform/db/db.ts',
+    'export interface DB {\n  kysely_migration: string;\n  networks: string;\n}\n',
+  );
+
+  ctx.writeSource('services/daemon/src/platform/db/probe.ts', row.source);
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringContaining(
+      `platform/db/probe.ts: platform knows nothing about imps or parts, and this names ${row.named}.`,
+    ),
+  ]);
+});
+
+test('it refuses a file in platform that is named after an imp', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource('services/daemon/src/platform/db/wake-imp.ts', 'export const limit = 3;\n');
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringContaining(
+      'platform/db/wake-imp.ts: platform knows nothing about imps or parts, and this names db/wake-imp.ts.',
+    ),
+  ]);
+});
+
+test('it lets platform name the database and the tables of the migrator', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'services/daemon/src/platform/db/db.ts',
+    'export interface DB {\n  kysely_migration: string;\n  networks: string;\n}\n',
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/platform/db/probe.ts',
+    "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n",
+  );
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([]);
 });
 
 test('it lets only the composition root build a disk driver and keeps storage and database imports out of the contract', async () => {

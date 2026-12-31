@@ -364,12 +364,13 @@ It knows nothing about imps, and imports no layer above it.
 
 - Put a rule about an imp with the part that owns it: access, network policy, grants, checkpoints or
   moves. A query that reads one part's tables is that part's too.
-- A lint rule fails an import from `platform` of any layer above it, and a check fails when
-  `platform` names one of the tables or types of an imp or a part.
+- A lint rule fails an import from `platform` of any layer above it. The rule `impz/platform-names`
+  fails when `platform` names one of the tables or types of an imp or a part. The migrations and the
+  row types that they generate are exempt.
 
-`platform` still holds such rules today, and its lint rule lets two imports of access and of the
-copy format through. [17.33](../plan.md#17-the-other-folders-and-the-api) moves the rules out and
-closes both.
+`platform` still holds such rules today. The [lint config](../../../.oxlintrc.json) names each file
+that does under the part that takes it, and [17.33](../plan.md#17-the-other-folders-and-the-api)
+moves them out.
 
 ## What happens when
 

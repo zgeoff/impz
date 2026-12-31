@@ -923,8 +923,8 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-access-entries", "daemon-copy-part-contract"],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+            "allow": ["daemon-platform"],
+            "reason": "platform is the bottom layer: put what needs a part, the core or a driver with its owner"
           },
           {
             "name": "daemon-layer-host-net",
@@ -2815,6 +2815,49 @@
       ],
       "excludeFiles": ["**/*.test.ts"],
       "rules": { "impz/route-caller": "error" }
+    },
+    {
+      "files": ["services/daemon/src/platform/**/*.ts"],
+      "excludeFiles": [
+        "**/*.test.ts",
+        // the migrations and the row types that they generate
+        "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
+        "services/daemon/src/platform/db/migrations/**",
+        // the exceptions, by the part that takes each: delete a name with its move. services/access
+        "services/daemon/src/platform/caller/{build-unknown-imp,find-token-id,format-principal,format-retry-key,parse-operation-principal,resolve-imp-becomes,to-api-actor,to-identity,to-imp-owner,to-legacy-grants,to-legacy-reach,types}.ts",
+        "services/daemon/src/platform/db/{format-operation-principal,list-visible-rows,to-legacy-principal,to-principal-id}.ts",
+        // services/images
+        "services/daemon/src/platform/db/{create-image,drop-unnamed-image-pins,image-record,probe-image-alias,read-image-in-use,remove-image-name,write-image-name}.ts",
+        // services/network-policy
+        "services/daemon/src/platform/db/{parse-egress-policy,resolve-imported-policy}.ts",
+        // services/secrets-and-grants
+        "services/daemon/src/platform/secrets/{filtered,scoped}-grant-schema.ts",
+        // features/moves
+        "services/daemon/src/platform/caller/build-host-principal.ts",
+        "services/daemon/src/platform/db/{probe-slot-free,read-move-ticket,read-send-ticket,read-staged-imp,read-trusted-issuer,remove-finished-send-tickets,write-peer-nonce,write-send-outcome}.ts",
+        // the credential broker
+        "services/daemon/src/platform/db/{read-broker-peer,write-audit-entry}.ts",
+        // core/files
+        "services/daemon/src/platform/build-arrival-keys.ts",
+        "services/daemon/src/platform/db/{artifact-row,build-imp-disk-holder,checkpoint-identity-schema,read-saved-file-memory-notes,write-artifact-hold}.ts",
+        // core/events
+        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,event-bus,imp-log-entry,is-host-label-change,is-imp-set-change,read-imp-events-after,tail-imp-events}.ts",
+        // the network slots of core/life
+        "services/daemon/src/platform/attachment-schema.ts",
+        "services/daemon/src/platform/db/{allocate-slot,list-slot-leases,list-taken-slots,read-guest-link,read-slot-lease,remove-slot-lease,slot-lease,slot-taken-error,to-slot-lease,write-guest-link,write-lease-attachment,write-lease-state,write-slot-lease}.ts",
+        // the rows of an imp, in the core
+        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-imps-by-label,read-open-captures,read-open-removals,read-service-by-label,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,update-imp-settings}.ts",
+        "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
+        "services/daemon/src/platform/process/with-imp-log-context.ts",
+        // the transaction that reports each imp it writes, in the core
+        "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",
+        // the VM driver
+        "services/daemon/src/platform/process/{vm-deadlines,wait-for-vm-identity}.ts",
+        // the database itself, which has to lose the name of an imp's table
+        "services/daemon/src/platform/db/{open-database,read-table-layout,require-no-dropped-work,run-migrations,write-database-copy}.ts",
+        "services/daemon/src/platform/process/setup-logging.ts"
+      ],
+      "rules": { "impz/platform-names": "error" }
     },
     {
       // kysely-codegen writes this file, one interface per table, so it grows with the schema
