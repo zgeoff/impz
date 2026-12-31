@@ -82,8 +82,9 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
 
     // why the last pass could not read the services, or null
     outage: string | null;
+    loggedOutage: string | null;
     nextPass: Promise<void> | null;
-  } = { suffix: null, outage: null, nextPass: null };
+  } = { suffix: null, outage: null, loggedOutage: null, nextPass: null };
 
   const toService = (imp: Pick<Imp, 'project' | 'name'>): string =>
     formatTailnetService(deps.prefix, formatHostLabel(imp));
@@ -212,19 +213,19 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
   };
 
   const removeService = async (service: string, isServed: boolean): Promise<void> => {
+    // another host can have taken it since the pass listed the services
+    const current = await deps.api.readService(service);
+
+    // last, because an imp can take the name during the request
     const imps = await deps.imps.listImps('shown');
 
-    // an imp that was made or renamed since the pass began has the name now
-    if (imps.some((imp) => toService(imp) === service)) {
+    if (deps.stopping.aborted || imps.some((imp) => toService(imp) === service)) {
       return;
     }
 
     if (isServed) {
       await deps.serve.clearServe(service);
     }
-
-    // another host can have taken it since the pass listed the services
-    const current = await deps.api.readService(service);
 
     if (current === null || !isOurs(current)) {
       return;
@@ -252,11 +253,15 @@ export function createTailnetNames(deps: TailnetNamesDeps) {
 
   // The warnings of the imps say it too, so this one is for a host with no imp to name.
   const writeOutage = (error: string | null, wantedCount: number): void => {
-    if (error !== null && error !== view.outage && wantedCount === 0 && !deps.stopping.aborted) {
+    view.outage = error;
+
+    if (error === null) {
+      view.loggedOutage = null;
+    } else if (wantedCount === 0 && error !== view.loggedOutage && !deps.stopping.aborted) {
+      view.loggedOutage = error;
+
       logger.warning('tailnet names: no name can be removed now: {error}', { error });
     }
-
-    view.outage = error;
   };
 
   const runPass = async (): Promise<void> => {

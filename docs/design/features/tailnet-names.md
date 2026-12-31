@@ -105,9 +105,9 @@ For an imp whose name isn't live:
 
 For a service of this host that no imp has:
 
-1. Read the imps again. When one has the label now, leave the service.
+1. Read the service again, and then the imps. When one has the label now, leave the service.
 2. Clear the serve settings.
-3. Read the service again, and remove it if this host still owns it.
+3. Remove the service if this host still owns it.
 
 - Skip an imp that is claimed: write nothing for it and take nothing away. It is still this host's
   until its owner hides it.

@@ -33,8 +33,8 @@ To take a name, a pass opens the socket, reads the service again, writes the ser
 ID, and then points tailscaled at the socket. A restart in the middle needs no clean-up: the next
 pass reads the owner from Tailscale's own record and goes on.
 
-To remove a name, a pass reads the imps again first, and leaves the service when an imp has the name
-now. It clears the serve entry, reads the service again, and removes the service if it still carries
+To remove a name, a pass reads the service and then the imps again first, and leaves the service
+when an imp has the name now. It clears the serve entry, and removes the service if it still carries
 this host's ID.
 
 | When                                         | A pass                                                                                              |

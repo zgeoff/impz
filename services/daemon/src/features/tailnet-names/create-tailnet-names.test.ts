@@ -1610,6 +1610,83 @@ test('it leaves a service that another host took after the pass listed it', asyn
   ]);
 });
 
+test('it leaves a service that an imp takes while the service is read before its removal', async () => {
+  const ctx = await setupTest();
+
+  await ctx.tailscaleApi.services.create({
+    name: 'svc:box',
+    comment: 'imp host host-a',
+    tags: [SERVICE_TAG],
+  });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    api: {
+      ...ctx.namesDeps.api,
+      readService: async (service) => {
+        const current = await ctx.namesDeps.api.readService(service);
+
+        await seedProjectImp(ctx, { name: 'box' });
+
+        return current;
+      },
+    },
+  });
+
+  await names.loops[0].run();
+
+  expect(ctx.tailscaleApi.services.all().map((service) => service.name)).toStrictEqual(['svc:box']);
+});
+
+test('it clears no serve entry once impd stops during a removal', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'box' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    api: {
+      ...ctx.namesDeps.api,
+      readService: async (service) => {
+        const current = await ctx.namesDeps.api.readService(service);
+
+        ctx.stopping.abort();
+
+        return current;
+      },
+    },
+  });
+
+  await createTailnetNames(ctx.namesDeps).loops[0].run();
+
+  await ctx.client.imps.remove({ name: 'box' });
+  await names.loops[0].run();
+
+  expect(ctx.tailscale.calls.filter((call) => call.includes('clear'))).toStrictEqual([]);
+});
+
+test('it logs an outage that goes on after the last imp leaves', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'box' });
+
+  network.use(
+    http.get('https://api.tailscale.com/api/v2/tailnet/-/services', () =>
+      HttpResponse.json({ message: 'unavailable' }, { status: 503 }),
+    ),
+  );
+
+  const names = createTailnetNames(ctx.namesDeps);
+
+  await names.loops[0].run();
+  await ctx.client.imps.remove({ name: 'box' });
+  await names.loops[0].run();
+
+  expect(ctx.logs.at(-1)).toBe(
+    'WARNING impd.tailnet tailnet names: no name can be removed now: Tailscale GET /tailnet/-/services: 503 unavailable',
+  );
+});
+
 test('it logs an outage once on a host with no imp to name', async () => {
   const ctx = await setupTest();
 
