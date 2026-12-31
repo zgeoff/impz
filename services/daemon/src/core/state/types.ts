@@ -102,6 +102,7 @@ export type ObservedImpFact =
   | {
       readonly kind: 'disk-swapped';
       readonly durationMs: number;
+      readonly steps: Readonly<Record<string, number>>;
       readonly checkpointId: string;
       readonly diskBytes: number;
       readonly needsNewIdentity: boolean;

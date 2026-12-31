@@ -1,5 +1,5 @@
 import { defineOperation, readOperation } from '@impz/durable';
-import type { OperationRunner, UndoContext } from '@impz/durable';
+import type { OperationRunner, OperationStep, UndoContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -249,9 +249,12 @@ export function createRestoreOperation() {
             return swap;
           }
 
+          const swappedAt = calls.now();
+
           const write = createWrite(imp, calls, {
             kind: 'disk-swapped',
-            durationMs: Math.max(0, calls.now() - operation.startedAt),
+            durationMs: Math.max(0, swappedAt - operation.startedAt),
+            steps: collectStepDurations(operation.steps, swappedAt),
             diskBytes: swap.diskBytes,
             needsNewIdentity: ctx.params.needsNewIdentity,
             checkpointId: ctx.params.checkpointId,
@@ -329,4 +332,18 @@ export function createRestoreOperation() {
       }
     },
   };
+}
+
+// the steps that have started, in the order in which they ran; the last one ends at `endMs`
+function collectStepDurations(
+  steps: readonly OperationStep[],
+  endMs: number,
+): Readonly<Record<string, number>> {
+  return Object.fromEntries(
+    steps.flatMap((step) =>
+      step.startedAt === null
+        ? []
+        : [[step.name, Math.max(0, (step.endedAt ?? endMs) - step.startedAt)]],
+    ),
+  );
 }

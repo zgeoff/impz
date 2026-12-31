@@ -1,23 +1,18 @@
 # Finishing telemetry
 
-Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) follow the core's log
-and take the samples itself. Maintain current behaviour only in that `DESIGN.md`, which also has the
-"Done when" list with the tests to write.
+Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) take the samples itself,
+and read the core's own events. Maintain current behaviour only in that `DESIGN.md`, which also has
+the "Done when" list with the tests to write.
 
 ## What changes
 
-| Today                                                                          | After this work                                                                 |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| The export hears events as they happen, and one that it missed is lost         | It follows the log from a stored position                                       |
-| The sleeps of a shutdown are exported while impd stops                         | The next start exports them, from the log                                       |
-| `imps/imps/resource-sampler.ts` looks at each VM                               | The feature's own loop does. Delete that file                                   |
-| An imp's totals start again when impd does, and `since` is the time they began | They count from the start of the VM, and `since` goes                           |
-| The sampler's looks also find dead VMs and faults of the host's kernel         | Each part that acts on one reads the host itself, which the import check proves |
-| Events and operations counts `imp.events.dropped`                              | The export counts each event that it can't read                                 |
-| The composition root hands in a function for each gauge                        | Each part answers `listGauges`                                                  |
-| The event of a restore has no steps, so its span has no children               | It has the steps up to the swap, where the span ends                            |
-
-The stored position needs a table, and so a migration.
+| Today                                                                           | After this work                                                                       |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The composition root turns the rows that the API reads into the export's events | The export reads the core's own events, once the core logs each fact of an imp's life |
+| `imps/imps/resource-sampler.ts` looks at each VM                                | The feature's own loop does. Delete that file                                         |
+| An imp's totals start again when impd does, and `since` is the time they began  | They count from the start of the VM, and `since` goes                                 |
+| The sampler's looks also find dead VMs and faults of the host's kernel          | Each part that acts on one reads the host itself, which the import check proves       |
+| The composition root hands in a function for each gauge                         | Each part answers `listGauges`                                                        |
 
 ## The code
 
@@ -129,41 +124,7 @@ const lookAt = async (imp: Imp) => {
   imp's.
 - A count that is lower than the last is a new count, and its whole value is new.
 
-## Following the log
-
-```ts
-const exportEvents = async (from: EventPosition) => {
-  let after = from;
-
-  for (;;) {
-    const page = await deps.events.read(after, 500);
-
-    if (isRefused(page)) {
-      return startAtEnd(); // the log was cut past us, or the database was put back
-    }
-
-    for (const event of page.events) {
-      exportEvent(event);
-    }
-
-    after = page.next;
-    await storePosition(after);
-
-    if (page.events.length === 0) {
-      return after;
-    }
-  }
-};
-```
-
-- One pass runs at a time. `events.follow` asks for the next one, and `open` for the first, so a
-  long log doesn't delay the start. The sleeps of a shutdown are exported by the next start.
-- When the export is first turned on, it starts at the end of the log. When it is off, `afterImps`
-  removes the stored position.
-- A span ends at the event's `atMs`, and starts `durationMs` before it.
-- An event that this release can't read is counted in `imp.events.dropped`, and the pass goes on.
-
-### The two event bodies that it reads
+## The two event bodies that it reads
 
 The core logs each fact of an imp's life under a word of its own, such as `woke`, with an
 `ImpChangeBody`. It logs `GovernorDecision` with a `MemoryDecisionBody` when it admits, refuses or
@@ -194,10 +155,9 @@ impd's log.
 
 | Event                        | Samples                                        | The export                                                                  |
 | ---------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| impd is killed               | gone; the totals come back with the first look | goes on from the stored position; the last page may count twice             |
+| impd is killed               | gone; the totals come back with the first look | goes on from its stored position                                            |
 | the VM is replaced           | the new `vmID` counts from its own first look  | nothing                                                                     |
 | the collector doesn't answer | nothing                                        | the library drops what it can't send; impd waits for it only 5 s, at a stop |
-| the database is put back     | nothing                                        | the position is refused, and the export starts at the end                   |
 | a gauge can't be read        | nothing                                        | that gauge is absent from the pass, and the others are sent                 |
 
 ## Tests that keep today's behaviour
@@ -209,9 +169,4 @@ impd's log.
 
 ## Builder decides
 
-- the 500 events of a page, and how `collector` maps to the library
-
-## Accepted risks
-
-- A kill between an export and its stored position counts up to 500 events twice. A graph shows a
-  small step at the time of the restart.
+- how `collector` maps to the library

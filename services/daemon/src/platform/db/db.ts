@@ -134,6 +134,11 @@ export interface EventLogOutsideWrites {
   id: Generated<number>;
 }
 
+export interface EventPositions {
+  id: string;
+  position: string;
+}
+
 export interface Events {
   at: number;
   kind: string;
@@ -668,6 +673,7 @@ export interface DB {
   checkpoints: Checkpoints;
   event_log: EventLog;
   event_log_outside_writes: EventLogOutsideWrites;
+  event_positions: EventPositions;
   events: Events;
   file_holds: FileHolds;
   grants: Grants;

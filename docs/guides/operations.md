@@ -219,9 +219,10 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    `imp.host.reboot_needed` to detect a host that needs
    [kernel oops recovery](#recover-from-a-kernel-oops).
 5. Use `imp.lifecycle.duration` in milliseconds to find slow lifecycle operations. Open the matching
-   boot, wake, sleep or restore trace for the imp name and step timings. If `imp.events.dropped`
-   increases, check the daemon log for events rejected by validation and resync any stale client
-   view.
+   boot, wake, sleep or restore trace for the imp name and step timings.
+6. If `imp.events.dropped` increases, check whether this host ran a newer release of impd before,
+   and upgrade to that release. The event log holds events that the running release can't read, and
+   the other metrics leave them out.
 
 ## A broken container
 

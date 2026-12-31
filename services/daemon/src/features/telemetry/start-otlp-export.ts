@@ -1,9 +1,15 @@
 import { metrics, trace } from '@opentelemetry/api';
 
+interface OtlpExport {
+  // sends every span that waits
+  readonly flushSpans: () => Promise<void>;
+  readonly stop: () => Promise<void>;
+}
+
 export async function startOtlpExport(
   env: Readonly<Record<string, string | undefined>>,
   version: string,
-): Promise<(() => Promise<void>) | null> {
+): Promise<OtlpExport | null> {
   if ((env['OTEL_EXPORTER_OTLP_ENDPOINT'] ?? '') === '') {
     return null;
   }
@@ -38,7 +44,10 @@ export async function startOtlpExport(
   metrics.setGlobalMeterProvider(meterProvider);
   trace.setGlobalTracerProvider(tracerProvider);
 
-  return async () => {
-    await Promise.all([meterProvider.shutdown(), tracerProvider.shutdown()]);
+  return {
+    flushSpans: () => tracerProvider.forceFlush(),
+    stop: async () => {
+      await Promise.all([meterProvider.shutdown(), tracerProvider.shutdown()]);
+    },
   };
 }

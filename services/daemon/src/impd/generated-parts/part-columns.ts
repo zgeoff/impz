@@ -61,6 +61,7 @@ export const PART_COLUMNS = {
   },
   saved_sessions: { impID: 'imp_id', run: 'run', sessions: 'sessions' },
   session_log_folders: { impID: 'imp_id', folder: 'folder', legacy: 'legacy' },
+  event_positions: { id: 'id', position: 'position' },
 } as const;
 
 export const TABLE_OWNERS = {
@@ -75,4 +76,5 @@ export const TABLE_OWNERS = {
   imp_leases: { feature: 'leases', rule: 'stays' },
   saved_sessions: { feature: 'sessions', rule: 'stays' },
   session_log_folders: { feature: 'sessions', rule: 'stays' },
+  event_positions: { feature: 'telemetry', rule: true },
 } as const;

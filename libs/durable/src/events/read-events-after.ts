@@ -87,8 +87,14 @@ function toStoredEvent(row: EventRow): StoredEvent {
   };
 }
 
+// Undefined for text that is no JSON, which each reader's schema refuses. A throw would stop every
+// follower of the log at that row for good.
 function parsePayload(text: string): unknown {
-  const payload: unknown = JSON.parse(text);
+  try {
+    const payload: unknown = JSON.parse(text);
 
-  return payload;
+    return payload;
+  } catch {
+    return undefined;
+  }
 }

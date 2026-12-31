@@ -182,6 +182,7 @@ test('#commitImpFact keeps the oops hold through a change that writes no error',
     checkpointId: 'checkpoint',
     diskBytes: 4096,
     durationMs: 0,
+    steps: {},
     needsNewIdentity: true,
   });
 
@@ -652,6 +653,7 @@ test('#commitImpFact starts the clock when a surviving VM finally stops and stam
     checkpointId: 'garden',
     diskBytes: running.diskBytes,
     durationMs: 2,
+    steps: {},
     needsNewIdentity: false,
   });
 

@@ -59,8 +59,7 @@ import { createLateParts } from './create-late-parts';
 import { createMemoryReadings } from './create-memory-readings';
 import type { createMoveClaims } from './create-move-claims';
 import type { createMoveFileHolds } from './create-move-file-holds';
-import { createTemplateOperation } from './create-parts';
-import type { createParts } from './create-parts';
+import { createTemplateOperation, startImpTelemetry } from './create-parts';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -77,7 +76,6 @@ export interface GovernedParts extends Required<
   readonly readClaimToken: ImpServiceDeps['readClaimToken'];
   readonly moveClaims: ReturnType<typeof createMoveClaims>;
   readonly moveFileHolds: ReturnType<typeof createMoveFileHolds>;
-  readonly startTelemetry: ReturnType<typeof createParts>['telemetry']['start'];
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly programs: Pick<ImpServiceDeps, 'createPrograms' | 'readExecEnv'>;
@@ -506,8 +504,7 @@ export function createImpdImps(
   }
 
   return {
-    stopMetrics: parts.startTelemetry({
-      events: imps.events,
+    stopMetrics: startImpTelemetry({
       subscribeResources: imps.subscribeResources,
       readDiskUsedBytes: parts.storage.diskUsage.readExclusiveTotal,
       readStateCounts: () => countImpsByState(deps.db),

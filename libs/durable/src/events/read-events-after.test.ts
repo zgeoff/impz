@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { sql } from 'kysely';
 import { createTestDurableDatabase } from '../test-utils/create-test-durable-database';
 import { openTestDurableDatabase } from '../test-utils/open-test-durable-database';
 import { appendEvent } from './append-event';
@@ -63,6 +64,32 @@ test('it returns the events after the cursor in sequence order', async () => {
         operationId: 'op-1',
         payload: { reason: 'done' },
       },
+    ],
+  });
+});
+
+test('it returns an event whose payload is no JSON without one, and the events after it', async () => {
+  const ctx = await setupTest();
+
+  await sql`INSERT INTO events (at, kind, payload) VALUES (1000, 'note.added', '{broken')`.execute(
+    ctx.db,
+  );
+
+  await appendEvent(ctx.db, {
+    at: 2000,
+    kind: 'note.archived',
+    targetId: null,
+    operationId: null,
+    payload: { reason: 'done' },
+  });
+
+  const read = await readEventsAfter(ctx.db, { after: 0, limit: 10 });
+
+  expect(read).toStrictEqual({
+    kind: 'events',
+    events: [
+      expect.objectContaining({ seq: 1, kind: 'note.added', payload: undefined }),
+      expect.objectContaining({ seq: 2, kind: 'note.archived', payload: { reason: 'done' } }),
     ],
   });
 });
