@@ -7,7 +7,6 @@ import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { Ask } from '../../../core/write-imp/ask';
 import type { Imp } from '../../../core/write-imp/imp';
-import { buildActivityTracker } from '../../../imps/imps/activity-tracker';
 import type { ProgramEvent, ProgramStart } from '../../../services/programs/types';
 import type { GuestListener, GuestStream, GuestTarget, ListenSpec, LoginDeps } from '../types';
 
@@ -78,7 +77,7 @@ export function buildStubSshBackend(transactions: Pick<Transactions, 'transact'>
   const wakes: Caller[] = [];
   const listeners: StubListener[] = [];
   const accepts: StubAccept[] = [];
-  const tracker = buildActivityTracker();
+  const tracker = buildUseCounter();
   const activity: string[] = [];
 
   const stub: {
@@ -397,6 +396,31 @@ export function buildStubSshBackend(transactions: Pick<Transactions, 'transact'>
     removeImp: (id: string): void => {
       imps.delete(id);
     },
+  };
+}
+
+interface OpenUse {
+  readonly impID: string;
+  readonly kind: 'exec' | 'ssh';
+}
+
+function buildUseCounter() {
+  const uses = new Set<OpenUse>();
+
+  return {
+    open: (impID: string, kind: OpenUse['kind']) => {
+      const use: OpenUse = { impID, kind };
+
+      uses.add(use);
+
+      return () => {
+        uses.delete(use);
+      };
+    },
+
+    // every kind when the test names none
+    count: (impID: string, kind?: OpenUse['kind']) =>
+      [...uses].filter((use) => use.impID === impID && (kind ?? use.kind) === use.kind).length,
   };
 }
 

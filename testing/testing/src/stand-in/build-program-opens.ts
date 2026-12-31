@@ -1,18 +1,30 @@
+import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import { match } from 'ts-pattern';
-import type { OpenGuestProgram } from '../../services/programs/types';
-import type { ExecBackend } from '../../vm/guest-channels/types';
+
+type Opening = NonNullable<Parameters<Impd['openGuestProgram']>[0]>;
+
+type ExecStart = Exclude<Opening['start'], { readonly kind: 'attach' | 'sftp' }>;
+
+type AttachStart = Extract<Opening['start'], { readonly kind: 'attach' }>;
+
+type OpenGuestProgram = (opening: Opening) => ReturnType<Impd['openGuestProgram']>;
 
 // The programs of an impd by the request a guest agent takes, for a test that calls no route.
-export function buildProgramOpens(openProgram: OpenGuestProgram): ExecBackend {
+export function buildProgramOpens(openProgram: OpenGuestProgram) {
   return {
-    openExec: (name, request, feature, target) =>
+    openExec: (
+      name: string,
+      request: ExecStart['request'],
+      feature?: ExecStart['feature'],
+      target?: Opening['target'],
+    ) =>
       openProgram({
         target: target ?? { kind: 'name', name },
         start: { kind: pickStartKind(request), request, feature },
         wakes: true,
         needsSetUp: request.require?.includes('broker') === true,
       }),
-    openAttach: (name, request, target) =>
+    openAttach: (name: string, request: AttachStart['request'], target?: Opening['target']) =>
       openProgram({
         target: target ?? { kind: 'name', name },
         start: { kind: 'attach', request },
@@ -22,9 +34,7 @@ export function buildProgramOpens(openProgram: OpenGuestProgram): ExecBackend {
   };
 }
 
-type ExecRequest = Parameters<ExecBackend['openExec']>[1];
-
-function pickStartKind(request: ExecRequest) {
+function pickStartKind(request: ExecStart['request']) {
   return match(request)
     .with({ outer: true }, () => 'agent' as const)
     .when(

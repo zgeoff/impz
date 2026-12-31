@@ -49,7 +49,6 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
 import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
-import { buildProgramOpens } from '@impz/daemon/test-utils/vm/build-program-opens';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -65,6 +64,7 @@ import type { TestGuests, TestGuestsOptions } from '../guest/create-test-guests'
 import { TEST_TOKEN } from '../test-token';
 import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
+import { buildProgramOpens } from './build-program-opens';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';

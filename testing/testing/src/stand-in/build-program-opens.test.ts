@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
-import type { OpenGuestProgram } from '../../services/programs/types';
 import { buildProgramOpens } from './build-program-opens';
 
-type Opening = Parameters<OpenGuestProgram>[0];
+type Opening = Parameters<Parameters<typeof buildProgramOpens>[0]>[0];
 
 function setupTest() {
   const openings: Opening[] = [];

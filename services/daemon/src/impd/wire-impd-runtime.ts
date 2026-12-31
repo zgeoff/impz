@@ -2,7 +2,8 @@ import type { Config } from '../config';
 import { findHttpsLabel } from '../core/create/find-https-label';
 import type { Files } from '../core/files/types';
 import { buildPeerRanges } from '../host-net/net/build-peer-ranges';
-import type { Imps } from '../imps/imps/imp-service';
+import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';
@@ -23,8 +24,16 @@ import type {
   WatchdogRuntime,
 } from './types';
 
+interface StartTurns {
+  readonly withImp: <Result>(
+    target: ImpTarget,
+    work: (imp: ImpRecord) => Promise<Result>,
+    options: Readonly<{ signal?: AbortSignal; startsGuest: true }>,
+  ) => Promise<Result>;
+}
+
 type Runtime = Pick<CommandDrivers['programRuntime'], 'openGuest'> &
-  Pick<Imps, 'withImp'> &
+  StartTurns &
   Counters &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
