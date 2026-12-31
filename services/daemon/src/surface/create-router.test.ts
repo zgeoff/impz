@@ -1468,7 +1468,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     // a test impd seeds no oauth secret, and a refresh refuses any other kind before its check
     'secrets.refresh':
-      'create-secret-store.test.ts, #refreshSecret refuses a caller whose credential goes while it reads the secret, and sends no refresh',
+      'create-secret-store.test.ts, #refreshSecret checks its caller twice, and sends no refresh when the second check refuses',
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
