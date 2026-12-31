@@ -7,8 +7,12 @@ import {
   TunnelClientMessageSchema,
 } from '@impz/api';
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
-import { ignoreRejection } from '@zgeoff/std';
+import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import type { ReverseForwards } from './reverse-forwards';
 import type { TunnelChannels } from './tunnel-channels';
 import type {
@@ -39,7 +43,7 @@ type TunnelStart = Extract<TunnelClientMessage, { type: 'open' | 'listen' | 'acc
 
 export interface TunnelLimits {
   readonly max: number;
-  readonly tryOpen: (impId: string) => (() => void) | null;
+  readonly tryOpen: (impID: ImpID) => (() => void) | null;
 }
 
 export function createTunnelLimits(
@@ -51,20 +55,20 @@ export function createTunnelLimits(
   return { max, tryOpen: counts.tryClaim };
 }
 
-function buildErrorMessage(channels: TunnelChannels, error: unknown): TunnelServerMessage {
-  const failure = channels.buildGuestFailure(error);
-
-  return {
-    type: 'error',
-    ...(failure.code !== undefined && { code: failure.code }),
-    message: failure.message,
-  };
+// a refusal, or an error that nobody planned for, which has no code
+function buildErrorMessage(failure: unknown): TunnelServerMessage {
+  return isRefused(failure)
+    ? { type: 'error', code: failure.code, message: failure.message }
+    : { type: 'error', message: getErrorMessage(failure) };
 }
 
 interface Reservations {
   readonly limits: TunnelLimits;
   readonly forwards: ReverseForwards;
 }
+
+// takes a place for the imp, and gives the function that gives it back
+type Reserve = (impID: ImpID) => (() => void) | Refused;
 
 export function createTunnelSession(
   channels: TunnelChannels,
@@ -120,7 +124,7 @@ export function createTunnelSession(
       return;
     }
 
-    send(buildErrorMessage(channels, error));
+    send(buildErrorMessage(error));
     stopTunnel(TUNNEL_CLOSE_NORMAL, 'tunnel failed');
   };
 
@@ -161,59 +165,79 @@ export function createTunnelSession(
     }
   };
 
-  const readOpeningImp = async (
-    name: string,
-    reserve: (impId: string) => () => void,
-    procedure?: string,
-  ): Promise<string | null> => {
-    state.phase = 'opening';
+  const claimPlace = async (name: string, reserve: Reserve): Promise<ImpID | Refused> => {
+    const impID = await backend.readImpID(name);
 
-    try {
-      const impId = await backend.readImpId(name);
-
-      if (state.phase !== 'opening') {
-        throw new Error('The client left before the imp lookup finished.');
-      }
-
-      state.release = reserve(impId);
-
-      return impId;
-    } catch (error) {
-      // The guest open records its own outcome. This rejection came before that call.
-      if (procedure !== undefined) {
-        backend.recordRefusal(procedure, name, error);
-      }
-
-      stopWithError(error);
-
-      return null;
+    if (isRefused(impID)) {
+      return impID;
     }
+
+    if (state.phase !== 'opening') {
+      throw new Error('The client left before the imp lookup finished.');
+    }
+
+    const release = reserve(impID);
+
+    if (isRefused(release)) {
+      return release;
+    }
+
+    state.release = release;
+
+    return impID;
   };
 
-  const buildLimitError = (name: string): Error =>
-    channels.buildError(
-      'TUNNEL_LIMIT',
-      `${name} has ${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'} open already`,
-    );
+  const readOpeningImp = async (
+    name: string,
+    reserve: Reserve,
+    procedure?: string,
+  ): Promise<ImpID | null> => {
+    state.phase = 'opening';
+
+    const claimed = await toSettledResult(claimPlace(name, reserve));
+
+    if (claimed.status === 'fulfilled' && !isRefused(claimed.value)) {
+      return claimed.value;
+    }
+
+    const failure: unknown = claimed.status === 'fulfilled' ? claimed.value : claimed.reason;
+
+    // The guest open records its own outcome. This refusal came before that call.
+    if (procedure !== undefined) {
+      const code = isRefused(failure) ? failure.code : 'INTERNAL_SERVER_ERROR';
+
+      backend.recordRefusal(procedure, name, code);
+    }
+
+    stopWithError(failure);
+
+    return null;
+  };
 
   const openTunnel = async (
     name: string,
-    reserve: (impId: string) => () => void,
-    open: (impId: string) => Promise<DialStream>,
+    reserve: Reserve,
+    open: (impID: ImpID) => Promise<DialStream | Refused>,
     procedure?: string,
   ): Promise<void> => {
-    const impId = await readOpeningImp(name, reserve, procedure);
+    const impID = await readOpeningImp(name, reserve, procedure);
 
-    if (impId === null) {
+    if (impID === null) {
       return;
     }
 
-    let stream: DialStream;
+    let stream: DialStream | Refused;
 
     try {
-      stream = await open(impId);
+      stream = await open(impID);
     } catch (error) {
       stopWithError(error);
+
+      return;
+    }
+
+    if (isRefused(stream)) {
+      stopWithError(stream);
 
       return;
     }
@@ -231,43 +255,48 @@ export function createTunnelSession(
     ignoreRejection(runTunnel(stream), 'a failure closes the tunnel as lost');
   };
 
-  const allocateTunnel = (name: string, impId: string): (() => void) => {
-    const release = limits.tryOpen(impId);
+  const allocateTunnel = (name: string, impID: ImpID): (() => void) | Refused => {
+    const count = `${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'}`;
 
-    if (release === null) {
-      throw buildLimitError(name);
-    }
-
-    return release;
+    return (
+      limits.tryOpen(impID) ?? buildRefused('TUNNEL_LIMIT', `${name} has ${count} open already`)
+    );
   };
 
-  const allocateRelay = (name: string, listener: string, impId: string): (() => void) => {
-    const relay = forwards.tryAccept(listener, impId, backend.owner);
+  const allocateRelay = (name: string, listener: string, impID: ImpID): (() => void) | Refused => {
+    const relay = forwards.tryAccept(listener, impID, backend.owner);
 
     if ('refused' in relay) {
-      throw relay.refused === 'full'
-        ? channels.buildError(
-            'TUNNEL_LIMIT',
-            `the reverse forward has its most relays open already`,
-          )
-        : channels.buildError('NOT_FOUND', `no reverse forward ${listener} of yours on ${name}`);
+      return relay.refused === 'full'
+        ? buildRefused('TUNNEL_LIMIT', 'the reverse forward has its most relays open already')
+        : buildRefused('NOT_FOUND', `no reverse forward ${listener} of yours on ${name}`);
     }
 
-    try {
-      const release = allocateTunnel(name, impId);
+    const release = allocateTunnel(name, impID);
 
-      return () => {
-        release();
-
-        relay.release();
-      };
-    } catch (error) {
+    if (isRefused(release)) {
       relay.release();
-      throw error;
+
+      return release;
+    }
+
+    return () => {
+      release();
+
+      relay.release();
+    };
+  };
+
+  // takes a client that the full forward can't serve, and closes it at once
+  const stopGuestClient = async (impID: ImpID, listener: string, id: number): Promise<void> => {
+    const stream = await backend.openAccept(impID, listener, id);
+
+    if (!isRefused(stream)) {
+      stream.close();
     }
   };
 
-  const runForward = async (impId: string, listener: GuestListener): Promise<void> => {
+  const runForward = async (impID: ImpID, listener: GuestListener): Promise<void> => {
     try {
       await channels.runGuestListener(listener, {
         deliver: (id) => {
@@ -275,7 +304,7 @@ export function createTunnelSession(
 
           return Promise.resolve();
         },
-        refuse: (id) => channels.stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
+        refuse: (id) => stopGuestClient(impID, listener.id, id),
         isFull: () => forwards.isFull(listener.id),
       });
     } catch {}
@@ -287,11 +316,11 @@ export function createTunnelSession(
     const where = control.network === 'tcp' ? String(control.port ?? 0) : (control.path ?? 'auto');
     const owner = backend.owner;
 
-    const impId = await readOpeningImp(
+    const impID = await readOpeningImp(
       control.name,
       (id) => {
         if (owner === null) {
-          throw channels.buildError(
+          return buildRefused(
             'FORBIDDEN',
             'A tagged tailnet node needs a stable ID to open a reverse forward.',
           );
@@ -302,7 +331,7 @@ export function createTunnelSession(
       `reverse:${where}`,
     );
 
-    if (impId === null || owner === null) {
+    if (impID === null || owner === null) {
       return;
     }
 
@@ -311,12 +340,18 @@ export function createTunnelSession(
         ? { network: 'tcp', port: control.port ?? 0 }
         : { network: 'unix', path: control.path ?? null };
 
-    let listener: GuestListener;
+    let listener: GuestListener | Refused;
 
     try {
-      listener = await backend.openListener(impId, spec, control.name);
+      listener = await backend.openListener(impID, spec, control.name);
     } catch (error) {
       stopWithError(error);
+
+      return;
+    }
+
+    if (isRefused(listener)) {
+      stopWithError(listener);
 
       return;
     }
@@ -328,7 +363,7 @@ export function createTunnelSession(
     }
 
     const releaseTunnel = state.release;
-    const releaseForward = forwards.register(listener.id, impId, owner);
+    const releaseForward = forwards.register(listener.id, impID, owner);
 
     state.listener = listener;
 
@@ -340,7 +375,7 @@ export function createTunnelSession(
     state.phase = 'listening';
 
     send({ type: 'listening', listener: listener.id, path: listener.path, port: listener.port });
-    ignoreRejection(runForward(impId, listener), 'a failure closes the forward as lost');
+    ignoreRejection(runForward(impID, listener), 'a failure closes the forward as lost');
   };
 
   const handleControl = (message: unknown): void => {
@@ -394,8 +429,8 @@ export function createTunnelSession(
         ignoreRejection(
           openTunnel(
             open.name,
-            (impId) => allocateTunnel(open.name, impId),
-            (impId) => backend.openDial(impId, target, open.name),
+            (impID) => allocateTunnel(open.name, impID),
+            (impID) => backend.openDial(impID, target, open.name),
             `tunnel:${String(open.port)}`,
           ),
           'the client gets the error of a failed open',
@@ -405,8 +440,8 @@ export function createTunnelSession(
         ignoreRejection(
           openTunnel(
             accept.name,
-            (impId) => allocateRelay(accept.name, accept.listener, impId),
-            (impId) => backend.openAccept(impId, accept.listener, accept.connection, accept.name),
+            (impID) => allocateRelay(accept.name, accept.listener, impID),
+            (impID) => backend.openAccept(impID, accept.listener, accept.connection, accept.name),
           ),
           'the client gets the error of a failed open',
         );

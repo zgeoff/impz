@@ -3,7 +3,7 @@ import type { ImpID } from '../tables/types';
 
 export interface UseRequest {
   // the opener's own name for the use, for whoever shows them; null counts nothing
-  readonly countAs: 'exec' | null;
+  readonly countAs: 'exec' | 'tunnel' | null;
 
   // "wake" starts the imp if it has to, and "wait" waits for a change under way. "now" waits for
   // nothing: it answers BUSY during a change. Both refuse an imp that doesn't run with INVALID_STATE.

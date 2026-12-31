@@ -1,12 +1,14 @@
 import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import type { RouteSocket, SocketRoute } from '../../api/types';
+import { createTunnelAccess } from './create-tunnel-access';
 import { buildTunnelOwner, createReverseForwards } from './reverse-forwards';
-import type { TunnelChannels } from './tunnel-channels';
 import { createTunnelLimits, createTunnelSession } from './tunnel-session';
-import type { TunnelAccess } from './types';
+import type { TunnelDeps } from './types';
 
-export function createTunnels(channels: TunnelChannels, openTunnel: TunnelAccess) {
+export function createTunnels(deps: TunnelDeps) {
+  const channels = deps.channels;
+  const openTunnel = createTunnelAccess(deps);
   const limits = createTunnelLimits(channels);
   const forwards = createReverseForwards(channels);
 

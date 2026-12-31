@@ -9,7 +9,7 @@ import type { ProxyDrivers } from './build-wake-proxy-assembly';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
-import type { HostSelf, TunnelImps } from './create-parts';
+import type { HostSelf } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
@@ -22,7 +22,6 @@ import type {
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &
-  TunnelImps &
   SessionRuntime &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
@@ -89,7 +88,6 @@ function buildRuntimeBindings(
 ): {
   readonly counters: Counters;
   readonly commands: CommandDrivers;
-  readonly tunnelImps: TunnelImps;
   readonly guestServices: GuestServiceDrivers;
 } {
   return {
@@ -109,13 +107,6 @@ function buildRuntimeBindings(
       agent: deps.agent,
       now: deps.clock.now,
       createAudit,
-    },
-    tunnelImps: {
-      readImpRecord: (reference) => readRuntime().readImpRecord(reference),
-      readImp: (target) => readRuntime().readImp(target),
-      openDial: (...args) => readRuntime().openDial(...args),
-      openListener: (...args) => readRuntime().openListener(...args),
-      openAccept: (...args) => readRuntime().openAccept(...args),
     },
     guestServices: {
       runtime: {
