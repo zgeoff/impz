@@ -131,6 +131,54 @@ test.each([
   },
 );
 
+test('it fails without reading again when the registry refuses the read just after the join', async () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
+  writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
+
+  const raw = `${buildMockBaseIndex([
+    { digest: ctx.x86_64, arch: 'amd64' },
+    { digest: ctx.arm64, arch: 'arm64' },
+  ])}\n`;
+
+  const inspect = ['buildx', 'imagetools', 'inspect', 'ghcr.io/zgeoff/imp-base:2.0.1'];
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['buildx', 'imagetools', 'create', '--dry-run'], stdout: raw },
+      { args: ['buildx', 'imagetools', 'create', '--tag'] },
+      {
+        args: [...inspect, '--format'],
+        exitCode: 1,
+        stderr: 'ERROR: unexpected status: 401 Unauthorized\n',
+      },
+      { args: [...inspect, '--format'], stdout: `${ctx.indexDigest}\n` },
+    ],
+  });
+
+  const result = await ctx.runScript();
+
+  const sources = `ghcr.io/zgeoff/imp-base@${ctx.x86_64} ghcr.io/zgeoff/imp-base@${ctx.arm64}`;
+
+  expect({
+    exitCode: result.exitCode,
+    outputs: readFileSync(ctx.outputs, 'utf8'),
+    stdout: result.stdout.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+  }).toStrictEqual({
+    exitCode: 1,
+    outputs: '',
+    stdout: '',
+    calls: [
+      `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      `docker ${inspect.join(' ')} --format {{.Manifest.Digest}}`,
+      '',
+    ].join('\n'),
+  });
+});
+
 test('it fails and joins nothing when one architecture left no digest', async () => {
   const ctx = setupTest();
 

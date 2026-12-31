@@ -4,8 +4,28 @@ import { $ } from 'bun';
 import { formatStepValues } from '../lib/format-step-values.ts';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { findBaseIndexProblem } from './find-base-index-problem.ts';
+import { readJoinedTag } from './read-joined-tag.ts';
+import type { ReadJoinedTagDeps } from './read-joined-tag.ts';
 
 const digestPattern = /^sha256:[0-9a-f]{64}$/u;
+
+const readDeps: ReadJoinedTagDeps = {
+  inspect: async (taggedImage, args) => {
+    const result = await $`docker buildx imagetools inspect ${taggedImage} ${args}`
+      .nothrow()
+      .quiet();
+
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    };
+  },
+  sleep: (delayMs) => Bun.sleep(delayMs),
+  log: (line) => {
+    console.log(line);
+  },
+};
 
 // Joins the images that the runners checked into one index under the tag, by digest, after it has
 // checked the index the registry would hold.
@@ -43,8 +63,7 @@ async function main(): Promise<void> {
 
   await $`docker buildx imagetools create --tag ${ref} ${sources}`;
 
-  const inspected =
-    await $`docker buildx imagetools inspect ${ref} --format ${'{{.Manifest.Digest}}'}`.text();
+  const inspected = await readJoinedTag(readDeps, ref, ['--format', '{{.Manifest.Digest}}']);
 
   const digest = inspected.trim();
 
@@ -56,7 +75,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const raw = await $`docker buildx imagetools inspect ${ref} --raw`.text();
+  const raw = await readJoinedTag(readDeps, ref, ['--raw']);
 
   const problem = findBaseIndexProblem(raw, checked);
 
