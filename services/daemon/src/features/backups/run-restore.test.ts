@@ -18,15 +18,11 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { BackupManifestSchema } from '../../features/backups/backup-manifest';
-import { LegacyManifestSchema } from '../../features/backups/legacy-manifest';
-import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listNetworks } from '../../platform/db/list-networks';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
@@ -39,7 +35,9 @@ import { listGrants } from '../../test-utils/secrets/list-grants';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './backup-service';
+import { LegacyManifestSchema } from './legacy-manifest';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -79,13 +77,7 @@ async function setupTest() {
       openDatabase: openDatabaseFile,
       imps: host.imps,
       tokens: host.tokens,
-      networks: createNetworkService({
-        requireLiveCredential,
-        now: Date.now,
-        db: host.db,
-        egress: host.egress,
-        imps: host.imps,
-      }),
+      networks: host.impd.networks,
       storage: host.storage,
       artifacts: host.artifacts,
       diskBudget: host.diskBudget,
@@ -385,13 +377,7 @@ test.each([
         openDatabase: openDatabaseFile,
         imps: host.impd.imps,
         tokens: host.tokens,
-        networks: createNetworkService({
-          requireLiveCredential,
-          now: Date.now,
-          db: host.db,
-          egress: host.egress,
-          imps: host.impd.imps,
-        }),
+        networks: host.impd.networks,
         artifacts: host.artifacts,
         restic,
         now: host.now,

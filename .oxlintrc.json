@@ -129,7 +129,7 @@
           {
             "key": "dir",
             "files": [
-              "services/daemon/src/imp-ops/backup/backup-service.test.ts",
+              "services/daemon/src/features/backups/backup-service.test.ts",
               "services/daemon/src/features/backups/legacy-manifest.{test.,}ts",
               "services/daemon/src/features/backups/parse-backup-manifest.test.ts",
               "services/daemon/src/test-utils/imp-ops/write-legacy-snapshot.ts"
@@ -735,15 +735,15 @@
             "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
+          "daemon-backup-entry": ["services/daemon/src/features/backups/backup-service.ts"],
           "daemon-legacy-backups": [
-            "services/daemon/src/imp-ops/backup/**",
             "services/daemon/src/imp-ops/imp-ops-config.ts",
             "services/daemon/src/impd/create-impd.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
             "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
           "daemon-backup-storage": [
-            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts",
+            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,disk-budget,storage-backend,write-changed-blocks}.ts",
             "services/daemon/src/vm/storage/artifacts/types.ts"
           ],
           "daemon-move-transfers": [
@@ -1580,7 +1580,11 @@
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-ssh-backend,create-test-image-builds}.ts",
-              "services/daemon/src/imp-ops/{backup,moves}/**",
+              "services/daemon/src/imp-ops/moves/**",
+              "services/daemon/src/impd/start-impd-tickers.ts",
+              "services/daemon/src/surface/create-backup-routes.ts",
+              "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",
+              "services/daemon/src/features/backups/backup-service.test.ts",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
@@ -1628,11 +1632,12 @@
               "daemon-move-trust",
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-backup-entry",
               "daemon-checkpoint-service",
               "daemon-secret-types",
               "daemon-sign-in-library"
             ],
-            "reason": "The router uses move trust, checkpoints, Access and sign-in."
+            "reason": "The router uses move trust, checkpoints, Access, sign-in, and the backup service until backups answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1740,8 +1745,7 @@
               "daemon-secret-files",
               "daemon-secret-types"
             ],
-            "ignore": ["services/daemon/src/imp-ops/backup/backup-service.test.ts"],
-            "reason": "The existing runs and restores use the readers of the backups feature until they move there."
+            "reason": "The composition root and the test helpers join backups with the host until the feature is a registered part."
           },
           {
             "name": "daemon-backups-dependencies",
@@ -1755,6 +1759,8 @@
               "daemon-file-hold-contract",
               "daemon-create-request",
               "daemon-backup-storage",
+              "daemon-capture-contract",
+              "daemon-held-record",
               "daemon-secret-storage"
             ],
             "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
@@ -1922,6 +1928,7 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-backup-entry",
               "daemon-checkpoint-service",
               "daemon-platform",
               "daemon-host-net",

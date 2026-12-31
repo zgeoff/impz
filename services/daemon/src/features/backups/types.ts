@@ -4,13 +4,20 @@ import type { ImpCopy } from '../../core/definition/export-imp';
 import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import type { ImpID, Trx } from '../../core/tables/types';
+import type { HeldRecord } from '../../core/turns/types';
 import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { TryResult } from '../../platform/process/keyed-mutex';
+import type { TokenStore } from '../../services/access/auth/token-store';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { SavedDisk, SavedImage } from './backup-manifest';
 import type { buildRestoredInput } from './build-restored-input';
+import type { BackupStateFile } from './create-backup-state';
 import type { Restic } from './restic';
 
 // A disk that a backup holds. A backup of version 1 can lack how much of the disk is in use.
@@ -110,4 +117,31 @@ export interface RestoredImpDeps extends RestoredFilesDeps {
 
   // the image here that has the digest, whatever its name is by now
   readonly readImage: (digest: string) => Promise<ImageRecord | undefined>;
+}
+
+export type BackupImps = RestoreDeps['imps'] & {
+  readonly tryWithImp: <T>(
+    id: string,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
+  ) => Promise<TryResult<T>>;
+};
+
+export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
+  readonly dataDir: string;
+  readonly openDatabase: OpenImpDatabase;
+  readonly imps: RestoredImpDeps['imps'] & {
+    // throws for a name that impd keeps for itself
+    readonly requireFreeName: (
+      name: string,
+      project: string | null,
+      servicePorts: ServicePorts,
+    ) => void;
+  };
+  readonly tokens: Pick<TokenStore, 'createRestored'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
+  readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
+  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+  readonly now: () => Date;
+  readonly state: BackupStateFile;
 }

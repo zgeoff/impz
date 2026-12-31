@@ -350,13 +350,13 @@ test.each([
     'daemon-layer-move-readers',
   ],
   [
-    'imp-ops/backup/next.ts',
+    'features/checkpoints/next.ts',
     'features/moves/sets/create-artifact-sets.ts',
     "import '../../features/moves/sets/create-artifact-sets';",
     'daemon-move-sets-sealed',
   ],
   [
-    'imp-ops/backup/next.test.ts',
+    'features/backups/next.test.ts',
     'features/moves/sets/to-sha256-digest.ts',
     "import '../../features/moves/sets/to-sha256-digest';",
     'daemon-move-sets-sealed',
