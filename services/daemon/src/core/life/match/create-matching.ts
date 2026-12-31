@@ -50,9 +50,10 @@ async function runMatch(deps: PassDependencies): Promise<void> {
     await resumeSlotLeases(deps.guestNetwork);
   }
 
+  const imps = await listImps(deps.db);
+
   const parked = new Set(deps.listParked().flatMap((entry) => entry.impIds));
 
-  const imps = await listImps(deps.db);
   const open = await readOpenOperations(deps.db);
 
   const work = collectMatchWork(imps, open, parked);
