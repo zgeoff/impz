@@ -4656,7 +4656,7 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
 
   const [, tokenSecret] = made.secret.split('.');
 
-  invariant(tokenSecret);
+  invariant(tokenSecret !== undefined && tokenSecret !== '');
 
   // a failure names what leaked, and never prints it
   const leaked = Object.entries({
