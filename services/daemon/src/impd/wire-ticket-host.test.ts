@@ -21,39 +21,39 @@ test('it keeps nothing of an imp whose source gave the move up', async () => {
   expect(trial).toStrictEqual({ deaths: [null, null], wrong: [] });
 });
 
-test.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])(
-  'it ends with one whole stopped imp when impd is killed at any one point, part %d of 10',
+test.each(Array.from({ length: 18 }, (_, part) => part))(
+  'it ends with one whole stopped imp when impd is killed at any one point, part %d of 18',
   async (part) => {
-    const sweep = await runArrivalSweep({ part, parts: 10 });
+    const sweep = await runArrivalSweep({ part, parts: 18 });
 
-    expect(sweep).toStrictEqual({ hasDied: true, wrong: [] });
+    expect(sweep).toStrictEqual({ mostDeaths: 1, wrong: [] });
   },
 );
 
-test.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])(
-  'it ends with one whole sleeping imp when impd is killed at any one point, part %d of 12',
+test.each(Array.from({ length: 21 }, (_, part) => part))(
+  'it ends with one whole sleeping imp when impd is killed at any one point, part %d of 21',
   async (part) => {
-    const sweep = await runArrivalSweep({ part, parts: 12, isAsleep: true });
+    const sweep = await runArrivalSweep({ part, parts: 21, isAsleep: true });
 
-    expect(sweep).toStrictEqual({ hasDied: true, wrong: [] });
+    expect(sweep).toStrictEqual({ mostDeaths: 1, wrong: [] });
   },
 );
 
-test.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])(
-  'it ends with one whole imp when impd is killed at any point and again after it starts, part %d of 17',
+test.each(Array.from({ length: 28 }, (_, part) => part))(
+  'it ends with one whole imp when impd is killed at any point and again after it starts, part %d of 28',
   async (part) => {
-    const sweep = await runArrivalSweep({ part, parts: 17, isAsleep: true, isTwice: true });
+    const sweep = await runArrivalSweep({ part, parts: 28, isAsleep: true, isTwice: true });
 
-    expect(sweep).toStrictEqual({ hasDied: true, wrong: [] });
+    expect(sweep).toStrictEqual({ mostDeaths: 2, wrong: [] });
   },
 );
 
-test.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])(
-  'it keeps nothing of an imp whose source gave the move up when impd is killed twice, part %d of 16',
+test.each(Array.from({ length: 32 }, (_, part) => part))(
+  'it keeps nothing of an imp whose source gave the move up when impd is killed twice, part %d of 32',
   async (part) => {
-    const sweep = await runArrivalSweep({ part, parts: 16, isGivenUp: true, isTwice: true });
+    const sweep = await runArrivalSweep({ part, parts: 32, isGivenUp: true, isTwice: true });
 
-    expect(sweep).toStrictEqual({ hasDied: true, wrong: [] });
+    expect(sweep).toStrictEqual({ mostDeaths: 2, wrong: [] });
   },
 );
 

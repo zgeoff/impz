@@ -120,6 +120,10 @@ export interface ArrivalHost {
     write: (paths: MemoryPaths) => Promise<void>,
   ) => Promise<Refused | null>;
 
+  // Removes what a write of the ticket's memory left when a restart cut it. Memory that was stored
+  // goes with the hold on it.
+  readonly removeCutMemory: (ticket: string) => Promise<void>;
+
   // Makes the imp under its claim, and never starts it. A second call finds the imp of the first one,
   // and goes on with a create that a restart cut.
   readonly createImp: (arrived: ArrivedImp) => Promise<Refused | null>;
@@ -134,12 +138,13 @@ export interface ArrivalHost {
 }
 
 export interface DiskWriter {
-  // applies the blocks to the disk as they come, and leaves it at the length given
+  // Applies the blocks to the disk as they come, and leaves it at the length given. It refuses bytes
+  // that aren't blocks.
   readonly writeBlocks: (
     body: AsyncIterable<Uint8Array>,
     disk: string,
     diskBytes: number,
-  ) => Promise<void>;
+  ) => Promise<Refused | null>;
 
   // writes the bytes to a new file as they come
   readonly writeFile: (body: AsyncIterable<Uint8Array>, path: string) => Promise<void>;

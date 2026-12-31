@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { copyFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -405,6 +407,93 @@ test('it gives an imp up when trust in the source ends while the imp is made', a
   });
 
   expect(source.state.calls).toStrictEqual([]);
+});
+
+test('it gives an imp up when the source sends other bytes than its index names', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createSource();
+
+  const digest = source.index.files[0]?.blobs[0]?.digest;
+
+  invariant(digest);
+
+  source.blobs.set(digest, new Uint8Array(source.blobs.get(digest)?.byteLength ?? 0));
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('dropped');
+
+  const why = await runSql(ctx.target.db, "SELECT why ->> 'code' AS code FROM receive_tickets");
+
+  expect({ why, calls: source.state.calls }).toStrictEqual({
+    why: [{ code: 'FILES_DIFFER' }],
+    calls: ['/move/drop'],
+  });
+});
+
+test('it gives an imp up when the disk fills as the imp is made', async () => {
+  const ctx = await setupTest({
+    cloneDisk: async (from, to) => {
+      if (!to.includes('/artifacts/')) {
+        throw Object.assign(new Error('the disk is full'), { code: 'ENOSPC' });
+      }
+
+      await copyFile(from, to);
+    },
+  });
+
+  const source = await ctx.createSource();
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+  await ctx.waitForPhase('dropped');
+
+  const why = await runSql(ctx.target.db, "SELECT why ->> 'code' AS code FROM receive_tickets");
+
+  expect({ why, calls: source.state.calls }).toStrictEqual({
+    why: [{ code: 'DISK_FULL' }],
+    calls: ['/move/drop'],
+  });
+});
+
+test('it keeps no memory whose commit was cut when the source then gives the move up', async () => {
+  const ctx = await setupTest();
+
+  const { systemDrivePath: _path, ...identity } = ctx.target.readIdentity();
+
+  const systemDrive = new Bun.CryptoHasher('sha256').update('a system drive').digest('hex');
+
+  const source = await ctx.createSource({ memory: { ...identity, systemDrive } });
+
+  // the files of the memory go to their place before the row that this refuses
+  await runSql(
+    ctx.target.db,
+    `CREATE TRIGGER cut_commit BEFORE INSERT ON artifacts WHEN NEW.kind = 'sleep'
+     BEGIN SELECT RAISE(ABORT, 'cut'); END`,
+  );
+
+  const listMemory = async () => {
+    const names = await readdir(join(ctx.target.config.dataDir, 'artifacts'));
+
+    return names.filter((name) => name.includes(source.ticket));
+  };
+
+  await ctx.trust(source);
+  await ctx.send(source.buildOpen());
+
+  await waitFor(async () => {
+    const cut = await listMemory();
+
+    expect(cut).toStrictEqual([`sl-move-${source.ticket}`]);
+  });
+
+  source.state.phase = 'aborted';
+
+  await ctx.waitForPhase('dropped');
+
+  const left = await listMemory();
+
+  expect(left).toStrictEqual([]);
 });
 
 test('it says no done, and keeps the imp hidden, while it can’t read what the source handed over', async () => {

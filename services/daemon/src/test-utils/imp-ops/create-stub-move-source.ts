@@ -11,6 +11,7 @@ import type { CopyParts } from '../../core/definition/types';
 import { buildArtifactManifest } from '../../core/files/artifacts/build-artifact-manifest';
 import { runPartHashes } from '../../core/files/artifacts/run-part-hashes';
 import { buildFileMetadata } from '../../core/files/read-file-metadata';
+import { buildRefused } from '../../core/tables/refused';
 import type { Json } from '../../core/tables/types';
 import { buildTicketHeader } from '../../features/moves/peers/build-ticket-header';
 import { signPeerAnswer } from '../../features/moves/peers/sign-peer-answer';
@@ -246,6 +247,12 @@ export async function createStubMoveSource(
       targetUri: request.url,
       headers: request.headers,
     };
+
+    if (request.method === 'GET' && state.phase === 'aborted') {
+      const refused = buildRefused('CONFLICT', 'the source gave the move up');
+
+      return signPeerAnswer(host.signer, asked, Response.json(refused, { status: 409 }));
+    }
 
     const hex = /^\/move\/set\/blob\/(?<hex>[a-f\d]{64})$/u.exec(pathname)?.groups?.['hex'];
 

@@ -314,6 +314,8 @@ export function createReceiveSteps(deps: ReceiverDeps) {
       throw new Error(`${formatName(row)} is still here: ${refused.message}`);
     }
 
+    await imps.removeCutMemory(row.id);
+
     await deps.transact(async (trx) => {
       await dropHold(trx, row);
 

@@ -90,14 +90,14 @@ test('it refuses bytes that are not the ones that the digest names', async () =>
   const ctx = setupTest();
   const reading = ctx.readText(() => ctx.buildCutStream('another blo'));
 
-  await expect(reading).rejects.toThrow(/don't match/u);
+  await expect(reading).rejects.toMatchObject({ refused: { code: 'FILES_DIFFER' } });
 });
 
 test('it refuses a blob that runs past its length', async () => {
   const ctx = setupTest();
   const reading = ctx.readText(() => ctx.buildCutStream('a long blob and more'));
 
-  await expect(reading).rejects.toThrow(/runs past/u);
+  await expect(reading).rejects.toMatchObject({ refused: { code: 'FILES_DIFFER' } });
 });
 
 test('it fails with the reason of the last read after ten reads that bring no byte', async () => {

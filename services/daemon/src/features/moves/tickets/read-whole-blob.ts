@@ -1,4 +1,4 @@
-import { isRefused } from '../../../core/tables/refused';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { Stop } from '../../../core/tables/types';
 import { BlobRefusedError } from './blob-refused-error';
@@ -14,7 +14,7 @@ interface BlobSource {
   readonly wait: Wait;
 }
 
-// The bytes of a blob, which goes on from where a cut read stopped. It ends with an error when the
+// The bytes of a blob, which goes on from where a cut read stopped. It ends with a refusal when the
 // bytes, once all of them have passed, aren't the ones that the digest names: whoever takes them
 // keeps nothing until the end.
 export async function* readWholeBlob(
@@ -43,14 +43,14 @@ export async function* readWholeBlob(
         readBytes += chunk.byteLength;
 
         if (readBytes > blob.bytes) {
-          throw new Error(`${blob.digest} runs past its ${String(blob.bytes)} bytes`);
+          throw buildDiffers(`${blob.digest} runs past its ${String(blob.bytes)} bytes`);
         }
 
         hasher.update(chunk);
         yield chunk;
       }
     } catch (error) {
-      if (error instanceof BlobRefusedError || readBytes > blob.bytes) {
+      if (error instanceof BlobRefusedError) {
         throw error;
       }
 
@@ -73,6 +73,13 @@ export async function* readWholeBlob(
   }
 
   if (`sha256:${hasher.digest('hex')}` !== blob.digest) {
-    throw new Error(`the bytes that arrived don't match ${blob.digest}`);
+    throw buildDiffers(`the bytes that arrived don't match ${blob.digest}`);
   }
+}
+
+// The source works the bytes out from its files each time, so it would send the same ones again.
+function buildDiffers(message: string): BlobRefusedError {
+  const refused = buildRefused('FILES_DIFFER', message);
+
+  return new BlobRefusedError(refused);
 }

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { copyFile } from 'node:fs/promises';
 import { readOpenOperations } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
@@ -161,7 +162,19 @@ function startTarget(
       IMP_GUEST_NETNS: 'true',
     },
     cgroups: buildStubCpuCgroups().cgroups,
-    boundaries: { moves },
+    boundaries: {
+      moves: {
+        ...moves,
+
+        // the source decides before the target hears its answer, and either may be the last
+        fetch: (request) => {
+          const life = readLife();
+          const send = () => moves.fetch(request);
+
+          return life === undefined ? send() : life.wrapCall('fetch', send);
+        },
+      },
+    },
     createStorage: (dataDir) => {
       starts.count += 1;
 
@@ -185,8 +198,12 @@ function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
     ...storage,
     openArtifactTree: (...args) =>
       life.wrapCall('openArtifactTree', () => storage.openArtifactTree(...args)),
+
+    // a death in a read that this write waits for leaves the write waiting, so it ends here too
     writeArtifactTree: (...args) =>
-      life.wrapCall('writeArtifactTree', () => storage.writeArtifactTree(...args)),
+      life.wrapCall('writeArtifactTree', (dead) =>
+        Promise.race([storage.writeArtifactTree(...args), waitForDeath(dead)]),
+      ),
     renameArtifact: (...args) =>
       life.wrapCall('renameArtifact', () => storage.renameArtifact(...args)),
     removeArtifact: (...args) =>
@@ -196,6 +213,14 @@ function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
     removeImpDisk: (...args) =>
       life.wrapCall('removeImpDisk', () => storage.removeImpDisk(...args)),
   };
+}
+
+async function waitForDeath(dead: AbortSignal): Promise<never> {
+  if (!dead.aborted) {
+    await once(dead, 'abort');
+  }
+
+  throw new Error('impd died in the middle of the write');
 }
 
 function buildMemoryIdentity(identity: HostIdentity): SnapshotIdentity {

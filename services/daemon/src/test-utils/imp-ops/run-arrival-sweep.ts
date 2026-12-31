@@ -14,7 +14,8 @@ interface ArrivalSweepInput extends Pick<ArrivalTrialInput, 'isAsleep' | 'isGive
 }
 
 interface ArrivalSweep {
-  readonly hasDied: boolean;
+  // how often impd died in the trial with the most deaths
+  readonly mostDeaths: number;
 
   // what each trial found wrong, after the points that impd died at
   readonly wrong: readonly string[];
@@ -24,6 +25,7 @@ interface ArrivalSweep {
 export async function runArrivalSweep(input: Readonly<ArrivalSweepInput>): Promise<ArrivalSweep> {
   const { part, parts, isTwice, ...trialInput } = input;
   const wrong: string[] = [];
+  let mostDeaths = 0;
 
   for (let stopAt = part + 1; stopAt <= MOST_POINTS; stopAt += parts) {
     const trial = await runArrivalTrial({
@@ -32,12 +34,16 @@ export async function runArrivalSweep(input: Readonly<ArrivalSweepInput>): Promi
       ...(isTwice === true && { stopAgainAt: stopAt }),
     });
 
-    const deaths = trial.deaths.filter((death) => death !== null).join(', then ');
+    const deaths = trial.deaths.filter((death) => death !== null);
 
-    wrong.push(...trial.wrong.map((each) => `${String(stopAt)}, ${deaths}: ${each}`));
+    mostDeaths = Math.max(mostDeaths, deaths.length);
 
-    if (trial.deaths[0] === null) {
-      return { hasDied: stopAt > part + 1, wrong };
+    wrong.push(
+      ...trial.wrong.map((each) => `${String(stopAt)}, ${deaths.join(', then ')}: ${each}`),
+    );
+
+    if (deaths.length === 0) {
+      return { mostDeaths, wrong };
     }
   }
 

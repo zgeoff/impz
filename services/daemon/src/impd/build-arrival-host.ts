@@ -21,6 +21,7 @@ import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
+import { isRoomFailure } from '../vm/storage/is-room-failure';
 import type { ArrivalHost, ArrivedImp, WantedName } from './assemble-moves';
 import { buildArrivedInput } from './build-arrived-input';
 import type { CheckpointCore } from './build-checkpoint-deps';
@@ -61,7 +62,7 @@ export interface ArrivalParts {
   };
   readonly grants: Pick<Grants, 'applyGrants' | 'dropGrants' | 'readCopied'>;
   readonly grantCopies: Pick<ReturnType<typeof createGrantCopies>, 'writeCopied'>;
-  readonly createMemory: ArrivalHost['createMemory'];
+  readonly memory: Pick<ArrivalHost, 'createMemory' | 'removeCutMemory'>;
   readonly readIdentity: () => HostIdentity;
 
   // hears that an imp and its disk came
@@ -203,7 +204,8 @@ export function buildArrivalHost(
         return null;
       }),
     readHostFacts: () => readMoveFacts(config, parts.readIdentity()),
-    createMemory: parts.createMemory,
+    createMemory: parts.memory.createMemory,
+    removeCutMemory: parts.memory.removeCutMemory,
     createImp: (arrived) => withSettledRefusal(() => createImp(arrived)),
     removeImp: async (id, token) => {
       try {
@@ -267,6 +269,11 @@ async function withSettledRefusal(work: () => Promise<Refused | null>): Promise<
 
     if (error instanceof ImpdError && SETTLED_CODES.has(error.code)) {
       return buildRefused(error.code, error.message);
+    }
+
+    // the disk filled after the check for room
+    if (isRoomFailure(error)) {
+      return buildRefused('DISK_FULL', 'the target has no room left for the imp');
     }
 
     throw error;

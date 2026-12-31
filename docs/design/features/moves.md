@@ -291,8 +291,10 @@ const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, sign
 - Memory needs the system drive that its guest has open. When this host lacks it, the target fetches
   it as one more file.
 - A dropped connection doesn't count as a failure, and the next pass goes on. A refusal, such as
-  `DISK_FULL`, turns the phase to `dropping`, with the refusal as `why`. So does a ticket that is
-  still in `fetching` after 24 hours and 10 minutes, when the source has given up too.
+  `DISK_FULL`, turns the phase to `dropping`, with the refusal as `why`. So do bytes that don't
+  match their digest: the source works a blob out from the same files each time, so it would send
+  them again. So does a ticket that is still in `fetching` after 24 hours and 10 minutes, when the
+  source has given up too.
 - In `dropping` the loop removes the imp if it is there, lets the files go, and calls `drop` until
   the source has heard it or 24 hours have passed. Then it stores `dropped`. After an `aborted`
   answer it calls nobody.

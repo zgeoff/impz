@@ -1,9 +1,11 @@
 import type { Config } from '../config';
 import type { ArtifactService } from '../core/files/artifacts/types';
 import type { Files } from '../core/files/types';
+import { buildRefused } from '../core/tables/refused';
 import { waitAbortably } from '../platform/process/wait-abortably';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { applyDeltaStream } from '../vm/storage/apply-delta-stream';
+import { DiskDeltaError } from '../vm/storage/disk-delta-error';
 import { writeStreamFile } from '../vm/storage/write-stream-file';
 import type { PeerDeps, TicketHost } from './assemble-moves';
 import { buildArrivalHost } from './build-arrival-host';
@@ -44,7 +46,7 @@ export function wireTicketHost(
   const pickWaitMs = deps.moves?.pickWaitMs ?? ((delayMs: number) => delayMs);
   const now = deps.clock.now;
 
-  const createMemory = createArrivedMemory({
+  const memory = createArrivedMemory({
     db: deps.db,
     dataDir: config.dataDir,
     artifacts: parts.governed.artifacts,
@@ -62,7 +64,7 @@ export function wireTicketHost(
     checkpoints: parts.checkpoints,
     grants: parts.grants,
     grantCopies: parts.grantCopies,
-    createMemory,
+    memory,
     readIdentity: () => parts.governed.identity,
     onCreated: () => {
       parts.storage.diskUsage.requestRefresh();
@@ -74,7 +76,17 @@ export function wireTicketHost(
     files: parts.files,
     disks: {
       writeBlocks: async (delta, target, diskBytes) => {
-        await applyDeltaStream({ delta, target, diskBytes });
+        try {
+          await applyDeltaStream({ delta, target, diskBytes });
+        } catch (error) {
+          if (error instanceof DiskDeltaError) {
+            return buildRefused('FILES_DIFFER', error.message);
+          }
+
+          throw error;
+        }
+
+        return null;
       },
       writeFile: writeStreamFile,
     },

@@ -36,6 +36,18 @@ export function createFilesFetch(deps: FetchDeps) {
       fetch.signal,
     );
 
+  const writeBlocks = async (
+    body: AsyncIterable<Uint8Array>,
+    path: string,
+    bytes: number,
+  ): Promise<void> => {
+    const refused = await deps.disks.writeBlocks(body, path, bytes);
+
+    if (refused !== null) {
+      throw new BlobRefusedError(refused);
+    }
+  };
+
   const createDisk = async (
     fetch: Fetch,
     moved: MovedFiles,
@@ -59,7 +71,7 @@ export function createFilesFetch(deps: FetchDeps) {
           wasPending: moved.wasPending,
         }),
       },
-      (paths) => deps.disks.writeBlocks(openBlob(fetch, disk), paths.disk, moved.diskBytes),
+      (paths) => writeBlocks(openBlob(fetch, disk), paths.disk, moved.diskBytes),
     );
 
     return isRefused(created) ? created : null;
@@ -96,7 +108,8 @@ export function createFilesFetch(deps: FetchDeps) {
         }
 
         if (paths.files !== null) {
-          await deps.disks.writeBlocks(openBlob(fetch, memory), paths.files.memory, saved.bytes);
+          await writeBlocks(openBlob(fetch, memory), paths.files.memory, saved.bytes);
+
           await deps.disks.writeFile(openBlob(fetch, state), paths.files.state);
         }
       },

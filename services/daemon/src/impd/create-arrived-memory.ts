@@ -31,7 +31,9 @@ interface ArrivedMemoryDeps {
 
 // Stores the memory of a sleeping imp that arrives as the sleep memory that its wake reads, and its
 // system drive at the path that the guest reopens
-export function createArrivedMemory(deps: ArrivedMemoryDeps): ArrivalHost['createMemory'] {
+export function createArrivedMemory(
+  deps: ArrivedMemoryDeps,
+): Pick<ArrivalHost, 'createMemory' | 'removeCutMemory'> {
   const writeStage = async (
     stageKey: string,
     write: (files: NonNullable<MemoryPaths['files']>) => Promise<void>,
@@ -96,26 +98,41 @@ export function createArrivedMemory(deps: ArrivedMemoryDeps): ArrivalHost['creat
     }
   };
 
-  return async (memory, write) => {
-    const notes = MemoryNotesSchema.safeParse(memory.notes);
+  return {
+    createMemory: async (memory, write) => {
+      const notes = MemoryNotesSchema.safeParse(memory.notes);
 
-    // the memory of a memory fork names another imp's disk
-    if (!notes.success || notes.data.meta.fork !== undefined) {
-      return buildRefused(
-        'BAD_REQUEST',
-        "the target can't read what the imp's memory was saved with",
-      );
-    }
+      // the memory of a memory fork names another imp's disk
+      if (!notes.success || notes.data.meta.fork !== undefined) {
+        return buildRefused(
+          'BAD_REQUEST',
+          "the target can't read what the imp's memory was saved with",
+        );
+      }
 
-    const meta = notes.data.meta;
+      const meta = notes.data.meta;
 
-    if (`sha256:${meta.systemDrive}` !== memory.systemDrive) {
-      return buildRefused('BAD_REQUEST', "the imp's memory was saved with another system drive");
-    }
+      if (`sha256:${meta.systemDrive}` !== memory.systemDrive) {
+        return buildRefused('BAD_REQUEST', "the imp's memory was saved with another system drive");
+      }
 
-    const written = await deps.withRoom(memory.roomBytes, () => writeMemory(memory, meta, write));
+      const written = await deps.withRoom(memory.roomBytes, () => writeMemory(memory, meta, write));
 
-    return isRefused(written) ? written : null;
+      return isRefused(written) ? written : null;
+    },
+    removeCutMemory: async (ticket) => {
+      const name = buildArrivedMemoryName(ticket);
+      const stageKey = toStageKey(name);
+      const artifactID = buildStagedArtifactId('sleep', name);
+
+      const stored = await readArtifact(deps.db, artifactID);
+
+      await deps.storage.removeArtifact(stageKey);
+
+      if (stored === undefined) {
+        await deps.storage.removeArtifact(artifactID);
+      }
+    },
   };
 }
 
