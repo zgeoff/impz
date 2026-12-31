@@ -1,11 +1,11 @@
 import { formatHostLabel, formatImpRef, formatServiceLabel } from '@impz/api';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { findHttpsLabel } from '../../platform/http/proxy/https-config';
-import type { HttpsConfig } from '../../platform/http/proxy/https-config';
+import { findHttpsLabel } from './find-https-label';
+import type { HttpsHosts } from './find-https-label';
 
 export function requireFreeName(
-  https: Pick<HttpsConfig, 'domain' | 'apiHost'> | null,
+  https: HttpsHosts | null,
   name: string | undefined,
   project: string | null = null,
   servicePorts: ServicePorts = {},

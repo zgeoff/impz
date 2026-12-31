@@ -11,6 +11,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import { buildHttpsTools } from '../../impd/build-https-tools';
 import { buildStubProxyListen } from '../../test-utils/network/build-stub-proxy-listen';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
@@ -30,12 +31,16 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
+  const timer = buildStubTickerTimer();
+  const tools = buildHttpsTools(timer.timer);
+
   return {
     stack,
     directoryPath: directory,
-    store: createCertStore(directory),
+    store: createCertStore(directory, tools),
     logs: captureImpdLogs(),
-    timer: buildStubTickerTimer(),
+    timer,
+    tools,
     proxy: buildStubProxyListen(),
   };
 }
@@ -49,6 +54,7 @@ test('it serves only the tailnet redirect until the first certificate arrives', 
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -69,15 +75,15 @@ test('it serves only the tailnet redirect until the first certificate arrives', 
       return certificate;
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   ctx.stack.defer(() => service.stop());
@@ -108,6 +114,7 @@ test('it serves the certificate on loopback once it arrives', async () => {
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -128,15 +135,15 @@ test('it serves the certificate on loopback once it arrives', async () => {
       return certificate;
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -185,6 +192,7 @@ test('it gives a second set of listeners the new certificate', async () => {
   await api.zones.create({ id: 'test-zone', name: 'imp.test' });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -209,15 +217,15 @@ test('it gives a second set of listeners the new certificate', async () => {
       return certificate;
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('synthetic-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-03-01T00:00:00Z'),
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -276,6 +284,7 @@ test('it logs the certificate it got', async () => {
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -294,15 +303,15 @@ test('it logs the certificate it got', async () => {
       return Promise.resolve(certificate);
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-01-02T00:00:00Z'),
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -324,6 +333,7 @@ test('it says the domain answers only inside the host container when there is no
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -338,15 +348,15 @@ test('it says the domain answers only inside the host container when there is no
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -374,6 +384,7 @@ test('it serves an expired certificate on disk at start while renewal fails', as
   ctx.store.writeCertificate(expired);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -388,15 +399,15 @@ test('it serves an expired certificate on disk at start while renewal fails', as
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -433,6 +444,7 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
   ctx.store.writeCertificate(expired);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -447,15 +459,15 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-03-01T00:00:00Z'),
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -477,12 +489,14 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    ...ctx.tools,
     fetch,
     readToken: () => Promise.resolve('cf-secret-token'),
     clock: createFakeClock(),
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -503,17 +517,9 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
     },
     dns,
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -539,12 +545,14 @@ test('it keeps a bad DNS token out of the log', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    ...ctx.tools,
     fetch,
     readToken: () => Promise.resolve('cf-secret-token'),
     clock: createFakeClock(),
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -565,17 +573,9 @@ test('it keeps a bad DNS token out of the log', async () => {
     },
     dns,
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -604,12 +604,14 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
 
   const dns = createCloudflareProvider({
+    ...ctx.tools,
     readToken: dnsToken.read,
     clock: createFakeClock(),
     fetch,
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -630,17 +632,9 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
     },
     dns,
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -690,12 +684,14 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
 
   const dns = createCloudflareProvider({
+    ...ctx.tools,
     readToken: dnsToken.read,
     clock: createFakeClock(),
     fetch,
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -716,17 +712,9 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
     },
     dns,
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -752,12 +740,14 @@ test('it names the missing DNS token file in the log', async () => {
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
 
   const dns = createCloudflareProvider({
+    ...ctx.tools,
     readToken: dnsToken.read,
     clock: createFakeClock(),
     fetch,
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -773,17 +763,9 @@ test('it names the missing DNS token file in the log', async () => {
     issue: () => Promise.reject(new Error('the CA is down')),
     dns,
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -823,6 +805,7 @@ test('it logs a records failure that repeats once, until it changes', async () =
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -837,22 +820,15 @@ test('it logs a records failure that repeats once, until it changes', async () =
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -891,6 +867,7 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -905,22 +882,15 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -957,6 +927,7 @@ test('it points the API host and the wildcard at the tailnet IP, and leaves the 
   });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'dash.imp.test',
@@ -971,22 +942,15 @@ test('it points the API host and the wildcard at the tailnet IP, and leaves the 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1020,6 +984,7 @@ test('it serves the domain on the tailnet IP', async () => {
   ctx.store.writeCertificate(certificate);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1034,22 +999,15 @@ test('it serves the domain on the tailnet IP', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1080,6 +1038,7 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1094,22 +1053,15 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () =>
-      Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip: '127.0.0.2',
-        ips: ['127.0.0.2'],
-      }),
+    readTailnet: () => Promise.resolve({ address: '127.0.0.2' }),
     readServePorts: () => Promise.resolve([8443]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1124,95 +1076,34 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
 });
 
 test.each([
-  { state: null, expected: ['start 127.0.0.2'] },
-  { state: 'Stopped', expected: ['start 127.0.0.2', 'stop 127.0.0.2', 'start 127.0.0.2'] },
-])(
-  'it reconciles the listener and DNS when Tailscale reports $state without an address',
-  async (row) => {
-    const ctx = await setupTest();
-
-    const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-    const answers = buildStubAnswerQueue(['127.0.0.2', null, null, '127.0.0.2']);
-
-    network.use(...api.handlers);
-
-    await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-    ctx.store.writeCertificate(certificate);
-
-    const service = createHttpsService({
-      config: {
-        domain: 'imp.test',
-        apiHost: 'imp.test',
-        httpsPort: 0,
-        httpPort: 0,
-        dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-        acmeDirectory: 'https://acme.invalid/directory',
-        acmeEmail: null,
-        acmeCaFile: null,
-        public: null,
-      },
-      store: ctx.store,
-      issue: () => Promise.reject(new Error('the CA is down')),
-      dns: createCloudflareProvider({
-        fetch,
-        readToken: () => Promise.resolve('cf-token'),
-        clock: createFakeClock(),
-      }),
-      proxy: ctx.proxy,
-
-      readTailscale: () => {
-        const ip = answers.next();
-
-        return Promise.resolve({
-          state: ip === null ? row.state : 'Running',
-          hostname: 'imp',
-          dnsName: null,
-          ip,
-          ips: ip === null ? [] : [ip],
-        });
-      },
-      readServePorts: () => Promise.resolve([]),
-      now: Date.now,
-      timer: ctx.timer.timer,
-    });
-
-    onTestFinished(() => service.stop());
-
-    service.start();
-
-    await waitFor(() => {
-      expect(ctx.logs).toContain('INFO impd.https imp.test and *.imp.test point at 127.0.0.2');
-    });
-
-    const requestsBeforeLoss = api.requests.length;
-
-    await ctx.timer.fire('https addresses');
-    await ctx.timer.fire('https addresses');
-
-    const requestsDuringLoss = api.requests.slice(requestsBeforeLoss);
-
-    await ctx.timer.fire('https addresses');
-
-    expect(answers.left).toBe(0);
-
-    expect({
-      listeners: ctx.proxy.events.filter((event) => event.endsWith('127.0.0.2')),
-      records: requestsDuringLoss,
-    }).toStrictEqual({ listeners: [...row.expected], records: [] });
+  { title: 'gives no answer', lost: null, expected: ['start 127.0.0.2'] },
+  {
+    title: 'has no address',
+    lost: { address: null },
+    expected: ['start 127.0.0.2', 'stop 127.0.0.2', 'start 127.0.0.2'],
   },
-);
-
-test('it logs an address pass that fails', async () => {
+])('it reconciles the listener and DNS while the tailnet $title', async (row) => {
   const ctx = await setupTest();
 
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
 
+  const answers = buildStubAnswerQueue([
+    { address: '127.0.0.2' },
+    row.lost,
+    row.lost,
+    { address: '127.0.0.2' },
+  ]);
+
   network.use(...api.handlers);
 
+  await api.zones.create({ id: 'z1', name: 'imp.test' });
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  ctx.store.writeCertificate(certificate);
+
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1227,15 +1118,74 @@ test('it logs an address pass that fails', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: () => Promise.reject(new Error('tailscaled is not running')),
+    readTailnet: () => Promise.resolve(answers.next()),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
+  });
+
+  onTestFinished(() => service.stop());
+
+  service.start();
+
+  await waitFor(() => {
+    expect(ctx.logs).toContain('INFO impd.https imp.test and *.imp.test point at 127.0.0.2');
+  });
+
+  const requestsBeforeLoss = api.requests.length;
+
+  await ctx.timer.fire('https addresses');
+  await ctx.timer.fire('https addresses');
+
+  const requestsDuringLoss = api.requests.slice(requestsBeforeLoss);
+
+  await ctx.timer.fire('https addresses');
+
+  expect(answers.left).toBe(0);
+
+  expect({
+    listeners: ctx.proxy.events.filter((event) => event.endsWith('127.0.0.2')),
+    records: requestsDuringLoss,
+  }).toStrictEqual({ listeners: [...row.expected], records: [] });
+});
+
+test('it logs an address pass that fails', async () => {
+  const ctx = await setupTest();
+
+  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
+
+  network.use(...api.handlers);
+
+  const service = createHttpsService({
+    ...ctx.tools,
+    config: {
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
+      acmeDirectory: 'https://acme.invalid/directory',
+      acmeEmail: null,
+      acmeCaFile: null,
+      public: null,
+    },
+    store: ctx.store,
+    issue: () => Promise.reject(new Error('the CA is down')),
+    dns: createCloudflareProvider({
+      ...ctx.tools,
+      fetch,
+      readToken: () => Promise.resolve('cf-token'),
+      clock: createFakeClock(),
+    }),
+    proxy: ctx.proxy,
+    readTailnet: () => Promise.reject(new Error('tailscaled is not running')),
+    readServePorts: () => Promise.resolve([]),
+    now: Date.now,
   });
 
   onTestFinished(() => service.stop());
@@ -1255,6 +1205,7 @@ test('it runs renewal every 10 minutes, and the addresses every 30 seconds', asy
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1269,15 +1220,15 @@ test('it runs renewal every 10 minutes, and the addresses every 30 seconds', asy
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1300,6 +1251,7 @@ test('it asks for a certificate again on each renewal tick', async () => {
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1318,15 +1270,15 @@ test('it asks for a certificate again on each renewal tick', async () => {
       return Promise.reject(new Error('the CA is down'));
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: () => clock.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1352,6 +1304,7 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1366,15 +1319,15 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());
@@ -1398,6 +1351,7 @@ test('it waits for the startup order on stop and starts no listener for its cert
   network.use(...api.handlers);
 
   const service = createHttpsService({
+    ...ctx.tools,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -1418,15 +1372,15 @@ test('it waits for the startup order on stop and starts no listener for its cert
       return certificate;
     },
     dns: createCloudflareProvider({
+      ...ctx.tools,
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
     proxy: ctx.proxy,
-    readTailscale: null,
+    readTailnet: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    timer: ctx.timer.timer,
   });
 
   onTestFinished(() => service.stop());

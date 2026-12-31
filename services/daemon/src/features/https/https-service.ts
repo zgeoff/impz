@@ -1,10 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
-import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import type { HttpsConfig } from '../../platform/http/proxy/https-config';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { Ticker, TickerTimer } from '../../platform/process/ticker';
-import { startTicker } from '../../platform/process/ticker';
+import type { Log } from '../../core/tables/types';
 import type { ProxyIngress } from '../../services/wake-proxy/types';
 import { createCertManager } from './acme/cert-manager';
 import type { CertStore, Certificate } from './acme/cert-store';
@@ -12,6 +8,8 @@ import type { IssueCertificate } from './acme/create-acme-issuer';
 import type { DnsProvider } from './dns/dns-provider';
 import { createHttpsListeners } from './https-listeners';
 import type { HttpsListeners, ListenerRouting } from './https-listeners';
+import type { HttpsConfig } from './read-https-config';
+import type { BuildErrorPage, Loop, ReadTailnet, StartLoop } from './types';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
 const ADDRESS_INTERVAL_MS = 30_000;
@@ -50,23 +48,27 @@ interface HttpsServiceDeps {
   readonly dns: DnsProvider;
   readonly proxy: ProxyIngress;
 
-  readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
+  // null: this host uses no Tailscale
+  readonly readTailnet: ReadTailnet | null;
   readonly readServePorts: () => Promise<readonly number[]>;
   readonly now: () => number;
-
-  readonly timer?: TickerTimer;
+  readonly startLoop: StartLoop;
+  readonly buildErrorPage: BuildErrorPage;
+  readonly log: Log;
 }
 
 export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const config = deps.config;
   const domain = config.domain;
   const apiHost = config.apiHost;
+  const log = deps.log;
 
   const certs = createCertManager({
     domain,
     store: deps.store,
     issue: deps.issue,
     now: deps.now,
+    log,
   });
 
   const state: {
@@ -109,6 +111,8 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       apiHost,
       httpsPort: set.ports.https,
       httpPort: set.ports.http,
+      buildErrorPage: deps.buildErrorPage,
+      log,
       ...(set.routing !== undefined && { routing: set.routing }),
     });
 
@@ -120,7 +124,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
     if (state.started && !state.stopped) {
       ignoreRejection(
-        runLogged('addresses', () => syncAddresses(listeners, set.readAddresses)),
+        runLogged(log, 'addresses', () => syncAddresses(listeners, set.readAddresses)),
         'runLogged logs the failure',
       );
     }
@@ -146,15 +150,15 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const listeners = openListeners({
     ports: { https: config.httpsPort, http: config.httpPort },
     readAddresses: async () => {
-      const status = await deps.readTailscale?.();
+      const tailnet = await deps.readTailnet?.();
 
-      state.knowsTailnet = status !== undefined && (status.state !== null || status.ip !== null);
+      state.knowsTailnet = tailnet !== undefined && tailnet !== null;
 
       if (!state.knowsTailnet && state.tailnetIp !== null) {
         return null;
       }
 
-      state.tailnetIp = status?.ip ?? null;
+      state.tailnetIp = tailnet?.address ?? null;
 
       if (state.knowsTailnet && state.tailnetIp === null) {
         state.checkedServeFor = null;
@@ -164,14 +168,8 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     },
   });
 
-  const tickers: Ticker[] = [];
+  const loops: Loop[] = [];
   const startupTasks: Promise<unknown>[] = [];
-
-  const startTask = (label: string, intervalMs: number, task: () => Promise<void>): void => {
-    const ticker = startTicker({ label, intervalMs, task, timer: deps.timer });
-
-    tickers.push(ticker);
-  };
 
   const runRenewal = async (): Promise<void> => {
     const certificate = await certs.renew();
@@ -189,11 +187,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       await deps.dns.setA(`*.${domain}`, ip);
 
       if (state.recordsIp !== ip || state.recordsError !== null) {
-        getImpdLogger('https').info('{apiHost} and *.{domain} point at {ip}', {
-          apiHost,
-          domain,
-          ip,
-        });
+        log.info('{apiHost} and *.{domain} point at {ip}', { apiHost, domain, ip });
       }
 
       state.recordsIp = ip;
@@ -204,7 +198,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       if (message !== state.recordsError) {
         state.recordsError = message;
 
-        getImpdLogger('https').warning('{message}', { message });
+        log.warn('{message}', { message });
       }
     }
   };
@@ -216,7 +210,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
     for (const port of [config.httpsPort, config.httpPort]) {
       if (held.includes(port)) {
-        getImpdLogger('https').warning(
+        log.warn(
           'tailscale serve holds tailnet port {port}, so impd never sees that traffic; remove it with `tailscale serve --https={port} off` or `tailscale serve reset`',
           { port: String(port) },
         );
@@ -243,7 +237,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const stopLoops = async () => {
     state.stopped = true;
 
-    await Promise.all([...startupTasks, ...tickers.map((ticker) => ticker.stop())]);
+    await Promise.all([...startupTasks, ...loops.map((loop) => loop.stop())]);
   };
 
   return {
@@ -263,17 +257,21 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         setCertificate(certificate);
       }
 
-      if (deps.readTailscale === null) {
-        getImpdLogger('https').info(
-          'no tailnet; https://<imp>.{domain} answers only inside the host container',
-          { domain },
-        );
+      if (deps.readTailnet === null) {
+        log.info('no tailnet; https://<imp>.{domain} answers only inside the host container', {
+          domain,
+        });
       }
 
-      startupTasks.push(runLogged('addresses', updateAddresses), runLogged('renewal', runRenewal));
+      startupTasks.push(
+        runLogged(log, 'addresses', updateAddresses),
+        runLogged(log, 'renewal', runRenewal),
+      );
 
-      startTask('https renewal', RENEW_INTERVAL_MS, runRenewal);
-      startTask('https addresses', ADDRESS_INTERVAL_MS, updateAddresses);
+      loops.push(
+        deps.startLoop('https renewal', RENEW_INTERVAL_MS, runRenewal),
+        deps.startLoop('https addresses', ADDRESS_INTERVAL_MS, updateAddresses),
+      );
     },
     stopLoops,
     stop: async () => {
@@ -286,10 +284,10 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   };
 }
 
-async function runLogged(label: string, task: () => Promise<void>): Promise<void> {
+async function runLogged(log: Log, label: string, task: () => Promise<void>): Promise<void> {
   try {
     await task();
   } catch (error) {
-    getImpdLogger('https').warning('{label}: {error}', { label, error: getErrorMessage(error) });
+    log.warn('{label}: {error}', { label, error: getErrorMessage(error) });
   }
 }

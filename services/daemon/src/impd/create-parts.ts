@@ -23,6 +23,7 @@ import type { EventAndOperationDeps } from '../features/events-and-operations/ty
 import { createForks } from '../features/forks/create-forks';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
+import { wireHttpsService } from '../features/https/wire-https-service';
 import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createImageBuilds } from '../features/image-builds/create-image-builds';
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
@@ -77,7 +78,6 @@ import { openSecretTables } from '../services/secrets-and-grants/storage/open-se
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
-import { assembleHttps } from './assemble-https';
 import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
@@ -104,6 +104,7 @@ import type {
 } from './types';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
+import { wireHttpsDeps } from './wire-https-deps';
 
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
@@ -332,7 +333,15 @@ export function createParts(
   const site =
     httpsOptions === undefined || httpsConfig === null
       ? null
-      : { config: httpsConfig, https: assembleHttps(core.db, httpsOptions, wakeProxy) };
+      : {
+          config: httpsConfig,
+          https: wireHttpsService({
+            ...wireHttpsDeps(httpsConfig, httpsOptions),
+            config: httpsConfig,
+            imps: core.imps,
+            proxy: wakeProxy,
+          }),
+        };
 
   const https = site?.https ?? null;
   const publicExposure = assemblePublicExposure(core, wakeProxy, site, now);

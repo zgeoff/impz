@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { writeFileDurably } from '../../../platform/process/write-file-durably';
+import type { Log } from '../../../core/tables/types';
 import type { TxtReceipt } from '../dns/dns-provider';
+import type { WriteFile } from '../types';
 
 export interface Certificate {
   readonly keyPem: string;
@@ -58,7 +58,12 @@ export interface CertStore {
   readonly writePendingTxt: (records: readonly TxtReceipt[]) => void;
 }
 
-export function createCertStore(dataDir: string): CertStore {
+interface CertStoreDeps {
+  readonly writeFile: WriteFile;
+  readonly log: Pick<Log, 'info'>;
+}
+
+export function createCertStore(dataDir: string, deps: CertStoreDeps): CertStore {
   const directory = join(dataDir, 'tls');
   const certificatePath = join(directory, 'certificate.pem');
   const attemptsPath = join(directory, 'attempts.json');
@@ -68,7 +73,8 @@ export function createCertStore(dataDir: string): CertStore {
 
   const write = (path: string, content: string): void => {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeFileDurably(path, content, { mode: 0o600 });
+
+    deps.writeFile(path, content, { mode: 0o600 });
   };
 
   const readAttemptFile = (): unknown => {
@@ -123,9 +129,7 @@ export function createCertStore(dataDir: string): CertStore {
     if (!legacy.success && !warned.account) {
       warned.account = true;
 
-      getImpdLogger('https').info('{accountPath} does not parse; making a new ACME account', {
-        accountPath,
-      });
+      deps.log.info('{accountPath} does not parse; making a new ACME account', { accountPath });
     }
 
     return null;

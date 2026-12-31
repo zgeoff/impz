@@ -1,5 +1,4 @@
-import { isHostLabel } from '../../platform/http/proxy/is-host-label';
-import { normalizeHost } from '../../platform/http/proxy/normalize-host';
+import { isHostLabel, normalizeHost } from '@impz/shared';
 
 // The host label of the request's first label; the imp it names is found by equality, never by
 // splitting the label.

@@ -7,6 +7,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { systemClock } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { buildHttpsTools } from '../../../impd/build-https-tools';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
 import { startPebbleStack } from '../../../test-utils/network/start-pebble-stack';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
@@ -38,11 +39,12 @@ test('it issues one certificate for the domain and its wildcard', async () => {
   const ctx = await setupTest();
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
 
     // a challenge still pending at the first poll waits backoffMin before the
@@ -71,11 +73,12 @@ test('it renews with the account the stored key already has', async () => {
   const ctx = await setupTest();
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
 
     // a challenge still pending at the first poll waits backoffMin before the
@@ -83,7 +86,7 @@ test('it renews with the account the stored key already has', async () => {
     poll: { backoffAttempts: 10, backoffMin: 50, backoffMax: 500 },
   });
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   const first = await issue('imp.test');
 
@@ -101,11 +104,12 @@ test('it opens a new account and still issues when the account file is lost', as
   const ctx = await setupTest();
 
   const first = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
 
     // a challenge still pending at the first poll waits backoffMin before the
@@ -113,7 +117,7 @@ test('it opens a new account and still issues when the account file is lost', as
     poll: { backoffAttempts: 10, backoffMin: 50, backoffMax: 500 },
   });
 
-  const store = createCertStore(ctx.directoryPath);
+  const store = createCertStore(ctx.directoryPath, buildHttpsTools());
 
   await first('imp.test');
 
@@ -124,11 +128,12 @@ test('it opens a new account and still issues when the account file is lost', as
   await rm(join(ctx.directoryPath, 'tls', 'account.json'));
 
   const second = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
   });
 
@@ -150,11 +155,12 @@ test('it rejects an untrusted ACME server in words, not as an axios crash', asyn
   const ctx = await setupTest();
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: null,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
   });
 
@@ -168,11 +174,12 @@ test('it rejects an ACME directory that answers with an error status', async () 
   const ctx = await setupTest();
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: `${ctx.pebble.directoryUrl}-missing`,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
   });
 
@@ -190,12 +197,14 @@ test('it rejects with the DNS provider reason, and no token, when the provider r
   const logs = captureImpdLogs();
 
   const issue = createAcmeIssuer({
+    ...buildHttpsTools(),
     fetch,
     directoryUrl: ctx.pebble.directoryUrl,
     email: null,
     caPem: ctx.pebble.minicaPem,
-    store: createCertStore(ctx.directoryPath),
+    store: createCertStore(ctx.directoryPath, buildHttpsTools()),
     dns: createCloudflareProvider({
+      ...buildHttpsTools(),
       fetch,
       readToken: () => Promise.resolve('integration-secret-token'),
       clock: createFakeClock(),

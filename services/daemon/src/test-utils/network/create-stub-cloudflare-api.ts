@@ -2,10 +2,6 @@ import { faker } from '@faker-js/faker';
 import { Collection } from '@msw/data';
 import { HttpResponse, http } from 'msw';
 import * as z from 'zod';
-import type {
-  CloudflareRecord,
-  CloudflareZone,
-} from '../../features/https/dns/create-cloudflare-provider';
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
@@ -116,7 +112,7 @@ export function createStubCloudflareApi(options: Readonly<StubCloudflareOptions>
       const found = zones
         .findMany()
         .filter((zone) => (name === null || zone.name === name) && canSee(info.request, zone.id))
-        .map((zone): CloudflareZone => ({
+        .map((zone) => ({
           id: zone.id,
           name: zone.name,
           name_servers: [...zone.name_servers],
@@ -304,7 +300,7 @@ function buildEnvelope(result: unknown, resultInfo?: unknown): Record<string, un
   };
 }
 
-function toAnswer(record: StubRecord): CloudflareRecord {
+function toAnswer(record: StubRecord) {
   return {
     id: record.id,
     name: record.name,

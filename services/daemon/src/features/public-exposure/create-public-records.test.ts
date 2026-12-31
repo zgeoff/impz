@@ -3,6 +3,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import type { Imp } from '../../core/write-imp/imp';
+import { buildHttpsTools } from '../../impd/build-https-tools';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -43,6 +44,7 @@ async function setupTest() {
 
   const deps = {
     dns: createCloudflareProvider({
+      ...buildHttpsTools(),
       fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock,

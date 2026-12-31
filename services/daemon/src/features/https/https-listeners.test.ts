@@ -3,6 +3,7 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildHttpsTools } from '../../impd/build-https-tools';
 import { readImpByName, updateImpAddress } from '../../platform/db/list-imps';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -52,6 +53,7 @@ test('it redirects plain HTTP before the first certificate without opening a TLS
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -86,6 +88,7 @@ test('it sends the bare domain to the API over https', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -124,6 +127,7 @@ test('it takes one label in front of the domain as an imp, even one named like t
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -154,6 +158,7 @@ test('it answers two labels in front of the domain with a 404 that says how', as
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -184,6 +189,7 @@ test('it answers another domain with a 404', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -210,6 +216,7 @@ test('it hands the dashboard session to the API on the bare domain', async () =>
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -253,6 +260,7 @@ test('it never hands the dashboard session to an imp', async () => {
   await ctx.createTestImage('ubuntu');
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -299,6 +307,7 @@ test('it redirects plain http on the domain to https on its port', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -331,6 +340,7 @@ test('it redirects plain http on the host label of an imp in a project to https 
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -361,6 +371,7 @@ test('it answers plain http for another domain with a 404', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -389,6 +400,7 @@ test('it wakes no imp for plain http on the domain', async () => {
   await ctx.createTestImage('ubuntu');
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -423,6 +435,7 @@ test('it serves the first certificate to a new connection', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -462,6 +475,7 @@ test('it serves a new certificate to every new connection once it is set', async
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -513,6 +527,7 @@ test('it keeps an open WebSocket up across a new certificate', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -561,6 +576,7 @@ test('it stops serving an address that goes away', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -605,6 +621,7 @@ test('it logs an address it cannot bind once', async () => {
   const logs = captureImpdLogs();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -640,6 +657,7 @@ test('it binds an address it could not bind once the port is free, and says so',
   const logs = captureImpdLogs();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
@@ -665,6 +683,7 @@ test('it routes by the rules it is given, and opens no port before the first cer
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'api.imp.test',
@@ -730,6 +749,7 @@ test('it sends the API host to the API when the API has its own host', async () 
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'dash.imp.test',
@@ -758,6 +778,7 @@ test('it answers the bare domain with a 404 when the API has its own host', asyn
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'dash.imp.test',
@@ -784,6 +805,7 @@ test('it redirects plain http on the API host to https on the API host', async (
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'dash.imp.test',
@@ -813,6 +835,7 @@ test('it warns of a listener that fails to stop, and takes the new addresses', a
   const logs = captureImpdLogs();
 
   const listeners = createHttpsListeners({
+    ...buildHttpsTools(),
     proxy: {
       listen: () => ({
         port: 8443,

@@ -548,7 +548,6 @@
           "daemon-session-log-test-inputs": [
             "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
-          "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-host-upkeep": ["services/daemon/src/features/host-upkeep/**"],
           "daemon-host-upkeep-contracts": [
@@ -569,12 +568,6 @@
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
             "services/daemon/src/services/access/types.ts"
-          ],
-          "daemon-https-adapters": [
-            "services/daemon/src/host-net/net/build-range-matcher.ts",
-            "services/daemon/src/host-net/net/tailscale-status.ts",
-            "services/daemon/src/platform/http/proxy/{build-error-page,https-config,is-host-label,normalize-host}.ts",
-            "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
           "daemon-forks": ["services/daemon/src/features/forks/**"],
           "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
@@ -612,10 +605,6 @@
             "services/daemon/src/features/sign-in/sessions/create-dashboard-sessions.ts"
           ],
           "daemon-sign-in-opening": ["services/daemon/src/impd/load-impd-access.ts"],
-          "daemon-https-assembly": ["services/daemon/src/impd/assemble-https.ts"],
-          "daemon-https-entries": [
-            "services/daemon/src/features/https/{require-https-label,wire-https-service}.ts"
-          ],
           "daemon-sign-in-config": [
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
           ],
@@ -641,7 +630,7 @@
             "services/daemon/src/core/claims/imp-claim-error.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{open-upstream-socket,send-or-close,send-upstream-or-close,session-cookie,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/http/proxy/{build-error-page,is-host-label,normalize-host}.ts",
+            "services/daemon/src/platform/http/proxy/build-error-page.ts",
             "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,semaphore,start-real-timer,start-timer,tap-stream}.ts"
           ],
           "daemon-tailnet-names": ["services/daemon/src/features/tailnet-names/**"],
@@ -1500,6 +1489,7 @@
             "ignore": [
               "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
               "services/daemon/src/features/sessions/**/{*.test,test-utils/*}.ts",
+              "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
@@ -1516,7 +1506,6 @@
               "services/daemon/src/features/moves/{drop-unkept-grants,log-unkept-grants,read-unkept-reason,write-staged-grants}.ts",
               "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set,undo-unrecorded-move-set.test}.ts",
               "services/daemon/src/features/moves/{peers,sets}/**",
-              "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
@@ -1525,8 +1514,8 @@
               "services/daemon/src/services/wake-proxy/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-part-contracts"],
-            "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
+            "allow": ["daemon-part-contracts", "daemon-wake-proxy-contract"],
+            "reason": "A part imports its own files, core contracts and the routes of the wake proxy. Pass other calls through create-parts.ts."
           },
           {
             "name": "daemon-dashboard-dependencies",
@@ -1591,13 +1580,6 @@
               "daemon-sign-in-sessions"
             ],
             "reason": "The composition root opens the OAuth library and the sessions before access, which takes its ways in when it is made."
-          },
-          {
-            "name": "daemon-https-assembly",
-            "from": ["daemon-https-assembly"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-https-entries", "daemon-wake-proxy-contract"],
-            "reason": "This file only wires the HTTPS feature for create-parts.ts, which joins every other part."
           },
           {
             "name": "daemon-sign-in-caller-tests",
@@ -1699,13 +1681,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-session-log-port", "daemon-session-log-test-inputs"],
             "reason": "The driver's tests build the metadata of a log as the tests of sessions do."
-          },
-          {
-            "name": "daemon-https-dependencies",
-            "from": ["daemon-https"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-https", "daemon-https-adapters", "daemon-wake-proxy-contract"],
-            "reason": "HTTPS uses the route types of the wake proxy and the platform helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
           },
           {
             "name": "daemon-wake-proxy-dependencies",
@@ -1856,7 +1831,6 @@
               "services/daemon/src/features/forks/create-forks.test.ts",
               "services/daemon/src/test-utils/imp-ops/create-test-move-claims.ts",
               // test the records of public exposure on the Cloudflare provider of HTTPS
-              "services/daemon/src/features/https/dns/create-cloudflare-provider.test.ts",
               "services/daemon/src/features/public-exposure/{create-public-exposure,create-public-records}.test.ts",
               "services/daemon/src/config.ts",
               // may import only the checkpoint record, by daemon-checkpoint-test-imports
@@ -1871,7 +1845,7 @@
               "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/{assemble-https,assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
               "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
               "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
@@ -1899,7 +1873,6 @@
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
-              "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
               "services/daemon/src/impd/create-impd-{app,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",

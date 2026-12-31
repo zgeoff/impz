@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { getErrorMessage } from '@impz/shared';
-import type { DnsTokenSource } from '../../../platform/http/proxy/https-config';
+import type { DnsTokenSource } from '../read-https-config';
 
 interface DnsTokenStatus {
   readonly isOk: boolean;

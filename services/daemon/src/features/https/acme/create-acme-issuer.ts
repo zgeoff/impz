@@ -2,7 +2,7 @@ import { Agent } from 'node:https';
 import { getErrorMessage } from '@impz/shared';
 import type * as AcmeClient from 'acme-client';
 import type { Challenge } from 'acme-client/types/rfc8555';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { DnsProvider, TxtReceipt, TxtValue } from '../dns/dns-provider';
 import type { CertStore, Certificate } from './cert-store';
 import { listCertificateNames } from './plan-renewal';
@@ -21,6 +21,7 @@ export interface AcmeIssuerOptions {
   readonly store: CertStore;
   readonly dns: DnsProvider;
   readonly fetch: typeof fetch;
+  readonly log: Pick<Log, 'warn'>;
 
   readonly poll?: AcmePollOptions;
   readonly requestTimeoutMs?: number;
@@ -182,7 +183,7 @@ export function createAcmeIssuer(options: AcmeIssuerOptions) {
         try {
           await removePendingTxt(options, txtOrder);
         } catch (error) {
-          getImpdLogger('https').warning('could not finish TXT cleanup for {domain}: {error}', {
+          options.log.warn('could not finish TXT cleanup for {domain}: {error}', {
             domain,
             error: getErrorMessage(error),
           });
@@ -276,10 +277,7 @@ async function removePendingTxt(options: AcmeIssuerOptions, order: TxtOrder): Pr
   }
 
   for (const [fqdn, reason] of messages) {
-    getImpdLogger('https').warning('could not remove the TXT record {fqdn}: {reason}', {
-      fqdn,
-      reason,
-    });
+    options.log.warn('could not remove the TXT record {fqdn}: {reason}', { fqdn, reason });
   }
 
   if (records.length !== remaining.length) {

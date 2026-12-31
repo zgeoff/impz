@@ -1,7 +1,7 @@
+import type { HttpsConfig } from '../features/https/read-https-config';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import { createPublicExposure } from '../features/public-exposure/create-public-exposure';
 import type { PublicExposureDeps } from '../features/public-exposure/types';
-import type { HttpsConfig } from '../platform/http/proxy/https-config';
 
 type Site = NonNullable<PublicExposureDeps['site']>;
 
