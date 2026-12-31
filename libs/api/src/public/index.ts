@@ -4,6 +4,7 @@ export type { PublicError, PublicPart, PublicProcedure, PublicProcedures } from 
 export { ApiCallSchema } from '../schemas/api-call-schema';
 export { EmptySchema } from '../schemas/empty-schema';
 export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
+export { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 export { IdentitySchema } from '../schemas/identity-schema';
 export { ImpRefSchema } from '../schemas/imp-ref-schema';
 export { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
@@ -32,6 +33,8 @@ export {
   ServiceLogSchema,
   ServiceNameSchema,
 } from '../schemas/service-schema';
+
+export { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schema';
 
 export {
   GrantableUpdateSchema,

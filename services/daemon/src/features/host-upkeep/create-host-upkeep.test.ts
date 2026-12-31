@@ -9,10 +9,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import packageJson from '../../package.json' with { type: 'json' };
-import { REGISTERED_MIGRATIONS } from '../impd/registered-migrations';
-import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
+import packageJson from '../../../package.json' with { type: 'json' };
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

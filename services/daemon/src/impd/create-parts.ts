@@ -18,6 +18,7 @@ import { createCommands } from '../features/commands/create-commands';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
 import type { EventAndOperationDeps } from '../features/events-and-operations/types';
 import { createGuestServices } from '../features/guest-services/create-guest-services';
+import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
@@ -72,7 +73,7 @@ import { buildBrokerSetUp } from '../services/programs/build-broker-set-up';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import { createPrograms } from '../services/programs/create-programs';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
-import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/exec-stream';
+import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
@@ -86,6 +87,7 @@ import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { buildProgramDrivers } from './programs/build-program-drivers';
+import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
@@ -103,6 +105,8 @@ export type { CommandDrivers } from './types';
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
+
+export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 
 export interface PartTurns {
   readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
@@ -133,6 +137,7 @@ interface ProgramBindings {
 type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata']) => Promise<void>;
 
 interface RuntimeWiring {
+  readonly buildUpkeepDeps: (others: readonly Part[]) => HostUpkeepDeps;
   readonly governed: Pick<EventAndOperationDeps, 'operations'>;
   readonly access: {
     readonly authorizedKeys: AuthorizedKeys;
@@ -364,6 +369,7 @@ export function createParts(
     access: accessFolder,
     ssh: sshFolder,
     'events-and-operations': eventFolder,
+    'host-upkeep': upkeepFolder,
     ...earlyFolders
   } = folders;
 
@@ -371,6 +377,7 @@ export function createParts(
 
   invariant(sshFolder === 'features', 'No feature folder for SSH');
   invariant(eventFolder === 'features', 'No feature folder for Events and operations');
+  invariant(upkeepFolder === 'features', 'No feature folder for Host upkeep');
   invariant(accessFolder === 'services', 'No service folder for Access');
 
   core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
@@ -384,7 +391,11 @@ export function createParts(
       ...features,
     ];
 
-    const parts = [...others, assembleEventsAndOperations(core.db, host.clock, wiring, others)];
+    const parts = [
+      ...others,
+      createHostUpkeep(wiring.buildUpkeepDeps(others)),
+      assembleEventsAndOperations(core.db, host.clock, wiring, others),
+    ];
 
     requireRegisteredParts(folders, parts);
 
@@ -457,14 +468,6 @@ function wireProgramOpener(
   const drivers = buildProgramDrivers(db);
 
   return createProgramOpener({ ...drivers, runtime, open: programs.openProgram });
-}
-
-function pickLegacyStartKind(request: AgentExecRequest) {
-  if (request.outer === true) {
-    return 'agent';
-  }
-
-  return request.session === undefined ? 'program' : 'session';
 }
 
 type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {

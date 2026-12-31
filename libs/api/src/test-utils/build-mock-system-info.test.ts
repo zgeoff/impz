@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { partFlagSchemas } from '../generated/public-parts';
+import { partFlagSchemas } from '../generated/part-flag-schemas';
 import { SystemInfoSchema } from '../schemas/system-info-schema';
 import { buildMockSystemInfo } from './build-mock-system-info';
 

@@ -35,6 +35,7 @@ import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createFitChecks } from './create-fit-checks';
+import { createHostUpkeepLink } from './create-host-upkeep-link';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
@@ -449,6 +450,9 @@ async function startImpdParts(
   );
 
   const fitChecks = createFitChecks(config, deps, { host, stored, egress, services });
+  const network = { broker, egress, publicRecords, readTailscale, tailnetNames };
+  const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
+  const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
 
   const wiring = {
     imps,
@@ -458,6 +462,7 @@ async function startImpdParts(
     fitChecks,
     images: stored.imagesPart,
     governed,
+    buildUpkeepDeps,
   };
 
   const runtime = parts.createRuntimeParts(config, deps, wiring, broker.applyGrants);
@@ -478,20 +483,13 @@ async function startImpdParts(
     imps: { ...imps, ...deps.agent },
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
-    artifacts: governed.artifacts,
-    governor: governed.governor,
-    fitChecks,
     broker,
     egress,
-    identity: governed.identity,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     backups,
     moves,
     publicRecords,
-    readTailscale,
-    readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
-    host,
     isReady: () => lifecycle.isReady(state.ready),
     hostId: self.id,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),

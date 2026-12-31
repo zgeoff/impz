@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { partFlagSchemas } from '../generated/public-parts';
+import { partFlagSchemas } from '../generated/part-flag-schemas';
 import { GuestArchSchema } from './guest-arch-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
 import { NameSchema } from './name-schema';

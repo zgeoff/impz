@@ -257,6 +257,7 @@ test('it regenerates from packages with no previous output', () => {
     'caller-contract.ts',
     'collect-client-groups.ts',
     'part-fields.ts',
+    'part-flag-schemas.ts',
     'public-parts.ts',
   ]);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { isNestedCpu, readHostInfo } from './read-host-info';
 
 test('it reads the kernel, the CPU, its nesting, the pool and the boot templates', async () => {
@@ -43,7 +43,14 @@ test('it reads no boot templates when impd keeps none, and no pool the host lack
     readBootTemplateCount: null,
   });
 
-  expect(info).toMatchObject({ hugePages: 'off', hugePool: null, bootTemplates: null });
+  expect(info).toStrictEqual({
+    kernel: '6.1.0-arm',
+    cpuModel: 'Ampere Altra',
+    isNested: false,
+    hugePages: 'off',
+    hugePool: null,
+    bootTemplates: null,
+  });
 });
 
 test('it reads a host it cannot read the CPU of as not nested', async () => {
@@ -63,7 +70,14 @@ test('it reads a host it cannot read the CPU of as not nested', async () => {
     readBootTemplateCount: null,
   });
 
-  expect(info).toMatchObject({ cpuModel: 'unknown', isNested: false });
+  expect(info).toStrictEqual({
+    kernel: '6.1.0-arm',
+    cpuModel: 'unknown',
+    isNested: false,
+    hugePages: 'off',
+    hugePool: null,
+    bootTemplates: null,
+  });
 });
 
 test.each([

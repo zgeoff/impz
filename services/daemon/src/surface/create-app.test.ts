@@ -14,6 +14,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { Procedure } from '@orpc/server';
+import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
@@ -2215,6 +2217,13 @@ test('it lets a silent call answer late for every hour limit', async () => {
   invariant(server);
 
   const router = ctx.impd.api.router;
+  const system: unknown = Reflect.get(router, 'system');
+
+  invariant(isRecord(system));
+
+  const cleanUp = system['gc'];
+
+  invariant(cleanUp instanceof Procedure);
 
   // Independent of the limits map, so a missing hour deadline cannot skip its own test.
   const expected = [
@@ -2223,7 +2232,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
     ['backups.check', router.backups.check, {}],
     ['images.add', router.images.add, { ref: 'alpine:3.20' }],
     ['images.build', router.images.build, { contextDir: '/tmp/field', name: 'test-build' }],
-    ['system.gc', router.system.gc, {}],
+    ['system.gc', cleanUp, {}],
     ['moves.send', router.moves.send, { name: 'field', to: 'orchard' }],
     ['moves.abort', router.moves.abort, { name: 'field' }],
     ['imps.list', router.imps.list, {}],

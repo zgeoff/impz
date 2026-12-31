@@ -38,6 +38,7 @@ const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
   readonly rootToken: string;
+  readonly config: { readonly dashboardDir: string | null };
   readonly clock: Clock;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked' | 'listParked'>;
   readonly peers: ForwardedPeers;
