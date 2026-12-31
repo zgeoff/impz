@@ -275,17 +275,14 @@ test.each([
 
   expect({
     answers: [started, woken].map((imp) => [imp.id, imp.state]),
-    states: imps.map((imp) => [imp.name, imp.state]).toSorted(),
+    states: Object.fromEntries(imps.map((imp) => [imp.name, imp.state])),
     lastSleeps: sleeps.slice(-2).map((work) => [work.targetId, work.state]),
   }).toStrictEqual({
     answers: [
       [first.id, 'running'],
       [second.id, 'running'],
     ],
-    states: [
-      ['birch', 'running'],
-      ['hazel', 'sleeping'],
-    ],
+    states: { birch: 'running', hazel: 'sleeping' },
     lastSleeps: [
       [second.id, 'succeeded'],
       [first.id, 'succeeded'],
