@@ -18,11 +18,11 @@ export async function resolveRefusal(refused: Refused, options: RefusalOptions) 
   const errors = options.errors;
   const ref = options.ref;
 
-  // A move can claim the imp after the access check, and a write then refuses with the move's own
-  // code. The caller gets MOVING, as from the access check.
+  // A move can hide the imp after the access check, and a write then refuses with the move's own
+  // code. The caller gets NOT_FOUND, as from the access check of a hidden imp.
   const value =
     typeof ref === 'string' && (refused.code === 'ARRIVING' || refused.code === 'MOVED')
-      ? buildRefused('MOVING', refused.message)
+      ? buildRefused('NOT_FOUND', `imp ${ref} not found`)
       : refused;
 
   const code = value.code;

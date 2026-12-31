@@ -102,7 +102,7 @@ export interface Grants {
   // the same grants by name alone, so a filter that can't be read hides none of them
   readonly listGrantNames: (id: ImpID) => Promise<readonly string[]>;
 
-  // for the transaction that creates a fork; answers what it left out
+  // for the transaction that creates a fork
   readonly copyGrants: (
     trx: Trx,
     from: ImpID,
@@ -120,7 +120,7 @@ export interface Grants {
   // what a move or a backup carries by the rule for its path; null for a path that brings none
   readonly readCopied: (path: CopyPath, id: ImpID, trx?: Trx) => Promise<CopiedGrants | null>;
 
-  // Tries each grant against this host's secret of the same name, and answers what it left out.
+  // tries each grant against this host's secret of the same name
   readonly writeCopied: (
     trx: Trx,
     imp: WritableImp,

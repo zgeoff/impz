@@ -211,9 +211,9 @@ test('it puts no secret value in an answer, error, log line or audit row', async
   ]);
 
   expect(calls.map((call) => call.outcome)).toContain('FORBIDDEN');
-  expect(everything).toContain('gh-api');
 
-  // a boolean, so that a failure prints no value
+  // booleans, so that a failure prints no value
+  expect(everything.includes('gh-api')).toBeTrue();
   expect(everything.includes('sk-synthetic-201')).toBeFalse();
 });
 

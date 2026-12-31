@@ -610,13 +610,17 @@ test('it refuses a call on an imp being sent without entering the handler', asyn
 });
 
 test.each(['ARRIVING', 'MOVED'])(
-  'it answers MOVING when a move claims the imp after the access check and a write refuses with %s',
+  'it answers NOT_FOUND when a move hides the imp after the access check and a write refuses with %s',
   async (code) => {
     const ctx = await setupTest({
       run: () => Promise.resolve(buildRefused(code, 'Another host has it', { name: 'orchard' })),
     });
 
-    await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
+    await expect(ctx.invoke()).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'imp orchard not found',
+      data: { kind: 'imp', name: 'orchard' },
+    });
   },
 );
 
