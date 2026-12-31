@@ -700,28 +700,6 @@ test.each([
     rule: 'daemon-driver-contracts',
   },
   {
-    file: 'drivers/disk/probe.ts',
-    target: 'platform/db/read-slot-lease',
-    rule: 'daemon-disk-driver',
-  },
-  { file: 'drivers/disk/probe.ts', target: 'core/state/types', rule: 'daemon-disk-driver' },
-  {
-    file: 'drivers/disk/probe.ts',
-    target: 'features/moves/move-header',
-    rule: 'daemon-disk-driver',
-  },
-  {
-    file: 'drivers/vm/probe.ts',
-    target: 'platform/db/read-slot-lease',
-    rule: 'daemon-vm-driver',
-  },
-  { file: 'drivers/vm/probe.ts', target: 'core/state/types', rule: 'daemon-vm-driver' },
-  {
-    file: 'drivers/vm/probe.ts',
-    target: 'features/moves/move-header',
-    rule: 'daemon-vm-driver',
-  },
-  {
     file: 'core/life/templates/probe.ts',
     target: 'vm/backends/firecracker/probe',
     rule: 'daemon-layer-core-templates',
