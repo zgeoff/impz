@@ -22,8 +22,8 @@
 #    is not no-docker: it needs a Docker socket, which a Podman host does not
 #    give. Reads the image's seccomp profile and unit; one it cannot read, or
 #    reads empty, stops the upgrade here, and so does a unit that does not run
-#    Podman. Refuses a host with open work of a kind that the image's release
-#    dropped, and names each imp and how to settle its work.
+#    Podman. Refuses a host with an open move, or with open work of a kind that
+#    the image's release dropped, and names each imp and how to settle its work.
 # 2. Sleeps every awake imp through the API, one at a time, and stops on the
 #    first that fails: the host keeps running the old image, untouched.
 #    Stopping the container would sleep them too, but within its 120 s.
@@ -270,6 +270,23 @@ list_dropped_work() {
     | $dropped[] | select(.kind == $open.kind and (.step as $step | any($open.steps[]; .name == $step)))
     | (first($imps[] | select(.id == $open.impId) | .name) // "that is gone") as $name
     | "imp \($name) (\($open.impId)) has the open \(.kind) \($open.id): \(.settle)"' <<< "$dropped $work $imps"
+}
+
+# Prints a line for each open move, from the query in the new image, which the
+# new impd runs at its start too. It only reads the database, which the old impd
+# has open. A release before 9.0.0, or an old image without the SQLite client,
+# leaves the check to that start.
+list_open_moves() {
+  local query client
+  [ ${#work_json[@]} -gt 0 ] || return 0
+  client=$("$runtime" exec "$container" sh -c 'command -v sqlite3 || true') || return 1
+  if [ -z "$client" ]; then
+    echo "upgrade: $old has no sqlite3 to look for an open move with; impd looks when it starts on $image" >&2
+    return 0
+  fi
+  query=$(podman run --rm "$image" cat "$image_deploy/lib/open-moves.sql") || return 1
+  "$runtime" exec -i "$container" sqlite3 -readonly -batch -bail -init /dev/null \
+    -cmd '.timeout 10000' /var/lib/imp/db/imp.sqlite <<< "$query"
 }
 
 # Mount the same directory as the stopped daemon. Its old image might not
@@ -569,13 +586,17 @@ if [ "$runtime" = podman ] && [ "$old" = "$new" ]; then
 fi
 
 pick_cli
+if ! moves=$(list_open_moves); then
+  echo "upgrade: cannot check for an open move; nothing changed, the host still runs $old" >&2
+  exit 1
+fi
 if ! dropped=$(list_dropped_work); then
   echo "upgrade: cannot check for work that $image cannot finish; nothing changed, the host still runs $old" >&2
   exit 1
 fi
-if [ -n "$dropped" ]; then
+if [ -n "$moves$dropped" ]; then
   echo "upgrade: this host has work that $image cannot finish. Settle each of these and run again. Nothing changed, the host still runs $old." >&2
-  echo "$dropped" >&2
+  printf '%s\n' "$moves" "$dropped" | sed '/^$/d' >&2
   exit 1
 fi
 

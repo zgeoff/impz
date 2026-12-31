@@ -31,13 +31,17 @@ JSON
 CMD ["sh", "-c", "mkdir -p /var/lib/imp/tailscale && echo stub >/var/lib/imp/tailscale/tailscaled.state && exec sleep infinity"]
 `;
 
-// upgrade.sh reads the unit and the list of dropped work from the image it moves to, lists the imps
-// and the work and copies the database through the CLI, and waits for impd's health to say ready.
+// upgrade.sh reads the unit, the list of dropped work and the query for open moves from the image it
+// moves to, lists the imps and the work and copies the database through the CLI, and waits for
+// impd's health to say ready.
 const MOVE_STUB_DOCKERFILE = String.raw`FROM ${STUB_IMAGE}
 COPY imp-host.service /usr/local/share/imp/deploy/imp-host.service
 COPY <<'JSON' /usr/local/share/imp/deploy/lib/dropped-work.json
 []
 JSON
+COPY <<'SQL' /usr/local/share/imp/deploy/lib/open-moves.sql
+SELECT value FROM marker WHERE false;
+SQL
 COPY --chmod=755 <<'SH' /usr/local/bin/impz
 #!/bin/sh
 case "$*" in

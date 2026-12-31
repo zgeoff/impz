@@ -325,9 +325,10 @@ COPY --from=dashboard /src/apps/dashboard/dist /usr/local/share/imp/dashboard
 # and restore-db.sh, with the lib/host-env.sh they source, from here (docs/guides/operations.md)
 COPY deploy/imp-host.service deploy/imp-host.seccomp.json deploy/upgrade.sh \
      deploy/restore-db.sh /usr/local/share/imp/deploy/
-# upgrade.sh reads from the new image which open work that image cannot finish
+# upgrade.sh reads from the new image which open work and moves that image cannot finish
 COPY deploy/lib/host-env.sh deploy/lib/record-upgrade-copy.sh \
-     services/daemon/src/platform/db/operations/dropped-work.json /usr/local/share/imp/deploy/lib/
+     services/daemon/src/platform/db/operations/dropped-work.json \
+     services/daemon/src/platform/db/migrations/open-moves.sql /usr/local/share/imp/deploy/lib/
 # the CLI in the container finds impd's token with no IMP_TOKEN
 RUN mkdir -p /root/.config/impz && ln -s /var/lib/imp/token /root/.config/impz/token
 

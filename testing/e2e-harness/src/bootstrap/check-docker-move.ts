@@ -51,7 +51,7 @@ export async function checkDockerMove(run: BootstrapRun, target: BootstrapTarget
     'imp-host',
     'sh',
     '-c',
-    `printf %s "$1" > ${MARKER}`,
+    `printf %s "$1" > ${MARKER} && mkdir -p /var/lib/imp/db && sqlite3 /var/lib/imp/db/imp.sqlite 'CREATE TABLE IF NOT EXISTS marker(value)'`,
     'sh',
     seeded,
   ]);
