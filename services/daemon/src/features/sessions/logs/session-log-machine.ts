@@ -1,6 +1,5 @@
 import { assign, emit, setup } from 'xstate';
-import type { ExecStream } from '../../../vm/agent-client/exec-stream';
-import type { GenerationLog } from './generation-log';
+import type { GenerationLog, SessionTap } from '../types';
 
 export interface LiveLog {
   readonly key: string;
@@ -15,7 +14,7 @@ export interface OpeningTap {
   readonly opening: true;
 }
 
-type TapSlot = Readonly<ExecStream> | OpeningTap;
+type TapSlot = SessionTap | OpeningTap;
 
 interface SessionLogContext {
   readonly live: ReadonlyMap<string, LiveLog>;
@@ -109,7 +108,7 @@ interface TapAttachEvent {
   readonly type: 'tap.attach';
   readonly key: string;
   readonly opening: OpeningTap;
-  readonly tap: Readonly<ExecStream>;
+  readonly tap: SessionTap;
 }
 
 interface TapReleaseEvent {
@@ -121,7 +120,7 @@ interface TapReleaseEvent {
 interface TapEndEvent {
   readonly type: 'tap.end';
   readonly key: string;
-  readonly tap: Readonly<ExecStream>;
+  readonly tap: SessionTap;
 }
 
 type SessionLogEvent =

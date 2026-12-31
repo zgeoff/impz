@@ -1,7 +1,4 @@
-export interface LogSegment {
-  readonly start: number;
-  readonly length: number;
-}
+import type { LogSegment } from '../types';
 
 export interface LogBounds {
   readonly logStart: number;

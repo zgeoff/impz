@@ -1,4 +1,5 @@
 import type { ResumeFrom } from '@impz/api';
+import type { Refused } from '../../core/tables/refused';
 import type { ExecStream } from '../../vm/agent-client/exec-stream';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 
@@ -9,7 +10,7 @@ interface TapCall {
 
 export function buildStubTapOpener() {
   const calls: TapCall[] = [];
-  const answers: (() => Promise<ExecStream>)[] = [];
+  const answers: (() => Promise<ExecStream | Refused>)[] = [];
 
   return {
     calls,

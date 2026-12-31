@@ -1,16 +1,8 @@
-import { isAgentLogIdentity } from '../../../vm/agent-client/is-agent-log-identity';
+import type { GenerationLog, LogDeps } from '../types';
 import { buildLogKey } from './build-log-key';
 import type { SessionLogState } from './create-session-log-state';
-import type { GenerationLog, createGenerationLog } from './generation-log';
-import { probeTombstone, removeEmptyDirs, removeGenerationDir } from './read-session-log-range';
 import type { LiveLog } from './session-log-machine';
-import type { SessionLogImp, SessionLogLimits } from './session-log-service';
-
-interface CreateLiveLogDeps {
-  readonly limits: SessionLogLimits;
-  readonly now: () => number;
-  readonly createLog: typeof createGenerationLog;
-}
+import type { SessionLogImp } from './session-log-service';
 
 interface CreateLiveLogOptions {
   readonly imp: SessionLogImp;
@@ -22,20 +14,25 @@ interface CreateLiveLogOptions {
 
 export function makeCreateLiveLog(
   ctx: SessionLogState,
-  deps: CreateLiveLogDeps,
+  deps: Pick<LogDeps, 'limits' | 'store' | 'now'>,
 ): (options: CreateLiveLogOptions) => Promise<LiveLog | null> {
+  const store = deps.store;
+
   const createLiveLog = async (options: CreateLiveLogOptions): Promise<LiveLog | null> => {
     const imp = options.imp;
     const generation = options.generation;
     const session = options.session;
-    const bootId = options.bootId;
+    const identity = { session, executionGeneration: generation, bootId: options.bootId };
     const key = buildLogKey(imp.id, generation);
 
-    if (!isAgentLogIdentity({ generation, session, bootId })) {
+    if (!store.isLogIdentity(identity)) {
       return null;
     }
 
-    if (ctx.isForgotten(imp.id, options.life) || probeTombstone(imp.sessionLogsDir, generation)) {
+    if (
+      ctx.isForgotten(imp.id, options.life) ||
+      store.probeTombstone(imp.sessionLogsDir, generation)
+    ) {
       return null;
     }
 
@@ -50,11 +47,7 @@ export function makeCreateLiveLog(
     let log: GenerationLog;
 
     try {
-      log = await deps.createLog(ctx.buildOptions(imp, generation), {
-        session,
-        executionGeneration: generation,
-        bootId,
-      });
+      log = await store.createLog(ctx.buildOptions(imp, generation), identity);
     } finally {
       ctx.send({ type: 'creation.end', key });
     }
@@ -63,8 +56,8 @@ export function makeCreateLiveLog(
       log.abandon();
 
       if (ctx.isDestroyed(imp.id)) {
-        removeGenerationDir(imp.sessionLogsDir, generation);
-        removeEmptyDirs(imp.sessionLogsDir);
+        store.removeLog(imp.sessionLogsDir, generation);
+        store.removeEmptyFolders(imp.sessionLogsDir);
       }
 
       return null;

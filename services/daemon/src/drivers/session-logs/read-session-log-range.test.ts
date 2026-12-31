@@ -3,7 +3,9 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildMockGenerationMeta } from '../test-utils/build-mock-generation-meta';
+import invariant from 'tiny-invariant';
+import { isRefused } from '../../core/tables/refused';
+import { buildMockGenerationMeta } from '../../features/sessions/test-utils/build-mock-generation-meta';
 import {
   getGenerationDir,
   probeTombstone,
@@ -240,32 +242,35 @@ test('#readSessionLogRange reads a segment the bound removed between the plan an
     from: 10,
   });
 
-  const text = await read.data.text();
+  invariant(!isRefused(read));
+
+  const text = new TextDecoder().decode(read.data);
 
   expect(read.offset).toBe(100);
   expect(read.gap).toStrictEqual({ from: 10, to: 100 });
   expect(text).toBe('later');
 });
 
-test('#readSessionLogRange rejects a session that has no log of the generation', async () => {
+test('#readSessionLogRange refuses a session that has no log of the generation', async () => {
   const ctx = await setupTest();
 
   const meta = buildMockGenerationMeta({ session: 'main', executionGeneration: 'd'.repeat(32) });
 
-  await expect(
-    readSessionLogRange(ctx.sessionLogsDir, () => meta, {
-      session: 'other',
-      executionGeneration: 'd'.repeat(32),
-      from: 0,
-    }),
-  ).rejects.toMatchObject({
+  const read = await readSessionLogRange(ctx.sessionLogsDir, () => meta, {
+    session: 'other',
+    executionGeneration: 'd'.repeat(32),
+    from: 0,
+  });
+
+  expect(read).toStrictEqual({
+    kind: 'refused',
     code: 'NOT_FOUND',
     message: `no log of session other generation ${'d'.repeat(32)}`,
     data: { kind: 'session', name: 'other' },
   });
 });
 
-test('#readSessionLogRange rejects a read past the end of the log', async () => {
+test('#readSessionLogRange refuses a read past the end of the log', async () => {
   const ctx = await setupTest();
 
   const meta = buildMockGenerationMeta({
@@ -274,13 +279,14 @@ test('#readSessionLogRange rejects a read past the end of the log', async () => 
     segments: [{ start: 4, length: 6 }],
   });
 
-  await expect(
-    readSessionLogRange(ctx.sessionLogsDir, () => meta, {
-      session: 'main',
-      executionGeneration: 'd'.repeat(32),
-      from: 11,
-    }),
-  ).rejects.toMatchObject({
+  const read = await readSessionLogRange(ctx.sessionLogsDir, () => meta, {
+    session: 'main',
+    executionGeneration: 'd'.repeat(32),
+    from: 11,
+  });
+
+  expect(read).toStrictEqual({
+    kind: 'refused',
     code: 'INVALID_RESUME',
     message: 'offset 11 is past the end of the log, 10',
     data: { end: 10, bufferStart: 4 },

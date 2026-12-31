@@ -7,6 +7,7 @@ import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import { makeRequireCheck } from '../core/write-imp/make-require-check';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
@@ -191,7 +192,12 @@ export async function createImpdTables(
       wirePrograms: registered.wirePrograms,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
       sessions: {
-        countSessions: registered.sessions?.countSessions,
+        countSessions: (imp: ImpRecord) =>
+          registered.sessions?.countSessions({
+            ...imp,
+            vmID: imp.vmId,
+            sleepVMID: imp.sleepVMID,
+          }) ?? Promise.resolve(undefined),
         readLegacySessions: registered.sessions?.readLegacySessions,
       },
       inners: {

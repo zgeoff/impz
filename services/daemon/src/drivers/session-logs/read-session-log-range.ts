@@ -1,27 +1,19 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { SessionLog, SessionLogRead } from '@impz/api';
 import { SESSION_LOG_READ_MAX_BYTES } from '@impz/api';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { writeFileDurably } from '../../../platform/process/write-file-durably';
-import {
-  countLogBytes,
-  getGenerationBounds,
-  getSegmentPath,
-  readGenerationMeta,
-} from './generation-log';
-import type { GenerationMeta } from './generation-log';
-import { planLogRead } from './plan-log-read';
-
-export interface SessionLogReadRequest {
-  readonly session: string;
-  readonly executionGeneration: string;
-  readonly from: number;
-  readonly limit?: number | undefined;
-}
-
-export type LiveMetaReader = (generation: string) => GenerationMeta | null;
+import { match } from 'ts-pattern';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import { planLogRead } from '../../features/sessions/logs/plan-log-read';
+import type {
+  GenerationMeta,
+  LiveMetaReader,
+  LogRange,
+  LogRead,
+} from '../../features/sessions/types';
+import { writeFileDurably } from '../../platform/process/write-file-durably';
+import { getSegmentPath, readGenerationMeta } from './create-generation-log';
 
 const TOMBSTONES = '.deleted';
 
@@ -91,48 +83,20 @@ export function removeGenerationDir(sessionLogsDir: string, generation: string):
   rmSync(getGenerationDir(sessionLogsDir, generation), { recursive: true, force: true });
 }
 
-export function toApiSessionLog(meta: GenerationMeta): SessionLog {
-  const bounds = getGenerationBounds(meta);
-  const bytes = countLogBytes(meta);
-
-  const isComplete =
-    meta.state === 'ended' && meta.end !== undefined && bounds.logStart === 0 && bytes === meta.end;
-
-  return {
-    session: meta.session,
-    executionGeneration: meta.executionGeneration,
-    bootId: meta.bootId,
-    state: meta.state,
-    logStart: bounds.logStart,
-    logEnd: bounds.logEnd,
-    bytes,
-    ...(meta.end !== undefined && { end: meta.end }),
-    ...(meta.exitCode !== undefined && { exitCode: meta.exitCode }),
-    complete: isComplete,
-    ...(meta.stopped !== undefined && { stopped: meta.stopped }),
-    startedAt: new Date(meta.startedAt),
-    ...(meta.endedAt !== undefined && { endedAt: new Date(meta.endedAt) }),
-  };
-}
-
 export async function readSessionLogRange(
   sessionLogsDir: string,
   readLive: LiveMetaReader,
-  request: SessionLogReadRequest,
-): Promise<SessionLogRead> {
+  range: LogRange,
+): Promise<LogRead | Refused> {
   try {
-    return await readRangeOnce(sessionLogsDir, readLive, request);
+    return await readRangeOnce(sessionLogsDir, readLive, range);
   } catch (error) {
     if (!isMissingFile(error)) {
       throw error;
     }
 
-    return readRangeOnce(sessionLogsDir, readLive, request);
+    return readRangeOnce(sessionLogsDir, readLive, range);
   }
-}
-
-function isGenerationName(name: string): boolean {
-  return GENERATION_PATTERN.test(name);
 }
 
 function getTombstonePath(sessionLogsDir: string, generation: string): string {
@@ -144,39 +108,52 @@ function getTombstonePath(sessionLogsDir: string, generation: string): string {
 async function readRangeOnce(
   sessionLogsDir: string,
   readLive: LiveMetaReader,
-  request: SessionLogReadRequest,
-): Promise<SessionLogRead> {
-  const meta = readMeta(sessionLogsDir, readLive, request);
-  const limit = Math.min(request.limit ?? SESSION_LOG_READ_MAX_BYTES, SESSION_LOG_READ_MAX_BYTES);
-  const plan = planLogRead(meta.segments, meta.origin, request.from, limit);
+  range: LogRange,
+): Promise<LogRead | Refused> {
+  const meta = readMeta(sessionLogsDir, readLive, range.executionGeneration);
 
-  if (plan.kind === 'past_end') {
-    throw new ImpdError('INVALID_RESUME', {
-      message: `offset ${String(request.from)} is past the end of the log, ${String(plan.logEnd)}`,
-      data: { end: plan.logEnd, bufferStart: plan.logStart },
-    });
+  if (meta?.session !== range.session) {
+    return buildRefused(
+      'NOT_FOUND',
+      `no log of session ${range.session} generation ${range.executionGeneration}`,
+      { kind: 'session', name: range.session },
+    );
   }
 
-  const directory = getGenerationDir(sessionLogsDir, meta.executionGeneration);
+  const limit = Math.min(range.limit ?? SESSION_LOG_READ_MAX_BYTES, SESSION_LOG_READ_MAX_BYTES);
+  const plan = planLogRead(meta.segments, meta.origin, range.from, limit);
 
-  const data =
-    plan.segment === null || plan.length === 0
-      ? new Uint8Array(0)
-      : await readSegmentBytes(
-          getSegmentPath(directory, plan.segment.start),
-          plan.skip,
-          plan.length,
-        );
+  const read = await match(plan)
+    .with({ kind: 'past_end' }, (past) =>
+      buildRefused(
+        'INVALID_RESUME',
+        `offset ${String(range.from)} is past the end of the log, ${String(past.logEnd)}`,
+        { end: past.logEnd, bufferStart: past.logStart },
+      ),
+    )
+    .with({ kind: 'read' }, async (part) => {
+      const directory = getGenerationDir(sessionLogsDir, meta.executionGeneration);
 
-  return {
-    offset: plan.offset,
-    ...(plan.gap !== null && { gap: plan.gap }),
-    data: new Blob([data], { type: 'application/octet-stream' }),
-    log: toApiSessionLog(meta),
-  };
+      const data =
+        part.segment === null || part.length === 0
+          ? new Uint8Array(0)
+          : await readSegmentBytes(
+              getSegmentPath(directory, part.segment.start),
+              part.skip,
+              part.length,
+            );
+
+      return {
+        offset: part.offset,
+        ...(part.gap !== null && { gap: part.gap }),
+        data,
+        meta,
+      };
+    })
+    .exhaustive();
+
+  return read;
 }
-
-const GENERATION_PATTERN = /^[0-9a-f]{32}$/u;
 
 export function removeExpiredLogs(
   directory: string,
@@ -213,24 +190,23 @@ function removeTombstone(sessionLogsDir: string, generation: string): void {
 function readMeta(
   sessionLogsDir: string,
   readLive: LiveMetaReader,
-  request: SessionLogReadRequest,
-): GenerationMeta {
-  const generation = request.executionGeneration;
+  generation: string,
+): GenerationMeta | null {
+  const live = readLive(generation);
 
-  const fromFile = GENERATION_PATTERN.test(generation)
-    ? readGenerationMeta(getGenerationDir(sessionLogsDir, generation))
-    : null;
-
-  const meta = readLive(generation) ?? fromFile;
-
-  if (meta?.session !== request.session) {
-    throw new ImpdError('NOT_FOUND', {
-      message: `no log of session ${request.session} generation ${generation}`,
-      data: { kind: 'session', name: request.session },
-    });
+  if (live !== null) {
+    return live;
   }
 
-  return meta;
+  return isGenerationName(generation)
+    ? readGenerationMeta(getGenerationDir(sessionLogsDir, generation))
+    : null;
+}
+
+const GENERATION_PATTERN = /^[0-9a-f]{32}$/u;
+
+function isGenerationName(name: string): boolean {
+  return GENERATION_PATTERN.test(name);
 }
 
 async function readSegmentBytes(

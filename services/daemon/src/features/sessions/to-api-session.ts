@@ -1,9 +1,10 @@
 import type { Session } from '@impz/api';
-import { isAgentSessionState } from '../../vm/agent-client/is-agent-session-state';
-import type { SeenSession } from '../../vm/agent-client/seen-session';
-import { getSignalName } from '../../vm/guest-channels/get-signal-name';
+import type { SeenSession } from './types';
 
-export function toApiSession(session: SeenSession): Session {
+export function toApiSession(
+  session: SeenSession,
+  getSignalName: (signal: number) => string,
+): Session {
   const hasOffsets = session.executionGeneration !== '';
 
   const api: Session = {
@@ -42,7 +43,7 @@ export function toApiSession(session: SeenSession): Session {
 }
 
 function getSessionState(state: string): Session['state'] {
-  if (!isAgentSessionState(state)) {
+  if (state !== 'running' && state !== 'exited') {
     throw new Error(`a session in state ${JSON.stringify(state)}`);
   }
 

@@ -1,15 +1,15 @@
 import type { SessionInfo } from '@impz/agent-protocol';
-import { isAgentLogIdentity } from '../../../vm/agent-client/is-agent-log-identity';
+import type { LogStore } from '../types';
 import { buildLogKey } from './build-log-key';
 import type { SessionLogState } from './create-session-log-state';
-import { getGenerationBounds, readGenerationMeta } from './generation-log';
-import { getGenerationDir, probeTombstone } from './read-session-log-range';
+import { getGenerationBounds } from './get-generation-bounds';
 import type { SessionLogImp, SessionLogService } from './session-log-service';
 
 const CATCH_UP_MS = 1500;
 
 export function makeCatchUp(
   state: SessionLogState,
+  store: Pick<LogStore, 'isLogIdentity' | 'locateLog' | 'probeTombstone' | 'readMeta'>,
   progress: EventTarget,
   observe: SessionLogService['observe'],
 ): SessionLogService['catchUp'] {
@@ -23,9 +23,9 @@ export function makeCatchUp(
     }
 
     return (
-      probeTombstone(imp.sessionLogsDir, generation) ||
+      store.probeTombstone(imp.sessionLogsDir, generation) ||
       (!state.isTapped(key) &&
-        readGenerationMeta(getGenerationDir(imp.sessionLogsDir, generation))?.state === 'ended')
+        store.readMeta(store.locateLog(imp.sessionLogsDir, generation))?.state === 'ended')
     );
   };
 
@@ -33,8 +33,8 @@ export function makeCatchUp(
     const logged = sessions.filter(
       (session) =>
         session.log === true &&
-        isAgentLogIdentity({
-          generation: session.executionGeneration,
+        store.isLogIdentity({
+          executionGeneration: session.executionGeneration,
           session: session.name,
           bootId: session.bootId,
         }),

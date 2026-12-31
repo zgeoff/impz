@@ -3,9 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createActor } from 'xstate';
+import {
+  createGenerationLog,
+  readGenerationMeta,
+} from '../../../drivers/session-logs/create-generation-log';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
-import { createGenerationLog, readGenerationMeta } from './generation-log';
+import type { GenerationLogOptions } from '../types';
 import { sessionLogMachine } from './session-log-machine';
 import type { OpeningTap } from './session-log-machine';
 
@@ -55,7 +59,8 @@ test('it never opens a tap again for a log deleted while live', async () => {
       directory: join(ctx.root, 'b'.repeat(32)),
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {
@@ -84,11 +89,12 @@ test('it never opens a tap again for a log deleted while live', async () => {
 test('it leaves the log and tap of a later life alone when an earlier life ends its log', async () => {
   const ctx = await setupTest();
 
-  const options = {
+  const options: GenerationLogOptions = {
     directory: join(ctx.root, 'c'.repeat(32)),
     segmentBytes: 10,
     maxBytes: 20,
-    requireRoom: () => Promise.resolve(),
+    withRoom: (_bytes, write) => write(),
+    startTimer: () => () => {},
     now: () => 1000,
   };
 
@@ -182,7 +188,8 @@ test('it abandons a log whose end is unsaved when its imp is forgotten', async (
       directory,
       segmentBytes: 10,
       maxBytes: 20,
-      requireRoom: () => Promise.resolve(),
+      withRoom: (_bytes, write) => write(),
+      startTimer: () => () => {},
       now: () => 1000,
     },
     {

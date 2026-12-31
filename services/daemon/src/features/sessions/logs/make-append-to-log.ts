@@ -1,13 +1,9 @@
 import { basename } from 'node:path';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { LogDeps } from '../types';
+import { countLogBytes } from './count-log-bytes';
 import type { SessionLogState } from './create-session-log-state';
-import { countLogBytes, readStoredGenerationMeta } from './generation-log';
-import {
-  countStoredSegmentBytes,
-  readImpMetas,
-  removeGenerationDir,
-} from './read-session-log-range';
 import type { LiveLog } from './session-log-machine';
 import type { SessionLogImp } from './session-log-service';
 
@@ -16,18 +12,22 @@ export type AppendToLog = (
   entry: LiveLog,
   data: Uint8Array,
   life: number,
-) => Promise<boolean>;
+) => Promise<boolean | Refused>;
 
-export function makeAppendToLog(state: SessionLogState, maxBytes: number): AppendToLog {
-  const writes = buildKeyedMutex();
+export function makeAppendToLog(
+  state: SessionLogState,
+  deps: Pick<LogDeps, 'limits' | 'store' | 'log' | 'inOrder'>,
+): AppendToLog {
+  const store = deps.store;
+  const maxBytes = deps.limits.impMaxBytes;
 
   const readUsage = (imp: SessionLogImp) => {
     let unclassified = false;
     let unclassifiedBytes = 0;
 
-    const metas = readImpMetas(imp.sessionLogsDir, state.readLive(imp.id), (directory) => {
+    const metas = store.readImpMetas(imp.sessionLogsDir, state.readLive(imp.id), (directory) => {
       try {
-        const meta = readStoredGenerationMeta(directory);
+        const meta = store.readStoredMeta(directory);
 
         if (meta?.executionGeneration === basename(directory)) {
           return meta;
@@ -38,7 +38,7 @@ export function makeAppendToLog(state: SessionLogState, maxBytes: number): Appen
         unclassified = true;
       }
 
-      const bytes = countStoredSegmentBytes(directory);
+      const bytes = store.countStoredBytes(directory);
 
       unclassified ||= bytes > 0;
       unclassifiedBytes += bytes;
@@ -67,7 +67,7 @@ export function makeAppendToLog(state: SessionLogState, maxBytes: number): Appen
       .toSorted((left, right) => (left.endedAt ?? 0) - (right.endedAt ?? 0));
 
     for (const meta of ended) {
-      removeGenerationDir(imp.sessionLogsDir, meta.executionGeneration);
+      store.removeLog(imp.sessionLogsDir, meta.executionGeneration);
 
       total -= countLogBytes(meta);
 
@@ -114,7 +114,7 @@ export function makeAppendToLog(state: SessionLogState, maxBytes: number): Appen
     const isCurrent = () =>
       !state.isForgotten(imp.id, life) && state.isCurrent(entry) && !state.isDropped(entry.key);
 
-    return writes.runExclusive(imp.sessionLogsDir, async () => {
+    return deps.inOrder(imp.sessionLogsDir, async () => {
       let remaining = data;
 
       while (remaining.byteLength > 0 && isCurrent()) {
@@ -133,7 +133,7 @@ export function makeAppendToLog(state: SessionLogState, maxBytes: number): Appen
         }
 
         if (available === 0) {
-          getImpdLogger('session').info(
+          deps.log.info(
             'imp {id}: stopped the log of session {session}: its logs reached IMP_SESSION_LOG_IMP_MAX_MIB',
             { id: imp.id, session: entry.session },
           );
@@ -145,7 +145,11 @@ export function makeAppendToLog(state: SessionLogState, maxBytes: number): Appen
           return false;
         }
 
-        await entry.log.append(remaining.subarray(0, available));
+        const refused = await entry.log.append(remaining.subarray(0, available));
+
+        if (isRefused(refused)) {
+          return refused;
+        }
 
         remaining = remaining.subarray(available);
       }

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { createSessionFolders } from '../../../drivers/session-logs/create-session-folders';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { createSessionFolders } from '../create-session-folders';
 
 interface SeedFolder {
   readonly dataDir: string;

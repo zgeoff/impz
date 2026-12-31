@@ -4,102 +4,44 @@ import { getErrorMessage } from '@impz/shared';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { output } from 'zod';
 import type { Call, Handlers, ImpFieldSnapshot } from '../../api/types';
-import type { Files } from '../../core/files/types';
 import type { StopHooks } from '../../core/life/stop/types';
-import { isRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import type { openGuest } from '../../core/uses/open-guest';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { Imp } from '../../core/write-imp/imp';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import {
-  buildAgentOutdatedApiError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { StartTimer } from '../../platform/process/start-timer';
-import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
-import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import { toSeenSessions } from '../../vm/agent-client/seen-session';
-import type { SeenSession } from '../../vm/agent-client/seen-session';
-import type { ProgramRuntime } from '../../vm/guest-channels/types';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { createLogWork } from './create-log-work';
-import { createSessionFolders } from './create-session-folders';
 import { createSessionStore } from './create-session-store';
-import type { SessionStoreDeps } from './create-session-store';
 import { createSessionLogs } from './logs/session-log-service';
-import type { SessionLogDeps, SessionLogImp, SessionLogLimits } from './logs/session-log-service';
+import type { SessionLogImp } from './logs/session-log-service';
 import { toApiSession } from './to-api-session';
-
-interface ImpNews {
-  readonly before: Imp | null;
-  readonly after: Imp | null;
-}
-
-interface GuestUse {
-  readonly countAs: 'exec' | null;
-  readonly mode: 'now' | 'wake';
-}
-
-type SessionReading = Readonly<{ sessions: readonly SessionInfo[]; hasSessionList?: false }>;
+import type { ImpNews, OpenedSession, SeenSession, SessionGuestImp, SessionsDeps } from './types';
 
 type GuestReading =
-  | { readonly kind: 'answered'; readonly reading: SessionReading }
+  | {
+      readonly kind: 'answered';
+      readonly reading: Readonly<{ sessions: readonly SessionInfo[]; hasSessionList?: false }>;
+    }
   | { readonly kind: 'silent' | 'skipped' };
-
-export interface SessionsDeps extends SessionStoreDeps {
-  readonly runtime: {
-    readonly findPaths: ProgramRuntime['findPaths'];
-    readonly dial: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => ReturnType<ProgramRuntime['dial']>;
-    readonly openGuest: (
-      target: CheckedTarget,
-      options: GuestUse,
-    ) => ReturnType<typeof openGuest<ImpRecord>>;
-  };
-  readonly followImps: (which: 'all', listener: (change: ImpNews) => void) => () => void;
-  readonly withRoom: Files['withRoom'];
-  readonly dataDir: string;
-  readonly limits: SessionLogLimits;
-  readonly now: () => number;
-  readonly startTimer?: StartTimer;
-  readonly openTap?: NonNullable<SessionLogDeps['openTap']>;
-  readonly createLog?: NonNullable<SessionLogDeps['createLog']>;
-  readonly askSessions: (dial: AgentDial, signal?: AbortSignal) => Promise<SessionReading>;
-  readonly endSession: (dial: AgentDial, name: string) => Promise<void>;
-}
 
 const SWEEP_MS = 60_000;
 
 export function createSessions(deps: SessionsDeps) {
   const store = createSessionStore(deps);
-  const folders = createSessionFolders(deps.dataDir);
+  const files = deps.store;
 
   const observations = new Map<string, readonly SeenSession[]>();
   const dead = new Set<string>();
   const lifetimes = new Map<ImpID, object>();
 
+  const logError = (id: string, error: unknown): void => {
+    deps.log.warn('imp {id}: session logs: {error}', { id, error: getErrorMessage(error) });
+  };
+
+  const showSession = (session: SeenSession) => toApiSession(session, deps.getSignalName);
   const logWork = createLogWork(logError);
-
-  const logs = createSessionLogs({
-    limits: deps.limits,
-    now: deps.now,
-    requireRoom: () => Promise.resolve(),
-    ...(deps.startTimer === undefined ? {} : { startTimer: deps.startTimer }),
-    ...(deps.openTap === undefined ? {} : { openTap: deps.openTap }),
-    ...(deps.createLog === undefined ? {} : { createLog: deps.createLog }),
-    withRoom: async (bytes, work) => {
-      const result = await deps.withRoom(bytes, work);
-
-      if (isRefused(result)) {
-        throw new ImpdError(result.code, { message: result.message });
-      }
-    },
-  });
+  const logs = createSessionLogs(deps);
 
   const record = (vm: string, sessions: readonly SessionInfo[]) => {
-    const seen = toSeenSessions(sessions, new Date(deps.now()));
+    const observedUnixMs = deps.now();
+    const seen = sessions.map((session) => ({ ...session, observedUnixMs }));
 
     if (!dead.has(vm)) {
       observations.set(vm, seen);
@@ -108,11 +50,9 @@ export function createSessions(deps: SessionsDeps) {
     return seen;
   };
 
-  const countSessions = async (
-    imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
-  ) => {
+  const countSessions = async (imp: ImpFieldSnapshot) => {
     if (imp.state === 'running') {
-      return imp.vmId === null ? undefined : observations.get(imp.vmId)?.length;
+      return imp.vmID === null ? undefined : observations.get(imp.vmID)?.length;
     }
 
     if (imp.state === 'sleeping') {
@@ -124,14 +64,11 @@ export function createSessions(deps: SessionsDeps) {
     return 0;
   };
 
-  const buildLogImp = (
-    imp: Pick<Imp, 'id' | 'name' | 'state' | 'vmID'>,
-    folder: string,
-  ): SessionLogImp => ({
+  const buildLogImp = (imp: SessionGuestImp, folder: string): SessionLogImp => ({
     id: imp.id,
     state: imp.state,
-    dial: deps.runtime.dial({ name: imp.name, vmId: imp.vmID }),
-    sessionLogsDir: folders.locateFolder(folder),
+    dial: deps.dialImp(imp),
+    sessionLogsDir: files.locateFolder(folder),
     checkEnd: async () => {
       const current = await store.readFolderImp(imp.id, folder);
 
@@ -144,8 +81,8 @@ export function createSessions(deps: SessionsDeps) {
     },
   });
 
-  const prepareLogImp = (imp: Parameters<typeof buildLogImp>[0], folder: string) => {
-    folders.prepareFolder(deps.runtime.findPaths(imp.id).directory, folder);
+  const prepareLogImp = (imp: SessionGuestImp, folder: string) => {
+    files.prepareFolder(imp.id, folder);
 
     return buildLogImp(imp, folder);
   };
@@ -164,10 +101,7 @@ export function createSessions(deps: SessionsDeps) {
     return lifetime;
   };
 
-  const observe = async (
-    imp: Pick<Imp, 'id' | 'name' | 'state' | 'vmID'>,
-    sessions: readonly SessionInfo[],
-  ) => {
+  const observe = async (imp: SessionGuestImp, sessions: readonly SessionInfo[]) => {
     const lifetime = readLifetime(imp.id);
 
     if (!sessions.some((entry) => entry.log === true)) {
@@ -199,33 +133,27 @@ export function createSessions(deps: SessionsDeps) {
     }
   };
 
-  const watchLogs = (imp: ImpRecord, sessions: readonly SessionInfo[]) => {
-    logWork.start(imp.id, () =>
-      observe({ ...imp, id: toTagged<ImpID>(imp.id), vmID: imp.vmId }, sessions),
-    );
+  const watchLogs = (imp: SessionGuestImp, sessions: readonly SessionInfo[]) => {
+    logWork.start(imp.id, () => observe(imp, sessions));
   };
 
   const readObserved = async (call: Call) => {
-    const target = { kind: 'resolved', imp: call.imp } as const;
-
-    const opened = await toSettledResult(
-      deps.runtime.openGuest(target, { countAs: null, mode: 'now' }),
-    );
+    const opened = await toSettledResult(deps.lookAtGuest(call.imp));
 
     if (opened.status === 'rejected') {
       return null;
     }
 
-    const guest = opened.value;
-    const vm = guest.imp.vmId;
+    const look = opened.value;
+    const vm = look.imp.vmID;
 
     try {
       if (vm === null) {
         return null;
       }
 
-      if (!guest.available) {
-        if (guest.isGone) {
+      if (look.dial === null) {
+        if (look.isGone) {
           observations.delete(vm);
           dead.add(vm);
         }
@@ -233,11 +161,9 @@ export function createSessions(deps: SessionsDeps) {
         return null;
       }
 
-      const reply = await toSettledResult(
-        deps.askSessions(deps.runtime.dial(guest.imp), call.signal),
-      );
+      const reply = await toSettledResult(deps.askSessions(look.dial, call.signal));
 
-      if (reply.status === 'rejected' || reply.value.hasSessionList === false) {
+      if (reply.status === 'rejected' || reply.value === null) {
         return null;
       }
 
@@ -249,13 +175,13 @@ export function createSessions(deps: SessionsDeps) {
         return isRefused(current) ? current : null;
       }
 
-      const seen = record(vm, reply.value.sessions);
+      const seen = record(vm, reply.value);
 
-      watchLogs(guest.imp, reply.value.sessions);
+      watchLogs(look.imp, reply.value);
 
-      return seen.map((session) => toApiSession(session));
+      return seen.map((session) => showSession(session));
     } finally {
-      guest.end();
+      look.end();
     }
   };
 
@@ -294,25 +220,30 @@ export function createSessions(deps: SessionsDeps) {
           if (imp.state === 'sleeping') {
             const snapshot = await store.readSnapshot(imp, trx);
 
-            return snapshot?.map((session) => toApiSession(session)) ?? [];
+            return snapshot?.map((session) => showSession(session)) ?? [];
           }
 
           const seen =
             imp.state === 'running' && imp.vmID !== null ? observations.get(imp.vmID) : undefined;
 
-          return seen?.map((session) => toApiSession(session)) ?? [];
+          return seen?.map((session) => showSession(session)) ?? [];
         });
       },
       kill: async (input, call) => {
-        const guest = await deps.runtime.openGuest(
-          { kind: 'resolved', imp: call.imp, reference: input.name, by: call.by },
-          { countAs: 'exec', mode: 'wake' },
-        );
+        const guest = await deps.openGuest(call, input.name);
+
+        if (isRefused(guest)) {
+          return guest;
+        }
 
         try {
-          await deps.endSession(deps.runtime.dial(guest.imp), input.session);
+          const refused = await deps.endSession(guest.dial, input.session);
 
-          const vm = guest.imp.vmId;
+          if (refused !== null) {
+            return refused;
+          }
+
+          const vm = guest.vmID;
           const seen = vm === null ? undefined : observations.get(vm);
 
           if (vm !== null && seen !== undefined) {
@@ -323,16 +254,6 @@ export function createSessions(deps: SessionsDeps) {
           }
 
           return {};
-        } catch (error) {
-          if (isAgentError(error, 'NO_SESSION')) {
-            throw buildNotFoundError('session', input.session);
-          }
-
-          if (isAgentError(error, 'AGENT_OUTDATED')) {
-            throw buildAgentOutdatedApiError(error.message);
-          }
-
-          throw error;
         } finally {
           guest.end();
         }
@@ -354,7 +275,10 @@ export function createSessions(deps: SessionsDeps) {
         }
 
         if (imp === null) {
-          throw buildNotFoundError('session', input.session);
+          return buildRefused('NOT_FOUND', `session ${input.session} not found`, {
+            kind: 'session',
+            name: input.session,
+          });
         }
 
         return logs.readLog(imp, input);
@@ -383,31 +307,29 @@ export function createSessions(deps: SessionsDeps) {
 
       const answer = await toSettledResult(deps.askSessions(dial, signal));
 
-      if (answer.status === 'rejected' || answer.value.hasSessionList === false) {
+      if (answer.status === 'rejected' || answer.value === null) {
         return null;
       }
 
-      const seen = record(guest.vmId, answer.value.sessions);
+      const seen = record(guest.vmId, answer.value);
 
-      if (answer.value.sessions.some((session) => session.log === true)) {
+      if (answer.value.some((session) => session.log === true)) {
         try {
           const folder = await store.openFolder({ id, vmID: guest.vmId }, { forStop: true });
 
           if (folder !== null && !isRefused(folder)) {
             const identity =
-              folder.legacy === 0
-                ? folder.folder
-                : folders.adopt(deps.runtime.findPaths(id).sessionLogsDir, folder.folder);
+              folder.legacy === 0 ? folder.folder : files.adoptFolder(id, folder.folder);
 
             if (!folder.claimed && folder.legacy === 0) {
-              folders.prepareFolder(deps.runtime.findPaths(id).directory, identity);
+              files.prepareFolder(id, identity);
             }
 
             const imp = {
               id,
               state: 'running',
               dial,
-              sessionLogsDir: folders.locateFolder(identity),
+              sessionLogsDir: files.locateFolder(identity),
             } as const;
 
             const allowed = folder.claimed
@@ -416,8 +338,8 @@ export function createSessions(deps: SessionsDeps) {
 
             const sessions =
               allowed === null
-                ? answer.value.sessions
-                : answer.value.sessions.filter((entry) => allowed.has(entry.executionGeneration));
+                ? answer.value
+                : answer.value.filter((entry) => allowed.has(entry.executionGeneration));
 
             await logs.catchUp(imp, sessions, signal);
           }
@@ -460,7 +382,7 @@ export function createSessions(deps: SessionsDeps) {
 
       if (row.legacy === 1) {
         try {
-          folder = folders.adopt(deps.runtime.findPaths(imp.id).sessionLogsDir, row.folder);
+          folder = files.adoptFolder(imp.id, row.folder);
 
           if (imp.claim === null) {
             await store.finishImport(row, folder);
@@ -476,13 +398,13 @@ export function createSessions(deps: SessionsDeps) {
 
     await logs.sweep(live, recover);
 
-    const candidates = folders.listFolders();
+    const candidates = files.listFolders();
 
     const rows = await store.listFolders();
 
     const kept = new Set(rows.map((row) => row.folder));
 
-    folders.removeOrphans(candidates, kept);
+    files.removeOrphans(candidates, kept);
   };
 
   const onChange = (change: ImpNews): void => {
@@ -522,18 +444,50 @@ export function createSessions(deps: SessionsDeps) {
 
   let unfollow: (() => void) | undefined;
 
-  const follow = (imp: ImpRecord, reading: GuestReading): void => {
+  const follow = (imp: SessionGuestImp, reading: GuestReading): void => {
     if (
       reading.kind === 'answered' &&
       reading.reading.hasSessionList !== false &&
-      imp.vmId !== null
+      imp.vmID !== null
     ) {
-      record(imp.vmId, reading.reading.sessions);
+      record(imp.vmID, reading.reading.sessions);
       watchLogs(imp, reading.reading.sessions);
-    } else if (reading.kind !== 'skipped' && imp.vmId !== null) {
-      observations.delete(imp.vmId);
+    } else if (reading.kind !== 'skipped' && imp.vmID !== null) {
+      observations.delete(imp.vmID);
     }
   };
+
+  const observeOpened = (imp: SessionGuestImp, stream: OpenedSession): void => {
+    const output = stream.output;
+
+    if (
+      stream.session === null ||
+      output?.continuity !== 'offsets' ||
+      output.log?.enabled !== true
+    ) {
+      return;
+    }
+
+    const session = {
+      name: stream.session,
+      executionGeneration: output.executionGeneration,
+      bootId: output.bootId,
+    };
+
+    const lifetime = readLifetime(imp.id);
+
+    const copy = async () => {
+      const folder = await store.openFolder(imp);
+
+      if (folder !== null && !isRefused(folder) && lifetime === lifetimes.get(imp.id)) {
+        logs.tapNow(prepareLogImp(imp, folder.folder), session);
+      }
+    };
+
+    logWork.start(imp.id, copy);
+  };
+
+  deps.followOpened(observeOpened);
 
   return {
     name: 'sessions' as const,
@@ -543,40 +497,10 @@ export function createSessions(deps: SessionsDeps) {
     countSessions,
     readLegacySessions: (vm: string | null) => (vm === null ? undefined : observations.get(vm)),
     follow,
-    observeOpened: (imp: ImpRecord, stream: ConnectedExecStream): void => {
-      const output = stream.output;
-
-      if (
-        stream.session === null ||
-        output?.continuity !== 'offsets' ||
-        output.log?.enabled !== true
-      ) {
-        return;
-      }
-
-      const session = {
-        name: stream.session,
-        executionGeneration: output.executionGeneration,
-        bootId: output.bootId,
-      };
-
-      const id = toTagged<ImpID>(imp.id);
-      const lifetime = readLifetime(id);
-
-      const copy = async () => {
-        const folder = await store.openFolder({ id, vmID: imp.vmId });
-
-        if (folder !== null && !isRefused(folder) && lifetime === lifetimes.get(id)) {
-          logs.tapNow(prepareLogImp({ ...imp, id, vmID: imp.vmId }, folder.folder), session);
-        }
-      };
-
-      logWork.start(id, copy);
-    },
     impFields: {
       names: ['sessions'],
       present: async (imp: ImpFieldSnapshot) => {
-        const count = await countSessions({ ...imp, vmId: imp.vmID });
+        const count = await countSessions(imp);
 
         return count === undefined ? {} : { sessions: count };
       },
@@ -595,11 +519,4 @@ export function createSessions(deps: SessionsDeps) {
       await logs.stop();
     },
   };
-}
-
-function logError(id: string, error: unknown): void {
-  getImpdLogger('session').warning('imp {id}: session logs: {error}', {
-    id,
-    error: getErrorMessage(error),
-  });
 }

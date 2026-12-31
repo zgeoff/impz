@@ -1,35 +1,28 @@
 import type { Config } from '../config';
 import type { Files } from '../core/files/types';
-import type { Trx } from '../core/tables/types';
-import { createSessions } from '../features/sessions/create-sessions';
-import type { SessionsDeps } from '../features/sessions/create-sessions';
-import type { ImpQueries } from '../platform/db/open-database';
-import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
-import type { ProgramRuntime } from '../vm/guest-channels/types';
-import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
+import type { openGuest } from '../core/uses/open-guest';
+import type { CheckedTarget } from '../core/write-imp/ask';
+import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
+import type { ImpRecord } from '../platform/db/list-imps';
+import type { AgentDial } from '../vm/imps-contract/agent-dial';
+import type { SessionsDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
-
-type SessionTables = Pick<
-  SessionsDeps,
-  'openTables' | 'transact' | 'writeImp' | 'readImp' | 'readSleep' | 'followImps'
->;
-
-export type SessionsAssembly = Omit<
-  SessionsDeps,
-  keyof SessionTables | 'now' | 'askSessions' | 'endSession'
->;
-
-interface SessionCore extends Pick<SessionTables, 'openTables' | 'transact'> {
-  readonly imps: Pick<SessionTables, 'writeImp' | 'readImp' | 'followImps'>;
-  readonly programRuntime: Pick<ProgramRuntime, 'findPaths'>;
-  readonly readLegacyQueries: (trx: Trx) => ImpQueries;
-}
+import { toSessionImp } from './to-session-imp';
 
 export interface SessionRuntime {
-  readonly openGuest: SessionsAssembly['runtime']['openGuest'];
-  readonly dialImp: SessionsAssembly['runtime']['dial'];
+  readonly openGuest: (
+    target: CheckedTarget,
+    options:
+      | { readonly countAs: 'exec'; readonly mode: 'wake' }
+      | { readonly countAs: null; readonly mode: 'now' },
+  ) => ReturnType<typeof openGuest<ImpRecord>>;
+  readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
 }
+
+export type SessionsAssembly = Pick<
+  SessionsDeps,
+  'store' | 'limits' | 'startTimer' | 'withRoom' | 'dialImp' | 'lookAtGuest'
+> & { readonly openGuest: SessionRuntime['openGuest'] };
 
 export function createSessionsLink(
   config: Config,
@@ -37,49 +30,29 @@ export function createSessionsLink(
   readImps: () => SessionRuntime,
   readFiles: () => Pick<Files, 'withRoom'>,
 ): SessionsAssembly {
+  const store = createSessionLogStore(config.dataDir, deps.storage.resolveImpPaths);
+
   return {
-    dataDir: config.dataDir,
+    store: { ...store, createLog: deps.imps?.createLog ?? store.createLog },
     limits: config.sessionLog,
-    runtime: {
-      openGuest: (target, use) => readImps().openGuest(target, use),
-      dial: (imp) => readImps().dialImp(imp),
-      findPaths: deps.storage.resolveImpPaths,
-    },
-    withRoom: (bytes, work) => readFiles().withRoom(bytes, work),
     startTimer: deps.clock.schedule,
-    ...(deps.imps?.openTap === undefined ? {} : { openTap: deps.imps.openTap }),
-    ...(deps.imps?.createLog === undefined ? {} : { createLog: deps.imps.createLog }),
+    withRoom: (bytes, write) => readFiles().withRoom(bytes, write),
+    dialImp: (imp) => readImps().dialImp({ name: imp.name, vmId: imp.vmID }),
+    openGuest: (target, use) => readImps().openGuest(target, use),
+    lookAtGuest: async (imp) => {
+      const runtime = readImps();
+
+      const guest = await runtime.openGuest(
+        { kind: 'resolved', imp },
+        { countAs: null, mode: 'now' },
+      );
+
+      return {
+        imp: toSessionImp(guest.imp),
+        dial: guest.available ? runtime.dialImp(guest.imp) : null,
+        isGone: !guest.available && guest.isGone,
+        end: guest.end,
+      };
+    },
   };
-}
-
-export function assembleSessions(core: SessionCore, now: () => number, options?: SessionsAssembly) {
-  return createSessions({
-    ...core.imps,
-    openTables: core.openTables,
-    transact: core.transact,
-    readSleep: async (id, trx) => {
-      const artifact = await readTaggedArtifact(core.readLegacyQueries(trx), buildSleepTag(id));
-
-      return artifact?.kind === 'sleep' ? artifact : undefined;
-    },
-    now,
-    askSessions: (dial, signal) => sendActivity(dial, 1000, signal),
-    endSession: sendSessionKill,
-    dataDir: '.',
-    limits: {
-      generationMaxBytes: 16 * 1024 * 1024,
-      impMaxBytes: 64 * 1024 * 1024,
-      impMaxLive: 8,
-      maxAgeMs: 604_800_000,
-    },
-    runtime: {
-      findPaths: core.programRuntime.findPaths,
-      dial: () => {
-        throw new Error('No guest runtime');
-      },
-      openGuest: () => Promise.reject(new Error('No guest runtime')),
-    },
-    withRoom: (_bytes, work) => work(),
-    ...options,
-  });
 }

@@ -7,7 +7,7 @@ import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
-import type { SessionsDeps } from '../features/sessions/create-sessions';
+import type { LogStore } from '../features/sessions/types';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -62,7 +62,7 @@ export type ImpBoundaries = Partial<
     | 'kernelOops'
     | 'readNetBytes'
   > &
-    Pick<SessionsDeps, 'openTap' | 'createLog'>
+    Pick<LogStore, 'createLog'>
 >;
 
 export interface ImpdDeps {

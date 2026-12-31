@@ -13,6 +13,7 @@ import type { HostResources } from '../vm/host/host-resources';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import type { createParts } from './create-parts';
+import { toSessionImp } from './to-session-imp';
 
 interface ActivityLoopDeps {
   readonly now: () => number;
@@ -109,7 +110,7 @@ export function createActivityLoop(
     followers: [
       {
         name: 'sessions',
-        follow: (imp, seen) => parts.sessions?.follow(imp, seen),
+        follow: (imp, seen) => parts.sessions?.follow(toSessionImp(imp), seen),
       },
       {
         name: 'watchdog',

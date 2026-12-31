@@ -1,5 +1,5 @@
-import { createGenerationLog } from '../logs/generation-log';
-import type { GenerationLog } from '../logs/generation-log';
+import { createGenerationLog } from '../../../drivers/session-logs/create-generation-log';
+import type { GenerationLog, LogStore } from '../types';
 
 type HeldOperation = 'create' | 'append' | 'removeOldestSegment' | 'finish' | 'commit';
 
@@ -29,7 +29,7 @@ export function buildStubGenerationLogGate(options: Readonly<GateOptions>) {
     }
   };
 
-  const createLog: typeof createGenerationLog = async (logOptions, identity) => {
+  const createLog: LogStore['createLog'] = async (logOptions, identity) => {
     await holdChosenCall('create');
 
     const log = await createGenerationLog(logOptions, identity);
