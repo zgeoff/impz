@@ -257,8 +257,3 @@ async function stopTemplateProcess(
 
   throw new VmSurvivedError(pid, undefined, plan.vmId);
 }
-
-// A load or resume failure is the template's own, and so is a parked agent that
-// never answers, unless the host was too busy for it: the template store tells
-// those apart. A failure after the claim is the imp's.
-export type TemplateFault = 'load' | 'agent' | null;

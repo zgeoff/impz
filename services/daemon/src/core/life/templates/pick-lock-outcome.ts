@@ -1,5 +1,5 @@
 import { P, match } from 'ts-pattern';
-import type { MemoryLock, MemoryLockResult } from './create-memory-lock';
+import type { MemoryLock, MemoryLockResult } from '../../../vm/host/create-memory-lock';
 
 type LockOutcome =
   | { readonly kind: 'failed'; readonly errno: number }

@@ -589,6 +589,16 @@ test.each([
     target: 'drivers/host/create-linux-host-driver',
     rule: 'daemon-driver-contracts',
   },
+  {
+    file: 'core/life/templates/probe.ts',
+    target: 'vm/backends/firecracker/probe',
+    rule: 'daemon-layer-core-templates',
+  },
+  {
+    file: 'vm/runtime/probe.ts',
+    target: 'core/life/templates/probe',
+    rule: 'daemon-layer-vm',
+  },
 ])('it refuses an import of $target from $file', async (row) => {
   const ctx = setupTest();
   const file = `services/daemon/src/${row.file}`;

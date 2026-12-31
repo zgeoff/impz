@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { TemplateMetaSchema } from '../../core/life/templates/template-meta';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
 import { buildLegacyTemplateKey } from '../../vm/storage/build-legacy-template-key';
 import { LEGACY_TEMPLATE_FILES, TEMPLATE_PLACEHOLDER_NAME } from '../../vm/storage/constants';
-import { TemplateMetaSchema } from '../../vm/templates/template-meta';
 
 interface ImportDeps {
   readonly db: ImpDatabase;

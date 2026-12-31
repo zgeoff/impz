@@ -4,30 +4,26 @@ import { withContext } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import type { VmTemplates } from '../../core/drivers/vm/types';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
-import { createSingleFlight } from '../../platform/process/single-flight';
-import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
-import type { TemplateFault } from '../backends/firecracker/create-template-vm';
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import type { MemoryAdmission } from '../imps-contract/memory-admission';
-import { buildVmId } from '../imps-contract/vm-handle';
-import type { VmRuntime } from '../runtime/vm-runtime';
-import type { HostIdentity } from '../sleep/vm-identity';
-import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
-import type { Artifact, ArtifactService } from '../storage/artifacts/types';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { createSemaphore } from '../../../platform/process/semaphore';
+import { createSingleFlight } from '../../../platform/process/single-flight';
+import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
+import { buildVmId } from '../../../vm/imps-contract/vm-handle';
+import type { CpuCgroups, HugePages } from '../../../vm/runtime';
+import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { HostIdentity } from '../../../vm/sleep/vm-identity';
+import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
+import type { Artifact, ArtifactService } from '../../../vm/storage/artifacts/types';
 import {
   buildTemplatePlaceholderPath,
   buildTemplateStageDirectory,
   buildTemplateWorkDirectory,
-} from '../storage/build-imp-paths';
-import { buildTemplateStageKey } from '../storage/build-template-stage-key';
-import type { DiskBudget } from '../storage/disk-budget';
-import type { StorageBackend } from '../storage/storage-backend';
-import { buildTemplateKey } from './build-template-key';
-import type { TemplateShape } from './build-template-key';
+} from '../../../vm/storage/build-imp-paths';
+import { buildTemplateStageKey } from '../../../vm/storage/build-template-stage-key';
+import type { DiskBudget } from '../../../vm/storage/disk-budget';
+import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { VmTemplates } from '../../drivers/vm/types';
 import { buildTemplateTag } from './build-template-tag';
 import { createTemplateBuildRecovery } from './create-template-build-recovery';
 import { BuildRefusedError, createTemplateRecords } from './create-template-records';
@@ -37,6 +33,7 @@ import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
 import { parseTemplateMeta } from './template-meta';
 import type { TemplateMeta } from './template-meta';
+import type { TemplateFault, TemplateShape, TemplateWork } from './types';
 
 const MIB = 1024 * 1024;
 const MIN_MISSES = 2;
@@ -97,6 +94,10 @@ export interface BootTemplateDeps {
   >;
   readonly storage: Pick<StorageBackend, 'openPart'>;
   readonly identity: HostIdentity;
+
+  // names all that a guest's memory depends on, so memory under another key is never restored
+  readonly buildKey: (identity: HostIdentity, shape: Readonly<TemplateShape>) => string;
+  readonly work: TemplateWork;
   readonly bootReservePercent: number;
   readonly ramBudgetMib: number;
   readonly buildVm: VmTemplates['build'];
@@ -324,7 +325,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   };
 
   const createTemplateFiles = async (shape: Readonly<TemplateShape>): Promise<TemplateFiles> => {
-    const key = buildTemplateKey(deps.identity, shape);
+    const key = deps.buildKey(deps.identity, shape);
     const record = records.getRecord(key);
 
     if (record.isOff) {
@@ -380,7 +381,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
   return {
     requestTemplate: async (shape) => {
-      const key = buildTemplateKey(deps.identity, shape);
+      const key = deps.buildKey(deps.identity, shape);
       const record = records.getRecord(key);
 
       if (record.isOff) {
@@ -473,7 +474,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       for (const template of tagged) {
         const meta = parseTemplateMeta(template.artifact.meta);
 
-        if (meta === null || buildTemplateKey(deps.identity, meta) !== template.key) {
+        if (meta === null || deps.buildKey(deps.identity, meta) !== template.key) {
           await removeTemplate(template.key);
 
           stale.push(template.key);

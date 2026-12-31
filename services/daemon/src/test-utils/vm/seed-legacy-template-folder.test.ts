@@ -1,9 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createBootTemplates } from '../../core/life/templates/boot-templates';
+import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
+import { TEMPLATE_WORK } from '../../vm/backends/firecracker/template-work';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
-import { createBootTemplates } from '../../vm/templates/boot-templates';
 import { captureImpdLogs } from '../platform/capture-impd-logs';
 import { buildMockHostIdentity } from './build-mock-host-identity';
 import { buildStubTemplateVm } from './build-stub-template-vm';
@@ -29,6 +31,8 @@ async function setupTest() {
     identity: buildMockHostIdentity(),
     bootReservePercent: 50,
     ramBudgetMib: 8192,
+    buildKey: buildTemplateKey,
+    work: TEMPLATE_WORK,
     buildVm: buildStubTemplateVm(diskBudget).buildVm,
     probeBuildGone: () => false,
     removeBuildJail: () => Promise.resolve(),

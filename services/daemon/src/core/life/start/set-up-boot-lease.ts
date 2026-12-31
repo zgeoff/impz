@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import type { SlotLease } from '../../../host-net/leases/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { HeldRecord } from '../../turns/types';
+import type { TemplateFiles } from '../templates/boot-templates';
 import type { ColdBootLeasePurpose } from './types';
 
 interface BootLeaseDeps {

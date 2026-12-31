@@ -11,8 +11,8 @@ import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-r
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import type { MemorySaves } from '../../core/life/sleep/types';
-import { TEMPLATES_OFF_REASON } from '../../core/life/start/templates-off-reason';
 import type { Boots } from '../../core/life/start/types';
+import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -28,7 +28,6 @@ import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-remova
 import type { ClaimToken, RequireLiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
@@ -51,15 +50,11 @@ import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { BUILD_JAIL_ID } from '../../vm/storage/constants';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { CachedDiskUsage } from '../../vm/storage/disk-usage-cache';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
-import { createBootTemplates } from '../../vm/templates/boot-templates';
-import type { BootTemplates } from '../../vm/templates/boot-templates';
-import { createMemoryLock } from '../../vm/templates/create-memory-lock';
 import type { ImpsConfig } from '../imps-config';
 import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
@@ -169,7 +164,7 @@ export interface ImpServiceDeps {
 
   readonly cgroups: CpuCgroups;
 
-  readonly templates?: BootTemplates | null;
+  readonly templates: BootTemplates | null;
 
   readonly pluggedSizes?: PluggedSizes;
 
@@ -370,8 +365,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     vms: deps.vms,
     storage: deps.storage,
     cgroups,
-    templates:
-      deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
+    templates: deps.templates,
     adoptedHandles: new Map(),
     faults: createKernelFaultReader({
       readOopsSeenAt: deps.kernelOops.readOopsSeenAt,
@@ -462,38 +456,4 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
 function isParent(kind: string) {
   return kind === RESTART_KIND || kind === RESTORE_KIND;
-}
-
-function createDefaultTemplates(
-  deps: Readonly<ImpServiceDeps>,
-  cgroups: CpuCgroups,
-): BootTemplates | null {
-  if (!deps.config.bootTemplates || deps.vms.templates === null) {
-    return null;
-  }
-
-  // a restore takes a `claiming` lease, which only the namespace driver can close
-  if (deps.config.guestNetns === null) {
-    getImpdLogger('imps').info(TEMPLATES_OFF_REASON);
-
-    return null;
-  }
-
-  return createBootTemplates({
-    dataDir: deps.config.dataDir,
-    db: deps.db,
-    artifacts: deps.artifacts,
-    storage: deps.storage,
-    identity: deps.identity,
-    bootReservePercent: deps.config.bootReservePercent,
-    ramBudgetMib: deps.config.ramBudgetMib,
-    buildVm: deps.vms.templates.build,
-    probeBuildGone: deps.vms.probeBuildGone,
-    removeBuildJail: () => deps.vms.removeJail(BUILD_JAIL_ID),
-    lockMemory: createMemoryLock,
-    cgroups,
-    admission: deps.admission,
-    diskBudget: deps.diskBudget,
-    now: deps.clock.now,
-  });
 }

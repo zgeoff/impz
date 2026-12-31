@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { TemplateFault } from '../backends/firecracker/create-template-vm';
+import type { TemplateFault } from './types';
 
 type RestoreFailureOutcome = 'ignore' | 'keep' | 'remove' | 'disable';
 

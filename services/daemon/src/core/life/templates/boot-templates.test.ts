@@ -3,21 +3,22 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createRamGovernor } from '../../core/host-memory/ram-governor';
-import { createStubGovernedHost } from '../../test-utils/imp-ops/create-stub-governed-host';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
-import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
-import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
-import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
-import { createDiskBudget } from '../storage/disk-budget';
+import { createStubGovernedHost } from '../../../test-utils/imp-ops/create-stub-governed-host';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
+import { buildStubTemplateVm } from '../../../test-utils/vm/build-stub-template-vm';
+import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
+import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
+import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
+import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
+import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
+import { createDiskBudget } from '../../../vm/storage/disk-budget';
+import { createRamGovernor } from '../../host-memory/ram-governor';
 import { createBootTemplates } from './boot-templates';
 import type { BootTemplateDeps } from './boot-templates';
-import { buildTemplateKey } from './build-template-key';
 import { buildTemplateTag } from './build-template-tag';
-import type { MemoryLockResult } from './create-memory-lock';
 
 async function setupTest() {
   const stack = await createTestArtifacts();
@@ -38,6 +39,8 @@ async function setupTest() {
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
+    buildKey: buildTemplateKey,
+    work: TEMPLATE_WORK,
     ramBudgetMib: 8192,
     buildVm: vm.buildVm,
     probeBuildGone: () => true,

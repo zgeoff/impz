@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { buildTemplateBootArgs } from '../backends/firecracker/build-template-boot-args';
-import type { HugePages } from '../backends/firecracker/firecracker-client';
-import { VM_DEVICES } from '../backends/firecracker/setup-vm';
-import type { HostIdentity } from '../sleep/vm-identity';
+import type { HostIdentity } from '../../sleep/vm-identity';
+import { buildTemplateBootArgs } from './build-template-boot-args';
+import type { HugePages } from './firecracker-client';
+import { VM_DEVICES } from './setup-vm';
 
-export interface TemplateShape {
+interface KeyedShape {
   readonly vcpus: number;
   readonly memoryMib: number;
 
@@ -12,7 +12,7 @@ export interface TemplateShape {
   readonly hugePages?: HugePages;
 }
 
-export function buildTemplateKey(identity: Readonly<HostIdentity>, shape: Readonly<TemplateShape>) {
+export function buildTemplateKey(identity: Readonly<HostIdentity>, shape: Readonly<KeyedShape>) {
   const fields = {
     guestKernel: identity.guestKernel,
     systemDrive: identity.systemDrive,

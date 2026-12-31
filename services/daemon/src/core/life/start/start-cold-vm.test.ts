@@ -27,13 +27,13 @@ import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgrou
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
+import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
 import { MakingRoomError } from '../../../vm/imps-contract/making-room-error';
 import { buildImpOverBudgetError } from '../../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
 import { readImpIds } from '../../../vm/storage/read-imp-ids';
-import { buildTemplateKey } from '../../../vm/templates/build-template-key';
 
 type Failure = ReturnType<typeof buildTransactionFailure>;
 

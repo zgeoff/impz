@@ -24,6 +24,7 @@ import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
 import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord, writeGroupRecord } from '../vm/backends/firecracker/group-record';
 import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
+import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import { writeRegularFile } from '../vm/files/write-regular-file';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
@@ -34,7 +35,6 @@ import { writeVmIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths, buildTemplateWorkDirectory } from '../vm/storage/build-imp-paths';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
 import { buildVmPaths } from '../vm/storage/vm-paths';
-import { writeTemplateBuildIntent } from '../vm/templates/list-template-work';
 import type { PriorityRam } from '../vm/vm-config';
 import { createMemoryReadings } from './create-memory-readings';
 
@@ -309,7 +309,8 @@ test('it reacquires a template start at its maximum with no group record', async
 
   rmSync(join(ctx.procRoot, String(ctx.vmm.pid)), { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  writeTemplateBuildIntent(work, { vmID: 'v_template', memoryMib: 1024, poolMib: 1024 });
+
+  TEMPLATE_WORK.writeIntent(work, { vmID: 'v_template', memoryMib: 1024, poolMib: 1024 });
 
   ctx.writeProcess({
     pid: 72,
@@ -645,7 +646,8 @@ test('it reacquires a stored template bound before startup sweeps and reaps it w
   const paths = { ...buildImpPaths(ctx.dataDir, BUILD_JAIL_ID), ...buildVmPaths(work) };
 
   mkdirSync(paths.runDir, { recursive: true });
-  writeTemplateBuildIntent(work, { vmID: 'v_cut', memoryMib: 1024, poolMib: 0 });
+
+  TEMPLATE_WORK.writeIntent(work, { vmID: 'v_cut', memoryMib: 1024, poolMib: 0 });
 
   const pid = ctx.fake.spawnOrphan({ paths, pidFile: false, vmId: 'v_cut' });
   const restartOptions = { env: { IMP_BOOT_TEMPLATES: 'false' } };
