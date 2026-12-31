@@ -85,6 +85,27 @@ test('it refuses a key whose data does not parse, with ssh2’s reason', () => {
   ]);
 });
 
+test('it accepts a signature that the key made', () => {
+  const pair = generateEd25519Key();
+  const signer = utils.parseKey(pair.private);
+  const [key] = parseAuthorizedKeys(pair.public).keys;
+
+  invariant(!(signer instanceof Error), 'a generated key did not parse');
+  invariant(key, 'the line lists a key');
+
+  const data = Buffer.from('signed bytes');
+
+  expect(key.verify(data, signer.sign(data), undefined)).toBeTrue();
+});
+
+test('it refuses a signature whose check ends in an error', () => {
+  const [key] = parseAuthorizedKeys(generateEd25519Key().public).keys;
+
+  invariant(key, 'the line lists a key');
+
+  expect(key.verify(Buffer.from('signed bytes'), Buffer.alloc(64), 'no-such-hash')).toBeFalse();
+});
+
 test('it formats a fingerprint as ssh-keygen prints it', () => {
   expect(formatKeyFingerprint(Buffer.alloc(0))).toBe(
     'SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU',
