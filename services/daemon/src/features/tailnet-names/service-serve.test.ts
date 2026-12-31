@@ -28,8 +28,27 @@ test('it writes both handlers of a service in one set-config, from a file on std
           version: '0.0.1',
           endpoints: { 'tcp:80': 'http://unix:/run/a.sock', 'tcp:443': 'https://unix:/run/a.sock' },
         }),
+        signal: expect.any(AbortSignal),
       },
     ],
+  ]);
+});
+
+test('it gives every tailscale command a time limit', async () => {
+  const run = mock<(argv: readonly string[], options?: CommandOptions) => Promise<string>>(() =>
+    Promise.resolve('{}'),
+  );
+
+  const serve = createServiceServe(run, (json) => parseServeStatus(json).services);
+
+  await serve.readServed();
+  await serve.writeServe('svc:box', '/run/a.sock');
+  await serve.clearServe('svc:box');
+
+  expect(run.mock.calls.map(([, options]) => options?.signal)).toStrictEqual([
+    expect.any(AbortSignal),
+    expect.any(AbortSignal),
+    expect.any(AbortSignal),
   ]);
 });
 

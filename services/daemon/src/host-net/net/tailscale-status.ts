@@ -26,6 +26,7 @@ const StatusSchema = z.object({
 
 const UNKNOWN: TailscaleStatus = { state: null, hostname: null, dnsName: null, ip: null, ips: [] };
 const STATUS_TTL_MS = 30_000;
+const STATUS_LIMIT_MS = 10_000;
 
 /* @internal */
 export function parseTailscaleStatus(json: string): TailscaleStatus {
@@ -56,7 +57,9 @@ export async function readTailscaleStatus(
   }
 
   try {
-    const result = await run(['tailscale', 'status', '--json']);
+    const result = await run(['tailscale', 'status', '--json'], {
+      signal: AbortSignal.timeout(STATUS_LIMIT_MS),
+    });
 
     return parseTailscaleStatus(result.stdout);
   } catch {
