@@ -101,6 +101,24 @@ test('it sets up the link and the cgroup before the VM, then clears them and dig
   ]);
 });
 
+test('it puts a time limit on digging holes', async () => {
+  const ctx = setupTest();
+  const signals: (AbortSignal | undefined)[] = [];
+
+  const build = createTemplateBuilder({
+    ...ctx.deps,
+    run: (_argv, options) => {
+      signals.push(options?.signal);
+
+      return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+    },
+  });
+
+  await build(ctx.plan);
+
+  expect(signals).toStrictEqual([expect.any(AbortSignal)]);
+});
+
 test('it boots a parked guest in the jail of the build, and writes into the folder it was given', async () => {
   const ctx = setupTest();
 

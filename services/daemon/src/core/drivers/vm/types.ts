@@ -76,14 +76,14 @@ interface TemplateIdentity {
   readonly isIdentityReset: boolean;
 }
 
-// Guests that wait, booted, for a disk.
+// Guests that wait, booted, for a disk. Neither call is safe to repeat, so the core sends each once
+// for a VM: when one was cut, it stops that VM and starts over with another.
 export interface VmTemplates {
   // Boots a guest with a link and a placeholder disk of the driver's own, writes its memory into the
-  // folder, and ends the VM. When it fails, it leaves only a VM that won't die.
+  // folder, and ends the VM. A failed build leaves a VM only when that VM won't die.
   readonly build: (plan: TemplatePlan) => Promise<void>;
 
-  // Returns how long each part took, in milliseconds. A claim that was cut isn't repeated: the core
-  // stops that VM and boots cold.
+  // returns how long each part took, in milliseconds
   readonly claim: (
     vmID: string,
     disk: TemplateDisk,
@@ -106,7 +106,8 @@ export interface FoundMemoryVm extends FoundVm {
   readonly socketImpID?: ImpID;
 }
 
-// Each call names its VM by an ID that is never used twice, and is safe to repeat.
+// Each call names its VM by an ID that is never used twice, and all but those of `templates` are safe
+// to repeat.
 export interface VmDriver {
   readonly launch: (plan: VmPlan) => Promise<void>;
   readonly boot: (vmID: string) => Promise<void>;

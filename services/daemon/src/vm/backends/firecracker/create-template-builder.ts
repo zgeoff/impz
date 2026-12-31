@@ -33,6 +33,7 @@ const TEMPLATE_ADDRESS: SlotAddress = {
 };
 
 const BUILD_CPU = { limit: null, weight: 100 };
+const DIG_LIMIT_MS = 120_000;
 
 export interface TemplateBuilderDeps extends TemplateNetworkDeps {
   readonly dataDir: string;
@@ -110,8 +111,11 @@ export function createTemplateBuilder(deps: Readonly<TemplateBuilderDeps>): VmTe
       }
     }
 
-    // Digging holes in the mem file is safe only before any VM maps it.
-    await deps.run(['fallocate', '--dig-holes', memFile]);
+    // Digging holes in the mem file is safe only before any VM maps it. The memory is good without
+    // them, so a failure only costs disk.
+    await deps.run(['fallocate', '--dig-holes', memFile], {
+      signal: AbortSignal.timeout(DIG_LIMIT_MS),
+    });
   };
 }
 
