@@ -103,7 +103,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const operations = parts.operations;
 
   const prepareRestart = async (imp: HeldRecord) => {
-    const finish = await prepareStop(imp, parts.registered, { to: 'stopped', how: 'restart' });
+    const finish = await prepareStop(
+      imp,
+      parts.registered,
+      { to: 'stopped', how: 'restart' },
+      { startTimer: context.clock.schedule },
+    );
 
     invariant(!isRefused(finish));
 
@@ -126,6 +131,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const restartCalls = (recovering: boolean) => ({
     ...buildChildBoot(context, parts.ops, recovering),
     db: context.db,
+    startHooks: context.startHooks,
     snapshot: parts.snapshot,
     prepareRestart,
     halt: parts.ops.observeStop,
@@ -197,7 +203,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return { ...prepared, token: claim?.token };
     },
-    addSlot: context.egress.addSlot,
     createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
     releaseDiskSource: async (trx, id) => {
       // a ZFS clone needs the files that it came from

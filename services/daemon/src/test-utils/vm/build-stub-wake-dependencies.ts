@@ -14,6 +14,7 @@ export function buildStubWakeDependencies(
 
       return Promise.resolve();
     },
+    requireStart: () => Promise.resolve(),
     readHugePages: () => null,
     commitSnapshotPool: () => Promise.resolve(),
     limitGuestMemory: () => Promise.resolve(),

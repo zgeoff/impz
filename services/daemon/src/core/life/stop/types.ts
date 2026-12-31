@@ -37,7 +37,7 @@ export interface MoveOmission {
 
 export interface StopPart {
   readonly name: string;
-  readonly hooks?: StopHooks;
+  readonly hooks?: Partial<StopHooks>;
   readonly hookCodes?: PublicPart['hookCodes'];
   readonly readMoveOmission?: (id: string) => Promise<MoveOmission | null>;
   readonly requireMovable?: (id: string) => Promise<void>;

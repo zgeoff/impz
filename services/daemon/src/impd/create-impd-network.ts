@@ -1,14 +1,19 @@
 import type { Config } from '../config';
+import type { StartHookCalls } from '../core/life/hooks/types';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { SlotPlan } from '../host-net/net/derive-slot-address';
 import { createNetnsDevices } from '../host-net/net/netns-devices';
 import { createTapDevices } from '../host-net/net/tap-devices';
 import type { CommandRunner } from '../platform/process/command-runner';
-import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ImpdDeps } from './impd-deps';
 import { wireGuestNetwork } from './wire-guest-network';
 
-export function createImpdNetwork(config: Config, deps: Readonly<ImpdDeps>, slotPlan: SlotPlan) {
+export function createImpdNetwork(
+  config: Config,
+  deps: Readonly<ImpdDeps>,
+  slotPlan: SlotPlan,
+  startHooks: Pick<StartHookCalls, 'runAfterSlotFreed'>,
+) {
   const run: CommandRunner = (argv, options) =>
     deps.runCommand(argv, { ...options, signal: AbortSignal.timeout(10_000) });
 
@@ -20,7 +25,8 @@ export function createImpdNetwork(config: Config, deps: Readonly<ImpdDeps>, slot
     taps,
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     isJailed: config.jailerBin !== null,
-    startTimer: deps.imps?.execStartTimer ?? startRealTimer,
+    background: deps.background,
+    runAfterSlotFreed: startHooks.runAfterSlotFreed,
     mintLeaseId: () => Bun.randomUUIDv7(),
     namespace:
       config.guestNetns === null

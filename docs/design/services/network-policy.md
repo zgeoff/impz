@@ -103,7 +103,7 @@ also refuses while the host's own routes can't be read.
   `listWarnings` gives `FIREWALL_OFF` for it.
 - `checkFit` answers for a new imp as `beforeStart` would, and refuses a network that isn't there.
 - `imps.findLease` has the guest's addresses when `beforeStart` runs, so they are in the table
-  before its device comes up.
+  before the guest runs. The table drops what comes from a device that it doesn't name.
 - A sleeping or a stopped imp keeps its lease, and the table keeps it too. `afterSlotFreed` comes
   after a removal, or after a start replaced the lease. It takes the old lease out of the table,
   ends its connections, drops its learned addresses and waits for DNS queries of the old guest. The

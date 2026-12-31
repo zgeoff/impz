@@ -9,7 +9,7 @@ import type { ColdBootLeasePurpose, StartDependencies } from './types';
 
 // Makes the imp's slot ready for a cold boot and returns the lease that the boot's VM attaches to.
 export async function setUpColdBootLease(
-  context: Pick<StartDependencies, 'db' | 'config' | 'egress' | 'guestNetwork'>,
+  context: Pick<StartDependencies, 'db' | 'config' | 'guestNetwork'>,
   imp: HeldRecord,
   boot: Readonly<{
     purpose: ColdBootLeasePurpose;
@@ -34,16 +34,8 @@ export async function setUpColdBootLease(
 
   // The guest boots on the slot's address, which a changed IMP_SUBNET moves; the host's egress
   // rules read the row's.
-  const hasOldAddress = imp.ip !== address.guestIp;
-
-  if (hasOldAddress) {
+  if (imp.ip !== address.guestIp) {
     await updateImpAddress(context.db, imp.id, address.guestIp);
-  }
-
-  // The drains clear the slot's egress rules, so the slot's firewall goes up again. A slot with
-  // no lease may be one whose earlier boot released it and failed before this write.
-  if (lease === null || setup === 'replace' || hasOldAddress) {
-    await context.egress.addSlot(imp.slot);
   }
 
   if (

@@ -11,7 +11,7 @@ export function readOpenRemovals(db: DurableQueries) {
 }
 
 // A removal can release the network before deleting its row. Keep that slot out of
-// firewall and DNS rebuilds until addSlot installs the next owner's policy.
+// firewall and DNS rebuilds until a start puts the next owner's policy on it.
 export async function readReleasedSlots(db: ImpDatabase): Promise<Set<number>> {
   const removals = await readOpenRemovals(db);
 

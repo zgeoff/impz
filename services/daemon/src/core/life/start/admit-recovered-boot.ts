@@ -1,13 +1,15 @@
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { BootParams } from '../../../vm/runtime/boot-params';
+import type { StartHookCalls } from '../hooks/types';
 import { admitColdVm } from './admit-cold-vm';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 
-type RecoveredBootDependencies = Parameters<typeof admitColdVm>[0] & { readonly db: ImpDatabase };
+type RecoveredBootDependencies = Parameters<typeof admitColdVm>[0] &
+  Pick<StartHookCalls, 'requireStart'> & { readonly db: ImpDatabase };
 
-// Asks for the memory of a boot that a restart cut before it launched. It puts no other imp to
-// sleep for it, because nobody waits for the boot.
+// Asks for the memory of a boot that a restart cut before it launched, and asks the parts again. It
+// puts no other imp to sleep for it, because nobody waits for the boot.
 export async function admitRecoveredBoot(
   deps: Readonly<RecoveredBootDependencies>,
   params: BootParams,
@@ -35,4 +37,6 @@ export async function admitRecoveredBoot(
       getPoolCharge: getColdPoolCharge,
     },
   );
+
+  await deps.requireStart(imp, signal);
 }

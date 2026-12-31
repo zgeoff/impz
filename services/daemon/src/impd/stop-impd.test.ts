@@ -28,6 +28,7 @@ function setupTest() {
       stopAdmission: mock(() => {}),
       sleepAllImps: mock(() => Promise.resolve()),
       waitForLifecycle: mock(() => Promise.resolve()),
+      guestNetwork: { waitForReleases: mock(() => Promise.resolve()) },
       bootTemplates: null,
       memoryWarm: {
         start: mock(() => {}),
@@ -56,6 +57,7 @@ test('it stops every part in order, sleeps the imps, then closes the database', 
     { step: 'db-writes', outcome: 'stopped' },
     { step: 'disk-usage', outcome: 'stopped' },
     { step: 'tickers', outcome: 'stopped' },
+    { step: 'slots', outcome: 'stopped' },
     { step: 'ssh', outcome: 'stopped' },
     { step: 'broker', outcome: 'stopped' },
     { step: 'https', outcome: 'stopped' },
@@ -141,6 +143,34 @@ test('it waits for a stop under way before it stops the next part', async () => 
   expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
 });
 
+test("it closes the broker and the egress only once a removed imp's slot is free", async () => {
+  const ctx = setupTest();
+  const freed = Promise.withResolvers<void>();
+  const guestNetwork = { waitForReleases: mock(() => freed.promise) };
+
+  const stopping = stopImpd(
+    { ...ctx.parts, imps: { ...ctx.parts.imps, guestNetwork } },
+    { sleepImps: true },
+  );
+
+  await waitFor(() => {
+    expect(guestNetwork.waitForReleases).toHaveBeenCalledOnce();
+  });
+
+  const closesWhileHeld = [
+    ctx.parts.broker.stop.mock.calls.length,
+    ctx.parts.egress.stop.mock.calls.length,
+  ];
+
+  freed.resolve();
+
+  await stopping;
+
+  expect(closesWhileHeld).toStrictEqual([0, 0]);
+  expect(ctx.parts.broker.stop).toHaveBeenCalledOnce();
+  expect(ctx.parts.egress.stop).toHaveBeenCalledOnce();
+});
+
 test('it ends every open connection when it stops the api', async () => {
   const ctx = setupTest();
 
@@ -182,6 +212,7 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
     'db-writes',
     'disk-usage',
     'tickers',
+    'slots',
     'broker',
     'proxy',
     'api',
@@ -367,9 +398,10 @@ test('it gives one part 40 seconds and all closes together 50 seconds', async ()
 
   const budgets = schedule.mock.calls.map((call) => call[1]);
 
-  expect(budgets.slice(0, 3)).toStrictEqual([40_000, 10_000, 50_000]);
+  expect(budgets.slice(0, 4)).toStrictEqual([2500, 40_000, 10_000, 50_000]);
 
-  expect(result.steps.slice(0, 3)).toStrictEqual([
+  expect(result.steps.slice(0, 4)).toStrictEqual([
+    { step: 'slots', outcome: 'stopped' },
     { step: 'second', outcome: 'timed-out' },
     { step: 'first', outcome: 'timed-out' },
     { step: 'sleep', outcome: 'stopped' },

@@ -146,7 +146,7 @@ export function createImpVmOps(
     isStopping: () => isStopping,
     wakeImp: (imp) => wakeImpVm(imp),
     stopVM: (imp) => stopImpGroup(imp, false),
-    dropMemory: (impID) => dropSleepMemory(context, impID),
+    dropMemory: (impID, kept) => dropSleepMemory(context, impID, kept?.artifactId),
     holdSurvivor: (imp, vmID, pages) => {
       holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
     },

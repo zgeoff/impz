@@ -68,7 +68,7 @@ test('it can commit an interrupted idle sleep after a hook refuses on recovery',
     { id: 'fig', name: 'grove' },
     [{ name: 'jobs', hooks: { beforeStop: () => Promise.resolve(new Error('busy')) } }],
     { to: 'sleeping', how: 'ifUnused', guest: null },
-    { required: [], recovery: true },
+    { stored: { required: [], recovery: true } },
   );
 
   expect(result).toBeFunction();

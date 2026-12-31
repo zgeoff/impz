@@ -42,6 +42,7 @@ export interface SleepMemory {
   readonly releaseTemplates: (impId: string) => Promise<void>;
 
   // The imp has no memory: no tag and no hold, whatever state it was in. A boot template that its
-  // guest restored from goes too, because the guest it mapped for is gone.
-  readonly drop: (impId: string) => Promise<void>;
+  // guest restored from goes too, because the guest it mapped for is gone. The one that the next
+  // boot restores stays.
+  readonly drop: (impId: string, keptTemplateID?: string) => Promise<void>;
 }

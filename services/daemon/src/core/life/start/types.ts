@@ -16,12 +16,13 @@ import type { BootParent } from '../../../vm/runtime/types';
 import type { RunningVm, VmBoots, VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
-import type { BootTemplates } from '../../../vm/templates/boot-templates';
+import type { BootTemplates, TemplateFiles } from '../../../vm/templates/boot-templates';
 import type { VmConfig } from '../../../vm/vm-config';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FaultWatch, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildVmOps } from '../boot/build-child-boot';
+import type { StartHookCalls } from '../hooks/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
 
 interface StartConfig extends Pick<
@@ -168,10 +169,7 @@ export interface StartDependencies {
     'readImpLease' | 'releaseSlot' | 'findLease' | 'closeLease' | 'setupSlot'
   >;
 
-  readonly egress: {
-    readonly requireImp: (impID: string) => Promise<void>;
-    readonly addSlot: (slot: number) => Promise<void>;
-  };
+  readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
 
   readonly findAddress: (slot: number) => SlotAddress;
   readonly findPaths: (impID: string) => ImpPaths;
@@ -184,7 +182,9 @@ export interface StartDependencies {
 
   // ends the VM that the row still names, by force
   readonly stopVM: (imp: HeldRecord) => Promise<void>;
-  readonly dropMemory: (impID: string) => Promise<void>;
+
+  // drops the memory and every template that the imp holds, but the one that its next boot restores
+  readonly dropMemory: (impID: string, kept: TemplateFiles | null) => Promise<void>;
 
   // keeps the memory of a VM that won't die charged to its imp
   readonly holdSurvivor: (imp: HeldRecord, vmID: string, pages: HugePages | undefined) => void;

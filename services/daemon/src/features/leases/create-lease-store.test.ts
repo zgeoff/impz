@@ -567,7 +567,7 @@ test('it gives only counts in the refusal and tailors the original blockers afte
   const part = ctx.impd.parts.find((item) => item.name === 'leases');
   const tailor = part?.refusals?.['LEASED'];
 
-  invariant(part?.hooks && tailor);
+  invariant(part?.hooks?.beforeStop && tailor);
 
   const ended = new AbortController().signal;
 

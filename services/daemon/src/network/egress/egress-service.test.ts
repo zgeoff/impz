@@ -15,6 +15,7 @@ import {
   writeMember,
   writeNetwork,
 } from '../../platform/db/list-networks';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { requireImpChange } from '../../services/access/principal/require-imp-change';
@@ -53,7 +54,6 @@ async function setupTest(options: Readonly<SetupOptions> = {}) {
   const resolved = await options.resolveIpv6?.();
 
   const ipv6 = resolved ?? undefined;
-  const taps: { tap: string; table: string | null }[] = [];
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
@@ -65,11 +65,7 @@ async function setupTest(options: Readonly<SetupOptions> = {}) {
       ...(options.broker !== undefined && { broker: options.broker }),
       ...(options.testRegistry !== undefined && { testRegistry: options.testRegistry }),
       taps: {
-        setupTap: (address) => {
-          taps.push({ tap: address.tap, table: nft.readTable() });
-
-          return Promise.resolve();
-        },
+        setupTap: () => Promise.resolve(),
         removeTap: () => Promise.resolve(),
         readMac: () => null,
       },
@@ -80,11 +76,19 @@ async function setupTest(options: Readonly<SetupOptions> = {}) {
   });
 
   // assigned, not spread: a spread reads the harness's parts once
-  return Object.assign(harness, { stack, nft, tapTables: taps });
+  return Object.assign(harness, { stack, nft });
 }
 
-test('it writes a new imp into the table, with its policy, before its tap comes up', async () => {
+test('it writes a new imp into the table, with its policy, before its guest starts', async () => {
   const ctx = await setupTest();
+
+  const tables: (string | null)[] = [];
+
+  ctx.fake.hooks.onUp = () => {
+    tables.push(ctx.nft.readTable());
+
+    return Promise.resolve();
+  };
 
   await ctx.createTestImage('base');
 
@@ -93,13 +97,10 @@ test('it writes a new imp into the table, with its policy, before its tap comes 
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  const tables = ctx.tapTables.map((tap) =>
-    tap.table?.replaceAll(`:${String(ctx.config.egressDnsPort)}`, ':<dns port>'),
-  );
-
   expect(tables).toHaveLength(1);
 
-  expect(tables[0]).toMatchInlineSnapshot(`
+  expect(tables[0]?.replaceAll(`:${String(ctx.config.egressDnsPort)}`, ':<dns port>'))
+    .toMatchInlineSnapshot(`
     "table inet imp_egress {}
     delete table inet imp_egress
     table inet imp_egress {
@@ -561,6 +562,12 @@ test("it drops the answer of an old box's lookup that returns after a new box ho
   });
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'old' });
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toBeEmpty();
+  });
 
   const replacement = await ctx.impd.imps.createImp({
     name: 'replacement',
@@ -1170,7 +1177,7 @@ test('it builds the table again for a public imp once the routes are back', asyn
 
   invariant(pub);
 
-  await ctx.impd.egress.requireImp(pub.id);
+  await ctx.impd.egress.prepareSlot(pub.id);
 
   expect(ctx.nft.readTable()).toInclude(
     '  set uplinks4 {\n    type ifname\n    elements = { "eth0" }\n  }\n',

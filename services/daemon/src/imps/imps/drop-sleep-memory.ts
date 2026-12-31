@@ -6,8 +6,9 @@ import type { ImpDisk, ImpVms } from './imp-context';
 export async function dropSleepMemory(
   context: Pick<ImpDisk, 'sleepMemory'> & Pick<ImpVms, 'findPaths'>,
   impId: string,
+  keptTemplateID?: string,
 ): Promise<void> {
-  await context.sleepMemory.drop(impId);
+  await context.sleepMemory.drop(impId, keptTemplateID);
 
   rmSync(context.findPaths(impId).snapshotDir, { recursive: true, force: true });
 }

@@ -1,4 +1,3 @@
-import { rm } from 'node:fs/promises';
 import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
@@ -26,14 +25,13 @@ import { pickChildBoot } from './pick-child-boot';
 
 export interface BootDependencies {
   readonly db: ImpDatabase;
-  readonly sleepMemory: Pick<SleepMemory, 'drop' | 'releaseTemplates'>;
+  readonly sleepMemory: Pick<SleepMemory, 'releaseTemplates'>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly vms: Pick<VmRuntime, 'readVmPhase' | 'probeVm' | 'probeVmGone'>;
   readonly admission: {
     readonly release: (vmID: string) => void;
     readonly endStart: (vmID: string) => boolean;
   };
-  readonly findPaths: (id: string) => { readonly snapshotDir: string };
 }
 
 interface ChildBootAdmission {
@@ -226,12 +224,6 @@ export function buildChildBoot(
       let vm: RunningVm;
 
       try {
-        if (parent.step === 'halt') {
-          await context.sleepMemory.drop(imp.id);
-
-          await rm(context.findPaths(imp.id).snapshotDir, { recursive: true, force: true });
-        }
-
         vm = await admitted.launch();
       } catch (error) {
         context.admission.endStart(admitted.vmID);

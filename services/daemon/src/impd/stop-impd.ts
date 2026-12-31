@@ -40,7 +40,7 @@ export interface ImpdStopParts {
   imps?: Pick<
     Imps,
     'stopAdmission' | 'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm'
-  >;
+  > & { readonly guestNetwork: Pick<Imps['guestNetwork'], 'waitForReleases'> };
   operations?: Stoppable;
   background?: Pick<BackgroundWork, 'stop'>;
   storage?: Stoppable;
@@ -191,6 +191,14 @@ export async function stopImpd(
       : runStep('broker-refresh', Math.min(STOP_PART_MAX_MS, readLeftMs()), rotations);
 
   await Promise.all(drains);
+
+  const slots = parts.imps?.guestNetwork;
+
+  // A removed imp's slot is free once the broker and the resolver let it go, and both close below.
+  // The next start asks again for a slot that is not free by then.
+  if (slots !== undefined) {
+    await runStep('slots', Math.min(STOP_BACKGROUND_MS, readStepMs()), slots.waitForReleases);
+  }
 
   const closeDeadline = Math.min(deadline, now() + STOP_CLOSE_MS);
 

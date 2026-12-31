@@ -3,6 +3,7 @@ import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
@@ -25,6 +26,7 @@ import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 interface TestOptions {
   readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly boundaries?: TestImpdOptions['boundaries'];
 }
 
 // An impd with namespaces on, whose agent is 0.22.0 until a test says otherwise
@@ -33,6 +35,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     env: { ...readImpEnv(), IMP_GUEST_NETNS: 'true' },
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
+    ...(options.boundaries !== undefined && { boundaries: options.boundaries }),
   });
 
   harness.fake.agent.version = '0.22.0';
@@ -770,6 +773,86 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
     imp: 'running',
     claims: ['claim-stored'],
     broken: [],
+  });
+});
+
+test('it asks the parts again before it opens the network of a claim wake that a restart cut after the guest resumed', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.sleepDev();
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the wake writes its queueing, then the start and the end of the launch, the load and the resume
+  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+  const asked: string[] = [];
+
+  const ctx = await setupTest(stack, {
+    wrapDatabase: killer.wrap,
+    boundaries: {
+      startParts: [
+        {
+          name: 'traffic',
+          hooks: {
+            beforeStart: (imp) => {
+              asked.push(imp.name);
+
+              return Promise.resolve(null);
+            },
+          },
+        },
+      ],
+    },
+  });
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+
+  ignoreRejection(
+    ctx.vms.wakeVm(request),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
+
+  await killer.stopped;
+
+  // only what the next impd asks counts
+  asked.splice(0);
+
+  const shut = await ctx.readLease();
+
+  const hold = ctx.fake.holdCall('reidentifyGuest', 'before');
+  const restarting = ctx.restartImpd();
+
+  await hold.reached;
+
+  const askedAtClaim = [...asked];
+
+  hold.release();
+
+  await restarting;
+
+  const opened = await ctx.readLease();
+
+  expect({
+    askedAtClaim,
+    asked,
+    leases: [shut?.state, opened?.state],
+    imp: await ctx.readImpState(),
+  }).toStrictEqual({
+    askedAtClaim: ['dev'],
+    asked: ['dev'],
+    leases: ['claiming', 'open'],
+    imp: 'running',
   });
 });
 

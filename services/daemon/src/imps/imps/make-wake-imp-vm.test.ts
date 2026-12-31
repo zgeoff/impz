@@ -7,6 +7,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import type { StartHooks } from '../../core/life/hooks/types';
+import { buildRefused } from '../../core/tables/refused';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -30,6 +32,7 @@ interface TestOptions {
   readonly isJailed?: boolean;
   readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly beforeStart?: NonNullable<StartHooks['beforeStart']>;
 }
 
 async function setupTest(options: Readonly<TestOptions> = {}) {
@@ -45,7 +48,18 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     env: { ...readImpEnv(), IMP_JAILER: String(isJailed) },
     ...(isJailed && { cgroups: stubCgroups.cgroups }),
     ...(hugePool !== undefined && { readHugePagePool: () => hugePool }),
-    ...(options.taps !== undefined && { boundaries: { taps: options.taps } }),
+    boundaries: {
+      ...(options.taps !== undefined && { taps: options.taps }),
+      ...(options.beforeStart !== undefined && {
+        startParts: [
+          {
+            name: 'traffic',
+            hookCodes: { start: ['PRECONDITION_FAILED'] },
+            hooks: { beforeStart: options.beforeStart },
+          },
+        ],
+      }),
+    },
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
   });
 
@@ -245,6 +259,55 @@ test('it returns the wake grant before asking for a cold boot when lease setup f
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['dev', 'dev']);
 });
+
+test.each([
+  {
+    how: 'refuses',
+    answer: () => Promise.resolve(buildRefused('PRECONDITION_FAILED', 'no traffic for dev')),
+    code: 'PRECONDITION_FAILED',
+  },
+  {
+    how: 'throws',
+    answer: () => Promise.reject(new Error('down')),
+    code: 'SERVICE_UNAVAILABLE',
+  },
+])(
+  'it keeps an imp asleep with its memory and no grant when a part $how at its wake, and wakes it from that memory once the part agrees',
+  async (row) => {
+    const answers: (() => ReturnType<NonNullable<StartHooks['beforeStart']>>)[] = [];
+
+    const ctx = await setupTest({
+      beforeStart: () => answers.shift()?.() ?? Promise.resolve(null),
+    });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    answers.push(row.answer);
+
+    const refused = ctx.client.imps.wake({ name: 'dev' });
+
+    await expect(refused).rejects.toMatchObject({ code: row.code });
+
+    const asleep = await readImpByName(ctx.db, 'dev');
+    const usage = await ctx.governor.readUsage();
+
+    const vms = ctx.fake.alive.size;
+
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    const awake = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      asleep: asleep?.state,
+      reservedMib: usage.reservedMib,
+      vms,
+      awake: awake?.state,
+      boots: ctx.fake.boots.length,
+    }).toStrictEqual({ asleep: 'sleeping', reservedMib: 0, vms: 0, awake: 'running', boots: 1 });
+  },
+);
 
 test('it returns the wake grant when the memory became unusable while the wake waited for its grant', async () => {
   const ctx = await setupTest();

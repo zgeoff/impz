@@ -46,7 +46,9 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
       deps.writeWork.run('sync the tailnet names', () => deps.namesHolder.names?.trySync());
     }
 
-    if (isHostLabelChange(event)) {
+    // an imp that never booted holds no lease, so its removal frees no slot that would take its
+    // rules out
+    if (isHostLabelChange(event) || event.ev === 'ImpRemoved') {
       deps.writeWork.run('refresh the egress table', () => deps.egress.refreshTable());
     }
   });

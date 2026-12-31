@@ -2265,14 +2265,16 @@ test('it preserves a RAM refusal and removes the imp and lease when the template
     createReadyImp(ctx.client, { name: 'bluff', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  const holders = await readArtifactHolders(ctx.db, built.artifactId);
-  const imp = await readImpByName(ctx.db, 'bluff');
-  const leases = await listSlotLeases(ctx.db);
+  await waitFor(async () => {
+    const holders = await readArtifactHolders(ctx.db, built.artifactId);
+    const imp = await readImpByName(ctx.db, 'bluff');
+    const leases = await listSlotLeases(ctx.db);
 
-  expect({ holders, imp, leases: leases.map((entry) => entry.impId) }).toStrictEqual({
-    holders: [],
-    imp: undefined,
-    leases: [first.id],
+    expect({ holders, imp, leases: leases.map((entry) => entry.impId) }).toStrictEqual({
+      holders: [],
+      imp: undefined,
+      leases: [first.id],
+    });
   });
 
   expect(ctx.logs).toContainEqual(

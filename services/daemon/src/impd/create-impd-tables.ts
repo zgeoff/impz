@@ -1,5 +1,6 @@
 import { publicParts } from '@impz/api';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
+import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { FollowImpRows } from '../core/state/types';
 import { openTableCore } from '../core/tables/open-table-core';
@@ -33,6 +34,7 @@ export interface Counters extends PartTurns {
 interface AssemblyOptions {
   readonly parts: 'none' | undefined;
   readonly stopParts?: readonly StopPart[];
+  readonly startParts?: readonly StartPart[];
   readonly extraTablePart?: ExtraTablePart | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
@@ -165,6 +167,7 @@ export async function createImpdTables(
     audit: registered.audit,
     revocations: registered.revocations,
     earlyParts: registered.earlyParts,
+    startParts: [...registered.earlyParts, ...(options?.startParts ?? [])],
     holdServicePorts: registered.holdServicePorts,
     createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
       const parts = registered.createRuntimeParts(...args);

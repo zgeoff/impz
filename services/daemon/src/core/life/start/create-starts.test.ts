@@ -8,15 +8,21 @@ import { readSlotLease } from '../../../platform/db/read-slot-lease';
 import { writeLeaseState } from '../../../platform/db/write-lease-state';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildRefused } from '../../tables/refused';
+import type { StartHooks, StartPart } from '../hooks/types';
 
 // an impd that boots from the kernel alone, with one stopped imp
-async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase) {
+async function setupTest(
+  wrapDatabase: (db: ImpDatabase) => ImpDatabase,
+  startParts: readonly StartPart[] = [],
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
     env: { IMP_BOOT_TEMPLATES: 'false', IMP_GUEST_NETNS: 'true' },
+    boundaries: { startParts },
     wrapDatabase,
   });
 
@@ -206,6 +212,66 @@ test.each([
       vms: ctx.fake.alive.size,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({ state: 'running', ip: '10.70.0.2', boots: row.boots, vms: 1, broken: [] });
+  },
+);
+
+test.each([
+  {
+    how: 'refuses',
+    answer: () => Promise.resolve(buildRefused('PRECONDITION_FAILED', 'no traffic for dev')),
+    code: 'PRECONDITION_FAILED',
+  },
+  {
+    how: 'throws',
+    answer: () => Promise.reject(new Error('down')),
+    code: 'SERVICE_UNAVAILABLE',
+  },
+])(
+  'it leaves a stopped imp stopped with no VM and no grant when a part $how at its start, and starts it once the part agrees',
+  async (row) => {
+    const answers: (() => ReturnType<NonNullable<StartHooks['beforeStart']>>)[] = [];
+
+    const ctx = await setupTest(
+      (db) => db,
+      [
+        {
+          name: 'traffic',
+          hookCodes: { start: ['PRECONDITION_FAILED'] },
+          hooks: { beforeStart: () => answers.shift()?.() ?? Promise.resolve(null) },
+        },
+      ],
+    );
+
+    answers.push(row.answer);
+
+    const refused = ctx.client.imps.start({ name: 'dev' });
+
+    await expect(refused).rejects.toMatchObject({ code: row.code });
+
+    const stopped = await readImpByName(ctx.db, 'dev');
+    const usage = await ctx.governor.readUsage();
+
+    const vms = ctx.fake.alive.size;
+
+    await ctx.client.imps.start({ name: 'dev' });
+
+    const started = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      stopped: stopped?.state,
+      error: stopped?.error,
+      reservedMib: usage.reservedMib,
+      vms,
+      started: started?.state,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({
+      stopped: 'stopped',
+      error: null,
+      reservedMib: 0,
+      vms: 0,
+      started: 'running',
+      broken: [],
+    });
   },
 );
 

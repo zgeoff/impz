@@ -19,6 +19,7 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
 import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
+import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -494,8 +495,11 @@ test('it records the audit row of a request that ends after its imp was destroye
 
   const destroy = ctx.client.imps.remove({ name: 'dev' });
 
-  // the lease's drain cuts the guest's connection, so the response has no one to go to
   await destroy;
+
+  // the broker cuts the guest's connection before the slot is free, so the response has no one to
+  // go to
+  await waitForFreeSlots(ctx.db);
 
   held.release(new Response('from upstream'));
 

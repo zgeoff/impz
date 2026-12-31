@@ -155,6 +155,16 @@ test('it leaves the egress table alone for a change of an imp that is no update'
   expect(ctx.calls).toStrictEqual(['disk usage', 'listeners', 'grants', 'names']);
 });
 
+test('it rebuilds the egress table without a removed imp', async () => {
+  const ctx = setupTest();
+
+  ctx.follow({ ev: 'ImpRemoved', imp: buildMockImpRecord(), seq: 1, at: new Date(0) });
+
+  await ctx.writeWork.stop(1000);
+
+  expect(ctx.calls).toStrictEqual(['disk usage', 'listeners', 'grants', 'names', 'egress table']);
+});
+
 test('it refreshes the disk usage for an added imp', async () => {
   const ctx = setupTest();
 
