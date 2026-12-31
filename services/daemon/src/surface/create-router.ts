@@ -41,13 +41,11 @@ import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createSecretRoutes } from './create-secret-routes';
 import type { BuildContextRoute } from './images/build-context-route';
-import type { SurfaceConfig } from './surface-config';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
   readonly access: Access;
   readonly db: ImpDatabase;
-  readonly config: SurfaceConfig;
   readonly exposure: ExposureService;
   readonly imps: ImpService;
   readonly creates: Pick<ImpCreates, 'startCreate'>;
