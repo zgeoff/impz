@@ -45,7 +45,6 @@ function setupTest() {
 
   writeSource('services/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
 
-  // the folders in a folder of the real daemon
   const listFolders = (path: string): string[] => {
     const entries = readdirSync(join(repoRoot, 'services/daemon/src', path), {
       withFileTypes: true,
@@ -54,7 +53,6 @@ function setupTest() {
     return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   };
 
-  // Writes a file of its own for each import, and returns the paths of the files that import.
   const writeImports = (imports: readonly { from: string; target: string }[]): string[] =>
     imports.map((entry) => {
       const file = `probe-${entry.target.replaceAll('/', '-')}.ts`;
@@ -92,10 +90,9 @@ function setupTest() {
 
       return writeImports(
         outside.flatMap((folder) => {
-          const inner = listFolders(folder);
-          const folders = inner.length === 0 ? [folder] : inner.map((name) => `${folder}/${name}`);
+          const inner = listFolders(folder).map((name) => `${folder}/${name}`);
 
-          return folders.map((from) => ({ from, target }));
+          return [folder, ...inner].map((from) => ({ from, target }));
         }),
       );
     },

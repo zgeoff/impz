@@ -290,11 +290,15 @@ test('it rejects a copied proof and a changed ID before SQL', async () => {
 });
 
 test.each([
-  { end: 'committed', finish: () => Promise.resolve(), settled: 'fulfilled' },
+  {
+    end: 'committed',
+    finish: () => Promise.resolve(),
+    settled: { end: 'fulfilled', networks: 1 } as const,
+  },
   {
     end: 'rolled back',
     finish: () => Promise.reject(new Error('the write rolls back')),
-    settled: 'rejected',
+    settled: { end: 'rejected', networks: 0 } as const,
   },
 ])(
   'it rejects the proof of a transaction that $end before SQL, in it and in another transaction',
@@ -311,6 +315,8 @@ test.each([
 
         invariant(!isRefused(proof));
 
+        await ctx.tables.put(trx, 'networks', { id: 'link', name: 'private', createdAtMs: 9 });
+
         ended.resolve({ trx, proof });
 
         await row.finish();
@@ -318,8 +324,9 @@ test.each([
     );
 
     const last = await ended.promise;
+    const networks = await ctx.tables.select().from('networks').list();
 
-    expect(end.status).toBe(row.settled);
+    expect({ end: end.status, networks: networks.length }).toStrictEqual(row.settled);
 
     await ctx.core.transact(async (current) => {
       const log = buildStatementLog(ctx.db);

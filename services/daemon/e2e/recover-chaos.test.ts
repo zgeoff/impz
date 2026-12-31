@@ -41,6 +41,9 @@ import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
 
 interface BootKill {
+  // the imp whose Firecracker the kill loop saw
+  readonly impID: string;
+
   // the Firecracker processes of the boot that ran when impd died
   readonly pids: readonly number[];
 
@@ -125,6 +128,7 @@ async function setupTest() {
     }
 
     return {
+      impID: started.id,
       pids: liveAtKill,
       reasons: commits.map((commit) => commit.reason),
       reasonsBefore: commits.filter((commit) => commit.isBeforeKill).map((commit) => commit.reason),
@@ -339,15 +343,19 @@ test('it ends a wake that impd died in with one VM, the memory kept and no sleep
   const isMemoryKept = await checkMemoryKept(proof);
 
   expect({
+    impID: kill.impID,
     isProcessSeen: kill.pids.length > 0,
     reasonsBefore: kill.reasonsBefore,
+    isRecordedAfter: kill.reasons.length > kill.reasonsBefore.length,
     vmCount: kill.vmsAfter.length,
     settledState: kill.settledState,
     sleepKey: sleepKey.trim(),
     isMemoryKept,
   }).toStrictEqual({
+    impID: imp.id,
     isProcessSeen: true,
     reasonsBefore: [],
+    isRecordedAfter: true,
     vmCount: 1,
     settledState: 'running',
     sleepKey: '',
