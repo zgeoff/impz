@@ -79,11 +79,8 @@ export interface CreateImpInput {
   readonly caller?: Readonly<Principal>;
 
   // checks whether the source of a copied imp is still what the copy was made of, and whether the
-  // caller can still copy it, before the check of the new imp; no credential for impd itself
-  readonly checkCopySource?: (
-    queries: ImpQueries,
-    live: LiveCredential | undefined,
-  ) => Promise<void>;
+  // caller can still copy it, first in the transaction that writes the imp's row
+  readonly checkCopySource?: (trx: ImpTransaction) => Promise<void>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
 

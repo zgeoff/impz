@@ -1,7 +1,5 @@
 import type { Config } from '../config';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
-import { createFork } from '../features/forks/create-fork';
-import type { ForkDeps } from '../features/forks/create-fork';
 import type { Imps } from '../imps/imps/imp-service';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
@@ -16,6 +14,8 @@ import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
+import { buildForkDeps } from './build-fork-deps';
+import type { ForkHost } from './build-fork-deps';
 import { createBackupParts } from './create-backup-parts';
 import type { createGrantCopies } from './create-grant-copies';
 import type { createImpdFiles } from './create-impd-files';
@@ -54,7 +54,7 @@ export function createImpdServices(
     secretFiles: SecretFiles;
     grantCopies: ReturnType<typeof createGrantCopies>;
     audit: ApiAudit;
-    holdServicePorts: ForkDeps['holdServicePorts'];
+    holdServicePorts: ForkHost['holdServicePorts'];
     secretTables: SecretTables;
     accessTables: AccessTables;
     tokens: TokenStore;
@@ -66,23 +66,21 @@ export function createImpdServices(
   const saved = work.saved;
   const transactions = work.core.transactions;
 
-  const forkImp = createFork({
+  const forkDeps = buildForkDeps(config.memoryForks, work.core, {
     db,
-    readPolicy: (id) => parts.policies.readCopied('twin', id),
+    now: deps.clock.now,
+    policies: parts.policies,
+    files: saved.files,
+    hold: saved.forkHold,
     withImp: parts.imps.withImp,
-    toApi: parts.imps.toApi,
-    requireCreatable: work.creates.requireCreatable,
-    runCreate: work.creates.runCreate,
+    holdServicePorts: parts.holdServicePorts,
     captureDisk: capture.captureDisk,
     capturePaused: capture.capturePaused,
-    findCheckpoint: checkpointCopies.findCheckpoint,
-    readPartState: storage.readPartState,
-    dropFiles: saved.files.dropFiles,
-    transact: transactions.transact,
-    hold: saved.forkHold,
-    holdServicePorts: parts.holdServicePorts,
-    requireLiveCredential,
-    now: deps.clock.now,
+    readCheckpoint: checkpointCopies.findCheckpoint,
+    requireCreatable: work.creates.requireCreatable,
+    runCreate: work.creates.runCreate,
+    grants: parts.grantCopies,
+    storage,
   });
 
   const checkpointDeps = buildCheckpointDeps(config, work.core, {
@@ -144,7 +142,7 @@ export function createImpdServices(
     now: deps.clock.now,
   };
 
-  return { forkImp, checkpointDeps, templates, gc, vmLogs, backupWork, audit: parts.audit };
+  return { forkDeps, checkpointDeps, templates, gc, vmLogs, backupWork, audit: parts.audit };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

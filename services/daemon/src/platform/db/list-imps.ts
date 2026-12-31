@@ -12,7 +12,6 @@ import { SlotTakenError } from './slot-taken-error';
 import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
-import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
 
@@ -236,7 +235,7 @@ interface FreeSlots {
   readonly ownTicketId?: string | undefined;
 
   // the check of the caller's credential, which the transaction runs before anything else
-  readonly check?: LiveCheck | undefined;
+  readonly check?: ((trx: ImpTransaction) => Promise<unknown>) | undefined;
 }
 
 export function createImpInFreeSlot(

@@ -7,7 +7,8 @@ import {
   LEGACY_ERRORS,
   RESTORE_ERRORS,
 } from '../contract/imp-errors';
-import { ForkResultSchema, UpdateResultSchema } from '../schemas/imp-schema';
+import { ForkResultSchema } from '../schemas/fork-result-schema';
+import { UpdateResultSchema } from '../schemas/imp-schema';
 import { SYSTEM_FEATURES } from '../schemas/system-info-schema';
 
 export function buildLegacyInventory() {

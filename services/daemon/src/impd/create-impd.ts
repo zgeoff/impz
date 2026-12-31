@@ -430,6 +430,7 @@ async function startImpdParts(
       audit: services.audit,
     }),
     checkpoints: services.checkpointDeps,
+    forks: services.forkDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
     backups:
       config.backup === null
@@ -467,7 +468,6 @@ async function startImpdParts(
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     broker,
-    grantCopies,
     secretTables: core.secretTables,
     networks,
     peers,

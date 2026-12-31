@@ -26,11 +26,7 @@ export function readPublicCopies(source: string) {
       const base = join(root, name);
       const entry = join(base, 'public.ts');
 
-      if (
-        tree === 'features' &&
-        ['forks', 'moves', 'templates'].includes(name) &&
-        !existsSync(entry)
-      ) {
+      if (tree === 'features' && ['moves', 'templates'].includes(name) && !existsSync(entry)) {
         continue;
       }
 

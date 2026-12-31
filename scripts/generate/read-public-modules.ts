@@ -11,11 +11,12 @@ const manifest = z
   .object({ dependencies: z.record(z.string(), z.string()) })
   .parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
 
-// The schemas of an event and of a restore hold the joined imp schema, and the host's info schema
-// holds the parts' flags, so the entry every part imports leaves all three out.
+// The schemas of an event, of a restore and of a fork hold the joined imp schema, and the host's
+// info schema holds the parts' flags, so the entry every part imports leaves all four out.
 const PUBLIC_ENTRIES = new Set([
   '@impz/api/public',
   '@impz/api/public/backup-status-schema',
+  '@impz/api/public/fork-result-schema',
   '@impz/api/public/imp-event-schema',
   '@impz/api/public/system-info-schema',
 ]);

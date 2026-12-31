@@ -74,6 +74,7 @@ async function setupTest() {
     const examples: Record<string, unknown> = {
       id: operationID,
       name: 'plot-7',
+      source: 'plot-7',
       checkpoint: 'before',
       secret: 'gh',
       session: 'main',

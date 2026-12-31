@@ -1,30 +1,114 @@
-import type { Imp, PrincipalId } from '@impz/api';
-import type { Left } from '../../core/definition/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { GrantNotCopied, GuestArch, ImpState, PrincipalId } from '@impz/api';
+import type { Call, PartCaller } from '../../api/types';
+import type { createPausedCapture } from '../../core/capture/create-paused-capture';
+import type { CreateParams } from '../../core/create/types';
+import type { exportTwin } from '../../core/definition/export-twin';
+import type { Files, Hold } from '../../core/files/types';
+import type { Refused } from '../../core/tables/refused';
+import type { FilesID, ImpID, Trx } from '../../core/tables/types';
+import type { Imp } from '../../core/write-imp/imp';
+import type { ImpWriter } from '../../core/write-imp/imp-writer';
+import type { buildForkInput } from './build-fork-input';
 
-export interface ForkRequest {
-  readonly source: ImpTarget;
-  readonly name: string;
-  readonly checkpoint?: string | undefined;
-
-  // copies the memory of a running source too, so the fork starts asleep and goes on from there
-  readonly memory?: boolean | undefined;
-
-  // the fork's project and labels; the source's when left out, and none for a null project
-  readonly project?: string | null | undefined;
-  readonly labels?: Readonly<Record<string, string>> | undefined;
-
-  // the caller, who owns the fork; none when impd itself forks
-  readonly owner?: PrincipalId | null;
-
-  // runs in the transaction that makes the fork, so the grants it copies commit with the fork
-  readonly copyGrants?: (trx: ImpTransaction, source: ImpRecord, fork: ImpRecord) => Promise<void>;
+// the source as the fork copies it
+export interface SourceCopy {
+  readonly copy: ReturnType<typeof exportTwin>;
+  readonly image: { readonly artifactID: string | null; readonly arch: GuestArch };
 }
 
-export interface ForkedImp {
-  readonly imp: Imp;
-  readonly sourceId: string;
-  readonly left: readonly Left[];
+type PausedCapture = Awaited<ReturnType<ReturnType<typeof createPausedCapture>>>;
+
+// the saved files that the fork is made from
+interface ForkFiles {
+  readonly diskFiles: { readonly id: string; readonly diskBytes: number };
+
+  // the memory that goes with the disk, for a fork that starts asleep
+  readonly memoryFiles?: { readonly id: string; readonly link: PausedCapture['link'] };
+}
+
+export type ForkInput = ReturnType<typeof buildForkInput>;
+
+export type FilledForkInput = ForkInput & ForkFiles;
+
+interface CaptureRequest {
+  readonly id: FilesID;
+  readonly hold: Hold;
+  readonly hasMemory: boolean;
+}
+
+// the source in its turn
+export interface HeldSource {
+  readonly state: ImpState;
+
+  // Reads what the fork copies. It refuses while an address of a service changes, and keeps each one
+  // as it is until the turn ends.
+  readonly exportCopy: () => Promise<SourceCopy>;
+
+  // Copies the disk to files under that ID, and wakes a sleeping imp for it. With its memory, it
+  // refuses before the pause when no other imp could wake with that memory.
+  readonly capture: (request: CaptureRequest) => Promise<ForkFiles>;
+}
+
+export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
+
+interface CreateRequest {
+  readonly input: FilledForkInput;
+  readonly params: CreateParams;
+  readonly principal: PartCaller['principal'];
+  readonly source: Pick<Imp, 'id' | 'name'>;
+
+  // decides first in the transaction that makes the fork; a refusal means that there is no fork
+  readonly checkSource: (trx: Trx) => Promise<Refused | null>;
+}
+
+export interface CreatedFork {
+  readonly id: ImpID;
+  readonly grants: {
+    readonly notCopied: readonly GrantNotCopied[];
+
+    // why the fork has none of its source's grants; null when they were copied
+    readonly error: string | null;
+  };
+}
+
+interface FoundCheckpoint {
+  readonly id: string;
+  readonly diskBytes: number;
+  readonly storageKey: string;
+}
+
+export interface ForkDeps {
+  // Waits for the source's turn, and then checks the caller again. It refuses a claimed imp.
+  readonly withSource: <T>(
+    call: Caller,
+    work: (held: HeldSource) => Promise<T | Refused>,
+  ) => Promise<T | Refused>;
+
+  // Checks the caller and reads what the fork copies, without a turn. It refuses a claimed imp.
+  readonly readSource: (call: Caller) => Promise<SourceCopy | Refused>;
+  readonly readImp: (id: ImpID, trx: Trx) => Promise<Imp | null>;
+  readonly writeImp: ImpWriter['writeImp'];
+  readonly transact: <T>(work: (trx: Trx) => Promise<T | Refused>) => Promise<T | Refused>;
+
+  // the principal that owns an imp that the caller makes; null for a caller that can own none
+  readonly toOwner: (principal: PartCaller['principal']) => PrincipalId | null;
+
+  // reads a checkpoint of the imp by its ID or its label
+  readonly readCheckpoint: (
+    impID: ImpID,
+    ref: string,
+    trx?: Trx,
+  ) => Promise<FoundCheckpoint | undefined>;
+  readonly readDiskState: (storageKey: string) => Promise<'present' | 'missing' | 'unreadable'>;
+  readonly files: Pick<Files, 'dropFiles'>;
+
+  // Keeps a capture until the fork holds it. Every fork uses it, so drop one capture by its ID.
+  readonly hold: Hold;
+
+  // refuses a fork that no create could make now, before the source is copied
+  readonly requireCreatable: (input: ForkInput) => Promise<void>;
+
+  // creates the fork and copies the grants in one transaction, and waits until the fork is ready
+  readonly createImp: (request: CreateRequest) => Promise<CreatedFork | Refused>;
+  readonly hasMemoryForks: boolean;
 }
