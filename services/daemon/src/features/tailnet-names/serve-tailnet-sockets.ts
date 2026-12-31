@@ -14,7 +14,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildTailnetSocketPath, buildTailnetSocketsDir } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
 
-export interface TailnetSocketSettings {
+interface TailnetSocketSettings {
   readonly dataDir: string;
   readonly prefix: string;
 }
