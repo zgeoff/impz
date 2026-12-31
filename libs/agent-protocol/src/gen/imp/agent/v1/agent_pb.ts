@@ -800,11 +800,12 @@ export const ClaimSchema: GenMessage<Claim, {jsonType: ClaimJson}> = /*@__PURE__
   messageDesc(file_imp_agent_v1_agent, 3);
 
 /**
- * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
- * it answered, and answers a repeat of that one with its answer and changes
- * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
- * mixed into the kernel's entropy pool before the CRNG reseeds.
+ * What a serving guest needs to become another imp, after a fork's restore.
+ * The agent keeps the claim_id and the answer of the last claim that succeeded. For a valid repeat
+ * of that claim_id, it gives the same answer and changes nothing. For any other valid claim, an
+ * earlier one included, it runs the steps again. A step that fails ends the claim, but the agent
+ * only logs an sshd that won't restart.
+ * The agent adds the seed to the kernel's entropy pool, then asks the kernel to reseed its CRNG.
  *
  * @generated from message imp.agent.v1.Reidentify
  */
@@ -844,11 +845,12 @@ export type Reidentify = Message<"imp.agent.v1.Reidentify"> & {
 };
 
 /**
- * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
- * it answered, and answers a repeat of that one with its answer and changes
- * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
- * mixed into the kernel's entropy pool before the CRNG reseeds.
+ * What a serving guest needs to become another imp, after a fork's restore.
+ * The agent keeps the claim_id and the answer of the last claim that succeeded. For a valid repeat
+ * of that claim_id, it gives the same answer and changes nothing. For any other valid claim, an
+ * earlier one included, it runs the steps again. A step that fails ends the claim, but the agent
+ * only logs an sshd that won't restart.
+ * The agent adds the seed to the kernel's entropy pool, then asks the kernel to reseed its CRNG.
  *
  * @generated from message imp.agent.v1.Reidentify
  */

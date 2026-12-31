@@ -97,6 +97,10 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
 
           return {
             source: isPaused ? 'paused' : source?.state,
+            sourceDisk:
+              source === undefined
+                ? null
+                : await readFile(ctx.storage.resolveImpPaths(source.id).disk, 'utf8'),
             fork:
               fork === undefined
                 ? null

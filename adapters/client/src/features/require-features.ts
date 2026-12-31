@@ -48,7 +48,6 @@ const FEATURE_GAPS = {
   projects: 'has no projects or labels on an imp',
   grantScopes: 'is older than 9.0.0',
   trustGrants: 'is older than 9.0.0',
-  memoryForks: 'does not advertise memory forks',
 } as const satisfies Record<ImpdFeature, string>;
 
 export interface FeatureSource {

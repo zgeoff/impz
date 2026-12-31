@@ -24,9 +24,8 @@ and use the host's tailscaled. Handle the macOS installer and launchd service fi
    [existing arm64 guest](../../runbooks/development.md#check-the-arm64-guest-and-reproducible-builds)
    and the [save and restore spike](../spikes/vz-save-restore/README.md).
 2. Move Linux-specific operations into the Firecracker adapter for the
-   [driver interfaces](../core/drivers.md), which win where the older
-   [shared VM runtime](../vm-runtime.md) differs. Follow the
-   [runtime's group recovery rules](../vm-runtime.md#constraints) when adding the vz runner. Test
+   [driver interfaces](../core/drivers.md). Implement [`VmDriver`](../core/drivers.md#the-vm-driver)
+   for the vz runner. Run the [suite of driver tests](../core/drivers.md#done-when) against it. Test
    durable boot, sleep and wake on a Mac with the release guest and stand-ins for the macOS host
    adapters.
 3. Integrate the macOS resource readers, APFS storage and imp-net with impd. Run the checks from

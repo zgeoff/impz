@@ -113,7 +113,8 @@ To delegate a secret, a scoped manager needs authority over the imp and a delega
 secret's current generation. When someone rebinds the secret, the generation changes and the old
 entry can no longer authorize the binding. Recheck the manager's authority and the delegation entry
 in the grant transaction. OAuth and service callers cannot grant or revoke secrets, and callers with
-a secret delegation list cannot fork or move an imp.
+a secret delegation list cannot fork or move an imp. When a caller with full rights forks an imp, an
+OAuth or service caller included, the fork gets the grants of its source.
 
 ## Open connections
 

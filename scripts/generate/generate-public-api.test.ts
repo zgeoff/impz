@@ -649,16 +649,19 @@ test.each([
   );
 });
 
-test('it rejects a part that adds an imp field and imports the whole imp schema', async () => {
+test.each([
+  { schema: 'ImpEventSchema', entry: 'imp-event-schema' },
+  { schema: 'ForkResultSchema', entry: 'fork-result-schema' },
+])('it rejects a part that adds an imp field and imports the whole imp in $schema', async (row) => {
   const ctx = setupTest();
 
   await Bun.write(join(ctx.source, 'features/fruit/DESIGN.md'), '# Fruit\n');
 
   await Bun.write(
     join(ctx.source, 'features/fruit/public.ts'),
-    `import {ImpEventSchema} from '@impz/api/public/imp-event-schema';
+    `import {${row.schema}} from '@impz/api/public/${row.entry}';
 import * as z from 'zod';
-export const Fruits=z.array(ImpEventSchema);
+export const Fruits=z.array(${row.schema});
 export const PUBLIC={impFields:{orchardName:z.string().optional()}};
 `,
   );

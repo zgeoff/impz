@@ -23,6 +23,7 @@ export { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 export { ImageSchema } from '../schemas/image-schema';
 export { ImpRefSchema } from '../schemas/imp-ref-schema';
 export { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
+export { LabelsSchema } from '../schemas/labels-schema';
 export { NameInputSchema } from '../schemas/name-input-schema';
 export { NameSchema } from '../schemas/name-schema';
 export { NetworkJoinSchema, NetworkSchema } from '../schemas/network-schema';
@@ -60,6 +61,7 @@ export {
 export { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
 export { OperationSchema } from '../schemas/operation-schema';
 export { PortSchema } from '../schemas/port-schema';
+export { ProjectNameSchema } from '../schemas/project-name-schema';
 
 export {
   SERVICE_LOG_MAX_LINES,

@@ -303,9 +303,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/moves/create-set-move-start.test.ts`
 - [ ] "it leaves an imp asleep that was taken off during the wait" passes.
 - [ ] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket.
-- [x] The answer of a fork and of a restore says that the copy is not public:
-      `it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source`
-      in `features/checkpoints/create-checkpoints.test.ts` and
+- [ ] The answer of a fork says that the copy is not public. Today the fork is private, and its
+      answer shows no exposure, but `left` doesn't name it
+- [x] The answer of a restore says that the copy is not public:
       `#restoreBackup says which imps were public, and leaves them off the internet` in
       `features/backups/create-backup-service.test.ts`
 - [ ] "it never serves a service or the API" tries both names on the public imp listeners.

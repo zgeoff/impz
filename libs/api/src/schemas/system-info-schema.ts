@@ -150,10 +150,6 @@ const SystemFeaturesSchema = z.object({
   // An impd without this takes no `isGrantsKept` on `hosts.trust`, and restores no grant of an imp
   // that arrives over a set.
   trustGrants: z.boolean().optional(),
-
-  // True on an impd that reads `memory` on `imps.fork`, not on a host that has memory forks on. An
-  // impd without it drops `memory` unread and makes a disk fork.
-  memoryForks: z.boolean().optional(),
 });
 
 const GuestInfoSchema = z.object({

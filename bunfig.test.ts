@@ -13,3 +13,14 @@ test.each(rig.bunfigs.map((bunfig) => bunfig.path).filter((path) => path !== 'bu
     expect(Bun.TOML.parse(text)).toStrictEqual({ test: root.test });
   },
 );
+
+test.each(rig.bunfigs.flatMap((bunfig) => bunfig.files))(
+  'it still finds a heavy test file at %s',
+  async (pattern) => {
+    const glob = new Bun.Glob(pattern);
+
+    const found = await Array.fromAsync(glob.scan({ cwd: import.meta.dir }));
+
+    expect(found).not.toBeEmpty();
+  },
+);

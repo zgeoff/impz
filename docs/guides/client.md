@@ -39,8 +39,11 @@ await requireFeatures(imp, { destroyIdCheck: 'destroy the imp without checking i
 ```
 
 Handle `MissingFeatureError` before you send the request. Apply the same check before sending
-`project` or `labels` (`projects`), or before asking for a memory fork (`memoryForks`). A server
-that accepts a memory fork can still refuse it if the host has memory forks disabled.
+`project` or `labels` (`projects`), or before asking for a memory fork (`memoryForks`).
+
+A server also answers `false` for `memoryForks` while `IMP_MEMORY_FORKS` is `false` on its host. Set
+it to `true` there, because upgrading impd doesn't turn it on. A server with the feature still
+refuses a memory fork when its guests run without a jail or a network namespace of their own.
 
 ## Run a command from the CLI
 

@@ -40,7 +40,7 @@ test('it reads the rule of a procedure that names its own fields', () => {
   expect(collectProcedureAccess(contract)).toStrictEqual([
     {
       path: 'imps.fork',
-      access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true },
+      access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], isCopied: true },
     },
   ]);
 });

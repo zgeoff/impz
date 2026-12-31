@@ -14,6 +14,7 @@ import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import { buildStubSignInAccess } from '../test-utils/identity/build-stub-sign-in-access';
 import { buildStubCheckpointDeps } from '../test-utils/imps/build-stub-checkpoint-deps';
+import { buildStubForkDeps } from '../test-utils/imps/build-stub-fork-deps';
 import { buildStubHostUpkeep } from '../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../test-utils/imps/build-stub-image-build-deps';
 import { buildStubImageCalls } from '../test-utils/imps/build-stub-image-calls';
@@ -222,6 +223,7 @@ test('it opens SSH with its original settings after assembling another part list
     images: {},
     imageCalls: buildStubImageCalls(),
     checkpoints: buildStubCheckpointDeps(ctx.db),
+    forks: buildStubForkDeps(),
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,

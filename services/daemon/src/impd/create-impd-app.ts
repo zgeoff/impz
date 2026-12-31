@@ -27,7 +27,6 @@ export interface ImpdAppParts {
   readonly imps: Imps;
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
   readonly broker: AppDeps['broker'];
-  readonly grantCopies: AppDeps['grantCopies'];
   readonly secretTables: SecretTables;
   readonly networks: NetworkService;
   readonly peers: AppDeps['peers'];
@@ -99,9 +98,7 @@ export function createImpdApp(
     creates: parts.governed.creates,
     operations: parts.governed.operations,
     images: parts.storage.images,
-    forkImp: parts.services.forkImp,
     broker: parts.broker,
-    grantCopies: parts.grantCopies,
     networks: parts.networks,
     storage: deps.storage,
     isReady: parts.isReady,

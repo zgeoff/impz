@@ -343,9 +343,8 @@ piece of work may start earlier, as the plan says.
   matching of imps after a restart follow. Their decisions move from `imps/imps` to
   [life](./core/life.md) and [the state](./core/the-imp.md#the-status-of-an-imp), and their steps
   from `vm/runtime`.
-- **Last, `vm` holds only drivers.** The templates of booted VMs go behind `VmDriver.templates`, and
-  the [older VM page](./vm-runtime.md) is merged and deleted. What is left in `vm` implements
-  `VmDriver`, `GuestDriver` and the rest of the [drivers](./core/drivers.md).
+- **Last, `vm` holds only drivers.** Boot templates go behind `VmDriver.templates`. What is left in
+  `vm` implements the [drivers](./core/drivers.md).
 - **Deletes:** the kind `vm.fork-memory` and the use of its column `memory_fork_pending`,
   `make-memory-fork.ts`, `create-memory-forked-imp.ts`, the second create in `imp-commands.ts`, the
   last exemption, the life operations in `vm/runtime`, and each decision about a start, a wake or a
