@@ -328,13 +328,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `surface/create-imp-routes.test.ts`
 - [x] An older grant gives no more than its token has now:
       `it ends a grant whose approving token no longer holds its scope, and refuses the token` in
-      `identity/oauth/create-impd-mcp-auth.test.ts` and
-      `#pickGrantCheck revokes a grant approved by %s` in `identity/oauth/pick-grant-check.test.ts`
+      `features/sign-in/oauth/create-impd-mcp-auth.test.ts` and
+      `#pickGrantCheck revokes a grant approved by %s` in
+      `features/sign-in/oauth/pick-grant-check.test.ts`
 - [x] A grant goes with the token that approved it, well within the hour:
       `it ends a grant an imp token approved once the token is removed` in
-      `identity/oauth/create-impd-mcp-auth.test.ts`
+      `features/sign-in/oauth/create-impd-mcp-auth.test.ts`
 - [ ] `it ends the grants of a removed client before the call answers`
 - [x] A start with one of the two service files is refused:
-      `#parsePublicMcpConfig refuses %s without %s` in `identity/oauth/public-mcp-config.test.ts`
+      `#parsePublicMcpConfig refuses %s without %s` in
+      `features/sign-in/oauth/public-mcp-config.test.ts`
 - [ ] `it closes the library after the public listener and before the database`
 - [ ] `it keeps a client signed in after a backup is restored`

@@ -1,7 +1,7 @@
 import type { Scope } from '@impz/api';
 import type { Access } from '@zgeoff/mcp-auth';
-import { toLegacyGrants } from '../../platform/caller/to-legacy-grants';
-import type { Principal } from '../../platform/caller/types';
+import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
+import type { Principal } from '../../../platform/caller/types';
 import type { ImpLimits } from './imp-limits-schema';
 import { pickGrantScope } from './pick-grant-scope';
 import type { ServiceClients } from './read-service-settings';

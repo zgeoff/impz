@@ -13,6 +13,10 @@ import {
 } from './features/idle-sleep/read-idle-sleep-config';
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
 import { ArtifactRegistrySchema } from './features/moves/sets/artifact-registry-schema';
+import {
+  PublicMcpEnvSchema,
+  parsePublicMcpConfig,
+} from './features/sign-in/oauth/public-mcp-config';
 import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
@@ -27,7 +31,6 @@ import {
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { readNetnsInstance } from './host-net/net/read-netns-instance';
-import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
 import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
 import { checkPublicPorts } from './impd/check-public-ports';
 import {

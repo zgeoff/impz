@@ -7,6 +7,7 @@ export type { StubDockerCliOptions, StubDockerImage } from './imps/create-stub-d
 export { createMoveHosts, createUbuntuImage } from './imp-ops/create-move-hosts';
 export type { MoveHostsOptions } from './imp-ops/create-move-hosts';
 export { buildMockTokenSshKeyRecord } from './identity/build-mock-token-ssh-key-record';
+export { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
 export { seedUncleanOAuthClient } from './identity/seed-unclean-oauth-client';
 export { buildMockNewImage } from './imps/build-mock-new-image';
 export { buildMockNewImp } from './imps/build-mock-new-imp';

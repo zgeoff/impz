@@ -1,5 +1,5 @@
 import type { SecurityEvent } from '@zgeoff/mcp-auth';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 
 export function recordSecurityEvent(event: SecurityEvent): void {
   const fields = {

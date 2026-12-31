@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Scope } from '@impz/api';
 import { mintServiceSecret } from '@zgeoff/mcp-auth';
 import invariant from 'tiny-invariant';
-import type { ServiceFiles } from '../../identity/oauth/public-mcp-config';
+import type { ServiceFiles } from '../oauth/public-mcp-config';
 
 interface ServiceClientInput {
   readonly name: string;

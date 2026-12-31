@@ -3,13 +3,13 @@ import { getErrorMessage } from '@impz/shared';
 import type { Access, MCPAuth, Requester } from '@zgeoff/mcp-auth';
 import { createMCPHTTPApp } from '@zgeoff/mcp-auth/elysia';
 import { Elysia, NotFound } from 'elysia';
-import { createOAuthAuthenticator } from '../../identity/auth/create-oauth-authenticator';
-import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
-import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
-import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
-import type { Principal } from '../../platform/caller/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createCallerLookup } from '../../services/access/create-caller-lookup';
+import type { Principal } from '../../../platform/caller/types';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { createCallerLookup } from '../../../services/access/create-caller-lookup';
+import type { ImpdMcpAuth } from './create-impd-mcp-auth';
+import { createOAuthAuthenticator } from './create-oauth-authenticator';
+import type { ImpLimits } from './imp-limits-schema';
+import { recordSecurityEvent } from './record-security-event';
 
 // The public route serves nothing of impd's own, so no path lies beside the OAuth server.
 const NO_OWN_PATHS = '/.impd-none';
