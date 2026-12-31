@@ -35,7 +35,6 @@ import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
-import { releaseImpSlot } from './release-imp-slot';
 import { removeImpDisk, removeLockedImp, stopLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
@@ -337,7 +336,7 @@ export function buildRemovalSteps(context: ImpContext) {
 
       return Promise.resolve();
     },
-    releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
+    leaveSlot: context.guestNetwork.leaveSlot,
     removeDisk: (id: string) => removeImpDisk(context, id),
     dropStage: context.disk.dropStage,
     findAdoptedVmId: (id: string) => context.adoptedHandles.get(id)?.vmId,

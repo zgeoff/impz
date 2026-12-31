@@ -22,7 +22,6 @@ import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { createFork } from '../../features/forks/create-fork';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
 import {
@@ -65,6 +64,7 @@ import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
+import { createFork } from '../forks/create-fork';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
 interface SetupOptions extends Pick<

@@ -2,6 +2,7 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import type { Config } from '../config';
 import type { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
+import type { StartHookCalls } from '../core/life/hooks/types';
 import { admitRecoveredBoot } from '../core/life/start/admit-recovered-boot';
 import { createBoots } from '../core/life/start/create-boots';
 import type { Boots } from '../core/life/start/types';
@@ -13,7 +14,7 @@ import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { ImpdDeps } from './impd-deps';
 import type { resolveImpBoundaries } from './resolve-imp-boundaries';
 
-interface BootParts {
+interface BootParts extends Pick<StartHookCalls, 'requireStart'> {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly findRuntime: () => VmRuntime;
   readonly admission: ReturnType<typeof buildDeferredAdmission>['admission'];
@@ -30,6 +31,7 @@ export function createImpdBoots(
     db: deps.db,
     config,
     admission: parts.admission,
+    requireStart: parts.requireStart,
     probeUffdDevice: parts.boundaries.probeUffdDevice,
   };
 

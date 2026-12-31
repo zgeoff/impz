@@ -1,8 +1,8 @@
 import type { Config } from '../config';
 import type { Transactions } from '../core/tables/create-transactions';
+import { createCheckpointService } from '../features/checkpoints/checkpoint-service';
 import { createFork } from '../features/forks/create-fork';
 import type { ForkDeps } from '../features/forks/create-fork';
-import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
@@ -22,7 +22,7 @@ import { createImpdTemplates } from './create-impd-templates';
 import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
-export { captureHooks } from '../imp-ops/checkpoints/checkpoint-service';
+export { captureHooks } from '../features/checkpoints/checkpoint-service';
 
 export function createImpdServices(
   config: Config,

@@ -39,7 +39,6 @@ interface NewImpMemory {
 interface CreateStepDeps {
   readonly db: ImpDatabase;
   readonly now: () => number;
-  readonly addSlot: (slot: number) => Promise<void>;
 
   // ends each VM that a cut run may have left, then removes what it left of the disk
   readonly clearDisk: (imp: HeldRecord) => Promise<void>;
@@ -231,9 +230,6 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
         const imp = await readHeldImp(create);
 
         create.timing.recordMs = Math.round(performance.now() - create.startedAtMs);
-
-        // the slot's firewall is in place before anything can bring its tap up
-        await deps.addSlot(imp.slot);
 
         await createDiskCopy(create, imp);
       } catch (error) {

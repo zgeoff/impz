@@ -98,10 +98,9 @@ none of their steps.
 
 - The core takes the imp's turn for the work, and gives it back when the work ends or is parked.
 - A kind's list of steps never changes once it has shipped. A new list is a new kind.
-- The network is set up inside `launch`. The lease is recorded before that, ahead of every
-  `beforeStart` and of the stored work. An ordinary start opens the network inside `resume`. For
-  memory that another imp wrote, `claimGuest` gives the guest its identity and opens the network
-  after it.
+- The core records the lease and makes its device ahead of every `beforeStart` and of the stored
+  work. For memory that another imp wrote, `claimGuest` gives the guest its identity and opens the
+  network after it.
 - A capture is stored work too, and changes no state of the imp. A guest that a kill left paused
   goes on. [Saved files](./files-and-checkpoints.md) says what a cut one leaves.
 - A caller may get the ID of the work as soon as it is stored: see
@@ -241,14 +240,16 @@ memory is gone.
 [Features and wiring](./features-and-wiring.md) says how a feature declares a hook. Each has 10
 seconds, and one that throws counts as silent. All features' `beforeStop` hooks for one imp are
 asked at the same time, so a stop waits 10 seconds for them at most. The other three hooks run one
-feature after another, in the order of the feature list.
+feature after another, in the order of the feature list. A create, a restart and a restore ask
+`beforeStart` when they get to their boot, so a restore that is refused there keeps the disk it
+swapped in.
 
-| Hook             | Asked                                          | After a kill                                                                              | Silence means                                          |
-| ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `beforeStart`    | with memory granted, before the work is stored | asked again before the guest can send                                                     | the start is refused                                   |
-| `afterStart`     | after the row says `running`                   | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                            |
-| `beforeStop`     | before the work is stored                      | asked again when its rows have not committed                                              | see below                                              |
-| `afterSlotFreed` | after the network device is gone               | asked again                                                                               | the slot stays taken, and the hook is asked every 30 s |
+| Hook             | Asked                                                      | After a kill                                                                              | Silence means                                                                                   |
+| ---------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `beforeStart`    | with memory granted, before the boot or the wake is stored | asked again before the guest can send                                                     | the start is refused                                                                            |
+| `afterStart`     | after the row says `running`                               | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                                                                     |
+| `beforeStop`     | before the work is stored                                  | asked again when its rows have not committed                                              | see below                                                                                       |
+| `afterSlotFreed` | after the network device is gone                           | asked again                                                                               | the slot stays taken, and the hook is asked again within 5 minutes once its last call has ended |
 
 | `StopNotice.how`      | An open use | `beforeStop` refuses | `beforeStop` is silent    |
 | --------------------- | ----------- | -------------------- | ------------------------- |
@@ -438,7 +439,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/stop/create-stored-stops.test.ts` and
       `it asks the restart hook before a failed stop and keeps a surviving VM and its awake deadline`
       in `core/life/restart/create-restart-operation.test.ts`
-- [ ] "it undoes a create that a feature refuses" passes.
+- [x] A create that a feature refuses is undone: `it undoes a create that a feature refuses` in
+      `imps/imps/imp-commands.test.ts`
 - [x] A forced stop ends the leases in its commit, and a restart keeps them:
       `it commits lease cleanup once when a forced $command is interrupted $moment` and
       `it keeps the lease and hold through a watchdog %s` in `features/leases/create-leases.test.ts`
@@ -448,8 +450,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it retains the names of silent required hooks after restart and finishes only when every part returns`
       and `it stores the forced stop with its rows once after an interruption $moment` in
       `core/life/stop/create-stored-stops.test.ts`
-- [ ] "it stops an imp whose optional hook never answers, when the stop is forced" passes, as does
-      "it refuses an asked stop whose hook never answers".
+- [x] A forced stop goes on past a silent optional hook, and an asked stop is refused:
+      `it stops an imp whose optional hook never answers, when the stop is forced` and
+      `it refuses an asked stop whose hook never answers` in
+      `core/life/stop/create-stored-stops.test.ts`
 - [x] The upgrade refuses an open `imp.create`, names its imp and leaves the database as it was:
       `it refuses a released database with %s and an open imp.create, names its imp and leaves the files as they were`
       in `platform/db/require-compatible-database.test.ts`

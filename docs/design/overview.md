@@ -44,9 +44,9 @@ A browser asks for `http://web.imp.localhost/`, and the imp `web` is asleep.
    now. A claimed imp is refused here, in its owner's words.
 3. The core asks for host memory. To make room it may put unused imps to sleep. It passes over an
    imp that somebody holds, so two wakes never wait for each other.
-4. The core records the network lease that the imp has or gets, still shut. Then each feature's
-   `beforeStart` runs. Network policy refuses the wake when it can't enforce the imp's rules. Each
-   hook has 10 seconds, and a `beforeStart` that gives no answer refuses the wake.
+4. The core records the network lease that the imp has or gets. Then each feature's `beforeStart`
+   runs. Network policy refuses the wake when it can't enforce the imp's rules. Each hook has 10
+   seconds, and a `beforeStart` that gives no answer refuses the wake.
 5. The core stores an operation and runs its steps: launch the VM with its network, load the memory,
    resume. The commit that starts the resume marks the memory as used, so no crash wakes it again.
    When another imp wrote that memory, the network stays shut until the guest has a name, a machine

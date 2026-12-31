@@ -1,10 +1,11 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
-import { toTagged } from '@zgeoff/std';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
+import type { BackgroundWork } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
 import type { AttachmentDriver } from '../../../host-net/leases/attachment-driver';
 import { pickNamespaceAction } from '../../../host-net/leases/pick-namespace-action';
-import type { GuestNetwork, LeaseDrain } from '../../../host-net/leases/types';
+import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../../host-net/net/tap-devices';
 import { readImpById } from '../../../platform/db/list-imps';
@@ -18,30 +19,37 @@ import { writeLeaseState } from '../../../platform/db/write-lease-state';
 import { writeSlotLease } from '../../../platform/db/write-slot-lease';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
-import type { StartTimer } from '../../../platform/process/start-timer';
 import type { ImpID, SavedLease } from '../../drivers/network/types';
-import { canDeleteLease } from './can-delete-lease';
-import type { DrainOutcome } from './can-delete-lease';
+import type { StartHookCalls } from '../hooks/types';
 import { pickSetupAction } from './pick-setup-action';
 import { writeMissingLeases } from './write-missing-leases';
 
-const DRAIN_TIMEOUT_MS = 10_000;
-
-export interface SlotLeasesDeps {
+export interface SlotLeasesDeps extends Pick<StartHookCalls, 'runAfterSlotFreed'> {
   readonly db: ImpDatabase;
   readonly taps: TapDevices;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly isJailed: boolean;
-  readonly startTimer: StartTimer;
   readonly mintLeaseId: () => string;
-  readonly drainTimeoutMs?: number;
+  readonly background: Pick<BackgroundWork, 'run'>;
 
   readonly driver: AttachmentDriver;
 }
 
+interface SlotRelease {
+  // the lease is leaving, and its device is gone
+  readonly left: Promise<void>;
+
+  // the slot is free
+  readonly freed: Promise<void>;
+}
+
 export interface SlotLeases extends GuestNetwork {
-  // Network services register at composition; a drain registered later runs on later releases.
-  readonly registerDrain: (drain: LeaseDrain) => void;
+  // Takes the network of a removed imp away, and returns once its device is gone. The parts that
+  // keep state for the slot let it go in the background, and the slot stays taken until they have.
+  readonly leaveSlot: (impId: string) => Promise<void>;
+
+  // Returns once each release under way has ended, freed or not.
+  readonly waitForReleases: () => Promise<void>;
 
   // Removes a tap that a failed removal left in a slot no lease holds, so a guest that lands there
   // knows its gateway by the slot's MAC.
@@ -59,12 +67,9 @@ export interface SlotLeases extends GuestNetwork {
 }
 
 export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
-  const drains: LeaseDrain[] = [];
-
-  // One attempt at a time runs a lease's release, and one run of a drain at a time, so a retry
-  // never frees a slot while an earlier attempt still works on it.
-  const releases = new Map<string, Promise<void>>();
-  const runningDrains = new Map<string, Promise<DrainOutcome>>();
+  // One attempt at a time runs a lease's release, so a retry never frees a slot while an earlier
+  // attempt still works on it.
+  const releases = new Map<string, SlotRelease>();
 
   // One setup or release of a slot at a time: two setups of one imp would each remove the other's
   // devices before building, and a release that came during a setup would find its lease cached
@@ -74,7 +79,6 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
   // the open leases, loaded at impd's start and kept by each call that changes one
   const openLeases = new Map<string, SlotLease>();
 
-  const drainTimeoutMs = deps.drainTimeoutMs ?? DRAIN_TIMEOUT_MS;
   const driver = deps.driver;
 
   const readDevice = async (row: SlotLease): Promise<SavedLease> => {
@@ -105,34 +109,18 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
     };
   };
 
-  const runDrain = async (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> => {
-    const timedOut = Promise.withResolvers<DrainOutcome>();
-
-    const stopTimer = deps.startTimer(() => {
-      timedOut.resolve({ name: drain.name, status: 'timed-out' });
-    }, drainTimeoutMs);
-
-    const outcome = await Promise.race([startDrain(drain, lease), timedOut.promise]);
-
-    stopTimer();
-
-    return outcome;
-  };
-
-  const startDrain = (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> =>
-    runOnce(runningDrains, `${lease.leaseId}/${drain.name}`, () => finishDrain(drain, lease));
-
   const readCurrentLease = async (handle: SlotLease) => {
     const row = await readSlotLease(deps.db, { slot: handle.slot });
 
     return row?.leaseId === handle.leaseId && row.impId === handle.impId ? row : null;
   };
 
-  const runRelease = async (handle: SlotLease): Promise<void> => {
+  // Returns the lease that is leaving, or null when it is gone already.
+  const runLeave = async (handle: SlotLease): Promise<SlotLease | null> => {
     const lease = await readCurrentLease(handle);
 
     if (lease === null) {
-      return;
+      return null;
     }
 
     openLeases.delete(lease.leaseId);
@@ -140,7 +128,7 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
     const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'retiring');
 
     if (!isHeld) {
-      return;
+      return null;
     }
 
     const current = await readDevice({ ...lease, state: 'retiring' });
@@ -153,17 +141,66 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
 
     await driver.removeDevice(target, current);
 
-    const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
+    return lease;
+  };
 
-    if (!canDeleteLease(outcomes)) {
-      const failed = outcomes
-        .filter((outcome) => outcome.status !== 'done')
-        .map((outcome) => `${outcome.name} ${outcome.status}`);
+  const runFree = async (lease: SlotLease | null): Promise<void> => {
+    if (lease === null) {
+      return;
+    }
 
-      throw new Error(`slot ${String(lease.slot)} stays retiring: drain ${failed.join(', ')}`);
+    const silent = await deps.runAfterSlotFreed(lease);
+
+    if (silent.length > 0) {
+      throw new Error(
+        `slot ${String(lease.slot)} stays taken: no answer from ${silent.join(', ')}`,
+      );
     }
 
     await removeSlotLease(deps.db, lease.leaseId);
+  };
+
+  const runRelease = async (handle: SlotLease): Promise<void> => {
+    const lease = await runLeave(handle);
+
+    await runFree(lease);
+  };
+
+  // A caller that comes while a release of the lease runs gets that one.
+  const startRelease = (handle: SlotLease): SlotRelease => {
+    const key = JSON.stringify([handle.leaseId, handle.impId, handle.slot]);
+    const current = releases.get(key);
+
+    if (current !== undefined) {
+      return current;
+    }
+
+    const left = Promise.withResolvers<void>();
+
+    const free = async () => {
+      try {
+        await slotLocks.runExclusive(String(handle.slot), async () => {
+          const lease = await runLeave(handle);
+
+          left.resolve();
+
+          await runFree(lease);
+        });
+      } catch (error) {
+        left.reject(error);
+        throw error;
+      } finally {
+        releases.delete(key);
+      }
+    };
+
+    ignoreRejection(left.promise, 'whoever waits for the slot gets the same error');
+
+    const started = { left: left.promise, freed: free() };
+
+    releases.set(key, started);
+
+    return started;
   };
 
   // A lease that this call wrote has no devices yet, so when its setup fails the lease goes: a
@@ -199,10 +236,6 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
   };
 
   return {
-    registerDrain: (drain) => {
-      drains.push(drain);
-    },
-
     writeMissingLeases: () =>
       writeMissingLeases({
         db: deps.db,
@@ -329,11 +362,25 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
         openLeases.delete(lease.leaseId);
       }
 
-      const key = JSON.stringify([lease.leaseId, lease.impId, lease.slot]);
+      return startRelease(lease).freed;
+    },
 
-      return runOnce(releases, key, () =>
-        slotLocks.runExclusive(String(lease.slot), () => runRelease(lease)),
-      );
+    leaveSlot: async (impId) => {
+      const lease = await readSlotLease(deps.db, { impId });
+
+      if (lease === null) {
+        return;
+      }
+
+      const release = startRelease(lease);
+
+      deps.background.run(`free slot ${String(lease.slot)}`, () => release.freed);
+
+      await release.left;
+    },
+
+    waitForReleases: async () => {
+      await Promise.allSettled([...releases.values()].map((release) => release.freed));
     },
 
     // Loads the open table first and writes the row second. A failed row write throws, and like a
@@ -428,46 +475,4 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
         socket.once('error', reject);
       }),
   };
-}
-
-// A caller that comes while a run of the key is in flight gets that run, and a later caller starts
-// a new one.
-function runOnce<T>(
-  running: Map<string, Promise<T>>,
-  key: string,
-  start: () => Promise<T>,
-): Promise<T> {
-  const current = running.get(key);
-
-  if (current !== undefined) {
-    return current;
-  }
-
-  const started = (async () => {
-    try {
-      return await start();
-    } finally {
-      running.delete(key);
-    }
-  })();
-
-  running.set(key, started);
-
-  return started;
-}
-
-async function finishDrain(drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> {
-  try {
-    await drain.drain(lease);
-
-    return { name: drain.name, status: 'done' };
-  } catch (error) {
-    getImpdLogger('imps').warning('drain {drain} of slot {slot} failed: {error}', {
-      drain: drain.name,
-      slot: String(lease.slot),
-      error: getErrorMessage(error),
-    });
-
-    return { name: drain.name, status: 'failed' };
-  }
 }

@@ -62,7 +62,7 @@ test('#audit.list shows the broker entries of a project imp to a grant naming th
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   const rows = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
@@ -96,7 +96,7 @@ test('#audit.list shows only the broker entries of a plain imp to a names grant 
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
@@ -124,7 +124,7 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   await removeImp(ctx.db, imps.shop.id);
@@ -184,12 +184,94 @@ test('#audit.list hides the broker entries of a destroyed project imp from a nam
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   await removeImp(ctx.db, imps.shop.id);
 
   const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    { project: null, owner: null, labels: { tier: 'db' } },
+  );
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    { project: 'acme', owner: null, labels: { tier: 'web', team: 'a' } },
+  );
+
+  await removeImp(ctx.db, imps.plain.id);
+  await removeImp(ctx.db, imps.shop.id);
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { labels: { tier: 'web' } } }]);
+
+  expect(rows.map((row) => row.path)).toStrictEqual(['/shop']);
+});
+
+test('#audit.list keeps showing the broker entries of a destroyed imp to a grant on its owner', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    { project: null, owner: { iss: 'host:h1', sub: 'token:t2' }, labels: {} },
+  );
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    { project: 'acme', owner: { iss: 'host:h1', sub: 'token:t1' }, labels: {} },
+  );
+
+  await removeImp(ctx.db, imps.plain.id);
+  await removeImp(ctx.db, imps.shop.id);
+
+  const rows = await ctx.listAudit([
+    { scope: 'read', on: { owners: [{ iss: 'host:h1', sub: 'token:t1' }] } },
+  ]);
+
+  expect(rows.map((row) => row.path)).toStrictEqual(['/shop']);
+});
+
+test('#audit.list judges a live imp by the labels it has now, whatever its broker entries recorded', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    { project: 'acme', owner: null, labels: { tier: 'web' } },
+  );
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { labels: { tier: 'web' } } }]);
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('#audit.list hides a destroyed imp’s broker entry that recorded no labels from a grant on labels', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    null,
+  );
+
+  await removeImp(ctx.db, imps.plain.id);
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { labels: { tier: 'web' } } }]);
 
   expect(rows).toStrictEqual([]);
 });
@@ -203,7 +285,7 @@ test('#audit.list shows a broker entry written after the imp was destroyed to a 
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/late' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   const rows = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
@@ -233,7 +315,7 @@ test('#audit.list hides a broker entry written after the imp was destroyed from 
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/late' }),
-    'acme',
+    { project: 'acme', owner: null, labels: {} },
   );
 
   const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);

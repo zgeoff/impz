@@ -1584,7 +1584,7 @@ test('it wakes the imp, and logs why, when the pending broker CA install cannot 
   expect(woken.state).toBe('running');
 
   expect(lines).toContain(
-    'WARNING impd.imps imp=dev broker CA after the wake: trust claims refused',
+    'WARNING impd.imps imp=dev broker did not finish its part of the start: trust claims refused',
   );
 });
 

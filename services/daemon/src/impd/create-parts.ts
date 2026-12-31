@@ -228,7 +228,6 @@ export function createParts(
     startTimer: StartTimer,
   ): ProgramBindings => ({
     createPrograms: wireProgramBackend(core.db, programs, readExecEnv, startTimer),
-    readExecEnv,
   });
 
   if (selection === 'none') {

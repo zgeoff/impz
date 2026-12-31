@@ -349,6 +349,7 @@
             "services/daemon/src/vm/{imps-contract/vm-handle,sleep/types}.ts",
             "services/daemon/src/vm/{imps-contract/types,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
+          "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           "daemon-core-start": ["services/daemon/src/core/life/start/**"],
           "daemon-start-dependencies": [
@@ -520,7 +521,22 @@
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,semaphore,ticker,write-file-durably}.ts"
           ],
           "daemon-forks": ["services/daemon/src/features/forks/**"],
-          "daemon-legacy-checkpoints": ["services/daemon/src/imp-ops/checkpoints/**"],
+          "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
+          "daemon-checkpoint-service": [
+            "services/daemon/src/features/checkpoints/checkpoint-service.ts"
+          ],
+          "daemon-checkpoint-artifact": [
+            "services/daemon/src/features/checkpoints/create-checkpoint-artifact.ts"
+          ],
+          "daemon-checkpoint-inputs": [
+            "services/daemon/src/core/capture/create-synced-disk-capture.ts",
+            "services/daemon/src/core/turns/types.ts",
+            "services/daemon/src/platform/db/{checkpoint-record,format-operation-principal,list-imps,observe-imp-writes,open-database,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts",
+            "services/daemon/src/vm/storage/{disk-budget,storage-backend}.ts",
+            "services/daemon/src/vm/storage/artifacts/{constants,types}.ts"
+          ],
           "daemon-fork-source": ["services/daemon/src/features/forks/types.ts"],
           "daemon-fork-inputs": [
             "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts",
@@ -1058,8 +1074,10 @@
             "from": ["daemon-core-stop"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-hooks",
               "daemon-core-stop",
               "daemon-held-record",
+              "daemon-platform",
               "daemon-stop-input",
               "daemon-state-input",
               "daemon-claim-contract"
@@ -1102,6 +1120,7 @@
             "allow": [
               "daemon-core-restart",
               "daemon-imp-operation-kinds",
+              "daemon-core-hooks",
               "daemon-core-boot",
               "daemon-held-record",
               "daemon-stop-input",
@@ -1123,10 +1142,23 @@
             "reason": "Record the VM identity before the caller commits the boot."
           },
           {
+            "name": "daemon-layer-core-hooks",
+            "from": ["daemon-core-hooks"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-hooks",
+              "daemon-stop-input",
+              "daemon-platform",
+              "daemon-held-record"
+            ],
+            "reason": "Ask the parts around a start or a stop from here. Pass the list of parts in."
+          },
+          {
             "name": "daemon-layer-core-leases",
             "from": ["daemon-core-leases"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-platform",
               "daemon-host-net",
@@ -1140,6 +1172,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-boot",
+              "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-start",
               "daemon-claim-checks",
@@ -1155,6 +1188,7 @@
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-hooks",
               "daemon-core-boot",
               "daemon-core-restore",
               "daemon-restore-dependencies",
@@ -1189,6 +1223,7 @@
               "daemon-core-create",
               "daemon-core-stop",
               "daemon-core-boot",
+              "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-start",
               "daemon-core-grow",
@@ -1250,6 +1285,7 @@
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
+              "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
@@ -1428,6 +1464,20 @@
             "reason": "HTTPS uses the platform proxy contract and helpers for its listeners and certificate files. The composition root supplies access to imps and the wake proxy."
           },
           {
+            "name": "daemon-checkpoints-dependencies",
+            "from": ["daemon-checkpoints"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-checkpoints", "daemon-checkpoint-inputs", "daemon-fork-source"],
+            "reason": "Checkpoints reads the platform tables and the storage contracts. The composition root supplies turns, captures, restores and forks."
+          },
+          {
+            "name": "daemon-checkpoints-test-parts",
+            "from": ["daemon-checkpoints"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-checkpoints", "daemon-access-entries", "daemon-forks"],
+            "reason": "The tests of checkpoints also test forks and the credential of a caller, until each moves to its own part."
+          },
+          {
             "name": "daemon-forks-dependencies",
             "from": ["daemon-forks"],
             "ignore": ["**/*.test.ts"],
@@ -1516,6 +1566,8 @@
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
+              // passes a fork on to the forks feature, until the routes call that feature
+              "services/daemon/src/features/checkpoints/checkpoint-service.{test.,}ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
@@ -1528,7 +1580,7 @@
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-ssh-backend,create-test-image-builds}.ts",
-              "services/daemon/src/imp-ops/{backup,checkpoints,moves}/**",
+              "services/daemon/src/imp-ops/{backup,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
@@ -1576,10 +1628,11 @@
               "daemon-move-trust",
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-checkpoint-service",
               "daemon-secret-types",
               "daemon-sign-in-library"
             ],
-            "reason": "The router uses move trust, Access and sign-in."
+            "reason": "The router uses move trust, checkpoints, Access and sign-in."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -1598,6 +1651,7 @@
               "services/daemon/src/imp-ops/moves/{create-send-tickets,create-set-move-receive}.test.ts"
             ],
             "allow": [
+              "daemon-checkpoint-artifact",
               "daemon-legacy-move-inputs",
               "daemon-move-claims",
               "daemon-move-grants",
@@ -1607,7 +1661,7 @@
               "daemon-move-trust",
               "daemon-secret-types"
             ],
-            "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust until the sender migration."
+            "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust, and replay checkpoints through their feature, until the sender migration."
           },
           {
             "name": "daemon-move-composer-imports",
@@ -1661,14 +1715,6 @@
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer,create-stopping-artifact-repository,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts"
             ],
             "reason": "Only moves read the artifact sets. Keep a saved file through Files in the core."
-          },
-          {
-            "name": "daemon-legacy-checkpoint-imports",
-            "from": ["daemon-legacy-checkpoints"],
-            "to": ["daemon-parts"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-access-entries", "daemon-fork-source"],
-            "reason": "The checkpoint service passes a fork on to the forks feature, until the routes call the feature."
           },
           {
             "name": "daemon-image-service-imports",
@@ -1815,8 +1861,7 @@
             "from": ["daemon-imp-ops"],
             "to": ["daemon-definition-readers"],
             "ignore": [
-              "services/daemon/src/imp-ops/moves/{read-move-header,create-staged-imp,create-set-move-receive.test}.ts",
-              "services/daemon/src/imp-ops/checkpoints/checkpoint-service.ts"
+              "services/daemon/src/imp-ops/moves/{read-move-header,create-staged-imp,create-set-move-receive.test}.ts"
             ],
             "reason": "Only the copy readers and writers use the definition."
           },
@@ -1853,7 +1898,7 @@
               "daemon-turn-entry",
               "daemon-claim-contract",
               "daemon-create-request",
-              "daemon-fork-source",
+              "daemon-checkpoint-artifact",
               "daemon-imp-ops",
               "daemon-secret-types"
             ],
@@ -1877,6 +1922,7 @@
             "allow": [
               "daemon-access-contract",
               "daemon-access-surface-entries",
+              "daemon-checkpoint-service",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -2228,6 +2274,7 @@
               "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-boot",
+              "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-start",
               "daemon-core-grow",

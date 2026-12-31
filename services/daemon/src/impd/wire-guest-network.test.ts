@@ -7,8 +7,9 @@ import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { TapDevices } from '../host-net/net/tap-devices';
 import { listSlotLeases } from '../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { buildStubLeaseDrain } from '../test-utils/host-net/build-stub-lease-drain';
+import type { SlotLease } from '../platform/db/slot-lease';
 import { buildCommitGate } from '../test-utils/platform/build-commit-gate';
+import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { wireGuestNetwork } from './wire-guest-network';
 
@@ -103,7 +104,12 @@ async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) =
     taps,
     findAddress,
     isJailed: false,
-    startTimer: () => () => {},
+    background: createTestBackground(),
+    runAfterSlotFreed: (lease: SlotLease) => {
+      events.push(`slot ${String(lease.slot)} freed`);
+
+      return Promise.resolve([]);
+    },
     mintLeaseId,
   };
 
@@ -228,14 +234,8 @@ test('#setupSlot refuses a slot that the lease of another imp holds', async () =
   await expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
 });
 
-test('#releaseSlot removes the namespace before it runs a drain, then deletes the row', async () => {
+test('#releaseSlot removes the namespace before it says that the slot is freed, then deletes the row', async () => {
   const ctx = await setupTest();
-
-  const drain = buildStubLeaseDrain('broker', () => {
-    ctx.events.push('drain broker');
-
-    return Promise.resolve();
-  });
 
   const lease = await ctx.network.setupSlot({
     slot: 7,
@@ -244,14 +244,12 @@ test('#releaseSlot removes the namespace before it runs a drain, then deletes th
     state: 'open',
   });
 
-  ctx.network.registerDrain(drain);
-
   await ctx.network.releaseSlot(lease);
 
   const rows = await listSlotLeases(ctx.db);
 
   expect([ctx.events.slice(1), rows]).toStrictEqual([
-    ['namespace down imp-dev1-7', 'drain broker'],
+    ['namespace down imp-dev1-7', 'slot 7 freed'],
     [],
   ]);
 });
@@ -268,10 +266,8 @@ test('#ensureSlots builds the namespace of a lease that a restart took, though i
   expect(ctx.events).toStrictEqual(['namespace up imp-dev1-7', 'namespace up imp-dev1-7']);
 });
 
-test('#setupSlot moves the host-tap lease of an imp to a namespace with its stored link and no drain', async () => {
+test('#setupSlot moves the host-tap lease of an imp to a namespace with its stored link, and frees no slot', async () => {
   const ctx = await setupTest();
-
-  const drain = buildStubLeaseDrain('egress');
 
   const old = await ctx.hostTapNetwork.setupSlot({
     slot: 7,
@@ -279,9 +275,6 @@ test('#setupSlot moves the host-tap lease of an imp to a namespace with its stor
     link: { ...ctx.slotLink(7), gatewayMac: '06:01:aa:bb:cc:dd' },
     state: 'open',
   });
-
-  ctx.hostTapNetwork.registerDrain(drain);
-  ctx.network.registerDrain(drain);
 
   ctx.events.length = 0;
 
@@ -294,7 +287,7 @@ test('#setupSlot moves the host-tap lease of an imp to a namespace with its stor
 
   const rows = await listSlotLeases(ctx.db);
 
-  expect([moved, rows, drain.calls, ctx.events]).toStrictEqual([
+  expect([moved, rows, ctx.events]).toStrictEqual([
     {
       ...old,
       attachment: { kind: 'netns', netns: 'imp-dev1-7', tap: 'tap0', hostIf: 'imp7' },
@@ -305,7 +298,6 @@ test('#setupSlot moves the host-tap lease of an imp to a namespace with its stor
         attachment: { kind: 'netns', netns: 'imp-dev1-7', tap: 'tap0', hostIf: 'imp7' },
       },
     ],
-    0,
     ['namespace up imp-dev1-7'],
   ]);
 });
@@ -364,7 +356,7 @@ test('#releaseSlot removes the tap of a lease that is still a host tap', async (
 
   await ctx.network.releaseSlot(lease);
 
-  expect(ctx.events).toStrictEqual(['tap down imp7']);
+  expect(ctx.events).toStrictEqual(['tap down imp7', 'slot 7 freed']);
 });
 
 test('#setupSlot of two concurrent calls for one imp builds its namespace once', async () => {
@@ -754,7 +746,7 @@ test('#releaseSlot removes the current namespace when the caller still holds the
 
   await ctx.network.releaseSlot(tap);
 
-  expect(ctx.events).toStrictEqual(['namespace down imp-dev1-7']);
+  expect(ctx.events).toStrictEqual(['namespace down imp-dev1-7', 'slot 7 freed']);
 });
 
 test('#removeStrayTap leaves the host end of a leased namespace in place', async () => {

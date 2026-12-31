@@ -5,6 +5,7 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
+import type { StartHookCalls } from '../../core/life/hooks/types';
 import type { SlotLeases } from '../../core/life/leases/create-slot-leases';
 import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
@@ -31,7 +32,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
-import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources } from '../../vm/host/host-resources';
@@ -70,17 +70,9 @@ import type { ResourceSampler } from './resource-sampler';
 
 interface ImpEgress {
   readonly requirePolicy: (policy: EgressPolicy) => void;
-  readonly requireImp: (impId: string) => Promise<void>;
-  readonly addSlot: (slot: number) => Promise<void>;
-  readonly releaseSlot: (slot: number) => Promise<void>;
 }
 
-const NO_EGRESS: ImpEgress = {
-  requirePolicy: () => {},
-  requireImp: () => Promise.resolve(),
-  addSlot: () => Promise.resolve(),
-  releaseSlot: () => Promise.resolve(),
-};
+const NO_EGRESS: ImpEgress = { requirePolicy: () => {} };
 
 interface SleepTiming {
   readonly now: () => number;
@@ -109,6 +101,7 @@ export interface ImpServiceDeps {
   readonly netns?: NetnsDevices;
 
   readonly guestNetwork: SlotLeases;
+  readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
@@ -145,8 +138,6 @@ export interface ImpServiceDeps {
   readonly sleepTiming: SleepTiming;
 
   readonly execStartTimer?: StartTimer;
-
-  readonly readExecEnv?: ReadBrokerExecEnv;
 
   readonly diskBudget?: DiskBudget;
 
@@ -195,6 +186,7 @@ export interface ImpClock {
 export interface ImpVms {
   readonly tracker: ActivityTracker;
   readonly guestNetwork: SlotLeases;
+  readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
   readonly vms: VmRuntime;
   readonly disk: DiskOperations;
@@ -235,7 +227,6 @@ export interface ImpMemory {
 }
 
 export interface ImpGuest {
-  readonly readExecEnv: ReadBrokerExecEnv;
   readonly readLegacySessions: ImpServiceDeps['readLegacySessions'];
   readonly inners: ImpServiceDeps['inners'];
 }
@@ -349,6 +340,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     disk: deps.disk,
     tracker: buildActivityTracker(),
     guestNetwork: deps.guestNetwork,
+    startHooks: deps.startHooks,
     boots: deps.boots,
     vms: deps.vms,
     storage: deps.storage,
@@ -417,7 +409,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   const guest: ImpGuest = {
-    readExecEnv: deps.readExecEnv ?? (() => Promise.resolve({ kind: 'ungranted' })),
     readLegacySessions: deps.readLegacySessions,
     inners: deps.inners,
   };

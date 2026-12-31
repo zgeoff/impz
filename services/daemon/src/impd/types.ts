@@ -1,7 +1,8 @@
 import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
-import type { StopPart } from '../core/life/stop/types';
+import type { StartHooks } from '../core/life/hooks/types';
+import type { StopHooks, StopPart } from '../core/life/stop/types';
 import type { TrySleep } from '../core/turns/create-try-sleep';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
@@ -78,7 +79,8 @@ export interface PartTurns {
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
-export interface Part extends ApiPart, StopPart {
+export interface Part extends ApiPart, Omit<StopPart, 'hooks'> {
+  readonly hooks?: Partial<StopHooks> & StartHooks;
   readonly beforeImps?: () => Promise<void>;
   readonly afterImps?: () => Promise<void>;
   readonly open?: () => Promise<(() => Promise<void>) | undefined>;

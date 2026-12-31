@@ -147,8 +147,10 @@ core stops that VM and boots cold.
 
 ## The network driver
 
-- The core keeps each lease in its table `slot_leases`. It stores the one that `buildLease` gives,
-  shut, before any `beforeStart`, so the firewall knows the address first.
+- The core keeps each lease in its table `slot_leases`. It stores the one that `buildLease` gives
+  before any `beforeStart`, so the firewall knows the address first. The lease is shut when the
+  guest's memory came from another imp or a boot template. Any other is open at once: no guest runs
+  on it yet, and to open it later costs each wake a call to the host's firewall.
 - Pass the attachment, guest link, device owner and running state with each lease. For removal, hold
   the slot lock and pass the current row with the requested lease ID, imp ID and slot. Remove the
   device only when all three match and the lease is leaving.
@@ -158,11 +160,10 @@ core stops that VM and boots cold.
   `null`.
 - The core calls `openLease` and then stores `open`. It stores `shut` and then calls `shutLease`. So
   a kill between the two leaves the guest shut.
-- The lease of a start that was refused stays with the imp, shut.
-- A sleeping or stopped imp keeps its lease. `removeDevice` comes after the VM is gone. The core
-  stores `leaving` before it calls `removeDevice`. It deletes the row, and the slot is free, only
-  when every feature's `afterSlotFreed` has returned. Each start of impd asks that hook again for
-  every `leaving` row.
+- An imp keeps its lease while it sleeps, while it is stopped, and when its start is refused.
+  `removeDevice` comes after the VM is gone. The core stores `leaving` before it calls
+  `removeDevice`. It deletes the row, and the slot is free, only when every feature's
+  `afterSlotFreed` has returned. Each start of impd asks that hook again for every `leaving` row.
 - `Imps.findLease` answers from the core's memory: by address only for an open lease, by imp for
   any.
 - `restoreAll` gets the saved leases at start, before any cut wake goes on. It may be repeated.

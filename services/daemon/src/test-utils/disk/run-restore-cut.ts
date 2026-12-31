@@ -135,6 +135,20 @@ const ready = Promise.withResolvers<void>();
 const harness = await startTestImpd(new AsyncDisposableStack(), {
   vmm,
   dataDir: resource.dataDir,
+  boundaries: {
+    startParts: [
+      {
+        name: 'trial',
+        hooks: {
+          beforeStart: async () => {
+            await ready.promise;
+
+            return null;
+          },
+        },
+      },
+    ],
+  },
   openDatabase: (now) => openSharedDatabase(join(resource.directory, 'daemon.sqlite'), now),
   wrapDatabase: points.wrapDatabase,
   createStorage: () => ({

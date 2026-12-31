@@ -1558,8 +1558,14 @@ test.each([
                   );
                 });
 
+                // A tick moves the clock past the time limit of a hook that an asked stop waits on,
+                // which refuses that stop.
                 const realErrors = ctx.rpcFailures.filter(
-                  (error) => !(error instanceof StubVmError),
+                  (error) =>
+                    !(error instanceof StubVmError) &&
+                    !(
+                      error instanceof Error && error.message === 'the hook gave no answer in 10 s'
+                    ),
                 );
 
                 // A crash between the turn's liveness check and the snapshot can reach the

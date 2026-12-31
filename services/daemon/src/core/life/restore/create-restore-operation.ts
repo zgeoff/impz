@@ -15,6 +15,8 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import type { FilesID, ImpID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
+import { runAfterBoot } from '../hooks/run-after-boot';
+import type { StartHookCalls } from '../hooks/types';
 
 export { RESTORE_KIND } from '../../../platform/db/operations/constants';
 
@@ -40,6 +42,7 @@ interface RestoreParent {
 
 export interface RestoreCalls {
   readonly db: ImpDatabase;
+  readonly startHooks: Pick<StartHookCalls, 'runAfterStart'>;
   readonly disk: Pick<
     DiskOperations,
     'stageDisk' | 'swapDisk' | 'dropStage' | 'markMemoryUsed' | 'clearMemoryMark'
@@ -327,6 +330,8 @@ export function createRestoreOperation() {
 
       try {
         await runner.run(operationId);
+
+        await runAfterBoot(calls, imp);
       } finally {
         held.delete(operationId);
       }

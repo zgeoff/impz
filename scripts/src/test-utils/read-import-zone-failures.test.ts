@@ -356,7 +356,7 @@ test.each([
     'daemon-move-sets-sealed',
   ],
   [
-    'imp-ops/checkpoints/next.test.ts',
+    'imp-ops/backup/next.test.ts',
     'features/moves/sets/to-sha256-digest.ts',
     "import '../../features/moves/sets/to-sha256-digest';",
     'daemon-move-sets-sealed',

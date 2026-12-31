@@ -1,22 +1,27 @@
 import invariant from 'tiny-invariant';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { StartTimer } from '../../../platform/process/start-timer';
 import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
+import { askHook } from '../hooks/ask-hook';
 import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
 
-interface StoredNotice {
-  readonly required: readonly string[];
-  readonly recovery: boolean;
+interface StopAsk {
+  readonly startTimer?: StartTimer | undefined;
+
+  // what the stored work says, for a stop that a restart can cut
+  readonly stored?: { readonly required: readonly string[]; readonly recovery: boolean };
 }
 
 export async function prepareStop(
   imp: StopTarget,
   parts: readonly StopPart[],
   notice: StopNotice,
-  stored?: StoredNotice,
+  ask: StopAsk = {},
 ): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | Refused> {
   const target = { id: imp.id, name: imp.name };
+  const stored = ask.stored;
 
   const guestIsOptIn =
     notice.to === 'sleeping' && notice.how !== 'forced' && stored?.recovery === false;
@@ -35,7 +40,7 @@ export async function prepareStop(
           stored === undefined
             ? notice.how === 'forced' && hooks?.requiredStopRows === 'forced'
             : stored.required.includes(part.name),
-        answer: hooks === undefined ? null : await askPart(hooks, target, partNotice),
+        answer: await askPart(hooks?.beforeStop, target, partNotice, ask.startTimer),
       };
     }),
   );
@@ -108,24 +113,16 @@ export async function prepareStop(
 }
 
 async function askPart(
-  hooks: StopHooks,
+  hook: StopHooks['beforeStop'] | undefined,
   target: StopTarget,
   notice: StopNotice,
+  startTimer: StartTimer | undefined,
 ): Promise<Error | Refused | StopWrite | null> {
-  const deadline = AbortSignal.timeout(10_000);
-  const timeout = Promise.withResolvers<Error>();
-
-  const expire = () => {
-    timeout.resolve(new Error('stop hook timed out'));
-  };
-
-  deadline.addEventListener('abort', expire, { once: true });
-
-  try {
-    return await Promise.race([hooks.beforeStop(target, notice, deadline), timeout.promise]);
-  } catch (error) {
-    return error instanceof Error ? error : new Error(String(error));
-  } finally {
-    deadline.removeEventListener('abort', expire);
+  if (hook === undefined) {
+    return null;
   }
+
+  const reply = await askHook((signal) => hook(target, notice, signal), { startTimer });
+
+  return reply.kind === 'answer' ? reply.value : reply.error;
 }

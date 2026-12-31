@@ -13,9 +13,6 @@ export async function setUpWakeLease(
   imp: HeldRecord,
   state: 'open' | 'claiming' = 'open',
 ): Promise<SlotLease> {
-  // A container restart takes the taps with it.
-  await context.egress.requireImp(imp.id);
-
   const isNetnsOn = context.config.guestNetns !== null;
   const address = context.findAddress(imp.slot);
 
@@ -30,19 +27,11 @@ export async function setUpWakeLease(
   }
 
   // The host's egress rules read the row's address, which a changed IMP_SUBNET left behind.
-  const hasOldAddress = imp.ip !== address.guestIp;
-
-  if (hasOldAddress) {
+  if (imp.ip !== address.guestIp) {
     await updateImpAddress(context.db, imp.id, address.guestIp);
   }
 
   const keptLease = isReplaced ? null : lease;
-
-  // The drains clear the slot's egress rules, so the slot's firewall goes up again. A slot with
-  // no lease may be one whose earlier wake released it and failed before this write.
-  if (keptLease === null || hasOldAddress) {
-    await context.egress.addSlot(imp.slot);
-  }
 
   if (
     keptLease !== null &&

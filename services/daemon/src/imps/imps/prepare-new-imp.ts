@@ -154,8 +154,8 @@ export async function prepareNewImp(
     return imp;
   };
 
-  // A release that a failed drain left unfinished holds the slot. Finish it through the
-  // release path, so the drains run before the slot is reused; a failure refuses the create.
+  // A release that a silent part left unfinished holds the slot. Finish it here, so each part lets
+  // the slot go before the create reuses it. A failure refuses the create.
   if (input.slot !== undefined) {
     const retiring = await context.guestNetwork.listRetiringLeases();
 

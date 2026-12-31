@@ -8,9 +8,11 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
+import { createStartHooks } from '../../core/life/hooks/create-start-hooks';
 import { KERNEL_OOPS_TRIGGER } from '../../core/state/constants';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import {
   removeTokenRecord,
   writeTokenRecord,
@@ -122,6 +124,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       config: harness.config,
       db: harness.db,
       guestNetwork: harness.impd.imps.guestNetwork,
+      startHooks: createStartHooks({ parts: [], startTimer: startRealTimer }),
       taps: {
         setupTap: () => Promise.resolve(),
         removeTap: () => Promise.resolve(),

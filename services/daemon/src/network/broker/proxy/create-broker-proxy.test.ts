@@ -19,6 +19,7 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
 import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
+import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -375,7 +376,7 @@ test('it records an audit row for a forwarded request', async () => {
   ]);
 });
 
-test('it records a request to a host the imp used before under the project the imp has now', async () => {
+test('it records a request to a host the imp used before under the project and labels the imp has now', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -395,7 +396,7 @@ test('it records a request to a host the imp used before under the project the i
   await seedGrant(ctx.impd, 'dev', 'gh');
 
   await ctx.guest.curl('https://api.github.com/earlier');
-  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+  await ctx.client.imps.update({ name: 'dev', project: 'garden', labels: { tier: 'web' } });
   await ctx.guest.curl('https://api.github.com/later');
 
   await waitFor(async () => {
@@ -404,9 +405,14 @@ test('it records a request to a host the imp used before under the project the i
     expect(rows).toHaveLength(2);
   });
 
-  const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
+  const matching = await listAuditEntries(
+    ctx.db,
+    null,
+    10,
+    (imp) => imp.project === 'garden' && imp.labels['tier'] === 'web',
+  );
 
-  expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
+  expect(matching.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
 });
 
 test('it records a websocket to a host the imp used before under the project the imp has now', async () => {
@@ -494,8 +500,11 @@ test('it records the audit row of a request that ends after its imp was destroye
 
   const destroy = ctx.client.imps.remove({ name: 'dev' });
 
-  // the lease's drain cuts the guest's connection, so the response has no one to go to
   await destroy;
+
+  // the broker cuts the guest's connection before the slot is free, so the response has no one to
+  // go to
+  await waitForFreeSlots(ctx.db);
 
   held.release(new Response('from upstream'));
 
@@ -916,7 +925,7 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev', labels: { tier: 'web' } });
 
   await ctx.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
 
@@ -950,6 +959,9 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
       imp_id: dev.id,
       imp_name: 'dev',
       imp_project: null,
+      imp_owner_iss: expect.toStartWith('host:'),
+      imp_owner_sub: 'token:root',
+      imp_labels: '{"tier":"web"}',
       secret_name: null,
       at: expect.toBeNumber(),
       method: 'POST',

@@ -25,9 +25,8 @@ async function setupTest(options: TestImpdOptions = {}) {
 
   await ctx.createTestImage('ubuntu');
 
-  return {
-    ...ctx,
-    restartImpd: ctx.restartImpd,
+  // assigned, not spread: a spread keeps the impd that a restart replaces
+  return Object.assign(ctx, {
     readEnded: async (id: string) => {
       const [ended] = await Promise.allSettled([waitForOperation(ctx.client, id)]);
       const operation = await ctx.client.operations.get({ id });
@@ -39,7 +38,7 @@ async function setupTest(options: TestImpdOptions = {}) {
 
       return imps.map((imp) => [imp.name, imp.state]);
     },
-  };
+  });
 }
 
 test('it returns the operation of a create while the disk is still being copied', async () => {
@@ -563,15 +562,19 @@ test('it removes the imp of a failed create once its VM can be stopped', async (
 
   const after = await ctx.client.operations.get({ id: created.id });
   const states = await ctx.listStates();
-  const leases = await listSlotLeases(ctx.db);
   const broken = await readBrokenInvariants(ctx, true);
 
-  expect({ after, states, leases, broken, alive: ctx.fake.alive.size }).toStrictEqual({
+  expect({ after, states, broken, alive: ctx.fake.alive.size }).toStrictEqual({
     after: failed.operation,
     states: [],
-    leases: [],
     broken: [],
     alive: 0,
+  });
+
+  await waitFor(async () => {
+    const leases = await listSlotLeases(ctx.db);
+
+    expect(leases).toBeEmpty();
   });
 });
 

@@ -16,6 +16,7 @@ import {
   updateImpAddress,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
+import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -1859,6 +1860,9 @@ test('it warns again about a slot that could not listen once a new imp holds it'
 
   await proxy.syncListeners();
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'first' });
+
+  await waitForFreeSlots(ctx.db);
+
   await proxy.syncListeners();
   await ctx.impd.imps.createImp({ name: 'second' });
   await proxy.syncListeners();
@@ -2087,6 +2091,8 @@ test('it answers 404 on the slot listener of a destroyed imp, and the imp that t
   invariant(oldPort !== null);
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  await waitForFreeSlots(ctx.db);
 
   const replacement = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
   const response = await fetch(`http://127.0.0.1:${String(oldPort)}/`);

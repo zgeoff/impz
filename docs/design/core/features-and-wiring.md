@@ -403,7 +403,7 @@ closes both.
 | Behaviour                                                       | Here    | Test                                                              |
 | --------------------------------------------------------------- | ------- | ----------------------------------------------------------------- |
 | listeners close when an imp's host label changes, before a sync | kept    | `follow-db-writes.test.ts`                                        |
-| a slot stays taken until every part has let it go               | kept    | `register-lease-drains.test.ts`                                   |
+| a slot stays taken until every part has let it go               | kept    | `create-slot-leases.test.ts`                                      |
 | a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                                  |
 | a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                                          |
 | a late link answers nothing, or throws, until it is filled      | dropped | the builder writes "it hands every part its deps when it is made" |

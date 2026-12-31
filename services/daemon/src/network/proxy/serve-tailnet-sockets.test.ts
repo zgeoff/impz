@@ -3,6 +3,7 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
+import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -154,6 +155,8 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
   const oldPath = ctx.socketPath(old.id, 'box');
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  await waitForFreeSlots(ctx.db);
 
   const taker = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
