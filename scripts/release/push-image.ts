@@ -48,10 +48,14 @@ async function main(): Promise<void> {
 }
 
 const PUSH_TRIES = 3;
+const MAX_PUSH_TRIES = 10;
 
 // docker push gives up on some passing registry errors, such as "unknown blob" for a layer it has
-// just uploaded, and a new push succeeds.
+// just uploaded, and a new push succeeds. GHCR can fail one layer of each push, so a try that
+// pushed a layer moved the push on, and only a try that pushed none counts towards PUSH_TRIES.
 async function runPush(ref: string, retryDelayMs: number): Promise<string | null> {
+  const stalled = { tries: 0 };
+
   for (let attempt = 1; ; attempt += 1) {
     const result = await $`docker push ${ref}`.nothrow().quiet();
 
@@ -68,9 +72,15 @@ async function runPush(ref: string, retryDelayMs: number): Promise<string | null
     // a workflow command ends at its first newline or carriage return
     const error = stderr.trim().replaceAll(/[\r\n]+/gu, ' ') || `exit ${result.exitCode}`;
 
-    console.log(`::warning::try ${attempt} of ${PUSH_TRIES} to push ${ref} failed: ${error}`);
+    if (!/: Pushed$/mu.test(stdout)) {
+      stalled.tries += 1;
+    }
 
-    if (isPushRefused(stderr) || attempt === PUSH_TRIES) {
+    console.log(
+      `::warning::try ${attempt} to push ${ref} failed, ${stalled.tries} of ${PUSH_TRIES} with no layer pushed: ${error}`,
+    );
+
+    if (isPushRefused(stderr) || stalled.tries === PUSH_TRIES || attempt === MAX_PUSH_TRIES) {
       console.log(`::error::the push of ${ref} failed: ${error}`);
 
       return null;
