@@ -25,7 +25,7 @@ import type { StartDependencies } from '../start/types';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
 
-export interface ForcedSleepRequest {
+interface ForcedSleepRequest {
   readonly notice: ForcedSleepParams['notice'];
   readonly principal: string;
   readonly check: (trx: ImpTransaction) => Promise<void>;

@@ -10,7 +10,7 @@ import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';
 import type { YoungGuestWait } from './types';
 
-export interface SleepAttempt {
+interface SleepAttempt {
   readonly id: string;
 
   // what asks for the sleep, for the event
