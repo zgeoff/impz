@@ -10,6 +10,7 @@ export type FollowImpRows = (before: ImpRecord | null, after: ImpRecord | null) 
 
 interface Sleeping {
   readonly kind: 'sleeping';
+  readonly how?: never;
   readonly fault?: KernelFault | null;
   readonly unexpected?: boolean;
 
@@ -26,6 +27,40 @@ interface Woke {
   readonly vmID: string;
   readonly firecrackerVersion: string;
   readonly detail: ImpEventDetail;
+}
+
+// The guest of a sleeping imp may write to its disk from now on, so the memory that it resumes
+// from never wakes again.
+interface MemorySpent {
+  readonly kind: 'memory-spent';
+}
+
+interface Stopped {
+  readonly kind: 'stopped';
+  readonly how?: never;
+  readonly trigger?: string;
+  readonly error?: string;
+  readonly oom?: boolean;
+  readonly fault?: KernelFault | null;
+  readonly unexpected?: boolean;
+}
+
+// impd found the VM of a running imp gone
+interface VMGone {
+  readonly how: 'vm-gone';
+  readonly oom: boolean;
+  readonly fault: KernelFault | null;
+}
+
+// A wake of a sleeping imp ended with no guest. The ID is the wake's VM, which is gone, or null
+// when there was none.
+export interface WakeEnded {
+  readonly vmID: string | null;
+  readonly unexpected?: boolean;
+
+  // why the wake failed; without it, impd found the imp like this
+  readonly trigger?: string;
+  readonly fault: KernelFault | null;
 }
 
 export interface FaultWatch {
@@ -60,7 +95,13 @@ export type ObservedImpFact =
       readonly firecrackerVersion: string;
       readonly detail: ImpEventDetail;
     }
-  | { readonly kind: 'adopted'; readonly vmID: string | null; readonly firecrackerVersion?: string }
+  | {
+      // the guest that an earlier impd left goes on; the version is set when the row had none
+      readonly kind: 'running';
+      readonly how: 'adopted';
+      readonly vmID: string | null;
+      readonly firecrackerVersion?: string;
+    }
   | {
       readonly kind: 'survivor-exited';
       readonly vmID: string;
@@ -76,29 +117,7 @@ export type ObservedImpFact =
       readonly fault?: KernelFault | null;
       readonly unexpected?: boolean;
     }
-  | {
-      readonly kind: 'stopped';
-      readonly trigger?: string;
-      readonly error?: string;
-      readonly oom?: boolean;
-      readonly fault?: KernelFault | null;
-      readonly unexpected?: boolean;
-    }
-  | {
-      readonly kind: 'lost';
-      readonly sleptAt: Date | null;
-      readonly awakeUntil: Date;
-      readonly oom: boolean;
-      readonly fault: KernelFault | null;
-    }
-  | {
-      readonly kind: 'fallback';
-      readonly unexpected?: boolean;
-      readonly keepMemory?: boolean;
-      readonly vmID: string | null;
-      readonly trigger?: string;
-      readonly fault: KernelFault | null;
-    }
+  | Stopped
   | {
       readonly kind: 'disk-swapped';
       readonly durationMs: number;
@@ -108,11 +127,27 @@ export type ObservedImpFact =
       readonly needsNewIdentity: boolean;
     };
 
+// What became of an imp's VM or saved memory while no stop, sleep or boot of the imp ran
+export type FoundImpFact =
+  | MemorySpent
+  | (VMGone & { readonly kind: 'stopped'; readonly awakeUntil: Date })
+
+  // the VM died after its sleep saved the memory
+  | (VMGone & { readonly kind: 'sleeping'; readonly sleptAt: Date })
+  | (WakeEnded & { readonly kind: 'stopped'; readonly how: 'memory-gone' })
+  | (WakeEnded & { readonly kind: 'sleeping'; readonly how: 'memory-kept' })
+
+  // the memory of a wake whose guest never ran is the imp's to wake from again
+  | { readonly kind: 'sleeping'; readonly how: 'memory-back' };
+
 export type ImpFact =
   | Sleeping
   | Woke
+  | MemorySpent
   | { readonly kind: 'received'; readonly isWarm: boolean; readonly committedAt: number }
-  | (ObservedImpFact & { readonly expected: Pick<ImpRecord, 'state' | 'vmId'> });
+  | ((FoundImpFact | ObservedImpFact) & {
+      readonly expected: Pick<ImpRecord, 'state' | 'vmId'>;
+    });
 
 export interface ImpStateChange {
   readonly vmId?: string | null;
@@ -131,7 +166,7 @@ export interface ImpStateChange {
 
   readonly awakeUntil?: Date;
 
-  readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback' | 'restore'>;
+  readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback' | 'restore'> | null;
 
   // the kind of action that makes an edge legal, when the state change is not an ordinary one
   readonly via?: TransitionVia;

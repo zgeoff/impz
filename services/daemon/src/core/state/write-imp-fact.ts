@@ -11,7 +11,14 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { KERNEL_OOPS_TRIGGER } from './constants';
 import { decideImpChange } from './decide-imp-change';
-import type { FaultWatch, ImpFact, ImpStateChange, ObservedImpFact } from './types';
+import type {
+  FaultWatch,
+  FoundImpFact,
+  ImpFact,
+  ImpStateChange,
+  ObservedImpFact,
+  WriteWithFact,
+} from './types';
 
 export async function writeReboot(
   trx: ImpTransaction,
@@ -59,11 +66,18 @@ export async function writeReboot(
 export function commitImpFact(
   db: ImpDatabase,
   imp: Pick<ImpRecord, 'id' | 'state' | 'vmId'>,
-  fact: ObservedImpFact,
+  fact: FoundImpFact | ObservedImpFact,
+  writeAlso?: WriteWithFact,
 ): Promise<ImpRecord | null> {
-  return withImpTransaction(db, (trx, at) =>
-    writeImpFact(trx, { id: imp.id, at, fact: { ...fact, expected: imp } }),
-  );
+  return withImpTransaction(db, async (trx, at) => {
+    const written = await writeImpFact(trx, { id: imp.id, at, fact: { ...fact, expected: imp } });
+
+    if (written !== null) {
+      await writeAlso?.(trx, at);
+    }
+
+    return written;
+  });
 }
 
 export async function writeImpFact(
@@ -178,7 +192,6 @@ export async function writeImpFact(
       await writeColdBootRow(trx, id, { bootId: fact.bootID, at: new Date(at), cause: fact.cause });
     }
 
-    values.next_boot_cause = null;
     values.disk_grow_pending = 0;
 
     if (fact.identityReset) {
@@ -186,10 +199,17 @@ export async function writeImpFact(
     }
   }
 
+  // the cause of the next cold boot goes once a guest runs, and after its boot has read it
+  if (fact.kind === 'running') {
+    values.next_boot_cause = null;
+  }
+
   if (
     ((current.vm_id !== null || current.state === 'running') && change.vmId === null) ||
-    (fact.kind === 'fallback' && (fact.vmID !== null || fact.unexpected === true)) ||
-    fact.kind === 'sleeping' ||
+    ((fact.kind === 'stopped' || fact.kind === 'sleeping') &&
+      (fact.how === 'memory-gone' || fact.how === 'memory-kept') &&
+      (fact.vmID !== null || fact.unexpected === true)) ||
+    (fact.kind === 'sleeping' && fact.how === undefined) ||
     fact.kind === 'disk-swapped' ||
     fact.kind === 'received' ||
     (fact.kind === 'failed' && fact.endedVM !== undefined && fact.survivor === null)
@@ -218,7 +238,9 @@ export async function writeImpFact(
     : appendImpChange(trx, at, record, {
         ...change,
         reason: change.reason,
-        ...(fact.kind === 'sleeping' && fact.vmID !== null && { sleepVMID: fact.vmID }),
+        ...(fact.kind === 'sleeping' &&
+          fact.how === undefined &&
+          fact.vmID !== null && { sleepVMID: fact.vmID }),
       });
 }
 

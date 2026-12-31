@@ -3,6 +3,7 @@ import { toTagged } from '@zgeoff/std';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import type { FilesID } from '../../core/tables/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readArtifact } from '../storage/artifacts/read-artifact';
 import { readHeldArtifacts } from '../storage/artifacts/read-held-artifacts';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
@@ -49,13 +50,34 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
     }
   };
 
-  // the boot template that the imp's restored guest maps
-  const releaseTemplates = async (impId: string, keptID?: string): Promise<void> => {
+  // Reads what goes before the caller opens its transaction, because the database has one connection.
+  const prepareDrop: SleepMemory['prepareDrop'] = async (impId, keptTemplateID) => {
+    const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
+    const record = await read(impId);
+    const sleeps = await readHeldArtifacts(deps.db, `imp:${impId}`, 'sleep');
     const templates = await readHeldArtifacts(deps.db, `imp:${impId}`, 'boot-template');
 
-    for (const held of templates.filter((template) => template.id !== keptID)) {
-      await deps.artifacts.releaseArtifact(held.id, { holder: `imp:${impId}` });
+    // retention removes the files later, and until then a restored database can have the tag back
+    if (record !== null) {
+      const files = toTagged<FilesID>(record.artifact.storageKey);
+
+      if (!(await deps.disk.isMemoryUsed(files))) {
+        await deps.disk.markMemoryUsed(files);
+      }
     }
+
+    // the boot template that the imp's restored guest maps goes with the guest
+    const held = [...sleeps, ...templates.filter((template) => template.id !== keptTemplateID)];
+
+    return async (trx) => {
+      if (tagged !== undefined) {
+        await deps.artifacts.releaseArtifact(tagged.id, { tag: buildSleepTag(impId) }, trx);
+      }
+
+      for (const artifact of held) {
+        await deps.artifacts.releaseArtifact(artifact.id, { holder: `imp:${impId}` }, trx);
+      }
+    };
   };
 
   const readBase = async (impId: string): Promise<SleepMemoryRecord | null> => {
@@ -95,11 +117,11 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
       }
     },
 
-    spend: async (impId, artifactId) => {
-      await deps.artifacts.releaseArtifact(artifactId, { tag: buildSleepTag(impId) });
+    spend: async (impId, artifactId, trx) => {
+      await deps.artifacts.releaseArtifact(artifactId, { tag: buildSleepTag(impId) }, trx);
     },
 
-    restore: async (impId, artifactId) => {
+    prepareRestore: async (impId, artifactId) => {
       const artifact = await readArtifact(deps.db, artifactId);
 
       // before the tag, so a crash between the two never leaves the tag on memory that reads as used
@@ -107,38 +129,33 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
         await deps.disk.clearMemoryMark(toTagged<FilesID>(artifact.storageKey));
       }
 
-      const tagged = await deps.artifacts.holdArtifact(artifactId, {
-        tag: buildSleepTag(impId),
-      });
+      return async (trx) => {
+        const tagged = await deps.artifacts.holdArtifact(
+          artifactId,
+          { tag: buildSleepTag(impId) },
+          trx,
+        );
 
-      if (tagged.kind === 'refused') {
-        throw new Error(`the sleep memory of ${impId} is gone: ${tagged.refusal.code}`);
-      }
+        if (tagged.kind === 'refused') {
+          throw new Error(`the sleep memory of ${impId} is gone: ${tagged.refusal.code}`);
+        }
+      };
     },
 
     release,
 
-    releaseTemplates: (impId) => releaseTemplates(impId),
+    releaseTemplates: async (impId) => {
+      for (const held of await readHeldArtifacts(deps.db, `imp:${impId}`, 'boot-template')) {
+        await deps.artifacts.releaseArtifact(held.id, { holder: `imp:${impId}` });
+      }
+    },
+
+    prepareDrop,
 
     drop: async (impId, keptTemplateID) => {
-      const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
-      const record = await read(impId);
+      const write = await prepareDrop(impId, keptTemplateID);
 
-      // retention removes the files later, and until then a restored database can have the tag back
-      if (record !== null) {
-        const files = toTagged<FilesID>(record.artifact.storageKey);
-
-        if (!(await deps.disk.isMemoryUsed(files))) {
-          await deps.disk.markMemoryUsed(files);
-        }
-      }
-
-      if (tagged !== undefined) {
-        await deps.artifacts.releaseArtifact(tagged.id, { tag: buildSleepTag(impId) });
-      }
-
-      await release(impId);
-      await releaseTemplates(impId, keptTemplateID);
+      await withImpTransaction(deps.db, write);
     },
   };
 }

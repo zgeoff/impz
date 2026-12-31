@@ -515,8 +515,8 @@ test('it distinguishes a held disk from a free disk when neither has a boot ID',
   ctx.core.imps.followImps('shown', ctx.recordShown);
 
   const held = await seedImpFact(ctx.db, running.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(100),
     oom: false,
     fault: { owners: null, seenAt: 100, bootID: null },
@@ -587,8 +587,8 @@ test('it changes both fault columns together and checks the current hold inside 
       .executeTakeFirstOrThrow();
 
   const held = await seedImpFact(ctx.db, running.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(100),
     oom: false,
     fault: { owners: null, seenAt: 100, bootID: 'boot-1' },

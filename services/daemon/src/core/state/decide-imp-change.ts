@@ -2,7 +2,7 @@ import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from './constants';
 import { requireTransition } from './require-transition';
-import type { ImpFact, ImpStateChange, KernelFault } from './types';
+import type { ImpFact, ImpStateChange, KernelFault, WakeEnded } from './types';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'> &
@@ -86,6 +86,33 @@ export function decideImpChange(
         disk: { bytes: imp.diskBytes, pending: fit.pending ?? false },
       };
     })
+    .with({ kind: 'memory-spent' }, () =>
+      imp.state === 'sleeping' && imp.vmId === null
+        ? { state: imp.state, reason: null, nextBootCause: 'wake_fallback' }
+        : null,
+    )
+    .with({ kind: 'sleeping', how: 'memory-back' }, () =>
+      imp.state === 'sleeping' && imp.vmId === null
+        ? { state: imp.state, reason: null, nextBootCause: null }
+        : null,
+    )
+    .with({ kind: 'sleeping', how: 'memory-kept' }, (ended) => ({
+      state: 'sleeping',
+      ...buildWakeEnd(ended),
+    }))
+    .with({ kind: 'sleeping', how: 'vm-gone' }, (gone) => {
+      const hold = buildFaultHold(gone.fault, imp.vmId, !gone.oom, imp.awakeSince);
+
+      return {
+        state: 'sleeping',
+        reason: 'repaired',
+        vmId: null,
+        sleptAt: gone.sleptAt,
+        awakeUntil: gone.sleptAt,
+        ...buildTrigger(hold.error ?? null),
+        ...hold,
+      };
+    })
     .with({ kind: 'sleeping' }, (sleep) => {
       const isNew = sleep.vmID === null;
 
@@ -118,7 +145,24 @@ export function decideImpChange(
         detail: wake.detail,
       };
     })
+    .with({ kind: 'stopped', how: 'memory-gone' }, (ended) => ({
+      state: 'stopped',
+      nextBootCause: 'wake_fallback',
+      ...buildWakeEnd(ended),
+    }))
+    .with({ kind: 'stopped', how: 'vm-gone' }, (gone) => {
+      const hold = buildFaultHold(gone.fault, imp.vmId, !gone.oom, imp.awakeSince);
 
+      return {
+        state: 'stopped',
+        reason: 'repaired',
+        vmId: null,
+        awakeUntil: gone.awakeUntil,
+        nextBootCause: 'recovery',
+        ...buildTrigger(hold.error ?? (gone.oom ? OOM_KILL_TRIGGER : null)),
+        ...hold,
+      };
+    })
     .with({ kind: 'stopped' }, (stop) => ({
       state: 'stopped',
       reason: 'stopped',
@@ -176,7 +220,7 @@ export function decideImpChange(
       sleptAt: null,
       firecrackerVersion: boot.firecrackerVersion,
     }))
-    .with({ kind: 'adopted' }, (adopt) => ({
+    .with({ kind: 'running', how: 'adopted' }, (adopt) => ({
       state: 'running',
       reason: 'adopted',
       vmId: adopt.vmID,
@@ -226,32 +270,6 @@ export function decideImpChange(
           }
         : null,
     )
-    .with({ kind: 'fallback' }, (fallback) => ({
-      state: fallback.keepMemory === true ? 'sleeping' : 'stopped',
-      reason: fallback.trigger === undefined ? 'repaired' : 'stopped',
-      vmId: null,
-      ...(fallback.keepMemory !== true && { nextBootCause: 'wake_fallback' as const }),
-      ...(fallback.trigger !== undefined && { detail: { trigger: fallback.trigger } }),
-      ...buildFaultHold(fallback.fault, fallback.vmID, fallback.unexpected === true),
-    }))
-    .with({ kind: 'lost' }, (lost) => {
-      const fault = buildFaultHold(lost.fault, imp.vmId, !lost.oom, imp.awakeSince);
-      const trigger = fault.error ?? (lost.oom && lost.sleptAt === null ? OOM_KILL_TRIGGER : null);
-
-      return {
-        reason: 'repaired',
-        vmId: null,
-        ...(lost.sleptAt === null
-          ? {
-              state: 'stopped' as const,
-              awakeUntil: lost.awakeUntil,
-              nextBootCause: 'recovery' as const,
-            }
-          : { state: 'sleeping' as const, sleptAt: lost.sleptAt, awakeUntil: lost.sleptAt }),
-        ...(trigger !== null && { detail: { trigger }, error: trigger }),
-        ...fault,
-      };
-    })
     .exhaustive();
 
   if (change !== null && change.state !== imp.state) {
@@ -259,6 +277,15 @@ export function decideImpChange(
   }
 
   return change;
+}
+
+function buildWakeEnd(ended: Readonly<WakeEnded>): Omit<ImpStateChange, 'state'> {
+  return {
+    reason: ended.trigger === undefined ? 'repaired' : 'stopped',
+    vmId: null,
+    ...(ended.trigger !== undefined && { detail: { trigger: ended.trigger } }),
+    ...buildFaultHold(ended.fault, ended.vmID, ended.unexpected === true),
+  };
 }
 
 function buildFaultHold(
@@ -293,4 +320,8 @@ export function hasKernelFault(
   }
 
   return fault.owners === null ? unexpected : vmID !== null && fault.owners.has(vmID);
+}
+
+function buildTrigger(trigger: string | null): Pick<ImpStateChange, 'detail' | 'error'> {
+  return trigger === null ? {} : { detail: { trigger }, error: trigger };
 }

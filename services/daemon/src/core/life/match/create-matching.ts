@@ -219,20 +219,23 @@ async function readAfterReboot(deps: PassDependencies, held: HeldRecord): Promis
   return found;
 }
 
-// Writes that the imp goes on under this impd. A guest that waits for its RAM isn't up yet, and a
-// row from an older impd takes its VM ID here.
+// Writes that the imp goes on under this impd. A guest that waits for its RAM isn't up yet, the
+// adoption of a cut wake's guest has said so already, and a row from an older impd takes its VM ID
+// here.
 function writeTakeOver(
   deps: PassDependencies,
   found: HeldRecord,
   imp: HeldRecord,
 ): Promise<HeldRecord> {
-  if (deps.pausedVMs.isWaiting(imp.id) && found.vmId !== null) {
+  const isWaiting = deps.pausedVMs.isWaiting(imp.id) && found.vmId !== null;
+
+  if (isWaiting || found.state === 'sleeping') {
     return Promise.resolve(imp);
   }
 
-  const stored = found.vmId === null && found.state === 'running' ? found : imp;
+  const stored = found.vmId === null ? found : imp;
 
-  return deps.updateState(stored, { kind: 'adopted', vmID: imp.vmId });
+  return deps.updateState(stored, { kind: 'running', how: 'adopted', vmID: imp.vmId });
 }
 
 async function checkDisk(

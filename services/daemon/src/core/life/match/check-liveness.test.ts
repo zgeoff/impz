@@ -582,8 +582,8 @@ test('it starts an imp a kernel oops killed once the host has rebooted', async (
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -608,8 +608,8 @@ test('it starts an imp held by an oops of an earlier boot after a new oops in an
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -636,8 +636,8 @@ test('it keeps the hold of an imp a kernel oops killed when impd starts with the
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -662,8 +662,8 @@ test('it clears the hold of an imp a kernel oops killed when impd starts with fl
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -714,8 +714,8 @@ test('it clears the hold of an earlier boot when an oops set flag D before impd 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -749,8 +749,8 @@ test('it starts an imp held in an earlier boot when an oops set flag D before im
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -780,8 +780,8 @@ test('it clears the hold of an earlier boot when impd cannot read the taint flag
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -811,8 +811,8 @@ test('it keeps the record of a hold of this boot when impd starts again with fla
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -842,8 +842,8 @@ test('it refuses to start an imp held in this boot until the host reboots', asyn
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -873,8 +873,8 @@ test('it keeps the hold of an earlier boot when impd cannot read the boot id', a
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: {
@@ -903,8 +903,8 @@ test('it keeps the record of a hold when impd starts with flag D set', async () 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -932,8 +932,8 @@ test('it keeps every hold when impd starts without the taint file', async () => 
 
   for (const impId of [first.id, second.id]) {
     await seedImpFact(ctx.db, impId, {
-      kind: 'lost',
-      sleptAt: null,
+      kind: 'stopped',
+      how: 'vm-gone',
       awakeUntil: new Date(0),
       oom: false,
       fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -968,8 +968,8 @@ test('it keeps the hold when impd starts with a taint file it cannot read', asyn
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -998,8 +998,8 @@ test('it keeps the hold when impd starts with a malformed taint file', async () 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },

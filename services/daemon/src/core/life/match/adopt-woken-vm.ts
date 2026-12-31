@@ -72,7 +72,10 @@ export async function adoptWokenVM(
     } else if (memory !== null) {
       if (tagged !== null) {
         await deps.sleepMemory.hold(imp.id, tagged);
-        await deps.sleepMemory.spend(imp.id, tagged.artifact.id);
+
+        await deps.updateState(imp, { kind: 'memory-spent' }, (trx) =>
+          deps.sleepMemory.spend(imp.id, tagged.artifact.id, trx),
+        );
       }
 
       await deps.disk.markMemoryUsed(toTagged<FilesID>(memory.artifact.storageKey));
@@ -99,7 +102,8 @@ export async function adoptWokenVM(
     }
 
     return await deps.updateState(imp, {
-      kind: 'adopted',
+      kind: 'running',
+      how: 'adopted',
       vmID: vm.handle.vmId,
       firecrackerVersion: woken.firecrackerVersion,
     });
@@ -172,7 +176,9 @@ async function leaveAsleep(
     });
 
   // an adoption that a restart cut before the guest ran may have taken the tag off
-  await deps.sleepMemory.restore(imp.id, refused.artifactID);
+  const writeRestore = await deps.sleepMemory.prepareRestore(imp.id, refused.artifactID);
+
+  await deps.updateState(imp, { kind: 'sleeping', how: 'memory-back' }, writeRestore);
 
   if (!(await stopOrphan(deps, imp.name, vm))) {
     return holdFoundVM(deps, imp, vm, SURVIVOR_ERROR);

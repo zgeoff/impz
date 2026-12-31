@@ -11,7 +11,6 @@ import { adoptWokenVM } from './adopt-woken-vm';
 import { discardSleep } from './discard-sleep';
 import { holdFoundVM } from './hold-found-vm';
 import { pickImpMatch } from './pick-imp-match';
-import { pickMemoryMatch } from './pick-memory-match';
 import { stopOrphan } from './stop-orphan';
 import type { MatchDependencies, OperationVMs, PausedVMs } from './types';
 
@@ -47,11 +46,12 @@ export function matchImp(
     })
     .with({ kind: 'adopt' }, () => adoptWokenVM(deps, imp, vm))
     .with({ kind: 'stop' }, async (stop) => {
+      const stamped = await stampDisk(deps, imp);
       const isGone = await stopOrphan(deps, imp.name, vm);
 
       return isGone
-        ? settleMemory(deps, imp, vm.handle.vmId)
-        : holdFoundVM(deps, imp, vm, stop.error);
+        ? settleMemory(deps, stamped, vm.handle.vmId)
+        : holdFoundVM(deps, stamped, vm, stop.error);
     })
     .with({ kind: 'discard' }, async (discard) => {
       const isGone = await stopOrphan(deps, imp.name, vm);
@@ -81,10 +81,13 @@ async function settleMemory(
   imp: HeldRecord,
   stoppedVMID: string | null,
 ): Promise<HeldRecord> {
-  const isSpent = imp.state === 'sleeping' ? await probeSpentMemory(deps, imp.id) : false;
-  const picked = pickMemoryMatch(imp, { isSpent, stoppedVMID });
+  if (imp.state !== 'sleeping') {
+    return imp;
+  }
 
-  if (picked.kind === 'discard') {
+  const isSpent = await probeSpentMemory(deps, imp.id);
+
+  if (isSpent) {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .info('a wake was cut and its VM is gone; it boots cold next');
@@ -92,15 +95,8 @@ async function settleMemory(
     return discardSleep(deps, imp, stoppedVMID);
   }
 
-  if (picked.releasesHold) {
-    await deps.sleepMemory.release(imp.id);
-  }
-
-  if (picked.stampsDisk) {
-    const stamped = await commitImpFact(deps.db, imp, { kind: 'disk-written' });
-
-    return stamped === null ? imp : toHeldRecord(imp, stamped);
-  }
+  // a wake that a restart cut before its resume left its hold on memory that the tag keeps
+  await deps.sleepMemory.release(imp.id);
 
   return imp;
 }
@@ -127,4 +123,15 @@ async function probeSpentMemory(
   const held = await deps.sleepMemory.readBase(impID);
 
   return held !== null && tagged?.artifact.id !== held.artifact.id;
+}
+
+// Stamps the disk of an imp whose row names no VM, because the VM found beside it may have written
+// to that disk. This comes before the stop: a restart after the stop finds no VM to stamp for.
+async function stampDisk(
+  deps: Pick<ImpMatchDependencies, 'db'>,
+  imp: HeldRecord,
+): Promise<HeldRecord> {
+  const stamped = await commitImpFact(deps.db, imp, { kind: 'disk-written' });
+
+  return stamped === null ? imp : toHeldRecord(imp, stamped);
 }

@@ -982,7 +982,7 @@ test('it refuses a required program when the VM changes during set-up', async ()
   const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
 
   await ready.promise;
-  await commitImpFact(ctx.db, original, { kind: 'adopted', vmID: buildVmId() });
+  await commitImpFact(ctx.db, original, { kind: 'running', how: 'adopted', vmID: buildVmId() });
 
   install.resolve();
 

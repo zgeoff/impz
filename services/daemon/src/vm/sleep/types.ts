@@ -1,5 +1,8 @@
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { Artifact } from '../storage/artifacts/types';
 import type { SnapshotMeta } from './snapshot-meta';
+
+type WriteInTransaction = (trx: ImpTransaction) => Promise<void>;
 
 // The memory that an imp sleeps on, or that its running guest woke from
 export interface SleepMemoryRecord {
@@ -28,11 +31,12 @@ export interface SleepMemory {
   readonly hold: (impId: string, record: SleepMemoryRecord) => Promise<void>;
 
   // Takes the `sleep` tag off the memory that a guest resumed from, so no wake loads it again. The
-  // hold stays, as the guest's base.
-  readonly spend: (impId: string, artifactId: string) => Promise<void>;
+  // hold stays, as the guest's base. The imp's row says so in the same transaction.
+  readonly spend: (impId: string, artifactId: string, trx: ImpTransaction) => Promise<void>;
 
-  // puts the `sleep` tag back on memory that no guest resumed from, so a later wake loads it
-  readonly restore: (impId: string, artifactId: string) => Promise<void>;
+  // Puts the `sleep` tag back on memory that no guest resumed from, so a later wake loads it. The
+  // write that it returns runs in the transaction that says so on the imp's row.
+  readonly prepareRestore: (impId: string, artifactId: string) => Promise<WriteInTransaction>;
 
   // lets go of every hold the imp has on a sleep, so retention takes what no tag names
   readonly release: (impId: string) => Promise<void>;
@@ -45,4 +49,8 @@ export interface SleepMemory {
   // guest restored from goes too, because the guest it mapped for is gone. The one that the next
   // boot restores stays.
   readonly drop: (impId: string, keptTemplateID?: string) => Promise<void>;
+
+  // The same, for a row that changes with it: the memory is marked as used at once, and the write
+  // that it returns runs in the row's transaction, so no restart finds one without the other.
+  readonly prepareDrop: (impId: string, keptTemplateID?: string) => Promise<WriteInTransaction>;
 }

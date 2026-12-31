@@ -16,6 +16,7 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
 import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
 import { runMigrations } from '../../../platform/db/run-migrations';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
@@ -645,6 +646,30 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
 
   expect(sleptMeta).toBeNull();
   expect(broken).toBeEmpty();
+});
+
+test('it logs one event for the guest of a cut wake that goes on', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths: buildTestVmPaths(ctx.dataDir, created.id), state: 'Paused' });
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.restartImpd();
+
+  const read = await readImpEventsAfter(ctx.db, { after: head, limit: 100 });
+
+  invariant(read.kind === 'events');
+
+  expect(read.events.filter((event) => event.ev === 'ImpChanged')).toMatchObject([
+    { reason: 'adopted', imp: { id: created.id, state: 'running' } },
+  ]);
 });
 
 test('it takes the sleep tag off the memory of a VM a cut wake left before it lets the guest run', async () => {
@@ -1690,7 +1715,7 @@ test('it stops the VM that the pid file of a running imp with no VM ID does not 
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
-  await seedImpFact(ctx.db, created.id, { kind: 'adopted', vmID: null });
+  await seedImpFact(ctx.db, created.id, { kind: 'running', how: 'adopted', vmID: null });
 
   rmSync(paths.groupFile);
 
@@ -2323,11 +2348,14 @@ test('it keeps an imp asleep on memory that a refused wake put back', async () =
 
   invariant(record);
 
-  await memory.spend(created.id, record.artifact.id);
+  await withImpTransaction(ctx.db, (trx) => memory.spend(created.id, record.artifact.id, trx));
 
   usedMemoryFile.write(record.memFile);
 
-  await memory.restore(created.id, record.artifact.id);
+  const writeRestore = await memory.prepareRestore(created.id, record.artifact.id);
+
+  await withImpTransaction(ctx.db, writeRestore);
+
   await ctx.restartImpd();
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -2529,8 +2557,6 @@ test.each([
   { left: 'Running', moment: 'after-commit', stop: 6 },
   { left: 'Running', moment: 'before-commit', stop: 7 },
   { left: 'Running', moment: 'after-commit', stop: 7 },
-  { left: 'Running', moment: 'before-commit', stop: 8 },
-  { left: 'Running', moment: 'after-commit', stop: 8 },
   { left: 'Paused', moment: 'before-commit', stop: 1 },
   { left: 'Paused', moment: 'after-commit', stop: 1 },
   { left: 'Paused', moment: 'before-commit', stop: 2 },
@@ -2545,8 +2571,6 @@ test.each([
   { left: 'Paused', moment: 'after-commit', stop: 6 },
   { left: 'Paused', moment: 'before-commit', stop: 7 },
   { left: 'Paused', moment: 'after-commit', stop: 7 },
-  { left: 'Paused', moment: 'before-commit', stop: 8 },
-  { left: 'Paused', moment: 'after-commit', stop: 8 },
 ] as const)(
   'it goes on with the $left guest that a cut wake left when impd dies in write $stop $moment of its restart',
   async (row) => {
@@ -2623,8 +2647,6 @@ test.each([
   { moment: 'after-commit', stop: 2 },
   { moment: 'before-commit', stop: 3 },
   { moment: 'after-commit', stop: 3 },
-  { moment: 'before-commit', stop: 4 },
-  { moment: 'after-commit', stop: 4 },
 ] as const)(
   'it leaves an imp whose guest ran from its memory and died to boot cold when impd dies in write $stop $moment of its restart',
   async (row) => {
@@ -2647,6 +2669,43 @@ test.each([
       isMemoryOnDisk: (await readSleepFiles(ctx, created.id)) !== null,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({ state: 'stopped', isMemoryOnDisk: false, broken: [] });
+  },
+);
+
+test.each([
+  { moment: 'before-commit', stop: 1 },
+  { moment: 'after-commit', stop: 1 },
+  { moment: 'before-commit', stop: 2 },
+  { moment: 'after-commit', stop: 2 },
+  { moment: 'before-commit', stop: 3 },
+  { moment: 'after-commit', stop: 3 },
+] as const)(
+  'it dates the disk of a stopped imp that an unnamed VM may have written when impd dies in write $stop $moment of its restart',
+  async (row) => {
+    const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 4, 8) });
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.stop({ name: 'dev' });
+
+    ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, created.id),
+      vmId: 'v_orphan',
+    });
+
+    ctx.advance(500);
+
+    await ctx.restartTwice(row);
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: after?.state,
+      diskChangedAtMs: after?.diskChangedAtMs,
+      vms: ctx.fake.alive.size,
+    }).toStrictEqual({ state: 'stopped', diskChangedAtMs: ctx.now(), vms: 0 });
   },
 );
 

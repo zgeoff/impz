@@ -229,14 +229,18 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
       .with({ imp: imp.name })
       .warning('sleep failed after firecracker stopped: {failure}', { failure });
 
-    await deps.dropMemory(imp.id, null);
+    const writeDrop = await deps.prepareMemoryDrop(imp.id);
 
-    await deps.updateState(imp, {
-      kind: 'stopped',
-      unexpected: true,
-      trigger: isOomKill ? OOM_KILL_TRIGGER : work.reason,
-      oom: isOomKill,
-    });
+    await deps.updateState(
+      imp,
+      {
+        kind: 'stopped',
+        unexpected: true,
+        trigger: isOomKill ? OOM_KILL_TRIGGER : work.reason,
+        oom: isOomKill,
+      },
+      writeDrop,
+    );
 
     return isOomKill ? new Error(`sleep failed: ${OOM_KILL_TRIGGER}`, { cause: error }) : error;
   };

@@ -132,20 +132,18 @@ export function createWakes(deps: Readonly<WakesDependencies>): Wakes {
 
       const unexpected = end?.unexpected ?? false;
       const held = hasKernelFault(fault, vmID ?? null, unexpected);
+      const ended = { trigger: reason, vmID: vmID ?? null, fault, unexpected };
 
-      if (isLoadFailure && (!fallback.isMemoryKept || held)) {
-        current = await deps.updateState(imp, {
-          kind: 'fallback',
-          trigger: reason,
-          vmID: vmID ?? null,
-          fault,
-          unexpected,
-          keepMemory: fallback.isMemoryKept,
-        });
+      if (isLoadFailure && !fallback.isMemoryKept) {
+        const writeDrop = await deps.prepareMemoryDrop(imp.id);
 
-        if (!fallback.isMemoryKept) {
-          await deps.dropMemory(imp.id, null);
-        }
+        current = await deps.updateState(
+          imp,
+          { kind: 'stopped', how: 'memory-gone', ...ended },
+          writeDrop,
+        );
+      } else if (isLoadFailure && held) {
+        current = await deps.updateState(imp, { kind: 'sleeping', how: 'memory-kept', ...ended });
       }
 
       isBooting = true;

@@ -20,7 +20,6 @@ export interface WakesDependencies
     Pick<
       StartDependencies,
       | 'db'
-      | 'dropMemory'
       | 'findAddress'
       | 'findPaths'
       | 'guestNetwork'
@@ -28,6 +27,7 @@ export interface WakesDependencies
       | 'isStopping'
       | 'kernelOops'
       | 'observeGuest'
+      | 'prepareMemoryDrop'
       | 'probeUffdDevice'
       | 'startHooks'
       | 'updateState'

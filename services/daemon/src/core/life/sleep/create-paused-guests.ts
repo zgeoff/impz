@@ -61,8 +61,13 @@ export function createPausedGuests(
       .with({ imp: imp.name })
       .warning('its VM stopped after a failed memory fork: {message}', { message });
 
-    await deps.dropMemory(imp.id, null);
-    await deps.updateState(imp, { kind: 'stopped', unexpected: true, trigger: 'memory fork' });
+    const writeDrop = await deps.prepareMemoryDrop(imp.id);
+
+    await deps.updateState(
+      imp,
+      { kind: 'stopped', unexpected: true, trigger: 'memory fork' },
+      writeDrop,
+    );
   };
 
   return {

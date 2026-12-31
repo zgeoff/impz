@@ -97,7 +97,7 @@ export interface LivenessDependencies extends Pick<StartDependencies, 'db'> {
 
 export interface MatchDependencies extends Pick<
   StartDependencies,
-  'db' | 'dropMemory' | 'findPaths' | 'updateState'
+  'db' | 'findPaths' | 'prepareMemoryDrop' | 'updateState'
 > {
   readonly config: {
     readonly guestNetns: object | null;

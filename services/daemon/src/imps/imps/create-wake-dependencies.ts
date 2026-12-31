@@ -1,15 +1,18 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import type { LoadCalls } from '../../core/life/load/types';
+import { writeMemorySpent } from '../../core/life/load/write-memory-spent';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
 import { readElasticPoolMib } from '../../core/life/start/read-elastic-pool-mib';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
+import type { FoundImpFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -229,13 +232,14 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
           return false;
         }
 
-        await context.sleepMemory.drop(imp.id);
+        const writeDrop = await context.sleepMemory.prepareDrop(imp.id);
 
-        const stopped = await commitImpFact(context.db, imp, {
-          kind: 'stopped',
-          fault,
-          unexpected,
-        });
+        const stopped = await commitImpFact(
+          context.db,
+          imp,
+          { kind: 'stopped', fault, unexpected },
+          writeDrop,
+        );
 
         return stopped?.hasOopsHold ?? false;
       }
@@ -247,17 +251,14 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
           return false;
         }
 
-        if (!keepMemory) {
-          await context.sleepMemory.drop(imp.id);
-        }
+        const ended = { vmID: end.vmID, unexpected, fault };
+        const writeDrop = keepMemory ? undefined : await context.sleepMemory.prepareDrop(imp.id);
 
-        const changed = await commitImpFact(context.db, imp, {
-          kind: 'fallback',
-          vmID: end.vmID,
-          keepMemory,
-          unexpected,
-          fault,
-        });
+        const fact: FoundImpFact = keepMemory
+          ? { kind: 'sleeping', how: 'memory-kept', ...ended }
+          : { kind: 'stopped', how: 'memory-gone', ...ended };
+
+        const changed = await commitImpFact(context.db, imp, fact, writeDrop);
 
         if (!end.recovered && changed !== null) {
           context.faults.rememberEnd(imp.id, { ...observed, committed: changed });
@@ -288,16 +289,21 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
         return;
       }
 
-      await context.sleepMemory.drop(impId);
+      const writeDrop = await context.sleepMemory.prepareDrop(impId);
 
       context.faults.sampleKernelFault();
 
-      await commitImpFact(context.db, current, {
-        kind: 'stopped',
-        oom: true,
-        trigger: OOM_KILL_TRIGGER,
-        fault: context.faults.readKernelFault(undefined, true),
-      });
+      await commitImpFact(
+        context.db,
+        current,
+        {
+          kind: 'stopped',
+          oom: true,
+          trigger: OOM_KILL_TRIGGER,
+          fault: context.faults.readKernelFault(undefined, true),
+        },
+        writeDrop,
+      );
     },
     sampleKernelFault: () => {
       context.faults.sampleKernelFault();
@@ -306,7 +312,8 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
-    spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
+    spendMemory: (impID, artifactID) =>
+      withImpTransaction(context.db, (trx, at) => writeMemorySpent(trx, { impID, artifactID, at })),
     writeMemoryUsed: async (memFile, artifactId) => {
       const artifact = await readArtifact(context.db, artifactId);
 
@@ -319,6 +326,11 @@ export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDep
 
       await context.disk.markMemoryUsed(toTagged<FilesID>(artifact.storageKey));
     },
-    restoreMemory: (impId, artifactId) => context.sleepMemory.restore(impId, artifactId),
+    restoreMemory: async (impId, artifactId) => {
+      const imp = await requireImp(impId);
+      const writeRestore = await context.sleepMemory.prepareRestore(impId, artifactId);
+
+      await commitImpFact(context.db, imp, { kind: 'sleeping', how: 'memory-back' }, writeRestore);
+    },
   };
 }

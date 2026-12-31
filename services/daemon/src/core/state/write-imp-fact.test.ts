@@ -170,8 +170,8 @@ test('#commitImpFact keeps the oops hold through a change that writes no error',
   });
 
   const held = await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -194,8 +194,8 @@ test('#commitImpFact retains the oops hold through a later error', async () => {
   const imp = await ctx.seed.runningImp();
 
   const held = await seedImpFact(ctx.db, imp.id, {
-    kind: 'lost',
-    sleptAt: null,
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(0),
     oom: false,
     fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
@@ -296,7 +296,11 @@ test('#commitImpFact keeps the awake span of a running imp marked running again 
 
   ctx.clock.advance(800);
 
-  const adopted = await commitImpFact(ctx.db, imp, { kind: 'adopted', vmID: imp.vmId });
+  const adopted = await commitImpFact(ctx.db, imp, {
+    kind: 'running',
+    how: 'adopted',
+    vmID: imp.vmId,
+  });
 
   expect(adopted?.awakeSince).toStrictEqual(imp.awakeSince);
 });
@@ -334,8 +338,8 @@ test('#commitImpFact adds no awake time when a repair ends the span before its s
     ctx.db,
     { id: imp.id, state: 'running', vmId: 'v_first' },
     {
-      kind: 'lost',
-      sleptAt: null,
+      kind: 'stopped',
+      how: 'vm-gone',
       awakeUntil: new Date(running.awakeSince.getTime() - 5000),
       fault: null,
       oom: false,
@@ -457,9 +461,9 @@ test('#commitImpFact refuses a move the lifecycle table does not list', async ()
 
   await expect(
     commitImpFact(ctx.db, stopped, {
-      kind: 'lost',
+      kind: 'sleeping',
+      how: 'vm-gone',
       sleptAt: new Date(1),
-      awakeUntil: new Date(1),
       fault: null,
       oom: false,
     }),
@@ -476,7 +480,7 @@ test('#commitImpFact refuses a compare-and-set move the lifecycle table does not
     commitImpFact(
       ctx.db,
       { id: imp.id, state: 'stopped', vmId: null },
-      { kind: 'lost', sleptAt: new Date(1), awakeUntil: new Date(1), fault: null, oom: false },
+      { kind: 'sleeping', how: 'vm-gone', sleptAt: new Date(1), fault: null, oom: false },
     ),
   ).rejects.toMatchObject({ code: 'INVALID_STATE' });
 });
@@ -592,9 +596,9 @@ test('#commitImpFact records only one hold and event for a lost VM', async () =>
   ctx.clock.advance(200);
 
   const changed = await commitImpFact(ctx.db, running, {
-    kind: 'lost',
+    kind: 'stopped',
+    how: 'vm-gone',
     awakeUntil: new Date(930),
-    sleptAt: null,
     oom: false,
     fault: { bootID: 'boot-lime', owners: null, seenAt: 900 },
   });
@@ -800,7 +804,8 @@ test('#commitImpFact stamps a VM end even when the interrupted launch never atta
   ctx.clock.advance(10);
 
   const fallback = await seedImpFact(ctx.db, imp.id, {
-    kind: 'fallback',
+    kind: 'stopped',
+    how: 'memory-gone',
     vmID: 'v_resume',
     fault: null,
   });
