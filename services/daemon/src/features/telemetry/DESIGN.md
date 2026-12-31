@@ -22,17 +22,17 @@ the running VMs, and a function for each gauge.
 | `imp.ram.budget`            | gauge, MiB     | none        | `IMP_RAM_BUDGET_MIB`                                                       |
 | `imp.disk.used`             | gauge, bytes   | none        | the last pass over the disks                                               |
 | `imp.host.reboot_needed`    | gauge, 0 or 1  | none        | 1 after a fault in the host's kernel, until the reboot                     |
-| `imp.cpu.usage`             | gauge, cores   | none        | all running imps in the last pass                                          |
-| `imp.cpu.utilization`       | histogram, %   | none        | each running imp in each pass, in percent of one core                      |
+| `imp.cpu.usage`             | gauge, cores   | none        | the VMs that the last pass counted, together                               |
+| `imp.cpu.utilization`       | histogram, %   | none        | each VM that a pass counts, in percent of one core                         |
 | `imp.cpu.throttled`         | counter, s     | none        | the time that CPU limits held imps back                                    |
 | `imp.awake.time`            | counter, s     | none        | the time that imps ran, together                                           |
 | `imp.network.io`            | counter, bytes | `direction` | `rx` or `tx`, as the guest sees it                                         |
 
 [Events and operations](../events-and-operations/DESIGN.md) counts `imp.events.dropped` itself.
 
-A pass counts what each VM used since the pass before. The first pass over a VM only sets where to
-count from, so that VM adds nothing to the CPU, awake time and network metrics yet. Nor does a VM
-whose counters impd can't read in that pass.
+A pass counts what each VM used since impd last read its counters. The first pass over a VM only
+sets where to count from, so that VM adds nothing to the CPU, awake time and network metrics yet.
+Nor does a VM whose counters impd can't read in that pass.
 
 Take every label from a closed set. The name or ID of an imp is never one, because each new value
 starts another series in the collector.
