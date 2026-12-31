@@ -7,6 +7,7 @@ import {
   findPackKey,
   readBackupSecrets,
   readBackupSuiteSettings,
+  readLocalBackupSettings,
 } from './backup-drill';
 import { instance } from './instance';
 
@@ -265,6 +266,24 @@ test('#readBackupSuiteSettings points impd at the drill repository with the inst
   });
 
   expect(settings).toStrictEqual({ ...buildBackupEnv(secrets, 3600), IMP_BACKUP_KEEP: 'hourly=1' });
+});
+
+test('#readLocalBackupSettings points impd at a repository in the instance, with no keys', () => {
+  const target = { ...instance, container: `imp-e2e-local-${String(process.pid)}` };
+  const settings = readLocalBackupSettings(target);
+  const secrets = readBackupSecrets(target);
+
+  onTestFinished(() => {
+    rmSync(secrets.directory, { recursive: true, force: true });
+  });
+
+  expect(settings).toStrictEqual({
+    IMP_BACKUP_REPOSITORY: '/var/tmp/e2e-backup-repository',
+    IMP_BACKUP_PASSWORD_FILE: secrets.passwordInContainer,
+    IMP_BACKUP_INTERVAL_S: '3600',
+    IMP_BACKUP_MEMORY_MIB: '256',
+    IMP_DEFAULT_DISK_GIB: '4',
+  });
 });
 
 test('#findPackKey reads the first data pack of a listing', () => {

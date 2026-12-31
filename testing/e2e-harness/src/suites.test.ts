@@ -79,8 +79,8 @@ test('#listZfsSuites gives each ZFS suite its recorded time, which splits the sh
 
 test.each([
   [1, 2, ['moves-sets', 'backups-repo']],
-  [2, 2, ['moves', 'backups']],
-  [1, 1, ['moves-sets', 'moves', 'backups', 'backups-repo']],
+  [2, 2, ['backups', 'moves']],
+  [1, 1, ['moves-sets', 'backups', 'moves', 'backups-repo']],
 ] as const)(
   '#pickZfsShard puts the ZFS suites of shard %p of %p, longest first, in %p',
   (index, count, suites) => {
@@ -267,6 +267,7 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'memory',
     'ksm',
     'huge-pages',
+    'backups-asleep',
   ]);
 });
 
