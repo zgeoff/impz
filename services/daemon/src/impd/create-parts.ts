@@ -5,7 +5,6 @@ import invariant from 'tiny-invariant';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
-import { makeReadEvents } from '../core/events/make-read-events';
 import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
@@ -31,7 +30,6 @@ import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
-import { createTelemetry } from '../features/telemetry/create-telemetry';
 import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
@@ -79,6 +77,7 @@ import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-w
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleHttps } from './assemble-https';
 import { assembleTailnetNames } from './assemble-tailnet-names';
+import { assembleTelemetry } from './assemble-telemetry';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
 import { buildLeaseDeps } from './build-lease-deps';
@@ -92,13 +91,13 @@ import { wireProgramBackend } from './programs/wire-program-backend';
 import { wireProgramOpener } from './programs/wire-program-opener';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
-import { toLifeEvent } from './to-life-event';
 import { tunnelChannels } from './tunnel-channels';
 import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
+export { createExposureService } from '../features/public-exposure/exposure-service';
 export { startImpTelemetry } from '../features/telemetry/start-imp-telemetry';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
@@ -314,23 +313,8 @@ export function createParts(
     tailnetNames,
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
-    createTelemetry({
-      flushSpans: core.flushSpans,
-      events: {
-        read: makeReadEvents(core.transactions, toLifeEvent),
-        follow: (listener) =>
-          core.db.log.subscribe(() => {
-            listener();
-          }),
-      },
-      openTables: core.openTables,
-      transact: core.transact,
-      logFailure: (error) => {
-        getImpdLogger('events').warning('the telemetry export failed: {error}', {
-          error: getErrorMessage(error),
-        });
-      },
-    }),
+    { name: 'public-exposure' },
+    assembleTelemetry(core),
     sessions,
     createCommands({
       openProgram: withProgramOverrides(

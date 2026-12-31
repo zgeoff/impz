@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
+import { buildCredentialHash } from '../../features/public-exposure/build-credential-hash';
 import type { StoredPublicAuth } from '../../platform/db/list-imps';
-import { buildCredentialHash } from '../../platform/http/proxy/build-credential-hash';
 
 export function buildMockStoredPublicAuth(
   overrides: Partial<StoredPublicAuth> = {},

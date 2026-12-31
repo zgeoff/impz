@@ -16,6 +16,7 @@
   "mcp": "features",
   "network-policy": "services",
   "programs": "services",
+  "public-exposure": "features",
   "secrets-and-grants": "services",
   "sessions": "features",
   "sign-in": "features",

@@ -9,16 +9,13 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import { listPublicImpNames } from '../../platform/db/read-public-imp';
-import {
-  buildCredentialHash,
-  createPublicScope,
-} from '../../platform/http/proxy/build-credential-hash';
-import { createPublicLimits } from '../../platform/http/proxy/public-limits';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildCredentialHash, createPublicScope } from '../public-exposure/build-credential-hash';
+import { createPublicLimits } from '../public-exposure/public-limits';
 import { wireHttpsService } from './wire-https-service';
 
 async function setupTest() {

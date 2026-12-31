@@ -651,6 +651,20 @@
             "services/daemon/src/platform/http/proxy/types.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger,semaphore,start-timer,wait-within}.ts"
           ],
+          "daemon-public-exposure": ["services/daemon/src/features/public-exposure/**"],
+          "daemon-public-exposure-entries": [
+            "services/daemon/src/features/public-exposure/{build-credential-hash,public-limits}.ts"
+          ],
+          "daemon-public-exposure-service": [
+            "services/daemon/src/features/public-exposure/exposure-service.ts"
+          ],
+          "daemon-public-exposure-inputs": [
+            "services/daemon/src/platform/db/{imp-rights-writer,list-imps,open-database,read-imp-by-target,read-public-imp}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/http/proxy/{https-config,public-records-link,types}.ts",
+            "services/daemon/src/platform/process/{counted-limit,create-token-buckets}.ts",
+            "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-secret}.ts"
+          ],
           "daemon-ssh": ["services/daemon/src/features/ssh/**"],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
           "daemon-feature-config": [
@@ -1456,6 +1470,7 @@
               "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/ssh/**",
+              "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
@@ -1576,7 +1591,7 @@
             "name": "daemon-https-assembly",
             "from": ["daemon-https-assembly"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-https-entries"],
+            "allow": ["daemon-https-entries", "daemon-public-exposure-entries"],
             "reason": "This file only wires the HTTPS feature for create-parts.ts, which joins every other part."
           },
           {
@@ -1693,6 +1708,17 @@
             "reason": "Tailnet names is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the wake proxy and tailscaled."
           },
           {
+            "name": "daemon-public-exposure-dependencies",
+            "from": ["daemon-public-exposure"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-public-exposure",
+              "daemon-part-contracts",
+              "daemon-public-exposure-inputs"
+            ],
+            "reason": "Public exposure still writes the exposure columns of the imp through the platform. The composition root passes in the database and the DNS records."
+          },
+          {
             "name": "daemon-checkpoints-dependencies",
             "from": ["daemon-checkpoints"],
             "ignore": ["**/*.test.ts"],
@@ -1802,7 +1828,9 @@
             ],
             "ignore": [
               "services/daemon/src/network/network-config.ts",
-              "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
+              "services/daemon/src/test-utils/network/{build-mock-stored-public-auth,create-stub-tailscale-api}.ts",
+              // serve public imps over HTTPS, until public exposure opens its own listeners
+              "services/daemon/src/features/https/{https-listeners,wire-https-service}.test.ts",
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
               // tests forks too, until the forks feature answers its own calls
@@ -1819,7 +1847,7 @@
               "services/daemon/src/test-utils/network/{build-host-ports-table,build-mock-firewall-slot,build-stub-nft,create-stub-egress-service}.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
-              "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,create-backup-parts,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-https,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-parts}.ts",
               "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
               "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
@@ -1879,9 +1907,10 @@
               "daemon-access-surface-entries",
               "daemon-fork-source",
               "daemon-network-policy-entries",
+              "daemon-public-exposure-service",
               "daemon-secret-types"
             ],
-            "reason": "The router uses move trust, the types of a fork, Access and network policy until each answers its own calls."
+            "reason": "The router uses move trust, the types of a fork, Access, network policy and the exposure service until each answers its own calls."
           },
           {
             "name": "daemon-feature-config-imports",
@@ -2227,6 +2256,7 @@
               "daemon-api",
               "daemon-image-service",
               "daemon-part-contracts",
+              "daemon-public-exposure-service",
               "daemon-stop-refusal",
               "daemon-manifest",
               "daemon-network-policy-entries",

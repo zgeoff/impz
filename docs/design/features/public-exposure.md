@@ -298,7 +298,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it keeps an imp public across the migration" compares the old columns with the new rows.
 - [x] A move or an expose gets through, never both, in either order:
       `#expose refuses an imp a move marks between its read and its write` in
-      `platform/http/proxy/exposure-service.test.ts` and
+      `features/public-exposure/exposure-service.test.ts` and
       `it leaves the guest running when exposure commits while a move is checking its start` in
       `imp-ops/moves/create-set-move-start.test.ts`
 - [ ] "it leaves an imp asleep that was taken off during the wait" passes.
@@ -311,7 +311,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it never serves a service or the API" tries both names on the public imp listeners.
 - [x] An expose is refused with no public address, and an imp can still be taken off:
       `#expose refuses when the host has a domain but no public IP` and
-      `#unexpose takes the imp off the internet` in `platform/http/proxy/exposure-service.test.ts`
+      `#unexpose takes the imp off the internet` in
+      `features/public-exposure/exposure-service.test.ts`
 - [ ] "it answers 404 to a visitor whose imp was taken off during the wait" passes.
 - [ ] The listed tests that are kept pass against the new folder.
 - [x] On real Firecracker, `scripts/test-e2e.sh --only https` passes: both tests in
