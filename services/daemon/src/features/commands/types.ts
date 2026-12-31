@@ -31,7 +31,11 @@ interface OpenedCall {
 
 // The caller comes first, because a refusal names only the other imps that this caller may see.
 export interface FileDeps {
-  readonly openGuest: (caller: Caller, ask: Ask, how: UseRequest) => Promise<OpenGuest | Refused>;
+  readonly openGuest: (
+    caller: Caller,
+    ask: Ask,
+    how: UseRequest & { readonly countAs: 'exec'; readonly mode: 'wake' },
+  ) => Promise<OpenGuest | Refused>;
 
   // the guest agent's protocol, from the drivers
   readonly writeFile: (guest: OpenGuest, path: string, content: string) => Promise<Refused | null>;

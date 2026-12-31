@@ -1,17 +1,23 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Service } from '@impz/api';
-import { isRecord, toSettledResult } from '@zgeoff/std';
+import { toSettledResult } from '@zgeoff/std';
 import type { Refused } from '../../core/tables/refused';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Ask } from '../../core/write-imp/ask';
 import type { Imp } from '../../core/write-imp/imp';
+import { SERVICE_LIST_WAIT_MS } from './constants';
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
 import { pickServiceAddressSettlement } from './pick-service-address-settlement';
 import type { Settlement } from './pick-service-address-settlement';
-import { SERVICE_LIST_WAIT_MS } from './read-running-agent';
-import type { AddressDeps, AddressWork, PendingAddress, ServiceAddresses } from './types';
+import type {
+  AddressDeps,
+  AddressWork,
+  PendingAddress,
+  ServiceAddresses,
+  ServiceAsk,
+} from './types';
 
 interface AddressChange {
   readonly service: string;
@@ -20,7 +26,7 @@ interface AddressChange {
 }
 
 interface Observation {
-  readonly vmId?: string | null;
+  readonly vmID?: string;
   readonly skipActive: boolean;
 }
 
@@ -68,7 +74,7 @@ export function createServiceAddresses(deps: AddressDeps) {
         return imp;
       }
 
-      if (observed?.vmId !== undefined && (imp.state !== 'running' || imp.vmID !== observed.vmId)) {
+      if (observed?.vmID !== undefined && (imp.state !== 'running' || imp.vmID !== observed.vmID)) {
         return buildRefused('BUSY', 'The guest changed while settling its service address.');
       }
 
@@ -91,9 +97,9 @@ export function createServiceAddresses(deps: AddressDeps) {
       return null;
     });
 
-  const take = (ask: Ask, change: AddressChange) =>
+  const take = (from: ServiceAsk, change: AddressChange) =>
     deps.transact(async (trx) => {
-      const imp = await deps.writeImp(trx, ask, {});
+      const imp = await deps.writeImp(trx, from.ask, {});
 
       if (isRefused(imp)) {
         return imp;
@@ -121,11 +127,13 @@ export function createServiceAddresses(deps: AddressDeps) {
         const named = await deps.writeServicePorts(trx, imp, servicePorts);
 
         if (isRefused(named)) {
-          if (named.code === 'CONFLICT' || named.code === 'BAD_REQUEST') {
-            await deps.checkAddress(trx, servicePorts, imp);
-          }
+          const isAboutAddress = named.code === 'CONFLICT' || named.code === 'BAD_REQUEST';
 
-          return named;
+          const detailed = isAboutAddress
+            ? await deps.checkAddress(from.caller, trx, imp, servicePorts)
+            : null;
+
+          return detailed ?? named;
         }
       }
 
@@ -141,10 +149,10 @@ export function createServiceAddresses(deps: AddressDeps) {
 
       markAddressChange(imp.id);
 
-      return { ...row, impID: ask.id };
+      return { ...row, impID: imp.id };
     });
 
-  const markDispatched = (ask: Ask, row: PendingAddress, vmId: string | null) =>
+  const markDispatched = (ask: Ask, row: PendingAddress, vmID: string) =>
     deps.transact(async (trx) => {
       const imp = await deps.writeImp(trx, ask, {});
 
@@ -158,7 +166,7 @@ export function createServiceAddresses(deps: AddressDeps) {
         open?.attempt !== row.attempt ||
         open.mayHaveSent !== 0 ||
         imp.state !== 'running' ||
-        imp.vmID !== vmId
+        imp.vmID !== vmID
       ) {
         return buildRefused('BUSY', 'The guest or service reservation changed before dispatch.');
       }
@@ -191,94 +199,121 @@ export function createServiceAddresses(deps: AddressDeps) {
     return sent;
   };
 
-  const requireResult = <T>(result: T | Refused): T => {
-    if (isRefused(result)) {
-      throw deps.guest.buildFailure(result.code, result.message, result.data);
+  const settleBefore = async (from: ServiceAsk, row: PendingAddress, work: AddressWork) => {
+    // The wake can see this row while its caller holds the queue.
+    const authorized = await deps.transact((trx) => deps.writeImp(trx, from.ask, {}));
+
+    if (isRefused(authorized)) {
+      return authorized;
     }
 
-    return result;
-  };
-
-  const settleBefore = async (row: PendingAddress, readGuest: AddressWork['readGuest']) => {
     if (row.mayHaveSent === 0) {
       return settle(row, 'put back');
     }
 
-    const listed = await readGuest(row);
+    const listed = await work.readGuest(row);
+
+    if (isRefused(listed)) {
+      return listed;
+    }
 
     const action = pickServiceAddressSettlement(row, listed.service);
 
-    return settle(row, action, { vmId: listed.vmId, skipActive: false });
+    return settle(row, action, { vmID: listed.vmID, skipActive: false });
   };
 
-  const withAddress = async (ask: Ask, change: AddressChange, work: AddressWork) => {
-    const name = change.service;
-    const kind = change.kind;
-    const key = buildKey(ask.id, name);
+  const sendReserved = async (
+    ask: Ask,
+    reservation: PendingAddress,
+    work: AddressWork,
+  ): Promise<Refused | null> => {
+    let row = reservation;
 
-    await deps.inOrder(key, async () => {
+    const sent = await toSettledResult(
+      work.send({
+        attempt: row.attempt,
+        beforeSend: async (vmID) => {
+          const marked = await markDispatched(ask, reservation, vmID);
+
+          if (isRefused(marked)) {
+            return marked;
+          }
+
+          row = marked;
+
+          return null;
+        },
+      }),
+    );
+
+    if (sent.status === 'rejected') {
+      if (row.mayHaveSent === 0 || deps.guest.isUnchanged(sent.reason)) {
+        await settle(row, 'put back');
+      }
+
+      throw sent.reason;
+    }
+
+    const refused = sent.value;
+
+    if (refused !== null) {
+      // the guest had no such service, so only its address was left to remove
+      if (row.kind === 'remove' && row.mayHaveSent !== 0 && refused.code === 'NOT_FOUND') {
+        await settle(row, 'drop');
+
+        return null;
+      }
+
+      await settle(row, 'put back');
+
+      return refused;
+    }
+
+    const settlement = row.kind === 'remove' ? 'drop' : 'keep';
+
+    await settle(row, settlement);
+
+    return null;
+  };
+
+  const withAddress = (
+    from: ServiceAsk,
+    change: AddressChange,
+    work: AddressWork,
+  ): Promise<Refused | null> => {
+    const id = from.ask.id;
+    const name = change.service;
+    const key = buildKey(id, name);
+
+    return deps.inOrder(key, async () => {
       active.add(key);
 
       try {
-        const pending = await readPending(ask.id, name);
+        const pending = await readPending(id, name);
 
-        if (pending !== undefined) {
-          // The wake can see this row while its caller holds the queue.
-          const authorized = await deps.transact((trx) => deps.writeImp(trx, ask, {}));
+        const settled = pending === undefined ? null : await settleBefore(from, pending, work);
 
-          requireResult(authorized);
-
-          const settled = await settleBefore(pending, work.readGuest);
-
-          requireResult(settled);
+        if (settled !== null) {
+          return settled;
         }
 
-        const taken = await take(ask, change);
+        const reservation = await take(from, change);
 
-        const reservation = requireResult(taken);
-
-        if (reservation === null) {
-          await work.send({ attempt: undefined, beforeSend: () => Promise.resolve() });
-
-          return;
+        if (isRefused(reservation)) {
+          return reservation;
         }
 
-        let row = reservation;
-
-        try {
-          await work.send({
-            attempt: row.attempt,
-            beforeSend: async (vmId) => {
-              const marked = await markDispatched(ask, reservation, vmId);
-
-              row = requireResult(marked);
-            },
-          });
-        } catch (error) {
-          if (row.mayHaveSent !== 0 && kind === 'remove' && hasErrorCode(error, 'NOT_FOUND')) {
-            await settle(row, 'drop');
-
-            return;
-          }
-
-          if (row.mayHaveSent === 0 || isDefinitiveRefusal(deps.guest, error)) {
-            await settle(row, 'put back');
-          }
-
-          throw error;
-        }
-
-        const action = kind === 'remove' ? 'drop' : 'keep';
-
-        await settle(row, action);
+        return reservation === null
+          ? await work.send({ attempt: undefined, beforeSend: () => Promise.resolve(null) })
+          : await sendReserved(from.ask, reservation, work);
       } finally {
         active.delete(key);
       }
     });
   };
 
-  const readAddressState = async (id: ImpID) => {
-    const snapshot = await deps.transact(async (trx) => {
+  const readAddressState = (id: ImpID) =>
+    deps.transact(async (trx) => {
       const imp = await deps.readImp(id, trx);
 
       const rows = await tables
@@ -289,7 +324,7 @@ export function createServiceAddresses(deps: AddressDeps) {
 
       return {
         state: imp?.state,
-        vmId: imp?.vmID,
+        vmID: imp?.vmID,
         wakes: imp?.wakes,
         sleptAtMs: imp?.sleptAtMs,
         ports: imp?.servicePorts ?? {},
@@ -297,15 +332,12 @@ export function createServiceAddresses(deps: AddressDeps) {
       };
     });
 
-    return requireResult(snapshot);
-  };
-
   const addresses: ServiceAddresses = {
-    runAdd: (ask, service, port, work) => withAddress(ask, { service, port, kind: 'add' }, work),
-    runRemove: (ask, service, work) =>
-      withAddress(ask, { service, port: undefined, kind: 'remove' }, work),
+    runAdd: (from, service, port, work) => withAddress(from, { service, port, kind: 'add' }, work),
+    runRemove: (from, service, work) =>
+      withAddress(from, { service, port: undefined, kind: 'remove' }, work),
     settleReservations,
-    settleObserved: async (open, readService, vmId) => {
+    settleObserved: async (open, readService, vmID) => {
       for (const row of open) {
         if (!active.has(buildKey(row.impID, row.service))) {
           const observed = await toSettledResult(readService(row));
@@ -316,7 +348,7 @@ export function createServiceAddresses(deps: AddressDeps) {
           }
 
           await settle(row, pickServiceAddressSettlement(row, observed.value), {
-            vmId,
+            vmID,
             skipActive: true,
           });
         }
@@ -338,7 +370,16 @@ export function createServiceAddresses(deps: AddressDeps) {
 
           const before = await readAddressState(id);
           const list = await readList();
+
+          if (isRefused(list)) {
+            return list;
+          }
+
           const after = await readAddressState(id);
+
+          if (isRefused(after)) {
+            return after;
+          }
 
           if (readers.revision === revision && isDeepStrictEqual(before, after)) {
             const pending = new Set(after.rows.map((row) => row.service));
@@ -368,7 +409,7 @@ export function createServiceAddresses(deps: AddressDeps) {
           }
 
           if (deps.now() >= deadline && after.state !== undefined) {
-            throw deps.guest.buildFailure(
+            return buildRefused(
               'INVALID_STATE',
               'The imp’s service addresses kept changing while it was being listed. List its services again.',
               { state: after.state, allowed: ['running', 'sleeping'] },
@@ -385,8 +426,8 @@ export function createServiceAddresses(deps: AddressDeps) {
     },
   };
 
-  const holdServicePorts = async (id: ImpID, hold: DisposableStack) => {
-    const result = await deps.transact(async (trx) => {
+  const holdServicePorts = (id: ImpID, hold: DisposableStack) =>
+    deps.transact(async (trx) => {
       const [open] = await tables
         .select(trx)
         .from('unsettled_addresses')
@@ -421,9 +462,6 @@ export function createServiceAddresses(deps: AddressDeps) {
       return imp.servicePorts;
     });
 
-    return requireResult(result);
-  };
-
   return { addresses, tables, holdServicePorts };
 }
 
@@ -445,17 +483,4 @@ function buildPorts(ports: Imp['servicePorts'], service: string, port: number | 
   }
 
   return Object.fromEntries(next);
-}
-
-function hasErrorCode(error: unknown, code: string): boolean {
-  return isRecord(error) && error['code'] === code;
-}
-
-function isDefinitiveRefusal(guest: AddressDeps['guest'], error: unknown): boolean {
-  return (
-    hasErrorCode(error, 'CONFLICT') ||
-    hasErrorCode(error, 'BAD_REQUEST') ||
-    hasErrorCode(error, 'FORBIDDEN') ||
-    guest.findFailure(error)?.code === 'POWERING_OFF'
-  );
 }

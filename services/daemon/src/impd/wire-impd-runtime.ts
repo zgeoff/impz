@@ -8,11 +8,16 @@ import type { ProxyDrivers } from './build-wake-proxy-assembly';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { Counters } from './create-impd-tables';
 import { createImpdTables } from './create-impd-tables';
-import type { GuestServiceDrivers, TunnelImps } from './create-parts';
+import type { TunnelImps } from './create-parts';
 import { createSessionsLink } from './create-sessions-link';
 import type { SessionRuntime } from './create-sessions-link';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
-import type { CommandDrivers, IdleSleepAssembly, WatchdogRuntime } from './types';
+import type {
+  CommandDrivers,
+  GuestServiceDrivers,
+  IdleSleepAssembly,
+  WatchdogRuntime,
+} from './types';
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &
@@ -21,8 +26,11 @@ type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Omit<IdleSleepAssembly, 'settings'> &
   WatchdogRuntime &
   Pick<ProxyDrivers, 'openGuest'> &
-  GuestServiceDrivers['runtime'] & {
-    readonly readSleptServices: GuestServiceDrivers['readLegacyServices'];
+  Pick<GuestServiceDrivers['runtime'], 'openGuest'> & {
+    readonly dialImp: GuestServiceDrivers['runtime']['dial'];
+    readonly readSleptServices: (
+      imp: Readonly<{ id: string }>,
+    ) => ReturnType<GuestServiceDrivers['readLegacyServices']>;
   };
 
 interface RuntimePorts extends Pick<
@@ -105,12 +113,11 @@ function buildRuntimeBindings(
     },
     guestServices: {
       runtime: {
-        sendToAgent: (target, send, feature) => readRuntime().sendToAgent(target, send, feature),
-        openAgentStream: (target, open, feature) =>
-          readRuntime().openAgentStream(target, open, feature),
-        readAgent: (target, feature) => readRuntime().readAgent(target, feature),
+        openGuest: (target, options) => readRuntime().openGuest(target, options),
+        dial: (imp) => readRuntime().dialImp(imp),
+        findPaths: deps.storage.resolveImpPaths,
       },
-      readLegacyServices: (imp) => readRuntime().readSleptServices(imp),
+      readLegacyServices: (id) => readRuntime().readSleptServices({ id }),
       clock: deps.clock,
     },
   };

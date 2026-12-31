@@ -632,6 +632,7 @@ export const callerContract = {
       publicParts['guest-services'].procedures.services.add.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         CONFLICT: IMP_ERRORS.CONFLICT,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
@@ -656,6 +657,7 @@ export const callerContract = {
       publicParts['guest-services'].procedures.services.remove.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
         FORBIDDEN: IMP_ERRORS.FORBIDDEN,
@@ -678,6 +680,7 @@ export const callerContract = {
       publicParts['guest-services'].procedures.services.restart.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
         FORBIDDEN: IMP_ERRORS.FORBIDDEN,
@@ -700,6 +703,7 @@ export const callerContract = {
       publicParts['guest-services'].procedures.services.logs.output,
       {
         AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BAD_REQUEST: IMP_ERRORS.BAD_REQUEST,
         BUSY: IMP_ERRORS.BUSY,
         DISK_FULL: IMP_ERRORS.DISK_FULL,
         FORBIDDEN: IMP_ERRORS.FORBIDDEN,

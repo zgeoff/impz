@@ -2,47 +2,31 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
 import { ServiceListSchema } from '@impz/api';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
-import type { Clock } from '@zgeoff/std';
-import type { Call, Handlers } from '../../api/types';
+import type { Call, Caller, Handlers } from '../../api/types';
 import type { ReadSnapshotMetadata, StopHooks } from '../../core/life/stop/types';
-import { isRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { ImpID, Log, Trx } from '../../core/tables/types';
-import type { Ask } from '../../core/write-imp/ask';
+import type { Check } from '../../core/write-imp/ask';
 import type { Imp } from '../../core/write-imp/imp';
 import { createServiceAddresses } from './create-service-addresses';
+import { createServiceApi } from './create-service-api';
+import { openGuestToList } from './open-guest-to-list';
 import type { PUBLIC } from './public';
-import { readRunningAgent } from './read-running-agent';
-import { createServiceApi } from './service-api';
+import { readAskedImp } from './read-asked-imp';
 import { toApiService } from './to-api-service';
-import type {
-  AddressDeps,
-  GuestEvents,
-  GuestRecord,
-  ImpTarget,
-  Principal,
-  ServiceCalls,
-  ServiceRuntime,
-} from './types';
+import type { AddressDeps, GuestDeps, ServiceAsk } from './types';
 
-interface ImpChange {
-  readonly before: Imp | null;
-  readonly after: Imp | null;
-}
+const MANAGE = { scope: 'manage' } as const;
 
-interface GuestServiceDeps extends Omit<AddressDeps, 'now' | 'reportReconcileFailure'> {
-  readonly runtime: ServiceRuntime;
-  readonly events: GuestEvents;
-  readonly guest: ServiceCalls;
+interface GuestServiceDeps
+  extends GuestDeps, Omit<AddressDeps, 'now' | 'reportReconcileFailure' | 'guest'> {
+  readonly access: { readonly checkImp: (caller: Caller, need: typeof MANAGE) => Check };
   readonly encodeSnapshotServices: (listed: ServicesList) => JsonValue;
-  readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly stopping: AbortSignal;
   readonly log: Pick<Log, 'warn'>;
-  readonly readLegacyServices: (imp: GuestRecord) => Promise<ServicesList | undefined>;
+  readonly readLegacyServices: (id: ImpID) => Promise<ServicesList | undefined>;
   readonly readCapturedServices: (id: ImpID, trx: Trx) => Promise<ServicesList | undefined>;
-  readonly requireLive: (principal: Principal | undefined) => Promise<void>;
-  readonly requireManage: (trx: Trx, principal: Principal, imp: Imp) => Promise<void>;
-  readonly probeManage: (trx: Trx, principal: Principal, imp: Imp) => Promise<boolean>;
-  readonly followImps: (which: 'all', listener: (change: ImpChange) => void) => () => void;
   readonly listImps: (which: 'all') => Promise<readonly Imp[]>;
 }
 
@@ -63,213 +47,212 @@ export function createGuestServices(deps: GuestServiceDeps) {
   const tables = store.tables;
   const guest = deps.guest;
 
-  const waiting = {
-    runtime: deps.runtime,
-    guest,
-    now: deps.clock.now,
-    startTimer: deps.clock.schedule,
-  };
-
   const listOpenAddresses = (id: ImpID) =>
     tables.select().from('unsettled_addresses').where('impID', '=', id).list();
 
-  const settleBeforeList = async (id: ImpID, target: ImpTarget) => {
+  const settleBeforeList = async (from: ServiceAsk): Promise<Refused | null> => {
+    const id = from.ask.id;
+
     const [pending] = await listOpenAddresses(id);
 
     if (pending === undefined) {
-      return;
+      return null;
     }
 
-    const found = await readRunningAgent(waiting, target);
+    const found = await openGuestToList(deps, from);
 
-    const dial = found.dial;
-
-    if (dial === null) {
-      return;
+    if (isRefused(found)) {
+      return found;
     }
 
-    const open = await addresses.settleReservations(id);
+    if (found.kind === 'asleep') {
+      return null;
+    }
 
-    await addresses.settleObserved(
-      open,
-      (row) => guest.readAttempt(dial, row.service, row.attempt),
-      found.imp.vmId,
-    );
+    const opened = found.opened;
+
+    try {
+      const open = await addresses.settleReservations(id);
+
+      await addresses.settleObserved(
+        open,
+        (row) => guest.readAttempt(opened, row.service, row.attempt),
+        opened.vmID,
+      );
+    } finally {
+      opened.end();
+    }
+
+    return null;
   };
 
   const api = createServiceApi({
-    runtime: deps.runtime,
-    guest,
-    events: deps.events,
-    clock: deps.clock,
+    ...deps,
     addresses,
-    requireLive: deps.requireLive,
-    readSleptServices: async (record) => {
-      const id = toTagged<ImpID>(record.id);
+    readSavedServices: async (imp) => {
+      const [row] = await tables
+        .select()
+        .from('saved_services')
+        .where('impID', '=', imp.id)
+        .where('run', '=', buildRun(imp))
+        .list();
 
-      const saved = await deps.transact(async (trx) => {
-        const imp = await deps.readImp(id, trx);
-
-        if (imp?.state !== 'sleeping') {
-          return null;
-        }
-
-        const [row] = await tables
-          .select(trx)
-          .from('saved_services')
-          .where('impID', '=', id)
-          .where('run', '=', buildRun(imp))
-          .list();
-
-        if (row === undefined) {
-          return null;
-        }
-
+      if (row !== undefined) {
         const services: unknown = JSON.parse(row.services);
 
         return ServiceListSchema.parse({ services, recorded: true }).services;
-      });
-
-      if (saved !== null && !isRefused(saved)) {
-        return saved;
       }
 
-      const legacy = await deps.readLegacyServices(record);
+      const legacy = await deps.readLegacyServices(imp.id);
 
       return legacy?.services.map((entry) => toApiService(entry, guest.formatSignal));
     },
-    readRunningServices: async (_imp, dial) => {
-      const listed = await guest.list(dial);
-
-      return {
-        services: listed.services.map((entry) => toApiService(entry, guest.formatSignal)),
-        recorded: true,
-      };
-    },
   });
 
-  const probeManage = (call: Call) =>
-    deps.transact(async (trx) => {
-      const imp = await deps.readImp(call.impID, trx);
+  const makeManageProbe = (call: Call) => async (): Promise<boolean | Refused> => {
+    const asked = await readAskedImp(deps, { id: call.impID, by: call.by });
 
-      return imp !== null && deps.probeManage(trx, call.caller.principal, imp);
+    if (isRefused(asked)) {
+      return asked;
+    }
+
+    const managed = await readAskedImp(deps, {
+      id: call.impID,
+      by: deps.access.checkImp(call.caller, MANAGE),
     });
 
-  const checkFor =
-    (call: Call, needsManage: boolean): Ask['by'] =>
+    return !isRefused(managed);
+  };
+
+  const makeAddressCheck =
+    (call: Call): Check =>
     async (trx, imp) => {
       const refused = await call.by(trx, imp);
 
-      if (refused !== null) {
-        return refused;
-      }
+      const checkManage = deps.access.checkImp(call.caller, MANAGE);
 
-      if (needsManage) {
-        await deps.requireManage(trx, call.caller.principal, imp);
-      }
-
-      return null;
+      return refused ?? checkManage(trx, imp);
     };
 
   const procedures: Handlers<'guest-services', { readonly 'guest-services': typeof PUBLIC }> = {
     services: {
       list: async (_input, call) => {
-        const target = { ...buildTarget(call), signal: call.signal };
+        const from = buildAsk(call, call.signal);
 
-        await settleBeforeList(call.impID, target);
+        const refused = await settleBeforeList(from);
 
-        return addresses.readListing(call.impID, () => api.listServices(target), call.signal);
+        return (
+          refused ?? addresses.readListing(call.impID, () => api.listServices(from), call.signal)
+        );
       },
       add: async (input, call) => {
-        await api.addService(buildTarget(call), input.service, {
-          probeManage: async () => {
-            const allowed = await probeManage(call);
+        const by = input.port === undefined ? call.by : makeAddressCheck(call);
 
-            if (input.port !== undefined && allowed !== true) {
-              throw guest.buildFailure(
-                'FORBIDDEN',
-                'Publishing a service address needs manage on the imp.',
-              );
-            }
-
-            return allowed === true;
+        const refused = await api.addService(
+          { caller: call.caller, ask: { id: call.impID, by } },
+          input.service,
+          {
+            probeManage: makeManageProbe(call),
+            port: input.port,
+            replace: input.replace === true,
           },
-          ask: { id: call.impID, by: checkFor(call, input.port !== undefined) },
-          port: input.port,
-          replace: input.replace === true,
-        });
+        );
 
-        return {};
+        return refused ?? {};
       },
       remove: async (input, call) => {
-        await api.removeService(buildTarget(call), input.service, {
-          probeManage: async () => (await probeManage(call)) === true,
-          ask: { id: call.impID, by: call.by },
-        });
+        const refused = await api.removeService(
+          buildAsk(call),
+          input.service,
+          makeManageProbe(call),
+        );
 
-        return {};
+        return refused ?? {};
       },
       restart: async (input, call) => {
-        await api.restartService(buildTarget(call), input.service, {
-          probeManage: async () => (await probeManage(call)) === true,
-        });
+        const refused = await api.restartService(
+          buildAsk(call),
+          input.service,
+          makeManageProbe(call),
+        );
 
-        return {};
+        return refused ?? {};
       },
       logs: (input, call) =>
-        api.openServiceLogs(
-          { ...buildTarget(call), signal: call.signal },
-          {
-            service: input.service,
-            lines: input.lines ?? 100,
-            follow: input.follow ?? false,
-          },
-        ),
+        api.openServiceLogs(buildAsk(call, call.signal), {
+          service: input.service,
+          lines: input.lines ?? 100,
+          follow: input.follow ?? false,
+        }),
     },
   };
 
-  const settleAddresses = async (imp: Imp) => {
+  const settleSent = async (imp: Imp): Promise<Refused | null> => {
+    const open = await addresses.settleReservations(imp.id);
+
+    if (open.length === 0 || imp.state !== 'running' || deps.stopping.aborted) {
+      return null;
+    }
+
+    const found = await openGuestToList(deps, {
+      caller: null,
+      ask: { id: imp.id, by: 'impd', signal: deps.stopping },
+    });
+
+    if (isRefused(found)) {
+      return found;
+    }
+
+    if (found.kind === 'asleep') {
+      return null;
+    }
+
+    const opened = found.opened;
+
     try {
-      if (deps.stopping.aborted) {
-        return;
+      if (opened.vmID !== imp.vmID) {
+        return null;
       }
-
-      const open = await addresses.settleReservations(imp.id);
-
-      if (open.length === 0 || imp.state !== 'running' || deps.stopping.aborted) {
-        return;
-      }
-
-      const found = await readRunningAgent(waiting, {
-        kind: 'resolved',
-        imp,
-        signal: deps.stopping,
-      });
-
-      if (found.dial === null || found.imp.vmId !== imp.vmID) {
-        return;
-      }
-
-      const dial = found.dial;
 
       await addresses.settleObserved(
         open,
         async (row) => {
           deps.stopping.throwIfAborted();
 
-          const service = await guest.readAttempt(dial, row.service, row.attempt);
+          const service = await guest.readAttempt(opened, row.service, row.attempt);
 
           deps.stopping.throwIfAborted();
 
           return service;
         },
-        imp.vmID,
+        opened.vmID,
       );
+    } finally {
+      opened.end();
+    }
+
+    return null;
+  };
+
+  const settleAddresses = async (imp: Imp) => {
+    const warn = (error: string) => {
+      deps.log.warn('could not settle guest service addresses', { imp: imp.id, error });
+    };
+
+    if (deps.stopping.aborted) {
+      return;
+    }
+
+    try {
+      const refused = await settleSent(imp);
+
+      if (refused !== null) {
+        warn(refused.code);
+      }
     } catch (error) {
-      deps.log.warn('could not settle guest service addresses', {
-        imp: imp.id,
-        error: error instanceof Error ? error.name : 'Error',
-      });
+      const name = error instanceof Error ? error.name : 'Error';
+
+      warn(name);
     }
   };
 
@@ -309,7 +292,7 @@ export function createGuestServices(deps: GuestServiceDeps) {
 
   const readSnapshotMetadata: ReadSnapshotMetadata = async (dial) => {
     try {
-      const listed = await guest.list(dial, 1000);
+      const listed = await guest.list({ dial }, 1000);
 
       return { services: deps.encodeSnapshotServices(listed) };
     } catch {
@@ -328,15 +311,15 @@ export function createGuestServices(deps: GuestServiceDeps) {
     hooks,
     holdServicePorts: (id: string, hold: DisposableStack) =>
       store.holdServicePorts(toTagged<ImpID>(id), hold),
-    requireMovable: async (id: string) => {
+    checkMovable: async (id: string): Promise<Refused | null> => {
       const [open] = await listOpenAddresses(toTagged<ImpID>(id));
 
-      if (open !== undefined) {
-        throw guest.buildFailure(
-          'BUSY',
-          'A service address is unsettled. Wake the imp and list its services before moving it.',
-        );
-      }
+      return open === undefined
+        ? null
+        : buildRefused(
+            'BUSY',
+            'A service address is unsettled. Wake the imp and list its services before moving it.',
+          );
     },
     afterImps: async () => {
       const unfollow = deps.followImps('all', (change) => {
@@ -383,6 +366,9 @@ function buildRun(imp: Imp): string {
   return [imp.wakes, imp.coldBoots.at(-1)?.bootID, imp.sleptAtMs].join('/');
 }
 
-function buildTarget(call: Call): ImpTarget {
-  return { kind: 'resolved', imp: call.imp, caller: call.caller.principal, by: call.by };
+function buildAsk(call: Call, signal?: AbortSignal): ServiceAsk {
+  return {
+    caller: call.caller,
+    ask: { id: call.impID, by: call.by, ...(signal !== undefined && { signal }) },
+  };
 }

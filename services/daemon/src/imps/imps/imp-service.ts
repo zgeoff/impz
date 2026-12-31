@@ -13,12 +13,14 @@ import type {
   StopNotice,
   StopPart,
 } from '../../core/life/stop/types';
+import { isRefused } from '../../core/tables/refused';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
@@ -267,7 +269,11 @@ export function createImpService(
     },
     requireMovable: async (id) => {
       for (const part of parts) {
-        await part.requireMovable?.(id);
+        const refused = await part.checkMovable?.(id);
+
+        if (isRefused(refused)) {
+          throw new ImpdError(refused.code, { message: refused.message, data: refused.data });
+        }
       }
     },
     requireRunningImp: ops.requireRunningImp,

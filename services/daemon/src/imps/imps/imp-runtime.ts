@@ -16,7 +16,6 @@ import { listImps, updateImpActivity, updateImpRequest } from '../../platform/db
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
@@ -78,22 +77,9 @@ export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForSh
     kind: Extract<ConnectionKind, 'ssh' | 'tunnel'>,
   ) => Promise<DialStream>;
 
-  readonly openAgentStream: <T extends { readonly close: () => void }>(
-    target: Readonly<CheckedTarget>,
-    open: (dial: AgentDial) => Promise<T>,
-    feature?: AgentFeature,
-  ) => Promise<T>;
-
   readonly readAgent: (
     target: Readonly<CheckedTarget>,
-    feature?: AgentFeature,
   ) => Promise<Readonly<{ imp: ImpRecord; dial: AgentDial | null; isGone?: boolean }>>;
-
-  readonly sendToAgent: <T>(
-    target: Readonly<CheckedTarget>,
-    send: (dial: AgentDial, imp: ImpRecord) => Promise<T>,
-    feature?: AgentFeature,
-  ) => Promise<T>;
 
   readonly observeGuest: (id: string) => ReturnType<ImpTurns['observeTurn']>;
 
@@ -370,20 +356,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     observeGuest: turns.observeActivity,
 
-    openAgentStream: (target, open, feature) =>
-      openStream({
-        target,
-        kind: 'exec',
-        open: (paths, _imp, dial) => {
-          if (feature !== undefined) {
-            requireFeature(paths, feature);
-          }
-
-          return open(dial);
-        },
-      }),
-
-    readAgent: async (target, feature) => {
+    readAgent: async (target) => {
       const guest = await acquire(target, { countAs: null, mode: 'now' });
 
       const imp = guest.imp;
@@ -392,33 +365,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         return { imp, dial: null, isGone: guest.isGone };
       }
 
-      const paths = context.findPaths(imp.id);
-
-      if (feature !== undefined) {
-        requireFeature(paths, feature);
-      }
-
       return { imp, dial: dialImpAgent(context.vms, imp) };
-    },
-
-    sendToAgent: async (target, send, feature) => {
-      const sent = await openStream({
-        target,
-        kind: 'exec',
-        open: async (paths, imp, dial) => {
-          if (feature !== undefined) {
-            requireFeature(paths, feature);
-          }
-
-          const value = await send(dial, imp);
-
-          return { value, close: () => {} };
-        },
-      });
-
-      sent.close();
-
-      return sent.value;
     },
 
     openGuest: openRuntimeGuest,

@@ -18,7 +18,7 @@ const EXEC = { ...READ, scope: 'exec' } as const;
 
 const CHANGE = {
   access: EXEC,
-  refusals: ['AGENT_OUTDATED', 'INVALID_STATE'],
+  refusals: ['AGENT_OUTDATED', 'BAD_REQUEST', 'INVALID_STATE'],
   may: ['start'],
   answersWithin: null,
   whenCallerLeaves: 'goes on',

@@ -6,6 +6,7 @@ import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
 import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
+import type { UseRequest } from '../core/uses/types';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { CommandRunner } from '../platform/process/command-runner';
@@ -16,13 +17,21 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
-import type { createWakeProxy } from './create-parts';
+import type { GuestServiceDeps, createWakeProxy } from './create-parts';
+import type { makeGuestOpener } from './make-guest-opener';
 
 export interface CommandDrivers {
   readonly programRuntime: ProgramRuntime;
   readonly agent?: Partial<ExecBackend> | undefined;
   readonly createAudit?: ((access: AccessTables) => ApiAudit) | undefined;
   readonly now?: (() => number) | undefined;
+}
+
+export interface GuestServiceDrivers {
+  readonly runtime: Parameters<typeof makeGuestOpener<UseRequest>>[0]['runtime'] &
+    Pick<ProgramRuntime, 'findPaths'>;
+  readonly readLegacyServices: GuestServiceDeps['readLegacyServices'];
+  readonly clock: GuestServiceDeps['clock'];
 }
 
 export interface HttpsAssembly {
