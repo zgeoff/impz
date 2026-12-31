@@ -27,6 +27,20 @@ test('it reads no points for a metric nothing recorded', async () => {
   expect(points).toStrictEqual([]);
 });
 
+test('it lists the points of every meter with the name of their metric', async () => {
+  const recorded = startInMemoryMetrics();
+
+  metrics.getMeter('first').createCounter('test.counted').add(1, { kind: 'a' });
+  metrics.getMeter('second').createCounter('test.sent').add(2);
+
+  const points = await recorded.listPoints();
+
+  expect(points).toIncludeSameMembers([
+    { name: 'test.counted', attributes: { kind: 'a' }, value: 1 },
+    { name: 'test.sent', attributes: {}, value: 2 },
+  ]);
+});
+
 test('it throws when another meter provider is registered', () => {
   const other = new MeterProvider();
 

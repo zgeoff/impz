@@ -1,5 +1,5 @@
 import { listImps } from '../../platform/db/list-imps';
-import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';

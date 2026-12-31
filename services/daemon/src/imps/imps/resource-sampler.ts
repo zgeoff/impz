@@ -1,6 +1,6 @@
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
-import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
+import type { ResourceDelta } from '../../vm/host/resource-delta';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 
 // /proc/<pid>/stat counts CPU time in USER_HZ ticks, hundredths of a second.

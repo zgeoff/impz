@@ -25,7 +25,8 @@
         "imp-ops/backup/remove-cut-off-restore.ts",
         "imps/imps/create-memory-forked-imp.ts",
         "imps/imps/make-memory-fork.ts",
-        "imp-ops/artifact-sets/"
+        "imp-ops/artifact-sets/",
+        "platform/telemetry/"
       ],
       "oldPaths": {
         "imp-ops/imp-import/": 14,
@@ -43,7 +44,6 @@
         "impd/start-impd-tickers.ts": 17,
         "imps/": 17,
         "network/": 17,
-        "platform/telemetry/": 17,
         "surface/": 17
       }
     }
