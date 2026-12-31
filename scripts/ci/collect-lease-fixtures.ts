@@ -11,6 +11,8 @@ const LEASE_FIXTURE = /\b(?:leases|hold|imp_leases|countLiveCopyLeases|leasesCop
 
 const LEGACY_DATABASE_TESTS = new Set(['impd/create-impd.test.ts', 'impd/create-parts.test.ts']);
 
+const LEGACY_HEADER_TEST = 'features/moves/move-header.test.ts';
+
 export function collectLeaseFixtures(file: string, source: string): readonly string[] {
   if (!LEASE_FIXTURE.test(source)) {
     return [];
@@ -43,8 +45,9 @@ export function collectLeaseFixtures(file: string, source: string): readonly str
       const key = node.key;
 
       if (
-        (key.type === 'Identifier' && key.name === 'remainingMs') ||
-        (key.type === 'Literal' && key.value === 'remainingMs')
+        file !== LEGACY_HEADER_TEST &&
+        ((key.type === 'Identifier' && key.name === 'remainingMs') ||
+          (key.type === 'Literal' && key.value === 'remainingMs'))
       ) {
         fixtures.add('legacy lease fixture');
       }

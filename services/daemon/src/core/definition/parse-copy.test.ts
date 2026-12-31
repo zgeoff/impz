@@ -93,6 +93,35 @@ test('it appends unavailable parts to the omissions already in a copy', () => {
   });
 });
 
+test('it reports the leases named in an older move header without carrying them', () => {
+  const copy = parseCopy('same', {
+    header: {
+      version: 1,
+      imp: {
+        ...buildMockDefinition(),
+        grants: [],
+        filteredGrants: [],
+        scopedGrants: [],
+        isIdentityResetPending: false,
+        isDiskGrowPending: false,
+        cpu: { limit: null, weight: 100 },
+        coldBoots: [],
+        egress: { mode: 'open', allow: [] },
+        leases: [{ label: 'build' }],
+      },
+      image: { name: 'ubuntu', digest: `sha256:${'b'.repeat(64)}` },
+      checkpoints: [],
+    },
+  });
+
+  invariant(!('kind' in copy));
+
+  expect({ leases: copy.parts.leases, left: copy.left }).toStrictEqual({
+    leases: 0,
+    left: [{ what: 'leases', why: '1 lease(s) stay on their host.' }],
+  });
+});
+
 test('it takes only a twin’s supplied fields and keeps pending disk growth', () => {
   const definition = buildMockDefinition();
   const copy = exportImp('twin', definition, {});
