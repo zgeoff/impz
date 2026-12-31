@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
+import { createOAuthWayIn } from '../features/sign-in/oauth/create-oauth-way-in';
 import { createDashboardSessions } from '../features/sign-in/sessions/create-dashboard-sessions';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { Revocations } from '../services/access/auth/revocations';
@@ -56,6 +57,7 @@ export async function loadImpdAccess(
     revocations,
     tokens,
     oauth,
+    oauthWayIn: createOAuthWayIn(oauth),
     dashboardSessions: createDashboardSessions({
       tokens,
       revocations,

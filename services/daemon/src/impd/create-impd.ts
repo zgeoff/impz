@@ -46,6 +46,7 @@ import {
 } from './create-impd-services';
 import { createImpdStartHooks } from './create-impd-start-hooks';
 import { createImpdStorage } from './create-impd-storage';
+import { createMcpLink } from './create-mcp-link';
 import { startOtlpExport } from './create-parts';
 import { createTailnetAccess } from './create-tailnet-access';
 import { createImpdBackground, createWriteWork } from './create-write-work';
@@ -411,9 +412,11 @@ async function startImpdParts(
   const network = { broker, egress, publicRecords, readTailscale };
   const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
   const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
+  const mcp = createMcpLink(deps.clock, access.oauth.server?.issuer ?? null);
 
   const wiring = {
     imps,
+    mcp: mcp.deps,
     access,
     hostId: self.id,
     audit: services.audit,
@@ -470,9 +473,9 @@ async function startImpdParts(
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
-  plan.closeExecSessions = () => {
-    api.closeExecSessions('shutdown');
-  };
+  mcp.connect(api.routes);
+
+  plan.closeExecSessions = api.closeExecSessions.bind(null, 'shutdown');
 
   const listeners = await startImpdListeners(config, deps, { api, access, broker }, plan);
 

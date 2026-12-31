@@ -58,6 +58,38 @@ test('it stores the write script stdin at the path when stdin closes', async () 
   expect(guest.files.get('/work/out.txt')).toStrictEqual(new TextEncoder().encode('hello world'));
 });
 
+test('it prints the rest of a talk after its wait, and runs until a signal', async () => {
+  const waits: number[] = [];
+
+  const guest = buildStubExecGuest({
+    wait: (durationMs) => {
+      waits.push(durationMs);
+
+      return Promise.resolve();
+    },
+  });
+
+  const stream = await guest.openExec('imp-a', {
+    argv: ['/bin/sh', '-c', 'talk 20'],
+    tty: false,
+  });
+
+  const events = stream.events();
+  const printed = [await events.next(), await events.next()];
+
+  stream.sendSignal(15);
+
+  const last = await events.next();
+
+  expect(waits).toStrictEqual([20]);
+
+  expect([...printed, last].map((event) => event.value)).toStrictEqual([
+    { type: 'stdout', data: new TextEncoder().encode('first\n') },
+    { type: 'stdout', data: new TextEncoder().encode('rest\n') },
+    { type: 'exit', code: 143, signal: 15 },
+  ]);
+});
+
 test('it stores nothing before the write script stdin closes', async () => {
   const guest = buildStubExecGuest();
 

@@ -62,7 +62,14 @@ interface RouteDetails {
   readonly takesCookies?: true;
 }
 
-export type HttpRoute = RouteDetails &
+interface HttpRouteDetails extends RouteDetails {
+  // Settles when the work behind an answer ends, which neither a dropped stream nor an aborted
+  // request hastens. The public listener holds the request's place until then; null holds it until
+  // the answer is sent.
+  readonly readWorkEnd?: (response: Response) => Promise<void> | null;
+}
+
+export type HttpRoute = HttpRouteDetails &
   (
     | {
         readonly requiresCaller?: never;

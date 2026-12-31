@@ -3,6 +3,7 @@ import type { HostCheck } from '../../core/write-imp/ask';
 import type { TokenStore } from '../../services/access/auth/token-store';
 import { createAuthProcedures } from './oauth/create-auth-procedures';
 import type { ImpdMcpAuth } from './oauth/create-impd-mcp-auth';
+import { createSignInRoutes } from './oauth/create-sign-in-routes';
 import type { DashboardSessions } from './sessions/create-dashboard-sessions';
 import type { EndedSessions } from './sessions/create-ended-sessions';
 import { createSessionProcedures } from './sessions/create-session-procedures';
@@ -19,6 +20,7 @@ export function createSignIn(deps: Readonly<SignInDeps>) {
   return {
     name: 'sign-in',
     procedures: { auth: { ...createSessionProcedures(deps), ...createAuthProcedures(deps) } },
+    routes: createSignInRoutes(deps.oauth.server),
     loops: [
       {
         name: 'expiry',

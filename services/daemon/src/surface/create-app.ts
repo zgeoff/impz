@@ -1,6 +1,4 @@
-import { ERROR_STATUS_MAP, MCP_PATH } from '@impz/api';
-import type { ExecSocket } from '@impz/client';
-import type { HttpTransport } from '@impz/mcp';
+import { ERROR_STATUS_MAP } from '@impz/api';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import { Elysia } from 'elysia';
@@ -9,11 +7,9 @@ import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
-import type { Caller } from '../api/types';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Principal } from '../platform/caller/types';
-import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
@@ -21,7 +17,6 @@ import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
-import type { PublicMcpTransport } from './oauth/public-listener';
 import { withInternalErrors } from './with-internal-errors';
 import { withRetryAfter } from './with-retry-after';
 
@@ -31,46 +26,14 @@ import { withRetryAfter } from './with-retry-after';
 const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
-interface McpEndpoint {
-  readonly readCaller: (request: Request) => Promise<Principal | null>;
-  readonly send: (request: Request, caller: Caller) => Promise<Response>;
-  readonly connect: (url: string, caller: Caller) => ExecSocket;
-  readonly readEnds: (principal: Readonly<Principal>) => AbortSignal | null;
-  readonly isCrossOrigin: (request: Request) => boolean;
-  readonly challenge?: string;
-}
-
 export interface AppDeps extends RouterDeps {
-  readonly createMcpEndpoint: (endpoint: McpEndpoint) => HttpTransport;
-
-  // null when impd serves no public MCP route
-  readonly publicOrigin: string | null;
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly moves: MoveService & MovePeerHandler & SetMoveSend;
   readonly logRpcFailure?: (failure: unknown) => void;
 }
 
-interface PeerServer {
-  readonly requestIP: (request: Request) => { readonly address: string } | null;
-  readonly timeout: (request: Request, seconds: number) => void;
-}
-
 export function createApp(deps: AppDeps) {
-  const readCaller = (
-    request: Request,
-    server: Pick<PeerServer, 'requestIP'> | null,
-    cookie: boolean,
-    knownPeer?: string | null,
-  ): Promise<Principal | null> => {
-    const socket = server?.requestIP(request)?.address ?? null;
-
-    const peer =
-      knownPeer === undefined ? redeemPeerAddress(request, socket, deps.peers) : knownPeer;
-
-    return deps.access.findCaller(request, { peer, cookie });
-  };
-
   const logRpcFailure =
     deps.logRpcFailure ??
     ((failure: unknown) => {
@@ -139,7 +102,11 @@ export function createApp(deps: AppDeps) {
     readCaller: async (request, from) => {
       const peer = from.peerAddress === '' ? null : from.peerAddress;
 
-      const principal = await readCaller(request, null, from.takesCookies, peer);
+      const principal = await deps.access.findCaller(request, {
+        listener: from.listener,
+        peer,
+        cookie: from.takesCookies,
+      });
 
       if (principal === null) {
         return null;
@@ -154,43 +121,6 @@ export function createApp(deps: AppDeps) {
     },
     readPeer: (request, address) => redeemPeerAddress(request, address, deps.peers),
   });
-
-  const mcpServers = new WeakMap<Request, PeerServer | null>();
-
-  const mcp = deps.createMcpEndpoint({
-    readCaller: (request) => readCaller(request, mcpServers.get(request) ?? null, false),
-    send: routes.send,
-    connect: routes.connect,
-    readEnds: deps.access.readEnd,
-    isCrossOrigin: (request) => !isAllowedOrigin(request, { kind: 'browser-same-origin' }),
-  });
-
-  // The public listener checks the bearer token before a request reaches the transport, and
-  // hands over the principal it read with the request.
-  const publicCallers = new WeakMap<Request, Principal>();
-
-  const publicOrigin = deps.publicOrigin;
-
-  const publicTransport = deps.createMcpEndpoint({
-    readCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
-    send: routes.send,
-    connect: routes.connect,
-    readEnds: deps.access.readEnd,
-    isCrossOrigin: (request) =>
-      publicOrigin === null ||
-      !isAllowedOrigin(request, { kind: 'public-route', origin: publicOrigin }),
-    challenge: `Bearer resource_metadata="${publicOrigin ?? ''}/.well-known/oauth-protected-resource/mcp"`,
-  });
-
-  const publicMcp: PublicMcpTransport = {
-    respond: (request, principal) => {
-      publicCallers.set(request, principal);
-
-      return publicTransport.respond(request);
-    },
-    close: publicTransport.close,
-    readCallEnd: publicTransport.readCallEnd,
-  };
 
   // Elysia answers a HEAD on a GET route only through autoHead.
   const app = new Elysia()
@@ -222,21 +152,17 @@ export function createApp(deps: AppDeps) {
         return answered;
       }
 
-      const principal = await readCaller(context.request, context.server, true, peer);
+      const principal = await deps.access.findCaller(context.request, {
+        listener: 'api',
+        peer,
+        cookie: true,
+      });
 
       if (principal === null) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
       }
 
       return handleRpc(context.request, principal);
-    })
-
-    // A tool call can run for minutes, so no idle timeout ends it.
-    .all(MCP_PATH, { parse: 'none' }, (context) => {
-      context.server?.timeout(context.request, 0);
-      mcpServers.set(context.request, context.server);
-
-      return mcp.respond(context.request);
     })
 
     // The peer is the connected socket's address, never one a proxy
@@ -277,7 +203,6 @@ export function createApp(deps: AppDeps) {
     app,
     router,
     openRouter: routers.open,
-    publicMcp,
     routes,
 
     closeExecSessions: (reason: 'disconnect' | 'shutdown' = 'disconnect') => {

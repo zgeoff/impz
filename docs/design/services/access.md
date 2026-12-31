@@ -225,8 +225,8 @@ commit that stored it.
 
 ## Remaining work
 
-- Step 17.19 adds the [OAuth way in](../features/sign-in.md) through `addWayIn`. Then each way in
-  reads the `RequestFacts` and has its own `readLive`. Now a way in reads the raw request, and
+- Have each way in read the `RequestFacts`, with its own `readLive`. Now a way in reads the raw
+  request, and
   [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
   the rows of tokens and SSH keys, and asks sign-in's `readLive` for a session or an OAuth grant.
 - Give each operation that still takes a principal and a
@@ -240,8 +240,7 @@ commit that stored it.
   answers `CONFLICT`.
 - Give the `Access` object the calls of the contract, as each feature moves from a principal to a
   `Caller` and a `Check`. Commands, SSH, tunnels and guest services still get single functions of
-  this service from the composition root. The public MCP route still makes its own caller lookup,
-  until step 17.19, and the peer routes of a move call
+  this service from the composition root. The peer routes of a move call
   [`checkAccess`](../../../services/daemon/src/services/access/check-access.ts), until moves own
   their ticket's rules.
 

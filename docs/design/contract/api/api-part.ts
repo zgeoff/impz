@@ -43,6 +43,10 @@ interface AnyRoute {
 // plain HTTP, for what no procedure can be: a redirect, a file, somebody else's protocol
 export interface HttpRoute extends AnyRoute {
   readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
+
+  // Settles when the work behind an answer ends, which can be after the client left. The public
+  // listener keeps the request's place until then; left out or null, until the answer is sent.
+  readonly readWorkEnd?: (response: Response) => Promise<void> | null;
 }
 
 // One WebSocket. The server gives a real one, or one end of a pair for a call inside impd.

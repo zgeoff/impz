@@ -1,12 +1,7 @@
 import { ignoreRejection } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
-import type { createPartRoutes } from '../../api/create-part-routes';
+import type { PublicAnswer, PublicRoutes } from '../../api/create-part-routes';
 import { readRequestFacts } from '../../api/read-request-facts';
 import type { SocketRoute } from '../../api/types';
-import type { ImpdMcpAuth } from '../../features/sign-in/oauth/create-impd-mcp-auth';
-import { createPublicApp } from '../../features/sign-in/oauth/create-public-app';
-import type { PublicMcpConfig } from '../../features/sign-in/oauth/public-mcp-config';
-import type { Principal } from '../../platform/caller/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { tapStream } from '../../platform/process/tap-stream';
@@ -20,25 +15,22 @@ const MAX_CONTROL_BYTES = 4 * 1024;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const IDLE_TIMEOUT_S = 30;
 
-// An access token lives 15 minutes, so an open stream checks its token again before then.
+// An access token lives 15 minutes, so an open stream asks for its caller again before then.
 const REVERIFY_MS = 10 * 60_000;
 
-export interface PublicMcpTransport {
-  readonly respond: (request: Request, principal: Readonly<Principal>) => Promise<Response>;
-  readonly close: () => Promise<void>;
+interface PublicAddress {
+  readonly origin: string;
 
-  // Settles when the tool call ends, which neither a dropped stream nor an aborted request
-  // hastens.
-  readonly readCallEnd: (response: Response) => Promise<void> | null;
+  // the Host header that the front sends, which names the public origin
+  readonly host: string;
+  readonly port: number;
 }
 
 export interface PublicListenerDeps {
-  readonly config: PublicMcpConfig;
-  readonly oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller'>;
-  readonly mcp: PublicMcpTransport;
-  readonly routes?: ReturnType<typeof createPartRoutes>;
+  readonly config: PublicAddress;
+  readonly routes: PublicRoutes;
 
-  // how often an open MCP stream checks its access token again
+  // how often an open stream asks again whether its caller may still call
   readonly reverifyMs?: number;
 }
 
@@ -49,7 +41,7 @@ interface PublicSocket {
   readonly route: SocketRoute;
   readonly address: string | null;
   readonly release: () => void;
-  session?: ReturnType<ReturnType<typeof createPartRoutes>['open']>;
+  session?: ReturnType<PublicRoutes['open']>;
 }
 
 export interface PublicListener {
@@ -67,41 +59,11 @@ export function createPublicHandler(
 function createPublicAdmission(deps: Readonly<PublicListenerDeps>) {
   const state = { open: 0, control: 0 };
 
-  const servers = new WeakMap<Request, PublicServer>();
-  const mcpRequests = new WeakSet<Request>();
-
-  const auth = deps.oauth.server;
-
-  invariant(auth !== null, 'the public listener starts only with the public MCP route set');
-
-  const app = createPublicApp({
-    auth,
-    host: deps.config.host,
-    readCaller: deps.oauth.readCaller,
-    readRequester: (request) => ({
-      socketAddress: servers.get(request)?.requestIP(request)?.address ?? null,
-      connectingIP: null,
-      userAgent: request.headers.get('user-agent'),
-    }),
-
-    // A tool call can run for minutes, so no idle timeout ends it.
-    respond: (request, principal) => {
-      mcpRequests.add(request);
-      servers.get(request)?.timeout(request, 0);
-
-      return deps.mcp.respond(request, principal);
-    },
-  });
-
-  const handleRequest = (request: Request, server: PublicServer | null): Promise<Response> => {
-    if (server !== null) {
-      servers.set(request, server);
+  const serve = async (request: Request, server: PublicServer | null) => {
+    if (isForOtherHost(request, deps.config)) {
+      return refuseHost(request);
     }
 
-    return deps.routes?.publicHttp(request, server) ?? app.handle(request);
-  };
-
-  const serve = async (request: Request, server: PublicServer | null) => {
     const reserved = state.open >= MAX_OPEN;
 
     if (reserved && state.control >= MAX_CONTROL) {
@@ -136,18 +98,17 @@ function createPublicAdmission(deps: Readonly<PublicListenerDeps>) {
               },
             };
 
-      const response = await handleRequest(admitted, connected);
+      const answer = await deps.routes.publicHttp(admitted, connected);
 
-      if (!mcpRequests.has(admitted)) {
-        return holdUntilDone(admitted, response, null, release);
+      if (answer === null) {
+        release();
+
+        return new Response('not found', { status: 404 });
       }
 
-      const held = holdUntilDone(admitted, response, deps.mcp.readCallEnd(response), release);
+      const held = holdUntilDone(admitted, answer.response, answer.workEnd, release);
 
-      return keepVerified(admitted, held, {
-        verify: auth.verify,
-        everyMs: deps.reverifyMs ?? REVERIFY_MS,
-      });
+      return keepVerified(held, answer.probeCaller, deps.reverifyMs ?? REVERIFY_MS);
     } catch (error) {
       release();
       throw error;
@@ -155,10 +116,14 @@ function createPublicAdmission(deps: Readonly<PublicListenerDeps>) {
   };
 
   const servePublic = (request: Request, server: Bun.Server<PublicSocket>) => {
-    const route = deps.routes?.publicSocket(request);
+    const route = deps.routes.publicSocket(request);
 
-    if (!route || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    if (route === null || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return serve(request, server);
+    }
+
+    if (isForOtherHost(request, deps.config)) {
+      return refuseHost(request);
     }
 
     if (state.open >= MAX_OPEN) {
@@ -184,34 +149,33 @@ function createPublicAdmission(deps: Readonly<PublicListenerDeps>) {
   return { handle: serve, fetch: servePublic };
 }
 
-interface Reverify {
-  readonly verify: (bearer: string) => Promise<unknown>;
-  readonly everyMs: number;
+// A page that reaches the port under another name, such as through DNS rebinding, gets nothing.
+function isForOtherHost(request: Request, config: Pick<PublicAddress, 'host'>): boolean {
+  return request.headers.get('host') !== config.host;
+}
+
+function refuseHost(request: Request): Response {
+  getImpdLogger('public').warning('refused a request for another host at {path}', {
+    path: new URL(request.url).pathname,
+  });
+
+  return new Response(null, { status: 403 });
 }
 
 function keepVerified(
-  request: Request,
   response: Response,
-  reverify: Readonly<Reverify>,
+  probeCaller: PublicAnswer['probeCaller'],
+  everyMs: number,
 ): Response {
-  // The shared adapter reads the scheme in any case, so a stream it let through under `bearer`
-  // must be checked too.
-  const bearer = /^Bearer (?<token>\S+)$/iv.exec(request.headers.get('authorization') ?? '')
-    ?.groups?.['token'];
-
   const isStream = response.headers.get('content-type')?.startsWith('text/event-stream') ?? false;
 
-  if (bearer === undefined || response.body === null || !isStream) {
+  if (probeCaller === null || response.body === null || !isStream) {
     return response;
   }
 
   const body = keepStreamVerified(response.body, {
-    probeToken: async () => {
-      const access = await reverify.verify(bearer);
-
-      return access !== null;
-    },
-    everyMs: reverify.everyMs,
+    probeToken: probeCaller,
+    everyMs,
     startTimer: startRealTimer,
   });
 
@@ -234,11 +198,10 @@ function createRelease(release: () => void): () => void {
   };
 }
 
-// MCP treats a dropped stream as no cancel, so a tool call runs on and keeps
-// its slot until the tool ends.
-async function waitThenRelease(callEnd: Promise<void>, release: () => void): Promise<void> {
+// A dropped stream cancels no work, so the work runs on and keeps its slot until it ends.
+async function waitThenRelease(workEnd: Promise<void>, release: () => void): Promise<void> {
   try {
-    await callEnd;
+    await workEnd;
   } finally {
     release();
   }
@@ -247,11 +210,11 @@ async function waitThenRelease(callEnd: Promise<void>, release: () => void): Pro
 function holdUntilDone(
   request: Request,
   response: Response,
-  callEnd: Promise<void> | null,
+  workEnd: Promise<void> | null,
   release: () => void,
 ): Response {
-  if (callEnd !== null) {
-    ignoreRejection(waitThenRelease(callEnd, release), 'the end of a call only ever resolves');
+  if (workEnd !== null) {
+    ignoreRejection(waitThenRelease(workEnd, release), 'the end of the work only ever resolves');
   } else if (response.body === null) {
     release();
 
@@ -267,7 +230,7 @@ function holdUntilDone(
   }
 
   const onEnd = () => {
-    if (callEnd === null) {
+    if (workEnd === null) {
       request.signal.removeEventListener('abort', release);
 
       release();
@@ -295,8 +258,6 @@ export function startPublicListener(deps: Readonly<PublicListenerDeps>): PublicL
       idleTimeout: 30,
       sendPings: true,
       open: (ws) => {
-        invariant(deps.routes);
-
         const request = ws.data.request;
         const route = ws.data.route;
         const address = ws.data.address;
@@ -330,10 +291,7 @@ export function startPublicListener(deps: Readonly<PublicListenerDeps>): PublicL
 
   return {
     port: server.port ?? deps.config.port,
-    stop: async () => {
-      await deps.mcp.close();
-      await server.stop(true);
-    },
+    stop: () => server.stop(true),
   };
 }
 

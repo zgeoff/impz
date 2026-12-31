@@ -26,6 +26,7 @@ import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createImageBuilds } from '../features/image-builds/create-image-builds';
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
 import { createLeases } from '../features/leases/create-leases';
+import { createMcp } from '../features/mcp/create-mcp';
 import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
@@ -95,7 +96,6 @@ import { toLifeEvent } from './to-life-event';
 import { tunnelChannels } from './tunnel-channels';
 import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
 
-export { createMcpEndpoint } from '../features/mcp/create-mcp-endpoint';
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
@@ -122,6 +122,8 @@ export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
 
 export type LeaseDeps = Parameters<typeof createLeases>[0];
+
+export type McpDeps = Parameters<typeof createMcp>[0];
 
 type SignInDeps = Parameters<typeof createSignIn>[0];
 
@@ -181,6 +183,7 @@ interface RuntimeWiring {
   readonly imageBuilds: ImageBuildDeps;
   readonly checkpoints: CheckpointDeps;
   readonly backups: Parameters<typeof createBackups>[0]['service'];
+  readonly mcp: McpDeps;
 }
 
 type RuntimeHost = Pick<Parameters<typeof wireSsh>[1], 'background'> & {
@@ -429,7 +432,7 @@ export function createParts(
       assembleSsh(config, host, wiring),
       ...features,
       createDashboard({ folder: config.dashboardDir, readFile: readDashboardFile }),
-      { name: 'mcp' },
+      createMcp(wiring.mcp),
     ];
 
     const parts = [

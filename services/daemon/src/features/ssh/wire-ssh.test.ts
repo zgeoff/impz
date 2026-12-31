@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseImpRef } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
 import { createImpdTables } from '../../impd/create-impd-tables';
+import { createMcpLink } from '../../impd/create-mcp-link';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -127,6 +129,7 @@ async function setupTest() {
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,
+    mcp: createMcpLink(createFakeClock(), null).deps,
   };
 
   const grants = await resolveTestGrants({ db: database.db });

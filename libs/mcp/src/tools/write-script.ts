@@ -5,6 +5,9 @@ export const WRITE_SCRIPT = [
   // An exit before the content is read still drains stdin, because the writer
   // would meet a closed pipe whose EPIPE hides this exit and its message.
   "trap 'cat >/dev/null' EXIT",
+
+  // A signal alone ends the shell with no EXIT trap, which would leave the lock of an edit behind.
+  "trap 'exit 143' TERM",
   'target=$1',
   'if [ -L "$target" ]; then',
   '  target=$(readlink -f "$target") || { echo "cannot resolve the symlink $1" >&2; exit 1; }',

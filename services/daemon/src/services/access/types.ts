@@ -86,6 +86,7 @@ interface AuditView {
 }
 
 export interface CallerOptions {
+  readonly listener: 'api' | 'public';
   readonly peer: string | null;
 
   readonly cookie: boolean;

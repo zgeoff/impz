@@ -1116,7 +1116,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const denied = await call('imp_stop', { command }, 'second');
 
-  expect(denied).toContain('Unknown or expired');
+  expect(denied).toContain('COMMAND_LOST: impd has no such command.');
 
   const hidden = await call('imp_output', { command, waitSeconds: 0 }, 'first', restricted);
 
@@ -1155,7 +1155,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const expired = await call('imp_output', { command });
 
-  expect(expired).toContain('Unknown or expired');
+  expect(expired).toBe(denied);
 
   const large = await call('imp_exec', { imp: 'dev', command: 'flood 10000' });
 

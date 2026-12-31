@@ -137,7 +137,7 @@ export const IMP_TOOLS: readonly Tool[] = [
         ...(name !== null && { name }),
       });
 
-      const text = await waitForCreate(context, operation.id, null);
+      const text = await waitForCreate(context, operation.id);
 
       return { text };
     },

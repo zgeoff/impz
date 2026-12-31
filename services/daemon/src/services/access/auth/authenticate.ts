@@ -12,7 +12,11 @@ export function authenticate(
   sources: Readonly<CallerSources>,
   options: Readonly<CallerOptions>,
 ): Promise<AuthAnswer> {
-  return callers.read(request, { listener: 'api', inProcess: null }, { sources, options });
+  return callers.read(
+    request,
+    { listener: options.listener, inProcess: null },
+    { sources, options },
+  );
 }
 
 interface ApiCredentialFacts {
@@ -62,10 +66,10 @@ function createAddedAuthenticator(
   options: Readonly<CallerOptions>,
 ): Authenticator {
   return {
-    on: ['api'],
+    on: ['api', 'public'],
     authenticate: (request) =>
       readCaller(request, {
-        listener: 'api',
+        listener: options.listener,
         inProcess: null,
         waysIn: sources.waysIn.map((build) => build(options)),
       }),

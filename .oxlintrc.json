@@ -606,7 +606,7 @@
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
           "daemon-sign-in-entries": [
-            "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-public-app,public-mcp-config}.ts"
+            "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-oauth-way-in,public-mcp-config}.ts"
           ],
           "daemon-sign-in-sessions": [
             "services/daemon/src/features/sign-in/sessions/create-dashboard-sessions.ts"
@@ -619,10 +619,7 @@
           "daemon-sign-in-config": [
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts"
           ],
-          "daemon-sign-in-callers": [
-            "services/daemon/src/identity/identity-config.ts",
-            "services/daemon/src/surface/oauth/public-listener.ts"
-          ],
+          "daemon-sign-in-callers": ["services/daemon/src/identity/identity-config.ts"],
           "daemon-sign-in-caller-tests": [
             "services/daemon/src/impd/start-impd-listeners.test.ts",
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
@@ -635,8 +632,7 @@
             "services/daemon/src/platform/http/{is-allowed-origin,session-cookie}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts",
             "services/daemon/src/platform/secrets/{is-valid-signature,sign}.ts",
-            "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts",
-            "services/daemon/src/services/access/create-caller-lookup.ts"
+            "services/daemon/src/services/access/auth/{revocations,token-store,types}.ts"
           ],
           "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
@@ -1561,7 +1557,7 @@
               "daemon-secret-types",
               "daemon-sign-in-entries"
             ],
-            "reason": "The public listener serves the OAuth pages until they are part routes, and the config reads the OAuth settings."
+            "reason": "The config reads the OAuth settings."
           },
           {
             "name": "daemon-sign-in-opening",
@@ -1855,7 +1851,7 @@
               "services/daemon/src/impd/create-impd-{app,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/identity/identity-config.ts",
-              "services/daemon/src/surface/oauth/public-listener.{test.,}ts",
+              "services/daemon/src/surface/oauth/public-listener.test.ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
               "services/daemon/src/network/broker/proxy/{create-broker-proxy.test,is-same-grant}.ts",
               "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",

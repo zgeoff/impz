@@ -140,7 +140,7 @@ export function createCommandStore(after: After) {
 
     if (!command || command.owner !== owner) {
       throw new Error(
-        'Unknown or expired command. Check the imp before retrying because the command may already have run.',
+        'COMMAND_LOST: impd has no such command. It may have restarted; look in the imp before you run it again',
       );
     }
 
@@ -183,7 +183,7 @@ export async function waitForCommand(
   after: After,
   signal: AbortSignal,
 ) {
-  if (waitMs === 0 || command.status !== undefined) {
+  if (waitMs === 0 || signal.aborted || command.status !== undefined) {
     return;
   }
 

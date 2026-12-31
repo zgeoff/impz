@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
 import { WRITE_SCRIPT } from './write-script';
 
 // This file runs the script under the host's /bin/sh; the end-to-end suite
@@ -70,6 +71,72 @@ test('it keeps the mode of a file that exists', async () => {
   expect(code).toBe(0);
   expect(readFileSync(path, 'utf8')).toBe('new');
   expect(statSync(path).mode & 0o777).toBe(0o600);
+});
+
+test('it leaves the old file whole when a write is cut', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'f');
+
+  writeFileSync(path, 'old content');
+
+  const subprocess = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path], {
+    stdin: 'pipe',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  });
+
+  onTestFinished(() => {
+    subprocess.kill('SIGKILL');
+  });
+
+  await subprocess.stdin.write('new');
+  await subprocess.stdin.flush();
+
+  // the script holds a part of the new content beside the old file
+  await waitFor(() => {
+    const parts = readdirSync(ctx.directoryPath).filter((name) => name !== 'f');
+
+    expect(parts.map((name) => readFileSync(join(ctx.directoryPath, name), 'utf8'))).toContain(
+      'new',
+    );
+  });
+
+  subprocess.kill('SIGKILL');
+
+  await subprocess.exited;
+
+  expect(readFileSync(path, 'utf8')).toBe('old content');
+});
+
+test('it leaves no lock and no temp file when a signal stops an edit', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'f');
+
+  writeFileSync(path, 'old content');
+
+  // The signal comes where the script checks the file, with its lock taken. A replacement text
+  // reads $$ as one $, and a function's answer stays as it is.
+  const script = WRITE_SCRIPT.replace(
+    'digest=$(sha256sum < "$target")',
+    (check) => `kill -TERM $$; ${check}`,
+  );
+
+  const digest = new Bun.CryptoHasher('sha256').update('old content').digest('hex');
+
+  const subprocess = Bun.spawn(['/bin/sh', '-c', script, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('new content'),
+    stdout: 'ignore',
+    stderr: 'ignore',
+  });
+
+  const code = await subprocess.exited;
+
+  expect({ code, files: readdirSync(ctx.directoryPath) }).toStrictEqual({
+    code: 143,
+    files: ['f'],
+  });
+
+  expect(readFileSync(path, 'utf8')).toBe('old content');
 });
 
 test('it gives a new file the mode that the umask allows', async () => {
