@@ -476,6 +476,27 @@ test.each(
         state: 'running',
       },
       {
+        // the boot inside a restore
+        kind: 'vm.restore-boot',
+        cutStep: 'launch',
+        arrange: async (ctx: TestImpd) => {
+          await createReadyImp(ctx.client, { name: 'dev' });
+
+          await ctx.client.checkpoints.create({ name: 'dev', label: 'base' });
+        },
+        run: async (ctx: TestImpd) => {
+          const [checkpoint] = await ctx.client.checkpoints.list({ name: 'dev' });
+
+          invariant(checkpoint);
+
+          await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id });
+        },
+
+        // a kill alone ends it so too: the disk is swapped, and the VM of a cut boot is stopped
+        ends: 'failed',
+        state: 'error',
+      },
+      {
         kind: 'imp.grow',
         cutStep: 'grow',
         arrange: (ctx: TestImpd) => createReadyImp(ctx.client, { name: 'dev' }),

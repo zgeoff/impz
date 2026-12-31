@@ -1918,6 +1918,8 @@ test('it leaves an undo that fails while the program stops open, and the next st
 
   const program = new AbortController();
 
+  const undos: { readonly isFirst: boolean }[] = [];
+
   const shelf = defineOperation<RecordingParams>({
     kind: 'shelf.build',
     parseParams: parseRecordingParams,
@@ -1928,6 +1930,7 @@ test('it leaves an undo that fails while the program stops open, and the next st
         undo: () => {
           const isFirst = !program.signal.aborted;
 
+          undos.push({ isFirst });
           program.abort();
 
           return isFirst ? Promise.reject(new Error('cut')) : Promise.resolve();
@@ -1963,11 +1966,13 @@ test('it leaves an undo that fails while the program stops open, and the next st
     parked: runner.listParked(),
     cut: { state: cut?.state, ending: cut?.ending },
     ended: ended?.state,
+    undos,
   }).toStrictEqual({
     pauses: [],
     parked: [],
     cut: { state: 'running', ending: 'failed' },
     ended: 'failed',
+    undos: [{ isFirst: true }, { isFirst: false }],
   });
 });
 

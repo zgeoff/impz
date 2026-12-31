@@ -428,6 +428,10 @@ async function checkInterruptedRestore(path: string, trial: RestoreTrial) {
       expect(operation.state).toBe(ending);
     }
 
+    if (trial.variant === 'stop') {
+      expect(late).toBeTrue();
+    }
+
     if (cancelled || late) {
       const runner = createImpdOperations({
         db,
