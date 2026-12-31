@@ -279,6 +279,7 @@ export function createParts(
     activity,
     programs,
     wakeProxy,
+    { name: 'network-policy' },
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [

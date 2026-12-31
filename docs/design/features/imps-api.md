@@ -350,7 +350,7 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `features/events-and-operations/create-operation-routes.test.ts`
 - [x] No imp is made on a network that doesn't exist:
       `it leaves no imp when a create names a network that does not exist` in
-      `network/networks/network-service.test.ts`
+      `services/network-policy/network-service.test.ts`
 - [ ] "it repairs nothing in a list", and "it repairs the one imp that a caller reads"
 - [ ] "it answers without a share that is late, and names its part"
 - [ ] "it allows only a removal for an imp with parked work, and nothing for a claimed one"

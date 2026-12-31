@@ -10,6 +10,7 @@
   "image-builds": "features",
   "images": "services",
   "leases": "features",
+  "network-policy": "services",
   "programs": "services",
   "secrets-and-grants": "services",
   "sessions": "features",

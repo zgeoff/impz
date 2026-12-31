@@ -14,7 +14,6 @@ import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TapDevices } from '../host-net/net/tap-devices';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { BrokerDeps } from '../network/broker/broker-service';
-import type { EgressDeps } from '../network/egress/egress-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type {
   CommandRunner,
@@ -26,6 +25,7 @@ import type { TickerTimer } from '../platform/process/ticker';
 import type { SpawnProcess, SpawnProcessSync } from '../platform/process/types';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
 import type { TailnetPeer } from '../services/access/auth/create-tailnet-identities';
+import type { EgressDeps } from '../services/network-policy/egress-service';
 import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { VmRunner } from '../vm/backends/firecracker/vm-runner';

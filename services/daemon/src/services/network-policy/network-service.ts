@@ -1,6 +1,5 @@
 import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { EgressMode, Network, NetworkJoin } from '@impz/api';
-import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   listNetworkMembers,
@@ -22,7 +21,7 @@ import {
   buildConflictError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import type { EgressService } from '../egress/egress-service';
+import type { EgressService } from './egress-service';
 
 export interface NetworkDeps {
   readonly requireLiveCredential: RequireLiveCredential;
@@ -30,7 +29,9 @@ export interface NetworkDeps {
   readonly now: () => number;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
 
-  readonly imps: Pick<ImpCheckpointHooks, 'withImp'>;
+  readonly imps: {
+    readonly withImp: <T>(target: ImpTarget, work: (imp: ImpRecord) => Promise<T>) => Promise<T>;
+  };
 }
 
 // An imp is told by its ID, because imps in different projects share a name.

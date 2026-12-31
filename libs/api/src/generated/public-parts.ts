@@ -9,15 +9,16 @@ import { PUBLIC as part7 } from './idle-sleep/public';
 import { PUBLIC as part8 } from './image-builds/public';
 import { PUBLIC as part9 } from './images/public';
 import { PUBLIC as part10 } from './leases/public';
-import { PUBLIC as part11 } from './programs/public';
-import { PUBLIC as part12 } from './secrets-and-grants/public';
-import { PUBLIC as part13 } from './sessions/public';
-import { PUBLIC as part14 } from './sign-in/public';
-import { PUBLIC as part15 } from './ssh/public';
-import { PUBLIC as part16 } from './telemetry/public';
-import { PUBLIC as part17 } from './tunnels/public';
-import { PUBLIC as part18 } from './wake-proxy/public';
-import { PUBLIC as part19 } from './watchdog/public';
+import { PUBLIC as part11 } from './network-policy/public';
+import { PUBLIC as part12 } from './programs/public';
+import { PUBLIC as part13 } from './secrets-and-grants/public';
+import { PUBLIC as part14 } from './sessions/public';
+import { PUBLIC as part15 } from './sign-in/public';
+import { PUBLIC as part16 } from './ssh/public';
+import { PUBLIC as part17 } from './telemetry/public';
+import { PUBLIC as part18 } from './tunnels/public';
+import { PUBLIC as part19 } from './wake-proxy/public';
+import { PUBLIC as part20 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -31,15 +32,16 @@ export const publicParts = {
   'image-builds': part8,
   images: part9,
   leases: part10,
-  programs: part11,
-  'secrets-and-grants': part12,
-  sessions: part13,
-  'sign-in': part14,
-  ssh: part15,
-  telemetry: part16,
-  tunnels: part17,
-  'wake-proxy': part18,
-  watchdog: part19,
+  'network-policy': part11,
+  programs: part12,
+  'secrets-and-grants': part13,
+  sessions: part14,
+  'sign-in': part15,
+  ssh: part16,
+  telemetry: part17,
+  tunnels: part18,
+  'wake-proxy': part19,
+  watchdog: part20,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;

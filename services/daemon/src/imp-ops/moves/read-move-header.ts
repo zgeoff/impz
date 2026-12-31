@@ -7,13 +7,13 @@ import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { ImpID } from '../../core/tables/types';
 import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { MoveHeader } from '../../features/moves/move-header';
-import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
+import type { EgressService } from '../../services/network-policy/egress-service';
 import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
 
 export interface MoveHeaderDeps {

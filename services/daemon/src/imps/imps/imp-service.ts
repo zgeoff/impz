@@ -71,7 +71,7 @@ interface MoveTurn {
 
 export type RunCreate = ImpCreates['runCreate'];
 
-export interface ImpCheckpointHooks {
+interface ImpCheckpointHooks {
   readonly destroyImpId: ImpCommands['destroyImpId'];
   readonly withImp: <T>(
     name: ImpTarget,

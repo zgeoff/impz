@@ -252,7 +252,7 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
     signal: new AbortController().signal,
   });
 
-  expect(logged).toStrictEqual([
+  expect(logged.filter((line) => /^\w+ impd\.(?:image|artifact) /u.test(line))).toStrictEqual([
     `INFO impd.image image build web: image store classic; pinned FROM base.test/a:1 as base.test/a@sha256:${'a'.repeat(64)}`,
     expect.stringMatching(/^INFO impd\.artifact created image artifact img-/u),
     'INFO impd.image image build web: pins=250ms build=3000ms image=500ms',

@@ -318,7 +318,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `core/create/resolve-cpu-settings.test.ts`, and
       `it keeps the source policy and leaves its network behind when forking %s` and
       `it writes a fork into its first table with the policy of its source` in
-      `network/egress/egress-service.test.ts`
+      `services/network-policy/egress-service.test.ts`
 - [x] A disk fork isn't made when the caller loses its rights during the copy:
       `#imps.fork refuses a token removed after the source was read, and leaves no fork behind and the image as it was`,
       `#imps.fork answers $code after a token’s grants narrow before the fork is written` and
