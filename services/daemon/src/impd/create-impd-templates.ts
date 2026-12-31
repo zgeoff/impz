@@ -55,14 +55,14 @@ export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>): ImpdTempl
   const images = deps.templateImages;
 
   const templates = createTemplates<ImageRecord, NonNullable<NewImage['check']>>({
-    readImpID: async (source) => {
+    readSource: async (source) => {
       const imp = await readImpByTarget(deps.db, source);
 
       if (imp === undefined) {
         throw buildNotFoundError('imp', formatImpTarget(source));
       }
 
-      return imp.id;
+      return { impID: imp.id, source: { ...source, kind: 'resolved', imp } };
     },
     runOperation: deps.runOperation,
     requireNewName: (name) => deps.requireNewName(name, 'imp'),

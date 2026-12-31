@@ -1,67 +1,121 @@
 import { OperationStepError, defineOperation } from '@impz/durable';
 import type { DurableTransaction, OperationRunner } from '@impz/durable';
+import { getErrorMessage } from '@impz/shared';
 import { isRecord, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
+import type { TemplateSteps, TemplateWork } from './types';
 
 const Params = z.object({ key: z.string() });
-
-// the imp that the work is about, and who asked for it
-export interface TemplateWork {
-  readonly impID: string;
-  readonly startedBy: string;
-}
 
 interface TemplateOperationDeps {
   readonly findRunner: () => Pick<OperationRunner<DurableTransaction>, 'start' | 'run'>;
   readonly newID: () => string;
 }
 
+interface StepFailure {
+  readonly code: string;
+  readonly why: string;
+}
+
+interface WorkUnderWay {
+  readonly copy: (signal: AbortSignal) => Promise<StepFailure | null>;
+  readonly dropCopy: () => Promise<void>;
+  readonly publish: () => Promise<StepFailure | null>;
+}
+
 // One stored operation covers the copy of the disk and the name, so it never says that it succeeded
-// before the image has its name. What the caller may do lives in memory, so a cut one fails.
+// before the image has its name. The name is the final step, and no cancel lands once that has begun.
+// What the caller may do lives in memory, so a cut operation fails.
 export function createTemplateOperation(deps: TemplateOperationDeps) {
-  const underWay = new Map<string, (signal: AbortSignal) => Promise<void>>();
+  const underWay = new Map<string, WorkUnderWay>();
 
   const definition = defineOperation<z.infer<typeof Params>, DurableTransaction>({
     kind: 'template.make',
     parseParams: (value) => Params.parse(value),
     steps: {
-      make: {
+      copy: {
         onRestart: 'fail',
         run: async (ctx) => {
-          const make = underWay.get(ctx.params.key);
+          const work = underWay.get(ctx.params.key);
 
-          invariant(make, 'The call that asked for the template is gone.');
+          invariant(work, 'The call that asked for the template is gone.');
 
-          await make(ctx.signal);
+          const failure = await work.copy(ctx.signal);
+
+          if (failure !== null) {
+            throw new OperationStepError(failure.code, failure.why);
+          }
 
           return {};
+        },
+
+        // after a restart the images service drops the files that got no name
+        undo: async (ctx) => {
+          await underWay.get(ctx.params.key)?.dropCopy();
+        },
+      },
+      publish: {
+        kind: 'final',
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          const work = underWay.get(ctx.params.key);
+
+          const failure =
+            work === undefined
+              ? {
+                  code: 'interrupted',
+                  why: 'impd restarted while it named the image; look for the name in the list of images, and make the template again if it is missing',
+                }
+              : await work.publish();
+
+          return failure === null
+            ? { kind: 'done' }
+            : { kind: 'failed', ...failure, write: () => Promise.resolve() };
         },
       },
     },
   });
 
-  const run = async <T>(
+  const run = async <Copied, Image>(
     work: TemplateWork,
-    make: (signal: AbortSignal) => Promise<T | Refused>,
-  ): Promise<T | Refused> => {
+    steps: TemplateSteps<Copied, Image>,
+  ): Promise<Image | Refused> => {
     const key = deps.newID();
-    const outcome: { settled?: PromiseSettledResult<T | Refused> } = {};
+    const state: { copied?: Copied; ended?: PromiseSettledResult<Image | Refused> } = {};
 
-    underWay.set(key, async (signal) => {
-      const settled = await toSettledResult(make(signal));
+    underWay.set(key, {
+      copy: async (signal) => {
+        const copied = await toSettledResult(steps.copy(signal));
 
-      outcome.settled = settled;
+        if (copied.status === 'rejected') {
+          state.ended = signal.aborted ? buildCancelled() : copied;
 
-      if (settled.status === 'rejected') {
-        throw toStepError(settled.reason);
-      }
+          return toStepFailure(copied.reason);
+        }
 
-      if (isRefused(settled.value)) {
-        throw new OperationStepError(settled.value.code, settled.value.message);
-      }
+        if (isRefused(copied.value)) {
+          state.ended = { status: 'fulfilled', value: copied.value };
+
+          return { code: copied.value.code, why: copied.value.message };
+        }
+
+        state.copied = copied.value;
+
+        return null;
+      },
+      dropCopy: steps.dropCopy,
+      publish: async () => {
+        invariant(state.copied !== undefined, 'The disk is copied before its files get a name.');
+
+        const published = await toSettledResult(steps.publish(state.copied));
+
+        state.ended = published;
+
+        return published.status === 'rejected' ? toStepFailure(published.reason) : null;
+      },
     });
 
     try {
@@ -80,26 +134,28 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
       underWay.delete(key);
     }
 
-    if (outcome.settled === undefined) {
-      return buildCancelledRefusal();
+    // a cancel leaves a copy with no name, or no copy
+    const ended = state.ended ?? buildCancelled();
+
+    if (ended.status === 'rejected') {
+      throw ended.reason;
     }
 
-    if (outcome.settled.status === 'rejected') {
-      throw outcome.settled.reason;
-    }
-
-    return outcome.settled.value;
+    return ended.value;
   };
 
   return { definition, run };
 }
 
-export function buildCancelledRefusal(): Refused {
-  return buildRefused('CANCELLED', 'The operation was cancelled, so no template was made.');
+function buildCancelled(): PromiseFulfilledResult<Refused> {
+  return {
+    status: 'fulfilled',
+    value: buildRefused('CANCELLED', 'The operation was cancelled, so no template was made.'),
+  };
 }
 
-function toStepError(error: unknown): unknown {
-  return error instanceof Error && isRecord(error) && typeof error['code'] === 'string'
-    ? new OperationStepError(error['code'], error.message, { cause: error })
-    : error;
+function toStepFailure(error: unknown): StepFailure {
+  const code = isRecord(error) && typeof error['code'] === 'string' ? error['code'] : 'step_failed';
+
+  return { code, why: getErrorMessage(error) };
 }

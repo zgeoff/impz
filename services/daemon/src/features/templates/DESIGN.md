@@ -13,8 +13,8 @@ therefore ends a cut operation as failed at the next start, and the images servi
 that got no name.
 
 A cancel ends the wait for the turn. A copy that began runs to its end, and the feature then drops
-the files. A cancel that lands after the image has its name is too late to remove it, and the
-operation can still say that it was cancelled. Look for the name in the list of images.
+the files. The name is the operation's final step, and a cancel that comes once it has begun changes
+nothing. An operation that says "cancelled" has therefore made no image.
 
 The feature stores its source by ID, so an imp that later takes the name of the source never speaks
 for the template.

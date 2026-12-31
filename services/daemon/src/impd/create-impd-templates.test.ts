@@ -564,8 +564,6 @@ test('it removes an unpublished template capture after restart', async () => {
 
   await ctx.restartImpd();
 
-  await runArtifactRetention(ctx);
-
   const listed = await ctx.impd.files.listFiles({ kind: 'template' });
   const disk = await ctx.storage.readPartState(captured.storageKey, 'disk');
 
@@ -732,6 +730,42 @@ test('it leaves no files after a cancel', async () => {
     files: await ctx.impd.files.listFiles({ kind: 'template' }),
     stored: readStoredArtifactKeys(ctx.dataDir),
   }).toStrictEqual({ state: 'cancelled', image: undefined, files: [], stored: [] });
+});
+
+test('it finishes a template whose cancel comes while the image gets its name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const cancels: Promise<{ readonly cancelRequested: boolean }>[] = [];
+
+  const image = await ctx.impd.templates.createTemplate(
+    { kind: 'name', name: 'birch' },
+    'tools',
+    async (queries) => {
+      invariant(queries);
+
+      const [open] = await readOperationsOfKind(queries, 'template.make');
+
+      invariant(open);
+
+      // the cancel waits for this transaction, so nothing here may wait for the cancel
+      cancels.push(ctx.client.operations.cancel({ id: open.id }));
+
+      return { principal: buildMockPrincipal(), nowMs: ctx.now() };
+    },
+  );
+
+  const answers = await Promise.all(cancels);
+  const [ended] = await readOperationsOfKind(ctx.db, 'template.make');
+  const named = await readImageByName(ctx.db, 'tools');
+
+  expect({
+    cancelled: answers.map((answer) => answer.cancelRequested),
+    state: ended?.state,
+    named: named?.id,
+  }).toStrictEqual({ cancelled: [false], state: 'succeeded', named: image.id });
 });
 
 test('it refuses a caller who lost the host during the copy, and leaves no files', async () => {

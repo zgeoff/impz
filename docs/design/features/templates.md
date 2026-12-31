@@ -13,7 +13,7 @@ await client.templates.create({ imp: 'web', name: 'web-ready', waitSeconds: 25 }
 
 ```ts
 // features/templates
-const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Image | Refused> => {
+const copySource = async (request: TemplateRequest, signal: Stop): Promise<Saved | Refused> => {
   const { source, by, name } = request;
   const refusal = await deps.images.checkImage({
     kind: 'template',
@@ -26,7 +26,8 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
     return refusal; // before the guest is frozen; publishImage asks all of it again
   }
 
-  const saved = await deps.imps.withImp({ id: source, by, signal }, async (held) =>
+  // the source is free again once this ends
+  return deps.imps.withImp({ id: source, by, signal }, async (held) =>
     held.imp.isBackedUp
       ? held.capture({ kind: 'template', hold: deps.images.newHold, disk: 'synced' })
       : buildRefused(
@@ -34,37 +35,26 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
           'every backup keeps every image, and this imp is left out of backups: make the template from an imp that is created with backups on',
         ),
   );
-
-  if (isRefused(saved)) {
-    return saved;
-  }
-
-  // the source is free again
-  if (signal.aborted) {
-    return dropCopy(saved.files.id);
-  }
-
-  return deps.images.publishImage(saved.files.id, {
-    kind: 'template',
-    name,
-    ref: name,
-    digest: deps.buildDigest(), // names this template; no registry knows it
-    arch: deps.arch,
-    sourceImp: source,
-    by: request.mayPublish,
-  });
 };
 
-const dropCopy = async (files: FilesID) => {
-  // a refusal inside would roll the drop back
-  await deps.transact(async (trx) => {
-    await deps.files.dropFiles(trx, deps.images.newHold, files);
+const publishCopy = (request: TemplateRequest, saved: Saved): Promise<Image | Refused> =>
+  deps.images.publishImage(saved.files.id, {
+    kind: 'template',
+    name: request.name,
+    ref: request.name,
+    digest: deps.buildDigest(), // names this template; no registry knows it
+    arch: deps.arch,
+    sourceImp: request.source,
+    by: request.mayPublish,
+  });
+
+// undoes the copy after a cancel
+const dropCopy = (saved: Saved) =>
+  deps.transact(async (trx) => {
+    await deps.files.dropFiles(trx, deps.images.newHold, saved.files.id);
 
     return null;
   });
-
-  return buildRefused('CANCELLED', 'no template was made');
-};
 ```
 
 ```ts
@@ -115,9 +105,12 @@ const createTemplate = (request: TemplateRequest) =>
   });
 ```
 
-- `MAKE_TEMPLATE` has the kind `template.make` and one step, `make`, with the restart rule `fail`.
-  The step finds its request in `underWay`, runs `makeTemplate` with its own signal, and gives the
-  image as its result. A refusal ends it with the refusal's code and message.
+- `MAKE_TEMPLATE` has the kind `template.make` and two steps, which find their request in
+  `underWay`. `copy` has the restart rule `fail`. It runs `copySource` with its own signal, and its
+  undo is `dropCopy`. `publish` is the final step. It runs `publishCopy`, and gives the image as the
+  result. A refusal ends either with the refusal's code and message.
+- A cancel that comes once `publish` has begun changes nothing, so an operation that says
+  "cancelled" has made no image.
 - After a kill the operation ends as failed with the code `interrupted`, and the caller asks again.
 - `waitForImage` waits with `follow` and `list({ id })` until the operation has ended, and gives its
   result or its error.
@@ -155,9 +148,9 @@ with an `imp` field, clients call this one, and the field goes.
 
 A template made on an older host can name its source in place of an ID. The migration that gives
 images their rows looks for an imp of that name, in no project, that was made before the template,
-and stores its ID. When there is none, it stores no source, so only one who manages the host may use
-the template. The same holds for a template from a backup of the first format, which has the name
-alone.
+and stores its ID. The older host went by the same name, so nobody gains the use of a template. When
+there is none, it stores no source, so only one who manages the host may use the template. The same
+holds for a template from a backup of the first format, which has the name alone.
 
 ## When something arrives in the middle
 

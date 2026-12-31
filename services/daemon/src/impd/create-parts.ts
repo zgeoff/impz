@@ -95,7 +95,7 @@ export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
-export type { TemplateDeps } from '../features/templates/create-templates';
+export type { TemplateDeps } from '../features/templates/types';
 export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { createImage } from '../../platform/db/create-image';
 
 function setupTest() {
@@ -12,7 +13,7 @@ function setupTest() {
   return startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 0, 1) });
 }
 
-test('#requireTemplateSource lets a scoped caller copy the template of an imp made at the same moment as the template', async () => {
+test('it lets a scoped caller copy the template of an imp made at the same moment as the template', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -28,7 +29,7 @@ test('#requireTemplateSource lets a scoped caller copy the template of an imp ma
   await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
 });
 
-test('#requireTemplateSource refuses a scoped caller the template of an imp that another imp replaced at the same moment', async () => {
+test('it refuses a scoped caller the template of an imp that another imp replaced at the same moment', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -47,7 +48,7 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
-test('#requireTemplateSource it lets a caller limited to a project use a template of an imp in that project', async () => {
+test('it lets a caller limited to a project use a template of an imp in that project', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -70,7 +71,7 @@ test('#requireTemplateSource it lets a caller limited to a project use a templat
   await expect(creating).resolves.toMatchObject({ name: 'copy', project: 'shop' });
 });
 
-test('#requireTemplateSource refuses a caller limited to another project a template, and names no imp the caller cannot see', async () => {
+test('it refuses a caller limited to another project a template, and names no imp the caller cannot see', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -96,7 +97,7 @@ test('#requireTemplateSource refuses a caller limited to another project a templ
   });
 });
 
-test('#requireTemplateSource it gives a stored template with an unknown source to host managers only', async () => {
+test('it gives a stored template with an unknown source to host managers only', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -117,11 +118,14 @@ test('#requireTemplateSource it gives a stored template with an unknown source t
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const refused = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
+  const byImpManager = await toSettledResult(
+    createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' }),
+  );
 
-  await expect(refused).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  const byHostManager = await createReadyImp(ctx.client, { name: 'dev-b', image: 'tpl' });
 
-  const created = createReadyImp(ctx.client, { name: 'dev-b', image: 'tpl' });
-
-  await expect(created).resolves.toMatchObject({ name: 'dev-b' });
+  expect({ byImpManager, byHostManager: byHostManager.name }).toStrictEqual({
+    byImpManager: { status: 'rejected', reason: expect.objectContaining({ code: 'FORBIDDEN' }) },
+    byHostManager: 'dev-b',
+  });
 });
