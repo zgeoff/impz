@@ -17,9 +17,13 @@ cleanup() {
   trap - EXIT ERR
   set +e
   if [ "$status" != 0 ]; then docker logs --tail 80 "$host" >&2; fi
-  remove_host "$host" || exit 1
-  docker network rm "$host" > /dev/null
-  rm -rf --one-file-system "$root"
+  # The files stay while the mount that holds them is up.
+  if remove_host "$host"; then
+    rm -rf --one-file-system "$root" || status=1
+  else
+    status=1
+  fi
+  docker network rm "$host" > /dev/null || status=1
   exit "$status"
 }
 trap cleanup EXIT
@@ -46,14 +50,17 @@ run_sql() {
   docker exec "$host" sqlite3 -cmd '.timeout 5000' /var/lib/imp/db/imp.sqlite "$1"
 }
 
-# Every table of the container: the one that impd writes, and those of its start script. The DOCKER_
-# chains are Docker's own DNS, which gets a new port each time the container starts.
+# Every table of the container: the one that impd writes, and those of its start script. Docker's own
+# DNS gets new ports each time the container starts, so its rules print the word "port" for them.
 read_rules() {
   docker exec "$host" nft --json list ruleset > "$root/ruleset.json"
   {
     bun testing/e2e-harness/src/upgrade/format-ruleset.ts < "$root/ruleset.json"
     docker exec "$host" sh -c 'iptables-save && ip6tables-save'
-  } | sed -E '/^#/d; /DOCKER_(OUTPUT|POSTROUTING)/d; s/ *\[[0-9]+:[0-9]+\]//'
+  } | sed -E -e '/^#/d; s/ *\[[0-9]+:[0-9]+\]//' \
+    -e 's/^(-A DOCKER_OUTPUT -d 127\.0\.0\.11\/32 .* --to-destination 127\.0\.0\.11:)[0-9]+$/\1port/' \
+    -e 's/^(-A DOCKER_POSTROUTING -s 127\.0\.0\.11\/32 .* --sport )[0-9]+ /\1port /' \
+    -e '/"chain":"DOCKER_POSTROUTING"/ s/("field":"sport"\}\},"right":)[0-9]+/\1"port"/'
 }
 
 read_rights() {
@@ -63,7 +70,9 @@ read_rights() {
     impz policy "$name" | jq -cS --arg name "$name" '{name: $name, policy: .}'
     impz grants list "$name" | jq -cS --arg name "$name" '{name: $name, grants: .}'
   done
-  run_sql "SELECT name, slot, ip, public_auth FROM imps ORDER BY slot"
+  run_sql "SELECT name, slot, ip, exposure, public_auth, public_user FROM imps ORDER BY slot"
+  # A digest, so a difference never prints a credential.
+  run_sql "SELECT name, public_hash FROM imps ORDER BY slot" | sha256sum
 }
 
 check_same() {
@@ -95,7 +104,7 @@ create shut-lab --net lab --policy none
 create unreadable --policy box --allow 203.0.113.0/24
 create zero-padded --policy box --allow 203.0.113.0/24
 for name in box-db shut-alone public-app; do
-  impz exec "$name" -- sh -c 'echo saved > /var/lib/marker && sync'
+  impz exec "$name" -- true
 done
 docker exec -i "$host" impz secrets add key --kind static --hosts api.example.com <<< value > /dev/null
 impz grants add box-db key > /dev/null
@@ -115,8 +124,8 @@ impz set-policy box-empty box > /dev/null
 
 read_rules > "$root/rules-released"
 read_rights > "$root/rights-released"
-# An empty reading would equal another empty one.
-grep -q '"name":"cidr6' "$root/rules-released"
+# An empty reading would equal another empty one. The first is the rule for a guest's own IPv6.
+grep -qF '"op":"!=","left":{"payload":{"protocol":"ip6","field":"saddr"}}' "$root/rules-released"
 grep -q '"name":"net1"' "$root/rules-released"
 grep -q -- '--comment imp-network' "$root/rules-released"
 [ "$(jq -sr 'map(.policy.mode? // empty) | unique | join(",")' <(grep '"policy"' "$root/rights-released"))" = box,none,open,public ]
@@ -136,5 +145,7 @@ for name in "${imps[@]}"; do
   impz exec "$name" -- true
 done
 read_rules > "$root/rules-running"
+read_rights > "$root/rights-running"
 check_same rules-released rules-running
+check_same rights-released rights-running
 echo "The rules of ${#imps[@]} imps are the same before and after the upgrade"

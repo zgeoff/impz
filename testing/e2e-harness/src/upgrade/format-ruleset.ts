@@ -4,12 +4,12 @@ import * as z from 'zod';
 const RowSchema = z.record(z.string(), z.unknown());
 const RulesetSchema = z.object({ nftables: z.array(RowSchema) });
 
-// what nft numbers or counts anew on each host, which no rule depends on
-const VOLATILE_KEYS = new Set(['handle', 'packets', 'bytes']);
+// a named set lists its elements under the first key, and a set inside a rule under the second
+const UNORDERED_KEYS = new Set(['elem', 'set']);
 
-// Prints the output of `nft --json list ruleset` with one table, set, chain or rule on each line, so
-// two hosts with the same rules print the same text. Rules keep their order, which decides what they
-// do. The elements of a set have none, so they are sorted.
+// Prints the output of `nft --json list ruleset` one entry to a line, so two hosts with the same
+// rules print the same text. The order of rules decides what they do, and the order of a set's
+// elements does not. Handles and counts are new on each host.
 export function formatRuleset(json: string): string {
   const ruleset = RulesetSchema.parse(JSON.parse(json));
   const entries = ruleset.nftables.filter((entry) => !Object.hasOwn(entry, 'metainfo'));
@@ -43,17 +43,21 @@ function toStable(value: unknown): unknown {
     return value;
   }
 
-  const kept = Object.entries(value).filter(([key]) => !VOLATILE_KEYS.has(key));
-
   return Object.fromEntries(
-    kept.map(([key, item]) => [key, key === 'elem' ? toSortedElements(item) : toStable(item)]),
+    Object.entries(value)
+      .filter(([key]) => key !== 'handle')
+      .map(([key, item]) => [key, toStableEntry(key, item)]),
   );
 }
 
-function toSortedElements(elements: unknown): unknown {
-  return Array.isArray(elements)
-    ? elements.map((element) => JSON.stringify(toStable(element))).toSorted()
-    : toStable(elements);
+function toStableEntry(key: string, item: unknown): unknown {
+  if (key === 'counter') {
+    return {};
+  }
+
+  return UNORDERED_KEYS.has(key) && Array.isArray(item)
+    ? item.map((element) => JSON.stringify(toStable(element))).toSorted()
+    : toStable(item);
 }
 
 if (import.meta.main) {
