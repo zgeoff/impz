@@ -11,7 +11,7 @@ export function makeCloseLogs(
   const mayEnd = async (imp: SessionLogImp, life: number) => {
     const current = imp.checkEnd === undefined ? true : await imp.checkEnd();
 
-    return current && !state.isForgotten(imp.id, life);
+    return current && !state.isLifeOver(imp.id, life);
   };
 
   const close = async (imp: SessionLogImp, life: number) => {

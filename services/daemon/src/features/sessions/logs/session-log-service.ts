@@ -84,7 +84,8 @@ export interface SessionLogService {
 
   readonly sweep: (imps: readonly SessionLogImp[], recover?: boolean) => Promise<void>;
 
-  // writes how far each live log got, then lets go of it, and the next impd goes on from there
+  // Opens no log from here on, and waits for the files that are being opened or ended. Then it
+  // writes how far each live log got and lets go of every log. The next impd goes on from there.
   readonly stop: () => Promise<void>;
 }
 
@@ -484,6 +485,10 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         pruneTombstones(imp.sessionLogsDir, listed);
 
         for (const entry of ctx.listLive(imp.id)) {
+          if (ctx.isForgotten(imp.id, life)) {
+            return;
+          }
+
           if (!listed.has(entry.generation) && !ctx.isTapped(entry.key)) {
             await ctx.writeEnd(entry, {});
           }
@@ -587,17 +592,21 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     },
 
     stop: async () => {
+      ctx.refuseWork();
+
       const live = ctx.listEveryLive();
 
-      for (const entry of live) {
+      const commit = async (entry: LiveLog) => {
         try {
           await entry.log.commit();
         } catch (error) {
           ctx.printError({ id: entry.impId }, error);
         }
-      }
+      };
 
-      for (const entry of live) {
+      await Promise.all([ctx.waitForFileWork(), ...live.map((entry) => commit(entry))]);
+
+      for (const entry of [...live, ...ctx.listEveryUnsaved()]) {
         ctx.send({ type: 'imp.forget', impId: entry.impId });
       }
     },

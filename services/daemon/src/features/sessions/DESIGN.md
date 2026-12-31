@@ -27,4 +27,5 @@ When startup has reconciled VMs and claims, Sessions repairs each live log to it
 closes logs for guests that are gone, then serves reads. A surviving guest resumes the tap from the
 count and reports a gap when its ring has passed that offset. During shutdown the stop hook can copy
 the last available bytes after the API closes. The final log flush runs after the sleep pass and
-before operations and storage close.
+before operations and storage close. Before the flush, Sessions waits for the log work under way and
+opens no log after it. The next start writes an end that the shutdown missed.
