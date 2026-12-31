@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { createDiskBudget } from '../../vm/storage/disk-budget';
+import { createDiskBudget } from '../../core/files/disk-budget';
 import { createRoomHolds } from './create-room-holds';
 
 function setupTest() {

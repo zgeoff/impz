@@ -1,4 +1,5 @@
 import type { MoveOpen, MoveOpenReply, WarmHost } from '@impz/api';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import type { MoveClaims } from '../../features/moves/move-claims';
 import { MOVE_TICKET_PREFIX } from '../../features/moves/peers/build-ticket-header';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
@@ -13,7 +14,6 @@ import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { PeerNonceOutcome } from '../../platform/db/write-peer-nonce';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { openSetMove } from './open-set-move';

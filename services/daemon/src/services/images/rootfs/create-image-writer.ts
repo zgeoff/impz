@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GuestArch } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
+import type { DiskBudget, WithRoomCredit } from '../../../core/files/disk-budget';
 import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
 import type { ImageRecord } from '../../../platform/db/create-image';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
@@ -9,7 +10,6 @@ import { buildConflictError } from '../../../platform/errors/build-not-found-err
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { CommandRunner, StreamedRunner } from '../../../platform/process/command-runner';
 import { buildImageTarsDir } from '../../../vm/storage/build-imp-paths';
-import type { DiskBudget, WithRoomCredit } from '../../../vm/storage/disk-budget';
 import { readHeldImage } from '../storage/read-held-image';
 import type { GuestExec } from '../types';
 import { buildPinnedOCIRef } from './build-pinned-oci-ref';

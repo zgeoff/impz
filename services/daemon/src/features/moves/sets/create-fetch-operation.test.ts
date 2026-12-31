@@ -8,6 +8,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildArtifactManifest } from '../../../core/files/artifacts/build-artifact-manifest';
 import { createSavedFiles } from '../../../core/files/create-saved-files';
+import { createDiskBudget } from '../../../core/files/disk-budget';
 import { createTransactions } from '../../../core/tables/create-transactions';
 import type { FilesID } from '../../../core/tables/types';
 import { createImpdFileStorage } from '../../../impd/create-impd-file-storage';
@@ -18,7 +19,6 @@ import { createTestArtifactSets } from '../../../test-utils/imp-ops/create-test-
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { buildArtifactsDir, buildImagePaths } from '../../../vm/storage/build-imp-paths';
-import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import { isDiskFullError } from '../../../vm/storage/disk-full-error';
 
 async function setupTest() {

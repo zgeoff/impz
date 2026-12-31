@@ -1,4 +1,4 @@
-import type { DiskBudget } from '../../vm/storage/disk-budget';
+import type { DiskBudget } from '../../core/files/disk-budget';
 
 export interface RoomHolds {
   // keeps room from now until `release`, replacing any room held for the key

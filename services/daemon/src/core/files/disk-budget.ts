@@ -4,8 +4,8 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import { DiskFullError } from './disk-full-error';
-import type { StorageBackend } from './storage-backend';
+import { DiskFullError } from '../../vm/storage/disk-full-error';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 const GIB = 1024 ** 3;
 const RESERVE_MIN_BYTES = 5 * GIB;

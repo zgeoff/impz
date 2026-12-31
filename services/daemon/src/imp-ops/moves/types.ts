@@ -1,4 +1,5 @@
 import type { WarmHost } from '@impz/api';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import type { SleepMemory } from '../../core/life/saved-memory/types';
 import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
 import type { PeerRanges } from '../../host-net/net/build-peer-ranges';
@@ -8,7 +9,6 @@ import type { SendOutcome, SendPhase } from '../../platform/db/types';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 

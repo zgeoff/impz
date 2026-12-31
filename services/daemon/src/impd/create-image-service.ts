@@ -1,6 +1,7 @@
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import type { Config } from '../config';
+import type { DiskBudget } from '../core/files/disk-budget';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StreamedRunner } from '../platform/process/command-runner';
 import { requireImagePin } from '../services/access/principal/require-image-pin';
@@ -10,7 +11,6 @@ import { createImages } from '../services/images/create-images';
 import { createImageWriter } from '../services/images/rootfs/create-image-writer';
 import type { ImageWriter, ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
 import type { Builders, Images } from '../services/images/types';
-import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 
 export type { ImageHolds } from '../services/images/types';

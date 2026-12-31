@@ -16,12 +16,12 @@ import {
   buildTemplateWorkDirectory,
 } from '../../../vm/storage/build-imp-paths';
 import { buildTemplateStageKey } from '../../../vm/storage/build-template-stage-key';
-import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { HugePages, VmDriver, VmTemplates } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../../files/artifacts/types';
+import type { DiskBudget } from '../../files/disk-budget';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import { buildTemplateTag } from './build-template-tag';
 import { createTemplateBuildRecovery } from './create-template-build-recovery';

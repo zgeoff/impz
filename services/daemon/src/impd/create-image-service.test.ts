@@ -21,6 +21,7 @@ import { loadConfig } from '../config';
 import { buildArtifactManifest } from '../core/files/artifacts/build-artifact-manifest';
 import { readArtifact } from '../core/files/artifacts/read-artifact';
 import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
+import { createDiskBudget } from '../core/files/disk-budget';
 import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import {
@@ -65,7 +66,6 @@ import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
-import { createDiskBudget } from '../vm/storage/disk-budget';
 import { listFilesUnder } from '../vm/storage/probe-holding-files';
 import { createImageService } from './create-image-service';
 

@@ -15,6 +15,8 @@ import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
+import { createDiskBudget } from '../core/files/disk-budget';
+import type { DiskBudget } from '../core/files/disk-budget';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImage, listImages, readImageByName } from '../platform/db/create-image';
 import { createImp } from '../platform/db/list-imps';
@@ -38,8 +40,6 @@ import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-ke
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
-import { createDiskBudget } from '../vm/storage/disk-budget';
-import type { DiskBudget } from '../vm/storage/disk-budget';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

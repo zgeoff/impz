@@ -6,10 +6,10 @@ import { isArtifactHolder } from '../../../core/files/artifacts/is-artifact-hold
 import { readArtifact } from '../../../core/files/artifacts/read-artifact';
 import type { RunPartHashes } from '../../../core/files/artifacts/run-part-hashes';
 import type { ArtifactService } from '../../../core/files/artifacts/types';
+import type { DiskBudget } from '../../../core/files/disk-budget';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactSetError } from './artifact-set-error';

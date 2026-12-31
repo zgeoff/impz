@@ -8,12 +8,12 @@ import { createPausedCapture } from '../core/capture/create-paused-capture';
 import { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { limitStagedMemory } from '../core/capture/limit-staged-memory';
 import type { AgentDial } from '../core/drivers/vm/types';
+import type { DiskBudget } from '../core/files/disk-budget';
 import type { PausedGuests } from '../core/life/sleep/create-paused-guests';
 import type { HeldRecord } from '../core/turns/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { sendFreeze, sendThawProof } from '../vm/agent-client/send-agent-request';
-import type { DiskBudget } from '../vm/storage/disk-budget';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
 import type { ImpdDeps } from './impd-deps';
 

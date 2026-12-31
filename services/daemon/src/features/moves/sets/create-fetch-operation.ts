@@ -9,11 +9,11 @@ import { toPartMediaType } from '../../../core/files/artifacts/to-part-media-typ
 import type { ArtifactService } from '../../../core/files/artifacts/types';
 import { writeHolder } from '../../../core/files/artifacts/write-holder';
 import { writeTag } from '../../../core/files/artifacts/write-tag';
+import type { DiskBudget } from '../../../core/files/disk-budget';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ArtifactManifestSchema } from './artifact-manifest-schema';

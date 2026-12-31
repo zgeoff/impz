@@ -5,12 +5,12 @@ import { runCommand } from '@impz/process-bun';
 import type { RunPartHashes } from '../../core/files/artifacts/run-part-hashes';
 import { runPartHashes } from '../../core/files/artifacts/run-part-hashes';
 import type { ArtifactService, Tag } from '../../core/files/artifacts/types';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import { createArtifactSets } from '../../features/moves/sets/create-artifact-sets';
 import type { PeerCall, PeerTarget } from '../../features/moves/sets/create-peer-repository';
 import type { ArtifactRepository } from '../../features/moves/sets/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createTestArtifacts } from '../vm/create-test-artifacts';
 

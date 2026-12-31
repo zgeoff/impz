@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { VmTemplates } from '../../core/drivers/vm/types';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
+import type { DiskBudget } from '../../core/files/disk-budget';
 
 export function buildStubTemplateVm(diskBudget: Pick<DiskBudget, 'readStatus'>) {
   const builds: Parameters<VmTemplates['build']>[0][] = [];

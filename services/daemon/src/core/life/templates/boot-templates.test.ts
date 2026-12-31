@@ -12,9 +12,9 @@ import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retent
 import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
 import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
-import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
+import { createDiskBudget } from '../../files/disk-budget';
 import { createRamGovernor } from '../../host-memory/ram-governor';
 import { createBootTemplates } from './boot-templates';
 import type { BootTemplateDeps } from './boot-templates';

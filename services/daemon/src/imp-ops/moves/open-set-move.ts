@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { MoveOpen, MoveOpenReply, MoveOpenWarm, WarmHost } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import { MOVE_TICKET_PREFIX } from '../../features/moves/peers/build-ticket-header';
 import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import type { Imps } from '../../imps/imps/imp-service';
@@ -14,7 +15,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { MoveRequestError } from './move-request-error';
 import type { MoveTicketWarm } from './move-ticket-warm';
 import { pickSetMoveFormat } from './pick-set-move-format';

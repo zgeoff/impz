@@ -6,6 +6,7 @@ import { runCommand, runStreamed } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Config } from '../../config';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { createImageBuilds } from '../../features/image-builds/create-image-builds';
@@ -20,7 +21,6 @@ import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { buildMockPrincipal } from '../identity/build-mock-principal';
 import { buildStubHostCall } from '../identity/build-stub-host-call';
 
