@@ -251,7 +251,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] "it opens although a claim’s recovery hangs, once 30 seconds of its clock have passed" passes,
       in `impd/create-impd.test.ts`
 - [x] A signal at each step of a start but the long work ends the start after that step. A cut wake
-      stays open for the next start, which finishes it, and no start parks it:
+      is finished by that start or by the next, and neither parks it:
       `it ends the start after $step on $signal and ignores $next` in `impd/run-impd.test.ts` and
       `it goes on with the work of a start that a signal ended at the step %s, and parks none of it`
       in `impd/create-impd.test.ts`

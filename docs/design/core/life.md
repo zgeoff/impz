@@ -412,8 +412,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/life/wake/create-wakes.test.ts` and
       `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
       in `core/life/sleep/create-sleeps.test.ts`
-- [x] A kill in each step of the other changes ends with the step finished or undone, and the imp
-      matches its record. A restore and a removal have lines of their own:
+- [x] A kill in each step of the other changes ends with the step finished or undone. A restore and
+      a removal have lines of their own:
       `it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns`
       in `impd/create-impd.test.ts`,
       `it finishes an interrupted %s stop when the VM still exists at startup` and
