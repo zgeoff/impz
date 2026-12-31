@@ -3,13 +3,14 @@ import { buildRefused } from '../../../core/tables/refused';
 import { findTokenID } from '../../../platform/caller/find-token-id';
 import type { TokenStore } from '../../../services/access/auth/token-store';
 import type { DashboardSessions } from './create-dashboard-sessions';
+import type { EndedSessions } from './create-ended-sessions';
 import { buildClearedSessionCookies, buildSessionCookie } from './session-cookie';
 import type { SessionCookie } from './session-cookie';
 
 interface SessionProcedureDeps {
   readonly tokens: Pick<TokenStore, 'authenticate'>;
-  readonly sessions: Pick<DashboardSessions, 'buildSession'>;
-  readonly onLogout: () => void;
+  readonly sessions: Pick<DashboardSessions, 'buildSession' | 'readSessions'>;
+  readonly endedSessions: Pick<EndedSessions, 'end'>;
 }
 
 type SessionProcedures = Pick<Handlers<'sign-in'>['auth'], 'login' | 'logout'>;
@@ -37,18 +38,19 @@ export function createSessionProcedures(deps: Readonly<SessionProcedureDeps>): S
 
       return Promise.resolve({});
     },
-    logout: (_input, call) => {
+    logout: async (_input, call) => {
       if (!call.from.isSameOrigin) {
-        return Promise.resolve(CROSS_ORIGIN);
+        return CROSS_ORIGIN;
       }
+
+      // The browser keeps its cookie when this fails, so the person can try again.
+      await deps.endedSessions.end(deps.sessions.readSessions(call.from.sessionCookies));
 
       for (const cookie of buildClearedSessionCookies(call.from.isSecure)) {
         writeCookie(call, cookie);
       }
 
-      deps.onLogout();
-
-      return Promise.resolve({});
+      return {};
     },
   };
 }

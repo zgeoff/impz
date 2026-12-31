@@ -586,7 +586,7 @@
             "services/daemon/src/features/sign-in/oauth/{create-impd-mcp-auth,create-public-app,public-mcp-config}.ts"
           ],
           "daemon-sign-in-sessions": [
-            "services/daemon/src/features/sign-in/sessions/{create-dashboard-sessions,create-logouts}.ts"
+            "services/daemon/src/features/sign-in/sessions/create-dashboard-sessions.ts"
           ],
           "daemon-sign-in-opening": ["services/daemon/src/impd/load-impd-access.ts"],
           "daemon-https-assembly": ["services/daemon/src/impd/assemble-https.ts"],

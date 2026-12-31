@@ -127,6 +127,11 @@ export interface Checkpoints {
   size_bytes: number | null;
 }
 
+export interface EndedSessions {
+  expires_at_ms: number;
+  id: string;
+}
+
 export interface EventLog {
   id: Generated<number>;
   log_id: string;
@@ -674,6 +679,7 @@ export interface DB {
   broker_audit: BrokerAudit;
   broker_sessions: BrokerSessions;
   checkpoints: Checkpoints;
+  ended_sessions: EndedSessions;
   event_log: EventLog;
   event_log_outside_writes: EventLogOutsideWrites;
   event_positions: EventPositions;

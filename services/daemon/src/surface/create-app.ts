@@ -32,9 +32,6 @@ const EXEC_SOCKET_OPTIONS = { idleTimeout: 30, sendPings: true } as const;
 const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
-  // aborts when somebody logs out of the dashboard
-  readonly readLogoutSignal: () => AbortSignal;
-
   // null when impd serves no public MCP route
   readonly publicOrigin: string | null;
   readonly config: { readonly dashboardDir: string | null };
@@ -116,19 +113,10 @@ export function createApp(deps: AppDeps) {
     return answer.response ?? null;
   });
 
-  const readEnds = (principal: Readonly<Principal>): AbortSignal | null => {
-    const signals = [
-      principal.kind === 'dashboard' ? deps.readLogoutSignal() : null,
-      deps.access.readEnd(principal),
-    ].filter((signal) => signal !== null);
-
-    return signals.length === 0 ? null : AbortSignal.any(signals);
-  };
-
   const handleRpc = async (request: Request, principal: Readonly<Principal>): Promise<Response> => {
     const handled = await handler.handle(request, {
       prefix: '/rpc',
-      context: { principal, ends: readEnds(principal) },
+      context: { principal, ends: deps.access.readEnd(principal) },
     });
 
     if (!handled.matched) {
@@ -165,7 +153,7 @@ export function createApp(deps: AppDeps) {
     readCaller: (request) => readCaller(request, mcpServers.get(request) ?? null, false),
     send: routes.send,
     connect: routes.connect,
-    readEnds,
+    readEnds: deps.access.readEnd,
   });
 
   // The public listener checks the bearer token before a request reaches the transport, and
@@ -179,7 +167,7 @@ export function createApp(deps: AppDeps) {
     readCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
     send: routes.send,
     connect: routes.connect,
-    readEnds,
+    readEnds: deps.access.readEnd,
     isCrossOrigin: (request) =>
       publicOrigin === null ||
       !isAllowedOrigin(request, { kind: 'public-route', origin: publicOrigin }),

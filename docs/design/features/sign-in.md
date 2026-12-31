@@ -317,9 +317,11 @@ cookie on the answer.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] `it ends only what the logged-out session opened`
-- [ ] `it refuses a copy of the cookie after a logout, and after a restart`
-- [ ] `it stays ended when impd is killed after the logout's commit`
+- [x] `it ends only what the logged-out session opened` in `features/sign-in/create-sign-in.test.ts`
+- [x] `it refuses a copy of the cookie after a logout, and after a restart` in
+      `features/sign-in/create-sign-in.test.ts`
+- [x] `it stays ended when impd is killed after the logout's commit` in
+      `features/sign-in/create-sign-in.test.ts`
 - [x] A write whose grant ended while the call waited for the imp is refused:
       `it refuses a stop of an oauth grant revoked while its call waited on the lock` in
       `surface/create-imp-routes.test.ts`

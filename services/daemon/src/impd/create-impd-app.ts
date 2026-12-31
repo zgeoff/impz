@@ -83,7 +83,6 @@ export function createImpdApp(
       https: config.https,
       updateRecords: parts.publicRecords.update,
     }),
-    readLogoutSignal: parts.access.logouts.readSignal,
     publicOrigin: parts.access.oauth.server?.issuer ?? null,
     clock: deps.clock,
     peers: parts.peers,

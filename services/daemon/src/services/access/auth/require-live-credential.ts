@@ -9,8 +9,7 @@ import { readTokenRecord } from '../storage/list-token-records';
 import type { TokenRecord } from '../storage/list-token-records';
 import { buildCredentialExpiredError } from './build-credential-expired-error';
 
-// Fails with UNAUTHORIZED when the row behind the credential was removed, FORBIDDEN when it
-// expired. Returns the principal as its token's row holds it now, for a write that decides again.
+// Fails with UNAUTHORIZED when the credential was removed or ended, FORBIDDEN when it expired. Returns the principal as its token's row holds it now, for a write that decides again.
 export async function requireLiveCredential(
   queries: ImpQueries,
   principal: Readonly<Principal>,
@@ -48,7 +47,7 @@ async function readFoundRows(
 
   if (ids.length === 0) {
     return {
-      rows: { tokens: new Set(), sshKeys: new Set(), users: new Set() },
+      rows: { tokens: new Set(), sshKeys: new Set(), users: new Set(), own: new Set() },
       records: new Map(),
     };
   }
@@ -62,6 +61,9 @@ async function readFoundRows(
       ? queries.selectFrom('user').select('id').where('id', 'in', ids).execute()
       : [],
   ]);
+
+  const own = principal.ownCredential;
+  const liveOwnIDs = own?.isLive() === true ? [own.id] : [];
 
   // a row whose grants impd cannot read disables its token, as every other read of tokens does
   const records = new Map(
@@ -77,6 +79,7 @@ async function readFoundRows(
       tokens: new Set(records.keys()),
       sshKeys: new Set(sshKeys.map((row) => row.id)),
       users: new Set(users.map((row) => row.id)),
+      own: new Set(liveOwnIDs),
     },
     records,
   };

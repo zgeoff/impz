@@ -36,6 +36,10 @@ export interface Principal {
   readonly revokedBy: readonly string[];
   readonly expiresAt: number | null;
 
+  // The ID in `revokedBy` that names neither a token nor an SSH key, such as a dashboard session's.
+  // The way in that knows the credential answers whether it still holds, when a write asks again.
+  readonly ownCredential?: { readonly id: string; readonly isLive: () => boolean };
+
   // set for an `imp` principal; a `self` grant reads it
   readonly impId: string | null;
 

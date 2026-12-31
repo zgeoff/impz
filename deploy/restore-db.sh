@@ -104,7 +104,8 @@ check_migrations() {
          '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
          '087_add_session_storage','088_add_backup_and_watchdog_files',
          '089_add_guest_services','090_claim_image_builders','091_give_images_rows',
-         '093_add_event_positions','094_add_broker_audit_owner_labels')
+         '093_add_event_positions','094_add_broker_audit_owner_labels',
+         '095_add_ended_sessions')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -391,6 +392,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='095_add_ended_sessions')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='094_add_broker_audit_owner_labels'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='095_add_ended_sessions')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='094_add_broker_audit_owner_labels'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='094_add_broker_audit_owner_labels')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='093_add_event_positions'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='094_add_broker_audit_owner_labels')

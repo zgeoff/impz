@@ -46,15 +46,51 @@ test.each<{
     expected: { kind: 'removed' },
   },
   {
-    title: 'a dashboard session whose token row exists is live',
+    title: 'a dashboard session that goes on, and whose token row exists, is live',
     principal: {
       kind: 'dashboard',
       credentialId: 'tok-1',
-      revokedBy: ['tok-1'],
+      revokedBy: ['tok-1', 'session-1'],
+      expiresAt: 5000,
+      ownCredential: { id: 'session-1', isLive: () => true },
+    },
+    found: { tokens: ['tok-1'], own: ['session-1'] },
+    expected: { kind: 'live' },
+  },
+  {
+    title: 'a dashboard session that was ended is removed',
+    principal: {
+      kind: 'dashboard',
+      credentialId: 'tok-1',
+      revokedBy: ['tok-1', 'session-1'],
+      expiresAt: 5000,
+      ownCredential: { id: 'session-1', isLive: () => false },
+    },
+    found: { tokens: ['tok-1'] },
+    expected: { kind: 'removed' },
+  },
+  {
+    title: 'a dashboard session whose token row is gone is removed',
+    principal: {
+      kind: 'dashboard',
+      credentialId: 'tok-1',
+      revokedBy: ['tok-1', 'session-1'],
+      expiresAt: 5000,
+      ownCredential: { id: 'session-1', isLive: () => true },
+    },
+    found: { own: ['session-1'] },
+    expected: { kind: 'removed' },
+  },
+  {
+    title: 'a dashboard session that lost the answer of its way in is removed',
+    principal: {
+      kind: 'dashboard',
+      credentialId: 'tok-1',
+      revokedBy: ['tok-1', 'session-1'],
       expiresAt: 5000,
     },
     found: { tokens: ['tok-1'] },
-    expected: { kind: 'live' },
+    expected: { kind: 'removed' },
   },
   {
     title: 'a dashboard session past its expiry is expired',
@@ -183,6 +219,7 @@ test.each<{
     tokens: new Set(row.found.tokens),
     sshKeys: new Set(row.found.sshKeys),
     users: new Set(row.found.users),
+    own: new Set(row.found.own),
   };
 
   expect(pickCredentialVerdict(principal, found, 1000)).toStrictEqual(row.expected);
@@ -199,6 +236,7 @@ test('#pickCredentialVerdict keeps a credential live up to the instant before it
     tokens: new Set(['tok-1']),
     sshKeys: new Set<string>(),
     users: new Set<string>(),
+    own: new Set<string>(),
   };
 
   expect(pickCredentialVerdict(principal, found, 999)).toStrictEqual({ kind: 'live' });
