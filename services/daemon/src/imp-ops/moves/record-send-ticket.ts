@@ -1,5 +1,7 @@
 import invariant from 'tiny-invariant';
 import type { MoveClaims } from '../../features/moves/move-claims';
+import { MOVE_TICKET_PREFIX } from '../../features/moves/peers/build-ticket-header';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
@@ -7,8 +9,6 @@ import { toMoveClaim } from '../../platform/db/to-move-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import { MOVE_TICKET_PREFIX } from './build-ticket-header';
-import type { PeerSigner } from './peer-signer';
 import { requirePeerIssuer } from './require-peer-issuer';
 import { withSendTicketTransaction } from './with-send-ticket-transaction';
 

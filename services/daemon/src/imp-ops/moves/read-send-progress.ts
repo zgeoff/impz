@@ -1,10 +1,10 @@
 import { ZodError } from 'zod';
 import { readSendIndex } from '../../features/moves/read-send-index';
+import type { ServedBlob } from '../../features/moves/sets/build-served-blobs';
+import { readServedBlobs } from '../../features/moves/sets/read-served-blobs';
+import { readSetArtifacts } from '../../features/moves/sets/read-set-blobs';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
-import type { ServedBlob } from '../artifact-sets/build-served-blobs';
-import { readServedBlobs } from '../artifact-sets/read-served-blobs';
-import { readSetArtifacts } from '../artifact-sets/read-set-blobs';
 
 export interface SendProgress {
   readonly annotations: Readonly<Record<string, string>>;

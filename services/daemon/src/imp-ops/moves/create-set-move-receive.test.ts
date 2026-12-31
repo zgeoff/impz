@@ -29,6 +29,7 @@ import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
@@ -74,7 +75,6 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
 

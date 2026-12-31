@@ -5,6 +5,8 @@ import type { MoveClaims } from '../../features/moves/move-claims';
 import type { MoveFileHolds } from '../../features/moves/move-file-holds';
 import { removeStagedImp } from '../../features/moves/remove-staged-imp';
 import { requireParsedHeader } from '../../features/moves/require-parsed-header';
+import { createPeerRepository } from '../../features/moves/sets/create-peer-repository';
+import type { ArtifactSets } from '../../features/moves/sets/types';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
@@ -19,8 +21,6 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import { createPeerRepository } from '../artifact-sets/create-peer-repository';
-import type { ArtifactSets } from '../artifact-sets/types';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
 import { commitReceivedImp, readReceivingImp } from './commit-received-imp';

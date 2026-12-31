@@ -1,14 +1,17 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import {
+  MOVE_TICKET_HEADER,
+  buildTicketHeader,
+} from '../../features/moves/peers/build-ticket-header';
+import { readPeerResponse } from '../../features/moves/peers/read-peer-response';
+import { signPeerRequest } from '../../features/moves/peers/sign-peer-request';
 import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
-import { MOVE_TICKET_HEADER, buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { NO_SUCH_TICKET_REASON } from '../../imp-ops/moves/no-such-ticket-reason';
-import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
-import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import { readImpById } from '../../platform/db/list-imps';
 import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 import { readSendTicket } from '../../platform/db/read-send-ticket';

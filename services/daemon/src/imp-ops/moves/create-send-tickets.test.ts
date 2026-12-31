@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { buildTicketHeader } from '../../features/moves/peers/build-ticket-header';
 import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
 import { createSecret } from '../../platform/db/create-checked-grant';
 import { createImp, readImpById } from '../../platform/db/list-imps';
@@ -19,7 +20,6 @@ import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
-import { buildTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import { readSendProgress } from './read-send-progress';
 

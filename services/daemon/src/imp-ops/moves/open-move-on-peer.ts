@@ -2,13 +2,13 @@ import { MoveOpenReplySchema } from '@impz/api';
 import type { MoveOpenReply, MoveOpenRequest } from '@impz/api';
 import { formatValidationIssues } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
+import { PeerAnswerError } from '../../features/moves/peers/peer-answer-error';
+import { sendToPeer } from '../../features/moves/peers/send-to-peer';
+import type { PeerDeps } from '../../features/moves/peers/send-to-peer';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { PeerRanges } from './build-peer-ranges';
-import { PeerAnswerError } from './peer-answer-error';
 import { readJsonBody } from './read-json-body';
 import { requireHostUrl } from './require-host-url';
-import { sendToPeer } from './send-to-peer';
-import type { PeerDeps } from './send-to-peer';
 
 interface OpenTarget {
   // the trusted host's issuer, and the URL that its trust recorded

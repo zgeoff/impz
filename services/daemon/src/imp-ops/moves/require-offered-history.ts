@@ -1,10 +1,10 @@
 import { parseSetHeader } from '../../features/moves/parse-set-header';
+import { ArtifactSetError } from '../../features/moves/sets/artifact-set-error';
+import { createPeerRepository } from '../../features/moves/sets/create-peer-repository';
+import { toIndexDigest } from '../../features/moves/sets/to-index-digest';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { readSetTicketText } from '../../platform/db/read-move-ticket';
-import { ArtifactSetError } from '../artifact-sets/artifact-set-error';
-import { createPeerRepository } from '../artifact-sets/create-peer-repository';
-import { toIndexDigest } from '../artifact-sets/to-index-digest';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { pickHistoryRefusal } from './pick-history-refusal';
 import type { SetMoveReceiveParts } from './types';

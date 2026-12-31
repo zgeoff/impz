@@ -1,6 +1,6 @@
+import type { PeerCall } from '../../features/moves/sets/create-peer-repository';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readMoveTicket, readSetTicketText } from '../../platform/db/read-move-ticket';
-import type { PeerCall } from '../artifact-sets/create-peer-repository';
 import { resolveSenderTarget } from './call-sender';
 import type { SetMoveReceiveParts } from './types';
 

@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { SystemDriveSchema, WarmMoveSchema, formatImpRef } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import * as z from 'zod';
+import { countDataBytes } from '../../features/moves/sets/count-data-bytes';
 import type { EgressService } from '../../network/egress/egress-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -9,7 +10,6 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { SleepMemory } from '../../vm/sleep/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { countDataBytes } from './count-data-bytes';
 import { readLocalWarmMismatches } from './read-warm-header';
 import { buildWarmMove } from './read-warm-host';
 

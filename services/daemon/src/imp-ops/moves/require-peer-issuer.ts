@@ -1,5 +1,5 @@
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { PeerSigner } from './peer-signer';
 
 // Returns the target host's issuer when this host trusts it, and refuses a call without one
 export async function requirePeerIssuer(

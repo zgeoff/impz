@@ -1,6 +1,6 @@
 import { copyFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
+import type { ArtifactRepository } from '../../features/moves/sets/types';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';

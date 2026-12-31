@@ -1,6 +1,6 @@
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { MoveRequestError } from './move-request-error';
-import type { PeerSigner } from './peer-signer';
 import type { PeerCaller } from './types';
 
 // Refuses unless the key that signed the request is still one of the issuer's keys, as read in

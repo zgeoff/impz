@@ -1,6 +1,7 @@
 import type { WarmHost } from '@impz/api';
 import type { ReconcilerDefinition } from '@impz/durable';
 import type { MoveClaims } from '../../features/moves/move-claims';
+import type { PeerSigner } from '../../features/moves/peers/peer-signer';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -17,7 +18,6 @@ import { createMoveReceiver } from './move-receiver';
 import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';
 import type { MoveSender } from './move-sender';
-import type { PeerSigner } from './peer-signer';
 import { readWarmHost } from './read-warm-host';
 import { requireHostUrl } from './require-host-url';
 

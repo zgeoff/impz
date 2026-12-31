@@ -350,6 +350,36 @@ test.each([
     'daemon-layer-move-readers',
   ],
   [
+    'imp-ops/backup/next.ts',
+    'features/moves/sets/create-artifact-sets.ts',
+    "import '../../features/moves/sets/create-artifact-sets';",
+    'daemon-legacy-backup-imports',
+  ],
+  [
+    'vm/storage/next.ts',
+    'features/moves/sets/to-sha256-digest.ts',
+    "import '../../features/moves/sets/to-sha256-digest';",
+    'daemon-part-imports',
+  ],
+  [
+    'surface/moves/next.ts',
+    'features/moves/sets/create-fetch-operation.ts',
+    "import '../../features/moves/sets/create-fetch-operation';",
+    'daemon-legacy-trust-imports',
+  ],
+  [
+    'features/moves/sets/next.ts',
+    'platform/db/list-imps.ts',
+    "import '../../../platform/db/list-imps';",
+    'daemon-layer-move-sets',
+  ],
+  [
+    'features/moves/peers/next.ts',
+    'features/moves/sets/create-artifact-sets.ts',
+    "import '../sets/create-artifact-sets';",
+    'daemon-layer-move-peers',
+  ],
+  [
     'features/bins/use.ts',
     'services/access/principal/decide.ts',
     "import '../../services/access/principal/decide';",

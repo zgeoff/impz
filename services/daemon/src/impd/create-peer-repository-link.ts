@@ -1,5 +1,5 @@
-import type { PeerCall, PeerTarget } from '../imp-ops/artifact-sets/create-peer-repository';
-import type { ArtifactRepository } from '../imp-ops/artifact-sets/types';
+import type { PeerCall, PeerTarget } from '../features/moves/sets/create-peer-repository';
+import type { ArtifactRepository } from '../features/moves/sets/types';
 
 interface PeerReads {
   readonly connect: (target: PeerTarget) => ArtifactRepository;
