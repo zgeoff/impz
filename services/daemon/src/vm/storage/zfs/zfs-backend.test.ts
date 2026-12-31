@@ -37,7 +37,6 @@ import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
-import { buildWatchdogSlot } from '../build-imp-paths';
 import { buildLegacySleepKey } from '../build-legacy-sleep-key';
 import { buildSleepStageKey } from '../build-sleep-stage-key';
 import { countTreeBytes } from '../count-tree-bytes';
@@ -3889,41 +3888,6 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
 
   expect(usage.imps.get('a')?.isUpperBound).toBeTrue();
   expect(usage.imps.get('c')?.isUpperBound).toBeFalse();
-});
-
-test('#removeImpDisk leaves no watchdog slot behind, since it sits on the root dataset', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  const paths = ctx.backend.resolveImpPaths('a');
-  const slot = buildWatchdogSlot(paths.directory);
-
-  mkdirSync(slot.snapshotDir, { recursive: true });
-  writeFileSync(slot.memFile, 'mem');
-
-  await ctx.backend.removeImpDisk('a', []);
-
-  rmSync(paths.directory, { recursive: true });
-
-  expect(
-    [join(ctx.dataDir, 'imps', 'a', 'disk'), dirname(paths.memFile)].filter((directory) =>
-      slot.snapshotDir.startsWith(`${directory}/`),
-    ),
-  ).toStrictEqual([]);
-
-  expect(existsSync(slot.snapshotDir)).toBeFalse();
 });
 
 test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves while the move holds them', async () => {

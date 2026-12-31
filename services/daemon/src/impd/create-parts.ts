@@ -114,6 +114,7 @@ export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
 export type { TemplateDeps } from '../features/templates/types';
+export type { HeldImp } from '../features/watchdog/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
@@ -157,7 +158,14 @@ interface PartCore
     GuestServiceCore,
     Pick<
       Tables,
-      'openClaims' | 'appendChange' | 'requireOwners' | 'transactions' | 'files' | 'readCredential'
+      | 'openClaims'
+      | 'openHolds'
+      | 'appendChange'
+      | 'requireOwners'
+      | 'transactions'
+      | 'files'
+      | 'readCredential'
+      | 'readViewImps'
     > {
   readonly db: ImpDatabase;
   readonly checkList: () => void;
@@ -360,7 +368,15 @@ export function createParts(
   const watchdog =
     core.watchdog === undefined
       ? null
-      : createWatchdog({ ...core.watchdog, imps: core.imps, stopping: core.stopping });
+      : createWatchdog({
+          ...core.watchdog,
+          imps: core.imps,
+          readViewImps: core.readViewImps,
+          stopping: core.stopping,
+          holds: core.openHolds('watchdog'),
+          files: { ...core.files, listFiles: core.watchdog.listFiles },
+          transact: core.transact,
+        });
 
   const endedSessions = createEndedSessions({ ...core, revocations, now });
 

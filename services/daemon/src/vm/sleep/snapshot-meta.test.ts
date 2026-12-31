@@ -1,27 +1,8 @@
-import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { expect, expectTypeOf, test } from 'bun:test';
 import { create } from '@bufbuild/protobuf';
 import { ServicesListSchema } from '@impz/agent-protocol';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
-import { buildImpPaths } from '../storage/build-imp-paths';
-import { SnapshotMetaSchema, buildSnapshotIdentity, writeSnapshotMeta } from './snapshot-meta';
-import type { encodeSnapshotMeta } from './snapshot-meta';
-
-function setupTest() {
-  const directory = mkdtempSync(join(tmpdir(), 'imp-snapshot-meta-'));
-
-  onTestFinished(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-
-  const paths = buildImpPaths(directory, 'imp1');
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-
-  return { directoryPath: directory, paths };
-}
+import { SnapshotMetaSchema, buildSnapshotIdentity, encodeSnapshotMeta } from './snapshot-meta';
 
 test('#encodeSnapshotMeta types feature contributions separately from lifecycle fields', () => {
   expectTypeOf<{ pluggedMib: number }>().not.toExtend<
@@ -103,43 +84,12 @@ test.each(['None', '2M', 'Transparent'] as const)(
   },
 );
 
-test('#writeSnapshotMeta replaces a planted symlink and leaves its target untouched', () => {
-  const ctx = setupTest();
-  const outside = join(ctx.directoryPath, 'outside');
-
-  const meta = {
-    firecrackerVersion: 'v1.17.0',
-    snapshotVersion: 'v12.0.0',
-    hostKernel: '6.6.87',
-    guestKernel: '1b2c3d',
-    systemDrive: '4e5f6a',
-    createdAt: 1,
-    memoryMib: 512,
-    ramMib: 60,
-  };
-
-  writeFileSync(outside, 'untouched');
-  symlinkSync(outside, ctx.paths.snapshotMeta);
-  writeSnapshotMeta(ctx.paths, meta);
-
-  const written = SnapshotMetaSchema.parse(
-    JSON.parse(readFileSync(ctx.paths.snapshotMeta, 'utf8')),
-  );
-
-  expect({ target: readFileSync(outside, 'utf8'), written }).toStrictEqual({
-    target: 'untouched',
-    written: meta,
-  });
-});
-
-test('#writeSnapshotMeta records service environment keys without values', () => {
-  const ctx = setupTest();
-
+test('#encodeSnapshotMeta records service environment keys without values', () => {
   const services = create(ServicesListSchema, {
     services: [{ name: 'web', def: { env: ['MODE=local=value', 'EMPTY=', 'BARE'] } }],
   });
 
-  writeSnapshotMeta(ctx.paths, {
+  const encoded = encodeSnapshotMeta({
     ...buildMockHostIdentity(),
     createdAt: 1,
     memoryMib: 512,
@@ -147,7 +97,7 @@ test('#writeSnapshotMeta records service environment keys without values', () =>
     services,
   });
 
-  const stored = readFileSync(ctx.paths.snapshotMeta, 'utf8');
+  const stored = JSON.stringify(encoded);
   const parsed = SnapshotMetaSchema.parse(JSON.parse(stored));
 
   expect(stored).not.toContain('local=value');

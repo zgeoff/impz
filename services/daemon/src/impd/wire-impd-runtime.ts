@@ -18,6 +18,7 @@ import type {
   GuestServiceDrivers,
   IdleSleepAssembly,
   TelemetryAssembly,
+  WatchdogPorts,
   WatchdogRuntime,
 } from './types';
 
@@ -41,8 +42,9 @@ interface RuntimePorts extends Pick<
 > {
   readonly self: HostSelf;
   readonly readImps: () => Runtime;
-  readonly readFiles: () => Pick<Files, 'withRoom' | 'readDiskUse'>;
+  readonly readFiles: () => Pick<Files, 'listFiles' | 'withRoom' | 'readDiskUse'>;
   readonly readRamUsage: () => Promise<{ readonly usedMib: number }>;
+  readonly readDiagnosisCapture: WatchdogPorts['readCapture'];
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
   readonly peers: ForwardedPeers;
   readonly boundaries: Pick<
@@ -58,6 +60,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     readImps,
     readFiles,
     readRamUsage,
+    readDiagnosisCapture,
     createAudit,
     peers,
     ...registration
@@ -87,7 +90,16 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
       trySleep: (attempt) => readImps().trySleep(attempt),
       readParked: (id) => readImps().readParked(id),
     },
-    watchdog: { settings: config, now: deps.clock.now, ...buildWatchdogDrivers(readImps) },
+    watchdog: {
+      settings: config,
+      now: deps.clock.now,
+      ...buildWatchdogDrivers({
+        now: deps.clock.now,
+        readRuntime: readImps,
+        readFiles,
+        readCapture: readDiagnosisCapture,
+      }),
+    },
     telemetry: {
       readRam: async () => {
         const usage = await readRamUsage();

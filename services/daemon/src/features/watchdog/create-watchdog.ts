@@ -1,25 +1,22 @@
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
-import type { ImpFieldSnapshot } from '../../api/types';
 import { createAgentWatchdog } from './create-agent-watchdog';
 import { createHostFaultWarnings } from './create-host-fault-warnings';
 import type { HostFaultWarningsDeps } from './create-host-fault-warnings';
+import { createWatchdogFields } from './create-watchdog-fields';
+import type { WatchdogFieldsDeps } from './create-watchdog-fields';
+import { createWatchdogFiles } from './create-watchdog-files';
+import type { WatchdogFilesDeps } from './create-watchdog-files';
 import type { WatchdogSettings } from './read-watchdog-config';
-import type { LogForImp, Recovery, WatchedImp } from './types';
+import type { HeldImp, WatchedImp } from './types';
 
 const CONFIRM_MS = 5000;
 const RECHECK_MS = 1000;
 
-interface HeldImp {
-  readonly name: string;
-  readonly vmId: string | null;
-  readonly restart: (action: Recovery) => Promise<void>;
-}
-
-interface WatchdogDeps extends HostFaultWarningsDeps {
+interface WatchdogDeps extends HostFaultWarningsDeps, WatchdogFilesDeps {
   readonly settings: WatchdogSettings;
   readonly now: () => number;
-  readonly log: LogForImp;
+  readonly readViewImps: WatchdogFieldsDeps['readImps'];
 
   // one ping: false when the agent gives no answer in time, or the imp has no VM
   readonly probeAgent: (vmId: string | null, limitMs: number) => Promise<boolean>;
@@ -43,6 +40,8 @@ interface Seen {
 }
 
 export function createWatchdog(deps: WatchdogDeps) {
+  const kept = createWatchdogFiles(deps);
+
   const agents = createAgentWatchdog({
     timeoutMs: deps.settings.watchdogTimeoutS * 1000,
     action: deps.settings.watchdogAction,
@@ -57,7 +56,7 @@ export function createWatchdog(deps: WatchdogDeps) {
 
       return !answered && !deps.probeHeld(imp.id);
     },
-    recover: (imp, action) =>
+    recover: (imp) =>
       deps.tryWithRunning(imp.id, async (held) => {
         if (held.vmId !== imp.vmId) {
           return false;
@@ -71,8 +70,12 @@ export function createWatchdog(deps: WatchdogDeps) {
           return false;
         }
 
+        if (deps.settings.watchdogAction === 'snapshot') {
+          await kept.keepMemory(held);
+        }
+
         try {
-          await held.restart(action);
+          await held.restart();
         } catch (error) {
           deps.log(held.name).warn('the watchdog restart failed: {error}', {
             error: getErrorMessage(error),
@@ -104,14 +107,11 @@ export function createWatchdog(deps: WatchdogDeps) {
     },
     forget: agents.forget,
     settle: agents.settle,
-    impFields: {
-      names: ['agentSilentSince'],
-      present: (imp: Pick<ImpFieldSnapshot, 'id' | 'state' | 'vmID'>) => {
-        const since =
-          imp.state === 'running' ? agents.readSilentSince({ id: imp.id, vmId: imp.vmID }) : null;
-
-        return since === null ? {} : { agentSilentSince: since };
-      },
-    },
+    hooks: kept.hooks,
+    impFields: createWatchdogFields({
+      readKept: kept.readKept,
+      readSilentSince: agents.readSilentSince,
+      readImps: deps.readViewImps,
+    }),
   };
 }

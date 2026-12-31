@@ -7,7 +7,6 @@ import type { LoadCalls } from '../../core/life/load/types';
 import { createMatching } from '../../core/life/match/create-matching';
 import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
-import { writeWatchdogSnapshot } from '../../core/life/restart/write-watchdog-snapshot';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,
@@ -287,12 +286,6 @@ export function createImpService(
         readClaimToken: deps.readClaimToken,
         createCalls: buildCreateCalls(context),
         fitHost: (imp) => fitHostDisk(context, imp),
-        snapshot: (imp, operationId) =>
-          writeWatchdogSnapshot(
-            { ...context, withSleepSlot: ops.withSleepSlot, saveMemory: context.saves.sleepVM },
-            imp,
-            operationId,
-          ),
         registered: parts,
         context,
         turns,
@@ -325,10 +318,10 @@ export function createImpService(
       };
     },
     probeAgent: context.vms.probeAgent,
-    startRestart: (imp, action) => {
+    startRestart: (imp) => {
       invariant(creates);
 
-      return creates.startRestart(imp, action);
+      return creates.startRestart(imp);
     },
   };
 }

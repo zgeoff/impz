@@ -57,8 +57,6 @@ export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopO
   readonly fitGuest: (imp: HeldRecord) => Promise<void>;
   readonly pausedGuests: PausedGuests;
 
-  readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
-
   readonly stopVmStarts: () => void;
 }
 
@@ -291,7 +289,6 @@ export function createImpVmOps(
     pausedGuests: createPausedGuests({ ...sleepDeps, runInSlot: sleeps.runInSlot }),
     requireRunningImp: starts.startImp,
     fitGuest,
-    withSleepSlot: sleeps.runInSlot,
     stopVmStarts: () => {
       isStopping = true;
     },

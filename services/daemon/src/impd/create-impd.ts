@@ -167,6 +167,7 @@ async function startImpdParts(
     readImps,
     readFiles: () => savedFiles.files,
     readRamUsage: () => governed.governor.readUsage(),
+    readDiagnosisCapture: () => services.captureDiagnosis,
     createAudit: (tables) => createImpdAudit(deps, tables),
     stopping: lifecycle.stopping,
     boundaries,

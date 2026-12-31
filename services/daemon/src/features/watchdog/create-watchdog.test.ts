@@ -1,27 +1,41 @@
 import { expect, mock, test } from 'bun:test';
 import { setImmediate } from 'node:timers/promises';
+import { toTagged } from '@zgeoff/std';
+import type { Holder } from '../../core/files/types';
+import type { FilesID, ImpID } from '../../core/tables/types';
+import type { Imp } from '../../core/write-imp/imp';
 import { createWatchdog } from './create-watchdog';
 import type { WatchdogSettings } from './read-watchdog-config';
 import { createLogRecorder } from './test-utils/create-log-recorder';
-import type { Recovery } from './types';
+import type { HeldImp } from './types';
 
 type Deps = Parameters<typeof createWatchdog>[0];
 
 function setupTest(settings: WatchdogSettings) {
-  const imp = { id: 'cedar-id', name: 'cedar', vmId: 'first' };
+  const imp = { id: toTagged<ImpID>('cedar-id'), name: 'cedar', vmId: 'first' };
   const clock = { nowMs: 0 };
   const recorder = createLogRecorder();
   const probeAgent = mock<Deps['probeAgent']>(() => Promise.resolve(false));
   const restartedAt: number[] = [];
 
-  const restart = mock<(action: Recovery) => Promise<void>>(() => {
+  const restart = mock<HeldImp['restart']>(() => {
     restartedAt.push(clock.nowMs);
 
     return Promise.resolve();
   });
 
+  const capture = mock<HeldImp['capture']>(() =>
+    Promise.resolve({
+      id: toTagged<FilesID>('watchdog-one'),
+      memoryID: toTagged<FilesID>('memory-one'),
+    }),
+  );
+
   // finds the imp free, on the VM that fell silent
-  const tryWithRunning = mock<Deps['tryWithRunning']>((_id, work) => work({ ...imp, restart }));
+  const tryWithRunning = mock<Deps['tryWithRunning']>((_id, work) =>
+    work({ ...imp, capture, restart }),
+  );
+
   const probeHeld = mock<Deps['probeHeld']>(() => false);
   const probeKernelFault = mock<Deps['probeKernelFault']>(() => false);
 
@@ -35,6 +49,14 @@ function setupTest(settings: WatchdogSettings) {
     tryWithRunning,
     imps: { listImps: () => Promise.resolve([]), followImps: () => () => {} },
     stopping: new AbortController().signal,
+    readViewImps: () => Promise.resolve([]),
+    holds: { buildHolder: (key) => toTagged<Holder>(`watchdog:${key}`) },
+    files: {
+      listFiles: () => Promise.resolve([]),
+      dropFiles: () => Promise.resolve(),
+      dropUnlistedFiles: () => Promise.resolve(),
+    },
+    transact: () => Promise.resolve(),
   });
 
   const followSilenceAt = async (nowMs: number) => {
@@ -45,6 +67,12 @@ function setupTest(settings: WatchdogSettings) {
     await watchdog.settle();
   };
 
+  const readFields = async (seen: Pick<Imp, 'state' | 'vmID'>) => {
+    const fields = await watchdog.impFields.read([{ id: imp.id, ...seen }]);
+
+    return fields.get(imp.id);
+  };
+
   return {
     ...recorder,
     imp,
@@ -53,10 +81,12 @@ function setupTest(settings: WatchdogSettings) {
     probeAgent,
     probeHeld,
     probeKernelFault,
+    capture,
     restart,
     restartedAt,
     tryWithRunning,
     followSilenceAt,
+    readFields,
   };
 }
 
@@ -96,11 +126,7 @@ test('it reports a silent guest once, after a longer ping', async () => {
 
   await ctx.followSilenceAt(66_000);
 
-  const fields = ctx.watchdog.impFields.present({
-    id: ctx.imp.id,
-    state: 'running',
-    vmID: 'first',
-  });
+  const fields = await ctx.readFields({ state: 'running', vmID: 'first' });
 
   expect(ctx.probeAgent.mock.calls[0]).toStrictEqual(['first', 5000]);
   expect(fields).toStrictEqual({ agentSilentSince: new Date(0) });
@@ -153,22 +179,54 @@ test('it restarts a guest as soon as its wait is over', async () => {
   expect(ctx.restartedAt).toStrictEqual([10_000, 70_000, 190_000]);
 });
 
-test.each(['restart', 'snapshot'] as const)(
-  'it passes the action %s on to the restart',
-  async (action) => {
-    const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: action });
+test('it keeps no memory under restart', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
 
-    await ctx.followSilenceAt(0);
-    await ctx.followSilenceAt(60_000);
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
 
-    expect(ctx.probeAgent.mock.calls).toStrictEqual([
-      ['first', 5000],
-      ['first', 1000],
-    ]);
+  expect(ctx.probeAgent.mock.calls).toStrictEqual([
+    ['first', 5000],
+    ['first', 1000],
+  ]);
 
-    expect(ctx.restart.mock.calls).toStrictEqual([[action]]);
-  },
-);
+  expect(ctx.capture).not.toHaveBeenCalled();
+  expect(ctx.restart).toHaveBeenCalledOnce();
+});
+
+test('it keeps the memory before the restart under snapshot', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'snapshot' });
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.capture.mock.calls).toStrictEqual([
+    [{ holder: toTagged<Holder>('watchdog:cedar-id') }],
+  ]);
+
+  expect(ctx.capture).toHaveBeenCalledBefore(ctx.restart);
+
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: snapshot)',
+    'INFO cedar: the watchdog kept its disk as watchdog-one and its memory as memory-one',
+  ]);
+});
+
+test('it restarts a guest whose memory it could not keep', async () => {
+  const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'snapshot' });
+
+  ctx.capture.mockRejectedValue(new Error('no room'));
+
+  await ctx.followSilenceAt(0);
+  await ctx.followSilenceAt(60_000);
+
+  expect(ctx.restart).toHaveBeenCalledOnce();
+
+  expect(ctx.lines).toStrictEqual([
+    'WARNING cedar: the agent has not answered for 60s; its VM still runs (watchdog: snapshot)',
+    'WARNING cedar: the watchdog failed to keep its memory: no room',
+  ]);
+});
 
 test('it stands down when the guest answers once the imp is held', async () => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
@@ -178,11 +236,7 @@ test('it stands down when the guest answers once the imp is held', async () => {
   await ctx.followSilenceAt(0);
   await ctx.followSilenceAt(60_000);
 
-  const fields = ctx.watchdog.impFields.present({
-    id: ctx.imp.id,
-    state: 'running',
-    vmID: 'first',
-  });
+  const fields = await ctx.readFields({ state: 'running', vmID: 'first' });
 
   expect(ctx.restart).not.toHaveBeenCalled();
   expect(fields).toStrictEqual({});
@@ -197,7 +251,7 @@ test('it leaves alone a VM that replaced the silent one', async () => {
   const ctx = setupTest({ watchdogTimeoutS: 60, watchdogAction: 'restart' });
 
   ctx.tryWithRunning.mockImplementation((_id, work) =>
-    work({ ...ctx.imp, vmId: 'second', restart: ctx.restart }),
+    work({ ...ctx.imp, vmId: 'second', capture: ctx.capture, restart: ctx.restart }),
   );
 
   await ctx.followSilenceAt(0);
@@ -286,11 +340,7 @@ test.each([
   await ctx.followSilenceAt(0);
   await ctx.followSilenceAt(60_000);
 
-  const fields = ctx.watchdog.impFields.present({
-    id: ctx.imp.id,
-    state: row.state,
-    vmID: row.vmID,
-  });
+  const fields = await ctx.readFields({ state: row.state, vmID: row.vmID });
 
   expect(fields).toStrictEqual({});
 });

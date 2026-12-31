@@ -1,23 +1,27 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startInMemoryMetrics } from '@impz/shared/test-utils/start-in-memory-metrics';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { toSettledResult } from '@zgeoff/std';
-import { updateEnv } from '@zgeoff/testing';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
+import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../platform/db/list-cold-boots';
-import { readImpByName } from '../platform/db/list-imps';
+import { readImpById, readImpByName } from '../platform/db/list-imps';
+import { REMOVE_KIND } from '../platform/db/read-open-removals';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
+import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
-import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
-import { buildImpPaths, buildWatchdogSlot } from '../vm/storage/build-imp-paths';
+import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../test-utils/vm/read-artifacts';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'wrapDatabase'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -42,13 +46,39 @@ async function setupTest() {
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
     kernelFiles,
+    ...options,
   });
 
   const watchdog = harness.impd.watchdog;
 
   invariant(watchdog);
 
-  return Object.assign(harness, { watchdog, kernelFiles });
+  // the guest fails to answer until the watchdog acts, 11 seconds later
+  const followSilence = async (name: string) => {
+    const imp = await readImpByName(harness.db, name);
+
+    invariant(imp);
+
+    watchdog.follow(imp, { kind: 'silent' });
+    harness.advance(11_000);
+    harness.fake.queue('agentReady', 'fail', 'fail');
+    watchdog.follow(imp, { kind: 'silent' });
+
+    await watchdog.settle();
+  };
+
+  // the disk and the memory that the watchdog holds for an imp
+  const readKept = async (id: string) => {
+    const artifacts = await readArtifacts(harness.db);
+
+    const holders = await Promise.all(
+      artifacts.map((artifact) => readArtifactHolders(harness.db, artifact.id)),
+    );
+
+    return artifacts.filter((_, index) => holders[index]?.includes(`watchdog:${id}`) === true);
+  };
+
+  return Object.assign(harness, { watchdog, kernelFiles, followSilence, readKept });
 }
 
 test('it marks since when the agent is silent and keeps the imp running under report', async () => {
@@ -304,7 +334,7 @@ test('it records a watchdog restart as the cause of a cold boot', async () => {
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
 });
 
-test('it writes the memory to the owner-only watchdog slot under snapshot, then boots cold', async () => {
+test('it keeps the memory for impd’s own user under snapshot, then boots the imp cold', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -317,34 +347,128 @@ test('it writes the memory to the owner-only watchdog slot under snapshot, then 
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
-  ctx.advance(11_000);
-  ctx.fake.queue('agentReady', 'fail', 'fail');
-
   const lines = captureImpdLogs();
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  await ctx.followSilence('dev');
 
-  await ctx.watchdog.settle();
-
-  const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
-
-  const imp = await readImpByName(ctx.db, 'dev');
+  const imp = await ctx.client.imps.get({ name: 'dev' });
   const boots = await listColdBoots(ctx.db, created.id);
+  const kept = await ctx.readKept(created.id);
+
+  const disk = kept.find((files) => files.kind === 'watchdog');
+  const memory = kept.find((files) => files.kind === 'sleep');
+
+  invariant(disk && memory);
+
+  const paths = await Promise.all([
+    ctx.storage.openPart(memory.id, 'mem'),
+    ctx.storage.openPart(memory.id, 'vmstate'),
+  ]);
+
+  expect(kept).toHaveLength(2);
+  expect(disk.createdAt).toStrictEqual(new Date(Date.UTC(2026, 0, 1) + 11_000));
+  expect(paths.map((path) => statSync(path).mode & 0o777)).toStrictEqual([0o600, 0o600]);
 
   expect(lines).toContain(
-    `INFO impd.imps imp=dev the watchdog kept its memory in ${slot.snapshotDir}`,
+    `INFO impd.imps imp=dev the watchdog kept its disk as ${disk.id} and its memory as ${memory.id}`,
   );
 
-  expect(statSync(slot.snapshotDir).mode & 0o777).toBe(0o700);
-  expect(statSync(slot.memFile).mode & 0o777).toBe(0o600);
-  expect(statSync(slot.snapshotMeta).mode & 0o777).toBe(0o600);
-  expect(imp?.state).toBe('running');
+  expect(imp).toMatchObject({ state: 'running', keptMemory: disk.id });
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
 });
 
-test('it stamps the watchdog snapshot with the time on impd’s clock', async () => {
+test('it keeps one memory for each imp', async () => {
+  updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
+  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+  await ctx.impd.imps.createImp({ name: 'pine' });
+
+  const dev = await ctx.client.imps.get({ name: 'dev' });
+  const pine = await ctx.client.imps.get({ name: 'pine' });
+
+  await ctx.followSilence('dev');
+  await ctx.followSilence('pine');
+
+  const first = await ctx.readKept(dev.id);
+
+  // past the wait between two restarts of one imp
+  ctx.advance(60_000);
+
+  await ctx.followSilence('dev');
+
+  const second = await ctx.readKept(dev.id);
+  const peer = await ctx.readKept(pine.id);
+
+  await runArtifactRetention(ctx);
+
+  const stored = await readArtifacts(ctx.db);
+
+  const storedIDs = stored.map((artifact) => artifact.id);
+
+  expect([first, second, peer].map((kept) => kept.length)).toStrictEqual([2, 2, 2]);
+  expect(storedIDs).toIncludeAllMembers([...second, ...peer].map((files) => files.id));
+  expect(storedIDs).not.toIncludeAnyMembers(first.map((files) => files.id));
+});
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it keeps no memory for a removed imp when impd was killed %s of the removal',
+  async (moment) => {
+    updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
+    updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+    const killer = buildOperationKiller({
+      moment,
+      step: { kind: REMOVE_KIND, name: 'row', state: 'succeeded' },
+      stopAt: 1,
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.impd.imps.createImp({ name: 'dev' });
+
+    const created = await ctx.client.imps.get({ name: 'dev' });
+
+    await ctx.followSilence('dev');
+
+    const before = await ctx.readKept(created.id);
+
+    const removing = ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+    ignoreRejection(removing, 'the restarted impd finishes the removal');
+
+    await Promise.race([killer.stopped, removing]);
+    await ctx.restartImpd();
+
+    await waitFor(async () => {
+      const row = await readImpById(ctx.db, created.id);
+
+      expect(row).toBeUndefined();
+    });
+
+    const after = await ctx.readKept(created.id);
+
+    await runArtifactRetention(ctx);
+
+    const stored = await readArtifacts(ctx.db);
+
+    expect([before.length, after.length]).toStrictEqual([2, 0]);
+
+    expect(stored.map((artifact) => artifact.id)).not.toIncludeAnyMembers(
+      before.map((files) => files.id),
+    );
+  },
+);
+
+test.each([
+  { title: 'runs on', resumes: ['ok'] },
+  { title: 'cannot resume', resumes: ['fail'] },
+] as const)('it restarts a guest whose memory failed to save and that $title', async (row) => {
   updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -357,45 +481,23 @@ test('it stamps the watchdog snapshot with the time on impd’s clock', async ()
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
-  ctx.advance(11_000);
-  ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(created, { kind: 'silent' });
+  ctx.fake.queue('sleep', 'fail');
+  ctx.fake.queue('guestResume', ...row.resumes);
 
-  await ctx.watchdog.settle();
+  await ctx.followSilence('dev');
 
-  const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+  const kept = await ctx.readKept(created.id);
+  const boots = await listColdBoots(ctx.db, created.id);
 
-  expect(readSnapshotMeta(slot).createdAt).toBe(Date.UTC(2026, 0, 1) + 11_000);
+  expect(imp.state).toBe('running');
+  expect(imp).not.toHaveProperty('keptMemory');
+  expect(kept).toStrictEqual([]);
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
+  expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
 });
 
-test('it removes the watchdog slot with a destroyed imp', async () => {
-  updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
-  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
-
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.impd.imps.createImp({ name: 'dev' });
-
-  const created = await readImpByName(ctx.db, 'dev');
-
-  invariant(created);
-
-  ctx.watchdog.follow(created, { kind: 'silent' });
-  ctx.advance(11_000);
-  ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.watchdog.follow(created, { kind: 'silent' });
-
-  await ctx.watchdog.settle();
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
-
-  const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
-
-  expect(existsSync(slot.snapshotDir)).toBeFalse();
-});
-
-test('it boots the imp cold with no slot under snapshot when the disk has no room', async () => {
+test('it boots the imp cold and keeps nothing under snapshot when the disk has no room', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -410,25 +512,18 @@ test('it boots the imp cold with no slot under snapshot when the disk has no roo
 
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
-  ctx.advance(11_000);
-  ctx.fake.queue('agentReady', 'fail', 'fail');
-
   const lines = captureImpdLogs();
 
-  ctx.watchdog.follow(created, { kind: 'silent' });
-
-  await ctx.watchdog.settle();
+  await ctx.followSilence('dev');
 
   const imp = await readImpByName(ctx.db, 'dev');
-
-  const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
+  const kept = await ctx.readKept(created.id);
 
   expect(lines).toContain(
-    'WARNING impd.imps imp=dev no watchdog snapshot: not enough free disk: 4.0 GiB free, 2.0 GiB wanted, and 5.0 GiB is held in reserve (IMP_DISK_RESERVE_GIB)',
+    'WARNING impd.imps imp=dev the watchdog failed to keep its memory: not enough free disk: 4.0 GiB free, 2.0 GiB wanted, and 5.0 GiB is held in reserve (IMP_DISK_RESERVE_GIB)',
   );
 
-  expect(existsSync(slot.snapshotDir)).toBeFalse();
+  expect(kept).toStrictEqual([]);
   expect(imp?.state).toBe('running');
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
 });

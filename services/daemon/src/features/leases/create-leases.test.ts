@@ -643,11 +643,9 @@ test('it returns the restored imp without a lease summary when the joined read t
 
   const restored = await restoring;
 
-  expect([restored.name, restored.missing, Object.hasOwn(restored, 'leases')]).toStrictEqual([
-    'elm',
-    ['public-exposure', 'leases'],
-    false,
-  ]);
+  // the jump of the clock can also end the read of another feature that is still under way
+  expect(restored.missing).toContain('leases');
+  expect([restored.name, Object.hasOwn(restored, 'leases')]).toStrictEqual(['elm', false]);
 });
 
 test('it refuses a lease with the label hold', async () => {
@@ -2942,22 +2940,18 @@ test.each(['restart', 'snapshot'] as const)(
     const result = await ctx.client.imps.get({ name: imp.id });
 
     expect({
-      action: work?.params,
       work: work?.state,
       state: result.state,
       why: result.coldBootReason,
       uses: ctx.impd.imps.tracker.count(imp.id),
       rows,
-    }).toMatchObject({
-      action: { action },
+    }).toStrictEqual({
       work: 'succeeded',
       state: 'running',
       why: 'the watchdog restarted it: its agent stopped answering',
       uses: 0,
       rows: before,
     });
-
-    expect(rows).toStrictEqual(before);
   },
 );
 

@@ -2426,8 +2426,10 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const first = { available: true };
-  const running = { id: imp.id, state: 'running', vmID: record.vmId } as const;
-  const silenceAtSleep: object[] = [];
+
+  const running = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+  const silenceAtSleep: ReturnType<typeof watchdog.impFields.read>[] = [];
 
   await startStubAgent(
     paths.vsockSocket,
@@ -2451,7 +2453,7 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
         );
       } else {
         if (decodeMessageFrame(RequestSchema, request).op === 'activity') {
-          silenceAtSleep.push(watchdog.impFields.present(running));
+          silenceAtSleep.push(watchdog.impFields.read(running));
         }
 
         socket.end();
@@ -2462,14 +2464,17 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
 
   ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
 
-  const reported = watchdog.impFields.present(running);
+  const reported = await watchdog.impFields.read(running);
 
   await ctx.impd.idle.runCheck();
 
   const meta = await readSleepMeta(ctx.db, paths.impId);
+  const [atSleep, ...later] = await Promise.all(silenceAtSleep);
 
-  expect(reported).toStrictEqual({ agentSilentSince: expect.any(Date) });
-  expect(silenceAtSleep).toStrictEqual([{}]);
+  invariant(atSleep);
+
+  expect([...reported.values()]).toStrictEqual([{ agentSilentSince: expect.any(Date) }]);
+  expect([...atSleep.values(), ...later]).toStrictEqual([{}]);
 
   expect(meta?.sessions?.map((session) => [session.name, session.attached])).toStrictEqual([
     ['job', false],

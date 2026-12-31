@@ -50,7 +50,7 @@ export interface ImpCreates {
     targetBytes: number,
     caller: ImpTarget['caller'],
   ) => Promise<ImpRecord>;
-  readonly startRestart: (imp: HeldRecord, action: 'restart' | 'snapshot') => Promise<void>;
+  readonly startRestart: (imp: HeldRecord) => Promise<void>;
   readonly startRestore: (
     imp: HeldRecord,
     checkpoint: Readonly<{
@@ -91,7 +91,6 @@ interface ImpCreateParts {
     'diskSizing' | 'clearDisk' | 'removeImp'
   >;
   readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
-  readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
   readonly resumeRemoval: (imp: HeldRecord, id: string) => Promise<void>;
   readonly context: ImpContext;
@@ -135,7 +134,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     ...buildChildBoot(context, parts.ops, recovering),
     db: context.db,
     startHooks: context.startHooks,
-    snapshot: parts.snapshot,
     prepareRestart,
     halt: parts.ops.observeStop,
     rememberStartup: context.faults.rememberStartup,
@@ -290,12 +288,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
           if (context.tracker.count(id) > 0 && !ignoresUses) {
             const child = await readOperation(context.db, entry.id);
 
-            // A watchdog stop ends the hung VM's uses. Its capture must be able to finish first.
-            const parentID = child?.parentId ?? null;
-            const parent = parentID === null ? null : await readOperation(context.db, parentID);
-            const isWatchdogChild = parent?.kind === RESTART_KIND && parent.targetId === id;
-
-            if (!isWatchdogChild && !operations.canUndoCaptureStage(child)) {
+            if (!operations.canUndoCaptureStage(child)) {
               return;
             }
           }
@@ -333,6 +326,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
               await parts.ops.pausedGuests.writeFailure(
                 toHeldRecord(imp, fresh),
                 ended.error?.message ?? 'the capture of its memory failed',
+                memory.trigger,
               );
             }
           }
@@ -403,8 +397,8 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   return {
     startGrow: (imp, targetBytes, caller) =>
       operations.grows.start(imp, targetBytes, caller, growCalls),
-    startRestart: async (imp, action) => {
-      const queued = await operations.restarts.queue(imp, action, context.db, operations.ids);
+    startRestart: async (imp) => {
+      const queued = await operations.restarts.queue(imp, context.db, operations.ids);
 
       await runRestart(imp, queued.id, queued.guard);
     },

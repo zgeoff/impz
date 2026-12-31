@@ -1,14 +1,18 @@
 import { dirname } from 'node:path';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
+import { createHeldCapture } from '../core/capture/create-held-capture';
+import type { HeldCaptureRequest } from '../core/capture/create-held-capture';
 import type { MemoryCapture } from '../core/capture/create-memory-capture';
 import { createPausedCapture } from '../core/capture/create-paused-capture';
 import { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
+import type { PausedGuests } from '../core/life/sleep/create-paused-guests';
 import type { HeldRecord } from '../core/turns/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { sendFreeze, sendThawProof } from '../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
+import { limitStagedMemory } from '../vm/runtime/limit-staged-memory';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
 import type { ImpdDeps } from './impd-deps';
@@ -17,12 +21,10 @@ type CaptureDeps = Parameters<typeof createCaptureOperation>[0];
 
 export type CaptureCore = Pick<CaptureDeps, 'files' | 'transactions'>;
 
-type PausedCaptureDeps = Parameters<typeof createPausedCapture>[0];
-
 interface CheckpointGuests {
   readonly dialImp: (imp: HeldRecord) => AgentDial;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
-  readonly pausedGuests: Pick<PausedCaptureDeps, 'readPlan' | 'runHeld'>;
+  readonly pausedGuests: Pick<PausedGuests, 'readPlan' | 'readDiagnosisPlan' | 'runHeld'>;
 }
 
 type CaptureMemory = Pick<MemoryCapture, 'write'> & ReturnType<CaptureDeps['findMemory']>;
@@ -68,6 +70,13 @@ export function createImpdCapture(
       budget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>,
     ) => {
       const freezer = deps.freezer;
+      const guests = imps.pausedGuests;
+
+      const paused = {
+        capture: capture.capture,
+        withRoom: budget.withRoom,
+        runHeld: guests.runHeld,
+      };
 
       const options: Parameters<typeof createSyncedDiskCapture>[0] = {
         capture: capture.capture,
@@ -92,14 +101,28 @@ export function createImpdCapture(
         },
       };
 
+      const captureHeld = createHeldCapture({
+        ...paused,
+        writeMemory: async (work) => {
+          await findMemory().write(work);
+          await limitStagedMemory(storage, work);
+        },
+      });
+
       return {
         captureDisk: createSyncedDiskCapture(options),
         capturePaused: createPausedCapture({
-          ...imps.pausedGuests,
-          capture: capture.capture,
-          withRoom: budget.withRoom,
+          ...paused,
+          readPlan: guests.readPlan,
           writeMemory: (work) => findMemory().write(work),
         }),
+
+        // for memory that a person looks into, of a guest that may hang
+        captureDiagnosis: async (imp: HeldRecord, request: HeldCaptureRequest) => {
+          const plan = await guests.readDiagnosisPlan(imp, request.trigger);
+
+          return captureHeld(imp, request, plan);
+        },
       };
     };
 

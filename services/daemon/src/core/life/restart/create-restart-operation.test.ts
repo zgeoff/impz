@@ -1,5 +1,4 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -21,8 +20,7 @@ import { seedPrunedOperation } from '../../../test-utils/platform/seed-no-operat
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
-import { buildWatchdogSlot } from '../../../vm/storage/build-imp-paths';
-import { RESTART_KIND } from './create-restart-operation';
+import { RESTART_KIND, createRestartOperation } from './create-restart-operation';
 
 interface GuestMemory {
   readonly memoryMib: number;
@@ -31,11 +29,7 @@ interface GuestMemory {
 
 type Options = NonNullable<Parameters<typeof startTestImpd>[1]>;
 
-async function setupTest(
-  options: Options = {},
-  action: 'snapshot' | 'restart' = 'snapshot',
-  memory?: GuestMemory,
-) {
+async function setupTest(options: Options = {}, memory?: GuestMemory) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -43,7 +37,7 @@ async function setupTest(
   const harness = await startTestImpd(stack, {
     ...options,
     frozenClockMs: Date.UTC(2026, 5, 1),
-    env: { IMP_WATCHDOG_ACTION: action, IMP_WATCHDOG_TIMEOUT_S: '10', ...options.env },
+    env: { IMP_WATCHDOG_ACTION: 'restart', IMP_WATCHDOG_TIMEOUT_S: '10', ...options.env },
   });
 
   await harness.createTestImage('ubuntu');
@@ -61,8 +55,6 @@ async function setupTest(
 
   invariant(original && original.vmId !== null);
 
-  const slot = buildWatchdogSlot(harness.storage.resolveImpPaths(imp.id).directory);
-
   const trigger = async () => {
     const watchdog = harness.impd.watchdog;
 
@@ -79,7 +71,6 @@ async function setupTest(
   const read = async () => {
     const [work] = await readOperationsOfKind(db, RESTART_KIND);
     const boots = await readOperationsOfKind(db, RESTORE_BOOT_KIND);
-    const captures = await readOperationsOfKind(db, 'vm.sleep');
     const events = await readLoggedEvents(db, head);
     const row = await readImpById(db, imp.id);
     const causes = await listColdBoots(db, imp.id);
@@ -88,7 +79,6 @@ async function setupTest(
       work,
       row,
       boots,
-      captures,
       causes: causes.map((boot) => boot.cause),
       changes: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
     };
@@ -110,7 +100,7 @@ async function setupTest(
     expect(done.work).toMatchObject({
       state: 'succeeded',
       finalStep: 'stop',
-      params: { vmId: original.vmId, action: 'snapshot' },
+      params: { vmId: original.vmId },
     });
 
     expect(done.row?.holdUntil).toStrictEqual(original.holdUntil);
@@ -118,30 +108,6 @@ async function setupTest(
     const stops = done.boots[0]?.error?.code === 'admission_lost' ? 2 : 1;
 
     expect(done.changes.filter((change) => change === 'stopped')).toHaveLength(stops);
-    expect(done.captures).toHaveLength(1);
-
-    const [capture] = done.captures;
-
-    expect(capture).toMatchObject({
-      parentId: done.work?.id,
-      params: { vmId: original.vmId, commit: null },
-    });
-
-    expect(done.work?.steps[0]?.undoRecord).toStrictEqual({
-      childId: capture?.id,
-      record: { vmId: original.vmId },
-    });
-
-    expect(existsSync(slot.snapshotDir)).toBe(capture?.state === 'succeeded');
-
-    if (capture?.state === 'succeeded') {
-      expect(statSync(slot.snapshotDir).mode & 0o777).toBe(0o700);
-
-      for (const path of [slot.vmstate, slot.memFile, slot.snapshotMeta]) {
-        expect(statSync(path).mode & 0o777).toBe(0o600);
-      }
-    }
-
     expect(done.boots).toHaveLength(1);
 
     const [child] = done.boots;
@@ -177,31 +143,28 @@ async function setupTest(
     }
   };
 
-  return Object.assign(harness, { checkResult, trigger, original, slot, read, waitForEnd, name });
+  return Object.assign(harness, { checkResult, trigger, original, read, waitForEnd, name });
 }
 
 test('it asks the restart hook before a failed stop and keeps a surviving VM and its awake deadline', async () => {
   const notices: string[] = [];
 
-  const ctx = await setupTest(
-    {
-      boundaries: {
-        stopParts: [
-          {
-            name: 'meter',
-            hooks: {
-              beforeStop: (target, notice) => {
-                notices.push([target.name, notice.how, notice.to].join(' '));
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'meter',
+          hooks: {
+            beforeStop: (target, notice) => {
+              notices.push([target.name, notice.how, notice.to].join(' '));
 
-                return Promise.resolve(new Error('ignored on restart'));
-              },
+              return Promise.resolve(new Error('ignored on restart'));
             },
           },
-        ],
-      },
+        },
+      ],
     },
-    'restart',
-  );
+  });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -227,25 +190,22 @@ test('it asks the restart hook before a failed stop and keeps a surviving VM and
 test('it tells each part once of the guest that a restart booted', async () => {
   const vmIDs: string[] = [];
 
-  const ctx = await setupTest(
-    {
-      boundaries: {
-        startParts: [
-          {
-            name: 'traffic',
-            hooks: {
-              afterStart: (guest) => {
-                vmIDs.push(guest.vmId);
+  const ctx = await setupTest({
+    boundaries: {
+      startParts: [
+        {
+          name: 'traffic',
+          hooks: {
+            afterStart: (guest) => {
+              vmIDs.push(guest.vmId);
 
-                return Promise.resolve();
-              },
+              return Promise.resolve();
             },
           },
-        ],
-      },
+        },
+      ],
     },
-    'restart',
-  );
+  });
 
   await ctx.trigger();
 
@@ -254,7 +214,7 @@ test('it tells each part once of the guest that a restart booted', async () => {
   expect(vmIDs).toStrictEqual([String(ctx.original.vmId), String(done.row?.vmId)]);
 });
 
-test('it asks the restart hook before capture and commits its rows with the checked stop', async () => {
+test('it asks the restart hook before the stop and commits its rows with it', async () => {
   const events: string[] = [];
 
   const ctx = await setupTest({
@@ -266,14 +226,7 @@ test('it asks the restart hook before capture and commits its rows with the chec
             beforeStop: async (target, notice) => {
               const current = await ctx.read();
 
-              events.push(
-                [
-                  notice.how,
-                  current.work?.currentStep,
-                  current.captures.length,
-                  ctx.fake.alive.size,
-                ].join(' '),
-              );
+              events.push([notice.how, current.work?.currentStep, ctx.fake.alive.size].join(' '));
 
               return async (joined) => {
                 invariant(joined);
@@ -296,7 +249,7 @@ test('it asks the restart hook before capture and commits its rows with the chec
 
   await ctx.trigger();
 
-  expect(events).toStrictEqual(['restart stop 0 1', 'succeeded stopped 0']);
+  expect(events).toStrictEqual(['restart stop 1', 'succeeded stopped 0']);
 });
 
 test('it checks the guest again after committing its boot and before ending the restart', async () => {
@@ -327,28 +280,36 @@ test('it checks the guest again after committing its boot and before ending the 
   expect(done.boots).toHaveLength(1);
 });
 
-test.each(['queued', 'running'] as const)(
-  'it recovers a %s restart before taking the watchdog snapshot',
-  async (state) => {
-    const first = buildOperationKiller({
-      moment: 'after-commit',
-      step: { kind: RESTART_KIND, name: 'stop', state },
-      stopAt: 1,
-    });
+test.each(['queued', 'running'] as const)('it recovers a restart cut while %s', async (state) => {
+  const first = buildOperationKiller({
+    moment: 'after-commit',
+    step: { kind: RESTART_KIND, name: 'stop', state },
+    stopAt: 1,
+  });
 
-    const ctx = await setupTest({ wrapDatabase: first.wrap });
+  const ctx = await setupTest({ wrapDatabase: first.wrap });
 
-    await Promise.race([first.stopped, ctx.trigger()]);
+  await Promise.race([first.stopped, ctx.trigger()]);
 
-    const cut = await ctx.read();
+  const cut = await ctx.read();
 
-    expect(cut.work?.steps[0]?.state).toBe(state);
-    expect(cut.captures).toBeEmpty();
+  expect(cut.work?.steps[0]?.state).toBe(state);
 
-    await ctx.restartImpd();
-    await ctx.checkResult();
-  },
-);
+  await ctx.restartImpd();
+  await ctx.checkResult();
+});
+
+test('it goes on with a restart that an older impd stored with its action', () => {
+  const definition = createRestartOperation().definition;
+
+  const params = definition.parseParams({
+    vmId: 'v_first',
+    reason: 'its agent stopped answering',
+    action: 'snapshot',
+  });
+
+  expect(params).toStrictEqual({ vmId: 'v_first', reason: 'its agent stopped answering' });
+});
 
 test.each(['ok', 'fail'] as const)(
   'it links a watchdog template boot with outcome %s and any kernel fallback',
@@ -371,10 +332,10 @@ test.each(['ok', 'fail'] as const)(
       return Object.assign(runner, { waitForGuest: wait });
     };
 
-    const ctx = await setupTest(
-      { vmm, env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' } },
-      'restart',
-    );
+    const ctx = await setupTest({
+      vmm,
+      env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+    });
 
     await ctx.imps.createImp({ name: 'linden', image: 'ubuntu' });
     await ctx.imps.bootTemplates?.stop();
@@ -430,25 +391,10 @@ test('it logs an admission refusal and leaves the imp stopped with its awake dea
   expect(done.boots).toBeEmpty();
 });
 
-test.each(['ok', 'fail'] as const)(
-  'it goes on after a snapshot failure and guest resume %s',
-  async (resume) => {
-    const ctx = await setupTest();
-
-    ctx.fake.queue('sleep', 'fail');
-    ctx.fake.queue('guestResume', resume);
-
-    await ctx.trigger();
-    await ctx.checkResult();
-
-    expect(existsSync(ctx.slot.snapshotDir)).toBe(false);
-  },
-);
-
 test.each(
   [true, false].flatMap((recovery) =>
-    Array.from({ length: 71 }, (_, index) => ({
-      cut: index === 70 ? Infinity : index + 1,
+    Array.from({ length: 37 }, (_, index) => ({
+      cut: index === 36 ? Infinity : index + 1,
       recovery,
     })),
   ),
@@ -484,12 +430,6 @@ test.each(
 
       const wrapped: StubVmRunner = {
         ...runner,
-        createMemoryFiles: (...args) =>
-          visit('createMemoryFiles', () => runner.createMemoryFiles(...args)),
-        pause: (...args) => visit('pause', () => runner.pause(...args)),
-        writeMemory: (...args) => visit('writeMemory', () => runner.writeMemory(...args)),
-        finishMemory: (...args) => visit('finishMemory', () => runner.finishMemory(...args)),
-        commitMemory: (...args) => visit('commitMemory', () => runner.commitMemory(...args)),
         stopVm: (...args) => visit('stopVm', () => runner.stopVm(...args)),
         launch: (plan) =>
           visit('launch', () => {
@@ -555,27 +495,9 @@ test.each(
     await ctx.checkResult();
 
     expect(launches.length).toBeLessThanOrEqual(1);
-    expect(ctx.fake.snapshotTypes.length).toBeLessThanOrEqual(1);
 
     const boundaries = [
-      'commit',
-      'commit',
-      'commit',
-      'commit',
-      'createMemoryFiles',
-      'commit',
-      'commit',
-      'pause',
-      'commit',
-      'commit',
-      'writeMemory',
-      'commit',
-      'commit',
       'stopVm',
-      'commit',
-      'commitMemory',
-      'commit',
-      'commit',
       'commit',
       'commit',
       'write',
@@ -609,78 +531,55 @@ test.each(
   },
 );
 
-test.each(['pause', 'launch'] as const)(
-  'it keeps the parent parked behind a failed child write during %s',
-  async (step) => {
-    const failure = buildTransactionFailure();
+test('it keeps the parent parked behind a failed child write during the launch', async () => {
+  const failure = buildTransactionFailure();
 
-    const ctx = await setupTest({ wrapDatabase: failure.wrap });
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
-    const use = ctx.impd.imps.tracker.reserve(ctx.original.id, 'exec', () => {});
+  const use = ctx.impd.imps.tracker.reserve(ctx.original.id, 'exec', () => {});
 
-    use.bind(ctx.original.vmId);
+  use.bind(ctx.original.vmId);
 
-    onTestFinished(use.end);
+  onTestFinished(use.end);
 
-    const gate = ctx.fake.holdCall(step, 'after');
+  const gate = ctx.fake.holdCall('launch', 'after');
 
-    onTestFinished(gate.release);
+  onTestFinished(gate.release);
 
-    const run = ctx.trigger();
+  const run = ctx.trigger();
 
-    await gate.reached;
+  await gate.reached;
 
-    failure.arm();
-    gate.release();
+  failure.arm();
+  gate.release();
 
-    await run;
+  await run;
 
-    const stopped = await ctx.read();
+  const stopped = await ctx.read();
 
-    const runner = ctx.impd.governed.operations;
-    const child = step === 'pause' ? stopped.captures[0] : stopped.boots[0];
-    const parent = stopped.work;
+  const runner = ctx.impd.governed.operations;
+  const [child] = stopped.boots;
+  const parent = stopped.work;
 
-    invariant(child && parent);
+  invariant(child && parent);
 
-    expect(runner.readParked(child.id)).not.toBeNull();
-    expect(runner.listParked().find((entry) => entry.id === parent.id)?.canRetry).toBe(false);
+  expect(runner.readParked(child.id)).not.toBeNull();
+  expect(runner.listParked().find((entry) => entry.id === parent.id)?.canRetry).toBe(false);
 
-    await expect(ctx.client.operations.get({ id: child.id })).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
+  await expect(ctx.client.operations.get({ id: child.id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 
-    await expect(ctx.imps.stopImp({ kind: 'name', name: ctx.name })).rejects.toMatchObject({
-      code: 'PARKED',
-      data: { operationId: parent.id },
-    });
+  await expect(ctx.imps.stopImp({ kind: 'name', name: ctx.name })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { operationId: parent.id },
+  });
 
-    if (step === 'launch') {
-      await ctx.imps.destroyImp({ kind: 'name', name: ctx.name });
+  await ctx.imps.destroyImp({ kind: 'name', name: ctx.name });
 
-      expect(ctx.fake.alive.size).toBe(0);
-      expect(runner.listParked()).toBeEmpty();
-
-      return;
-    }
-
-    expect(ctx.impd.imps.tracker.count(ctx.original.id)).toBe(1);
-    expect(stopped.boots).toBeEmpty();
-    expect(ctx.fake.alive.size).toBe(1);
-
-    ctx.advance(60_000);
-
-    await waitFor(() => {
-      expect(runner.listParked().find((entry) => entry.id === parent.id)?.canRetry).toBe(true);
-    });
-
-    ctx.advance(60_000);
-
-    await ctx.checkResult();
-
-    expect(ctx.impd.imps.tracker.count(ctx.original.id)).toBe(0);
-  },
-);
+  expect(ctx.fake.alive.size).toBe(0);
+  expect(runner.listParked()).toBeEmpty();
+});
 
 test.each([true, false])(
   'it never launches a second VM if a completed boot is pruned and the guest survives %s',
@@ -730,59 +629,8 @@ test('it records a startup kernel fault when a watchdog restart owns a missing V
 
   const owners = new Set<string>();
 
-  const boot = '5a5a7c58-40ac-4d83-aeed-97c69bb64c36';
-
-  const ctx = await setupTest({
-    wrapDatabase: killer.wrap,
-    boundaries: {
-      imps: {
-        kernelOops: {
-          readFlag: () => (owners.size === 0 ? 'clear' : 'set'),
-          isOopsed: () => owners.size > 0,
-          readOopsSeenAt: (baseline) =>
-            baseline === true && owners.size > 0 ? Date.UTC(2026, 5, 1, 1) : null,
-          readCurrentBootId: () => boot,
-          readOopsOwners: () => owners,
-        },
-      },
-    },
-  });
-
-  await Promise.race([ctx.trigger(), killer.stopped]);
-
-  const current = await ctx.read();
-
-  invariant(typeof current.row?.vmId === 'string');
-
-  owners.add(current.row.vmId);
-  ctx.fake.alive.clear();
-
-  await ctx.restartImpd();
-  await ctx.waitForEnd();
-
-  const done = await ctx.read();
-
-  expect(done.row).toMatchObject({
-    state: 'stopped',
-    vmId: null,
-    hasOopsHold: true,
-    oopsBootId: boot,
-  });
-
-  expect(done.boots).toBeEmpty();
-});
-
-test.each([
-  { kind: RESTORE_BOOT_KIND, name: 'launch', state: 'succeeded', expected: 'error' },
-  { kind: RESTART_KIND, name: 'boot', state: 'succeeded', expected: 'error' },
-  { kind: 'vm.sleep', name: 'writeMemory', state: 'running', expected: 'stopped' },
-] as const)('it holds a kernel fault while recovering $kind at $name', async (row) => {
-  const killer = buildOperationKiller({ moment: 'after-commit', step: row, stopAt: 1 });
-
-  const owners = new Set<string>();
-
   const writes: string[] = [];
-  const boot = '4139d5fe-7cfd-4d5c-bfd7-f181776def53';
+  const boot = '5a5a7c58-40ac-4d83-aeed-97c69bb64c36';
 
   const ctx = await setupTest({
     wrapDatabase: killer.wrap,
@@ -822,6 +670,57 @@ test.each([
 
   await Promise.race([ctx.trigger(), killer.stopped]);
 
+  const current = await ctx.read();
+
+  invariant(typeof current.row?.vmId === 'string');
+
+  owners.add(current.row.vmId);
+  ctx.fake.alive.clear();
+
+  await ctx.restartImpd();
+  await ctx.waitForEnd();
+
+  const done = await ctx.read();
+
+  expect(done.row).toMatchObject({
+    state: 'stopped',
+    vmId: null,
+    hasOopsHold: true,
+    oopsBootId: boot,
+  });
+
+  expect(done.boots).toBeEmpty();
+  expect(writes).toStrictEqual(['succeeded stopped true']);
+});
+
+test.each([
+  { kind: RESTORE_BOOT_KIND, name: 'launch', state: 'succeeded' },
+  { kind: RESTART_KIND, name: 'boot', state: 'succeeded' },
+] as const)('it holds a kernel fault while recovering $kind at $name', async (row) => {
+  const killer = buildOperationKiller({ moment: 'after-commit', step: row, stopAt: 1 });
+
+  const owners = new Set<string>();
+
+  const boot = '4139d5fe-7cfd-4d5c-bfd7-f181776def53';
+
+  const ctx = await setupTest({
+    wrapDatabase: killer.wrap,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          readFlag: () => (owners.size === 0 ? 'clear' : 'set'),
+          isOopsed: () => owners.size > 0,
+          readOopsSeenAt: (baseline) =>
+            baseline === true && owners.size > 0 ? Date.UTC(2026, 5, 1, 1) : null,
+          readCurrentBootId: () => boot,
+          readOopsOwners: () => owners,
+        },
+      },
+    },
+  });
+
+  await Promise.race([ctx.trigger(), killer.stopped]);
+
   const cut = await ctx.read();
 
   const vmId =
@@ -842,7 +741,7 @@ test.each([
   expect(done.work?.state).toBe('succeeded');
 
   expect(done.row).toMatchObject({
-    state: row.expected,
+    state: 'error',
     vmId: null,
     hasOopsHold: true,
     oopsBootId: boot,
@@ -850,17 +749,12 @@ test.each([
 
   expect(ctx.impd.governed.operations.listParked()).toBeEmpty();
 
-  if (row.kind === 'vm.sleep') {
-    expect(done.boots).toBeEmpty();
-    expect(writes).toStrictEqual(['succeeded stopped true']);
-  }
-
   await expect(ctx.client.imps.start({ name: ctx.name })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
 
-test('it completes the checked stop after an older diagnostic undo already wrote stopped', async () => {
+test('it completes the checked stop of an imp whose memory capture already wrote stopped', async () => {
   const killer = buildOperationKiller({
     moment: 'before-commit',
     step: { kind: RESTART_KIND, name: 'stop' },
@@ -897,7 +791,6 @@ test('it completes the checked stop after an older diagnostic undo already wrote
   const cut = await ctx.read();
 
   expect(cut.row?.state).toBe('running');
-  expect(cut.captures[0]?.state).toBe('succeeded');
 
   writes.length = 0;
 
@@ -914,23 +807,20 @@ test('it never retries a template on the kernel after a fault held its disk', as
 
   const boot = '07cc06c5-9581-497e-b7cc-1f21ac95864b';
 
-  const ctx = await setupTest(
-    {
-      env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
-      boundaries: {
-        imps: {
-          kernelOops: {
-            readFlag: () => (owners.size === 0 ? 'clear' : 'set'),
-            isOopsed: () => owners.size > 0,
-            readOopsSeenAt: () => (owners.size > 0 ? Date.UTC(2026, 5, 1, 1) : null),
-            readCurrentBootId: () => boot,
-            readOopsOwners: () => owners,
-          },
+  const ctx = await setupTest({
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+    boundaries: {
+      imps: {
+        kernelOops: {
+          readFlag: () => (owners.size === 0 ? 'clear' : 'set'),
+          isOopsed: () => owners.size > 0,
+          readOopsSeenAt: () => (owners.size > 0 ? Date.UTC(2026, 5, 1, 1) : null),
+          readCurrentBootId: () => boot,
+          readOopsOwners: () => owners,
         },
       },
     },
-    'restart',
-  );
+  });
 
   await ctx.imps.createImp({ name: 'pine', image: 'ubuntu' });
   await ctx.imps.bootTemplates?.stop();
@@ -994,32 +884,6 @@ test('it rejects a replacement with a live stray on the same socket', async () =
   expect(done.work?.result).toContain('share this imp');
 });
 
-test('it frees the previous watchdog diagnostic before reserving space for a replacement', async () => {
-  const previous: { file?: string } = {};
-
-  const ctx = await setupTest({
-    boundaries: {
-      readDiskSpace: () => {
-        const available = previous.file !== undefined && existsSync(previous.file) ? 6 : 8;
-
-        return Promise.resolve({ usedBytes: 0, availableBytes: available * 1024 ** 3 });
-      },
-    },
-  });
-
-  previous.file = ctx.slot.memFile;
-
-  mkdirSync(ctx.slot.snapshotDir, { recursive: true });
-  writeFileSync(previous.file, 'old image');
-
-  await ctx.trigger();
-  await ctx.checkResult();
-
-  const text = await Bun.file(previous.file).text();
-
-  expect(text).toBe('mem');
-});
-
 test.each([true, false])(
   'it charges an elastic replacement when its child was pruned %s',
   async (pruned) => {
@@ -1043,7 +907,6 @@ test.each([true, false])(
         readHugetlbMib: () => Promise.resolve(0),
         poolCap: { setMib: () => true, probeCapped: () => Promise.resolve(true) },
       },
-      'restart',
       { memoryMib: 256, maxMemoryMib: 512 },
     );
 
@@ -1131,7 +994,6 @@ test('it leaves a proven off-pool survivor off the pool after restarting impd', 
       readHugetlbMib: () => Promise.resolve(0),
       poolCap: { setMib: () => true, probeCapped: () => Promise.resolve(true) },
     },
-    'restart',
     { memoryMib: 256, maxMemoryMib: 512 },
   );
 

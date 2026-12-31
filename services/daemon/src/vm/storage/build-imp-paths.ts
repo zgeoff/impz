@@ -90,10 +90,6 @@ export function buildImpPaths(dataDir: string, impId: string): ImpPaths {
   };
 }
 
-export function buildWatchdogSlot(impDir: string): SnapshotPaths {
-  return buildSnapshotPaths(join(impDir, 'watchdog'));
-}
-
 export type SnapshotPaths = Readonly<ReturnType<typeof buildSnapshotPaths>>;
 
 export function buildSnapshotPaths(snapshotDir: string) {

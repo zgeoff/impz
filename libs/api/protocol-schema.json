@@ -920,6 +920,9 @@
             "agentSilentSince": {
               "type": "string",
               "format": "date-time"
+            },
+            "keptMemory": {
+              "type": "string"
             }
           },
           "required": [
@@ -1501,6 +1504,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -2105,6 +2111,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -2688,6 +2697,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -3271,6 +3283,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -3854,6 +3869,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -4440,6 +4458,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -5176,6 +5197,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "keptMemory": {
+            "type": "string"
+          },
           "warning": {
             "type": "string"
           }
@@ -5785,6 +5809,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           },
           "grantsNotCopied": {
             "readOnly": true,
@@ -6400,6 +6427,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -7180,6 +7210,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -9220,6 +9253,9 @@
           "agentSilentSince": {
             "type": "string",
             "format": "date-time"
+          },
+          "keptMemory": {
+            "type": "string"
           }
         },
         "required": [
@@ -10213,6 +10249,9 @@
                 "agentSilentSince": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "keptMemory": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -14656,6 +14695,9 @@
                 "agentSilentSince": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "keptMemory": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -15299,6 +15341,9 @@
                   "agentSilentSince": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "keptMemory": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -15917,6 +15962,9 @@
                   "agentSilentSince": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "keptMemory": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -16701,6 +16749,9 @@
                   "agentSilentSince": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "keptMemory": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -17700,6 +17751,9 @@
                         "agentSilentSince": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "keptMemory": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -18318,6 +18372,9 @@
                         "agentSilentSince": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "keptMemory": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -19102,6 +19159,9 @@
                         "agentSilentSince": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "keptMemory": {
+                          "type": "string"
                         }
                       },
                       "required": [

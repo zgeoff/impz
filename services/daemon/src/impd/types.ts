@@ -1,6 +1,8 @@
 import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
+import type { HeldCaptureRequest } from '../core/capture/create-held-capture';
+import type { Files } from '../core/files/types';
 import type { StartHooks } from '../core/life/hooks/types';
 import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
@@ -78,7 +80,17 @@ export interface WatchdogRuntime {
     id: string,
     work: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
-  readonly startRestart: (imp: HeldRecord, action: 'restart' | 'snapshot') => Promise<void>;
+  readonly startRestart: (imp: HeldRecord) => Promise<void>;
+}
+
+// each is ready only after the parts are registered, so the watchdog reads it at its first use
+export interface WatchdogPorts {
+  readonly now: () => number;
+  readonly readRuntime: () => WatchdogRuntime;
+  readonly readFiles: () => Pick<Files, 'listFiles'>;
+
+  // the capture returns the ID of the saved memory
+  readonly readCapture: () => (imp: HeldRecord, request: HeldCaptureRequest) => Promise<string>;
 }
 
 export interface WatchdogAssembly extends ReturnType<typeof buildWatchdogDrivers> {
