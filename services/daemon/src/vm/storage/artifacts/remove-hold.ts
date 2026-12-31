@@ -23,9 +23,9 @@ export async function removeHold(trx: ImpTransaction, artifactId: string, by: Ho
   }
 
   await trx
-    .deleteFrom('file_holds')
+    .deleteFrom('artifact_tags')
     .where('artifact_id', '=', artifactId)
-    .where('holder', '=', stored.scope)
-    .where('label', '=', stored.name)
+    .where('scope', '=', stored.scope)
+    .where('name', '=', stored.name)
     .execute();
 }

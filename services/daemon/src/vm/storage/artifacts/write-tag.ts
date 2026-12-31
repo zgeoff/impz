@@ -49,15 +49,15 @@ export async function writeTag(
     await writeImageName(trx, artifactId, stored.name, detail ?? { ref: null, atMs: 0 });
   } else if (write.kind === 'insert') {
     await trx
-      .insertInto('file_holds')
-      .values({ artifact_id: artifactId, holder: stored.scope, label: stored.name })
+      .insertInto('artifact_tags')
+      .values({ artifact_id: artifactId, scope: stored.scope, name: stored.name })
       .execute();
   } else {
     await trx
-      .updateTable('file_holds')
+      .updateTable('artifact_tags')
       .set({ artifact_id: artifactId })
-      .where('holder', '=', stored.scope)
-      .where('label', '=', stored.name)
+      .where('scope', '=', stored.scope)
+      .where('name', '=', stored.name)
       .execute();
   }
 

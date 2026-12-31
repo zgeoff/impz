@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { pick } from '@zgeoff/std';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
@@ -24,9 +23,9 @@ test('it moves a name to other files, and keeps when it was first written', asyn
 
   const images = await listImages(ctx.db);
 
-  expect(images.map((row) => pick(row, ['name', 'id', 'ref', 'createdAt']))).toStrictEqual([
-    { name: 'other', id: newer.id, ref: newer.ref, createdAt: new Date(20) },
-    { name: 'web', id: newer.id, ref: 'oci/web:v2', createdAt: new Date(10) },
+  expect(images).toStrictEqual([
+    newer,
+    { ...newer, name: 'web', ref: 'oci/web:v2', createdAt: new Date(10) },
   ]);
 });
 
@@ -60,8 +59,5 @@ test('it gives a new name the ref of the files when it is given none', async () 
 
   const images = await listImages(ctx.db);
 
-  expect(images.map((row) => pick(row, ['name', 'ref']))).toStrictEqual([
-    { name: 'web', ref: 'oci/web:v1' },
-    { name: 'web-again', ref: 'oci/web:v1' },
-  ]);
+  expect(images).toStrictEqual([image, { ...image, name: 'web-again', createdAt: new Date(30) }]);
 });

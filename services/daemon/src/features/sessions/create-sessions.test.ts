@@ -2031,6 +2031,7 @@ test('it keeps log bytes through an 086 restore, 087 readoption and undo', async
       { name: '088_add_backup_and_watchdog_files' },
       { name: '089_add_guest_services' },
       { name: '090_claim_image_builders' },
+      { name: '091_give_images_rows' },
     ],
     schema: [{ name: 'image_file_metadata' }],
     legacyOutput: 'before upgrade',

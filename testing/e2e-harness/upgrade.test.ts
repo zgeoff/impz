@@ -20,6 +20,11 @@ function setupTest() {
     join(helpers, 'check-turn-log.ts'),
   );
 
+  symlinkSync(
+    join(import.meta.dir, 'src/e2e-images.ts'),
+    join(tempDirectory, 'testing/e2e-harness/src/e2e-images.ts'),
+  );
+
   mkdirSync(join(tempDirectory, 'scripts/ci'), { recursive: true });
   mkdirSync(join(tempDirectory, 'scripts/release'), { recursive: true });
 
@@ -60,7 +65,13 @@ case "$*" in
   'inspect '*) cat "$TMPDIR/image" ;;
   'logs --tail '*) ;;
   'logs '*) printf '%s\\n' "$LOG" ;;
-  'exec '*" impz images list") echo '[{"name":"ubuntu"}]' ;;
+  'exec '*" impz images list") echo '[
+    {"name":"golden","source":"imp","pinned":false,"aliases":[]},
+    {"name":"ubuntu","source":"oci","pinned":false,"aliases":[]},
+    {"name":"web","source":"oci","pinned":true,"aliases":["stable"]},
+    {"name":"web-again","source":"oci","pinned":false,"aliases":["canary"]}
+  ]' ;;
+  'exec '*" impz get aliased") echo '{"image":"web"}' ;;
   'exec '*" impz get "*)
     name="\${!#}"
     state=running
@@ -96,7 +107,19 @@ esac
         tempDirectory,
         stubDirectory,
         args: [],
-        commands: ['jq', 'mkdir', 'basename', 'cat', 'chmod', 'sed', 'date', 'bun', 'touch'],
+        commands: [
+          'jq',
+          'mkdir',
+          'basename',
+          'cat',
+          'chmod',
+          'sed',
+          'date',
+          'bun',
+          'touch',
+          'tee',
+          'diff',
+        ],
         env: {
           GITHUB_EVENT_NAME: 'workflow_dispatch',
           RUNNER_ENVIRONMENT: 'github-hosted',

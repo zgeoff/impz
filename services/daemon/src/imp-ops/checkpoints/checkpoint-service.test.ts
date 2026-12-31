@@ -2815,7 +2815,7 @@ test('#removeCheckpoint reads the caller first in the transaction that removes t
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(log.readWriteTransaction('file_holds').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
