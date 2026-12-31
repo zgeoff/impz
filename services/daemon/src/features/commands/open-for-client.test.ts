@@ -278,11 +278,11 @@ test.each([
 
   await ctx.client.imps.sleep({ name: 'dev-a' });
 
-  await createReadyImp(ctx.client, { name: 'dev-b', image: 'base' });
-  await createReadyImp(ctx.client, { name: 'prod', image: 'base' });
+  const seen = await createReadyImp(ctx.client, { name: 'dev-b', image: 'base' });
+  const unseen = await createReadyImp(ctx.client, { name: 'prod', image: 'base' });
 
-  await ctx.client.leases.acquire({ name: 'dev-b', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'prod', label: 'job', ttlSeconds: 600 });
+  onTestFinished(ctx.imps.tracker.open(seen.id, 'exec'));
+  onTestFinished(ctx.imps.tracker.open(unseen.id, 'exec'));
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
   const reply = await ctx.sendFirst({ ...row.first, name: 'dev-a' }, { token: made.secret });
@@ -291,7 +291,7 @@ test.each([
     type: 'error',
     code: 'RAM_BUDGET_EXCEEDED',
     data: {
-      protected: [{ name: 'dev-b', ramMib: 300, leased: true, busy: false }],
+      protected: [{ name: 'dev-b', ramMib: 300, leased: false, busy: true }],
       protectedHidden: 1,
     },
   });

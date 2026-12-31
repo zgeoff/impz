@@ -1109,6 +1109,7 @@ test.each([
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
   { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
+  { part: 'use after a parked destroy', seed: 1_498_347_993, path: '3' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1501,14 +1502,16 @@ test.each([
                     : [];
                 });
 
-                // A removal whose VM survives SIGKILL parks its imp until the next remove.
+                // A removal whose VM survives SIGKILL parks its imp until the next remove, and every
+                // call on that imp until then gets the same answer.
                 const parkedRemovals: { name: string; operationId: string }[] = [];
 
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
 
                   if (
-                    op?.kind === 'destroy' &&
+                    op !== undefined &&
+                    'name' in op &&
                     error instanceof Error &&
                     'code' in error &&
                     error.code === 'PARKED' &&
@@ -1516,7 +1519,16 @@ test.each([
                     isRecord(error.data) &&
                     typeof error.data['operationId'] === 'string'
                   ) {
-                    parkedRemovals.push({ name: op.name, operationId: error.data['operationId'] });
+                    const parked = { name: op.name, operationId: error.data['operationId'] };
+
+                    const isListed = parkedRemovals.some(
+                      (removal) =>
+                        removal.name === parked.name && removal.operationId === parked.operationId,
+                    );
+
+                    if (!isListed) {
+                      parkedRemovals.push(parked);
+                    }
 
                     return false;
                   }
@@ -1630,7 +1642,7 @@ test.each([
 
                 const quiescent = await readBrokenInvariants(ctx, false);
 
-                // Each parked refusal names the removal of the imp it was asked to destroy.
+                // Each parked refusal names the removal of the imp that the call named.
                 // With the stand-in's failures cleared, the next remove resumes that removal and
                 // finishes it, unless a later destroy in the batch already has.
                 const strayParks: unknown[] = [];
