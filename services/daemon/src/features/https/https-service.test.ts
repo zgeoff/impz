@@ -37,12 +37,6 @@ async function setupTest() {
     logs: captureImpdLogs(),
     timer: buildStubTickerTimer(),
     proxy: buildStubProxyListen(),
-    publicScope: {
-      hint: 'No public imp here.',
-      redirectPort: 443,
-      readRoute: () => Promise.resolve({ kind: 'none' as const, hint: 'No public imp here.' }),
-      mayRedirect: () => Promise.resolve(false),
-    },
   };
 }
 
@@ -83,8 +77,6 @@ test('it serves only the tailnet redirect until the first certificate arrives', 
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -103,7 +95,7 @@ test('it serves only the tailnet redirect until the first certificate arrives', 
   service.start();
 
   await waitFor(() => {
-    expect(service.readPorts().tailnet).toStrictEqual({ https: null, http: expect.toBeNumber() });
+    expect(service.readPorts()).toStrictEqual({ https: null, http: expect.toBeNumber() });
   });
 });
 
@@ -144,8 +136,6 @@ test('it serves the certificate on loopback once it arrives', async () => {
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -158,7 +148,7 @@ test('it serves the certificate on loopback once it arrives', async () => {
   issued.resolve(arrived);
 
   const port = await waitFor(() => {
-    const https = service.readPorts().tailnet.https;
+    const https = service.readPorts().https;
 
     expect(https).toBeNumber();
 
@@ -227,8 +217,6 @@ test('it gives a second set of listeners the new certificate', async () => {
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-03-01T00:00:00Z'),
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -314,8 +302,6 @@ test('it logs the certificate it got', async () => {
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-01-02T00:00:00Z'),
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -360,8 +346,6 @@ test('it says the domain answers only inside the host container when there is no
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -412,8 +396,6 @@ test('it serves an expired certificate on disk at start while renewal fails', as
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -425,7 +407,7 @@ test('it serves an expired certificate on disk at start while renewal fails', as
     expect(ctx.logs).toSatisfyAny((line: string) => line.includes('the CA is down'));
   });
 
-  const response = await fetch(`https://127.0.0.1:${String(service.readPorts().tailnet.https)}/`, {
+  const response = await fetch(`https://127.0.0.1:${String(service.readPorts().https)}/`, {
     headers: { host: 'imp.test' },
     tls: { rejectUnauthorized: false },
   });
@@ -473,8 +455,6 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: () => Date.parse('2030-03-01T00:00:00Z'),
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -533,8 +513,6 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -597,8 +575,6 @@ test('it keeps a bad DNS token out of the log', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -619,11 +595,9 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
 
   const tokenPath = join(ctx.directoryPath, 'dns-api-token');
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-  const free = claimFreePorts(4);
+  const free = claimFreePorts(2);
   const httpsPort = free.take();
   const httpPort = free.take();
-  const publicHttpsPort = free.take();
-  const publicHttpPort = free.take();
 
   network.use(...api.handlers);
 
@@ -645,7 +619,7 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
       acmeDirectory: 'https://acme.invalid/directory',
       acmeEmail: null,
       acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: publicHttpsPort, httpPort: publicHttpPort },
+      public: null,
     },
     store: ctx.store,
 
@@ -666,9 +640,6 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
 
@@ -688,8 +659,6 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
         ['127.0.0.2', httpsPort],
         ['127.0.0.1', httpPort],
         ['127.0.0.2', httpPort],
-        ['127.0.0.1', publicHttpsPort],
-        ['127.0.0.1', publicHttpPort],
       ] as const
     ).map(async ([hostname, port]) => {
       const socket = await Bun.connect({ hostname, port, socket: { data: () => {} } });
@@ -698,10 +667,7 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
     }),
   );
 
-  expect(service.readPorts()).toStrictEqual({
-    tailnet: { https: null, http: httpPort },
-    public: { https: null, http: null },
-  });
+  expect(service.readPorts()).toStrictEqual({ https: null, http: httpPort });
 
   const refused = { status: 'rejected', reason: { code: 'ECONNREFUSED' } };
 
@@ -710,8 +676,6 @@ test('it binds only the tailnet redirect without a DNS token file', async () => 
     refused,
     { status: 'fulfilled' },
     { status: 'fulfilled' },
-    refused,
-    refused,
   ]);
 });
 
@@ -741,7 +705,7 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
       acmeDirectory: 'https://acme.invalid/directory',
       acmeEmail: null,
       acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
+      public: null,
     },
     store: ctx.store,
 
@@ -762,9 +726,6 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
     timer: ctx.timer.timer,
   });
 
@@ -775,7 +736,6 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
   await waitFor(() => {
     expect(ctx.logs).toSatisfyAny((line: string) => line.includes('no certificate for imp.test'));
     expect(ctx.logs).toSatisfyAny((line: string) => line.includes('cannot point'));
-    expect(ctx.logs).toSatisfyAny((line: string) => line.includes('public records'));
   });
 
   expect(api.requests).toStrictEqual([]);
@@ -823,8 +783,6 @@ test('it names the missing DNS token file in the log', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -894,8 +852,6 @@ test('it logs a records failure that repeats once, until it changes', async () =
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -964,8 +920,6 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1032,8 +986,6 @@ test('it points the API host and the wildcard at the tailnet IP, and leaves the 
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1097,8 +1049,6 @@ test('it serves the domain on the tailnet IP', async () => {
       }),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1110,7 +1060,7 @@ test('it serves the domain on the tailnet IP', async () => {
     expect(ctx.proxy.events).toContain('start 127.0.0.2');
   });
 
-  const response = await fetch(`https://127.0.0.2:${String(service.readPorts().tailnet.https)}/`, {
+  const response = await fetch(`https://127.0.0.2:${String(service.readPorts().https)}/`, {
     headers: { host: 'imp.test' },
     tls: { rejectUnauthorized: false },
   });
@@ -1118,442 +1068,6 @@ test('it serves the domain on the tailnet IP', async () => {
   const body = await response.text();
 
   expect(body).toBe('served on 127.0.0.2');
-});
-
-test('it keeps the public records in line with the public imps, and leaves the rest', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(...api.handlers);
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  await api.records.create({
-    zone_id: 'z1',
-    name: 'old.imp.test',
-    content: '203.0.113.7',
-    comment: 'impd public imps of imp.test',
-  });
-
-  await api.records.create({
-    zone_id: 'z1',
-    name: 'a.b.imp.test',
-    content: '198.51.100.1',
-    comment: 'impd public imps of imp.test',
-  });
-
-  await api.records.create({
-    zone_id: 'z1',
-    name: 'dev.imp.test',
-    content: '100.64.0.9',
-    comment: 'managed by impd',
-  });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  const status = await service.updatePublicRecords();
-
-  expect(status.isOk).toBeTrue();
-
-  expect(
-    api.readRecords().map((record) => [record.name, record.content, record.comment]),
-  ).toIncludeSameMembers([
-    ['a.b.imp.test', '198.51.100.1', 'impd public imps of imp.test'],
-    ['dev.imp.test', '100.64.0.9', 'managed by impd'],
-    ['web.imp.test', '203.0.113.7', 'impd public imps of imp.test'],
-  ]);
-});
-
-test('it removes the record of an imp that is no longer public, and says so', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(...api.handlers);
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  await api.records.create({
-    zone_id: 'z1',
-    name: 'web.imp.test',
-    content: '203.0.113.7',
-    comment: 'impd public imps of imp.test',
-  });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  await service.updatePublicRecords();
-
-  expect(api.readRecords()).toStrictEqual([]);
-  expect(ctx.logs).toContain('INFO impd.https removed web.imp.test (no longer public)');
-});
-
-test('it serves the public listener on its own port', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(...api.handlers);
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
-
-  ctx.store.writeCertificate(certificate);
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  service.start();
-
-  const ports = await waitFor(() => {
-    const bound = service.readPorts();
-
-    invariant(typeof bound.public?.https === 'number');
-
-    return { public: bound.public.https, tailnet: bound.tailnet.https };
-  });
-
-  const response = await fetch(`https://127.0.0.1:${String(ports.public)}/`, {
-    headers: { host: 'web.imp.test' },
-    tls: { rejectUnauthorized: false },
-  });
-
-  expect(ports.public).not.toBe(ports.tailnet);
-
-  const body = await response.text();
-
-  expect(body).toBe('served on 127.0.0.1');
-});
-
-test('it takes the public records impd left when public mode is off', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(...api.handlers);
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  await api.records.create({
-    zone_id: 'z1',
-    name: 'web.imp.test',
-    content: '203.0.113.7',
-    comment: 'impd public imps of imp.test',
-  });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: null,
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  await service.updatePublicRecords();
-
-  expect(api.readRecords()).toStrictEqual([]);
-});
-
-test('it logs a DNS failure on the public records', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(
-    http.get('https://api.cloudflare.com/client/v4/zones/:zoneId/dns_records', () =>
-      HttpResponse.json(
-        {
-          success: false,
-          errors: [{ code: 1000, message: 'DNS API down' }],
-          messages: [],
-          result: null,
-        },
-        { status: 500 },
-      ),
-    ),
-    ...api.handlers,
-  );
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  await service.updatePublicRecords();
-
-  expect(ctx.logs).toContain(
-    'WARNING impd.https public records: Cloudflare GET /zones/z1/dns_records: 500 DNS API down',
-  );
-});
-
-test('it reports a failed pass over the public records', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-
-  network.use(
-    http.get('https://api.cloudflare.com/client/v4/zones/:zoneId/dns_records', () =>
-      HttpResponse.json(
-        {
-          success: false,
-          errors: [{ code: 1000, message: 'DNS API down' }],
-          messages: [],
-          result: null,
-        },
-        { status: 500 },
-      ),
-    ),
-    ...api.handlers,
-  );
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: () => 1_800_000_000_000,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  await service.updatePublicRecords();
-
-  expect(service.readRecordsStatus()).toStrictEqual({
-    isOk: false,
-    error: 'Cloudflare GET /zones/z1/dns_records: 500 DNS API down',
-    at: 1_800_000_000_000,
-  });
-});
-
-test('it writes the public records on the pass after one that failed', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-  const outage = { isDown: true };
-
-  network.use(
-    http.get('https://api.cloudflare.com/client/v4/zones/:zoneId/dns_records', () =>
-      outage.isDown
-        ? HttpResponse.json(
-            {
-              success: false,
-              errors: [{ code: 1000, message: 'DNS API down' }],
-              messages: [],
-              result: null,
-            },
-            { status: 500 },
-          )
-        : undefined,
-    ),
-    ...api.handlers,
-  );
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: () => 1_800_000_000_000,
-    listPublicImps: () => Promise.resolve(['web']),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  const failed = await service.updatePublicRecords();
-
-  outage.isDown = false;
-
-  const status = await service.updatePublicRecords();
-
-  expect(failed.isOk).toBeFalse();
-  expect(status).toStrictEqual({ isOk: true, error: null, at: 1_800_000_000_000 });
-
-  expect(api.readRecords().map((record) => [record.name, record.content])).toStrictEqual([
-    ['web.imp.test', '203.0.113.7'],
-  ]);
 });
 
 test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
@@ -1595,8 +1109,6 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
       }),
     readServePorts: () => Promise.resolve([8443]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1664,8 +1176,6 @@ test.each([
       },
       readServePorts: () => Promise.resolve([]),
       now: Date.now,
-      listPublicImps: () => Promise.resolve([]),
-      publicScope: ctx.publicScope,
       timer: ctx.timer.timer,
     });
 
@@ -1725,8 +1235,6 @@ test('it logs an address pass that fails', async () => {
     readTailscale: () => Promise.reject(new Error('tailscaled is not running')),
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1739,7 +1247,7 @@ test('it logs an address pass that fails', async () => {
   });
 });
 
-test('it runs renewal and the public records every 10 minutes, and the addresses every 30 seconds', async () => {
+test('it runs renewal every 10 minutes, and the addresses every 30 seconds', async () => {
   const ctx = await setupTest();
 
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
@@ -1769,8 +1277,6 @@ test('it runs renewal and the public records every 10 minutes, and the addresses
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1780,7 +1286,6 @@ test('it runs renewal and the public records every 10 minutes, and the addresses
 
   expect(ctx.timer.readDelays()).toStrictEqual({
     'https renewal': 600_000,
-    'https public records': 600_000,
     'https addresses': 30_000,
   });
 });
@@ -1821,8 +1326,6 @@ test('it asks for a certificate again on each renewal tick', async () => {
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: () => clock.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1839,62 +1342,6 @@ test('it asks for a certificate again on each renewal tick', async () => {
   await ctx.timer.fire('https renewal');
 
   expect(asked).toStrictEqual(['imp.test', 'imp.test']);
-});
-
-test('it writes the public records again on each public records tick', async () => {
-  const ctx = await setupTest();
-
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-  const publicImps: string[] = [];
-
-  network.use(...api.handlers);
-
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
-
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: { ip: '203.0.113.7', httpsPort: 0, httpPort: 0 },
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
-    readTailscale: null,
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve([...publicImps]),
-    publicScope: ctx.publicScope,
-    publicAddress: '127.0.0.1',
-    timer: ctx.timer.timer,
-  });
-
-  onTestFinished(() => service.stop());
-
-  service.start();
-
-  await waitFor(() => {
-    invariant(service.readRecordsStatus(), 'no first records pass yet');
-  });
-
-  publicImps.push('web');
-
-  await ctx.timer.fire('https public records');
-
-  expect(
-    api.readRecords().map((record) => [record.name, record.content, record.comment]),
-  ).toStrictEqual([['web.imp.test', '203.0.113.7', 'impd public imps of imp.test']]);
 });
 
 test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s', async (method) => {
@@ -1927,8 +1374,6 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 
@@ -1940,12 +1385,7 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
 
   await service[method]();
 
-  expect(delaysBefore).toContainAllKeys([
-    'https renewal',
-    'https public records',
-    'https addresses',
-  ]);
-
+  expect(delaysBefore).toContainAllKeys(['https renewal', 'https addresses']);
   expect(ctx.timer.readDelays()).toStrictEqual({});
 });
 
@@ -1986,8 +1426,6 @@ test('it waits for the startup order on stop and starts no listener for its cert
     readTailscale: null,
     readServePorts: () => Promise.resolve([]),
     now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
     timer: ctx.timer.timer,
   });
 

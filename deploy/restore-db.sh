@@ -106,7 +106,8 @@ check_migrations() {
          '089_add_guest_services','090_claim_image_builders','091_give_images_rows',
          '093_add_event_positions','094_add_broker_audit_owner_labels',
          '095_add_ended_sessions','096_give_checkpoints_holds',
-         '097_add_egress_policies','098_add_owed_flushes')
+         '097_add_egress_policies','098_add_owed_flushes',
+         '099_move_exposure_to_its_own_table')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -393,6 +394,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='099_move_exposure_to_its_own_table')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='098_add_owed_flushes'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='099_move_exposure_to_its_own_table')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='098_add_owed_flushes'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='098_add_owed_flushes')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='097_add_egress_policies'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='098_add_owed_flushes')

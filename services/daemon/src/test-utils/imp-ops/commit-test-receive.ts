@@ -31,7 +31,7 @@ export async function commitTestReceive(
 
   await seedImpMoveTicket({ db }, id, ticket);
 
-  const claims = createTestMoveClaims(db);
+  const claims = await createTestMoveClaims(db);
 
   return updateImpCommitted(db, id, atMs, {
     ...options,

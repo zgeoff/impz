@@ -19,10 +19,12 @@ import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
+import type { ImpID } from '../../core/tables/types';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImageByName } from '../../platform/db/create-image';
@@ -49,7 +51,6 @@ import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
-import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { listGrants } from '../../test-utils/secrets/list-grants';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
@@ -62,6 +63,8 @@ import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/b
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listCheckpoints } from '../checkpoints/checkpoint-record';
+import { createTestExposureStore } from '../public-exposure/test-utils/create-test-exposure-store';
+import { seedImpExposure } from '../public-exposure/test-utils/seed-imp-exposure';
 import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './create-backup-service';
 import { parseBackupManifest } from './parse-backup-manifest';
@@ -1641,10 +1644,12 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
 
   const restored = await backups.restoreBackup({ all: true });
   const imps = await listImps(ctx.db);
+  const stored = await createTestExposureStore(ctx.db);
+  const exposures = await stored.store.readExposures(imps.map((imp) => toTagged<ImpID>(imp.id)));
 
   expect(restored.imps.map((imp) => imp.name)).toIncludeSameMembers(['dev', 'web']);
   expect(restored.wasPublic).toStrictEqual(['shop/web']);
-  expect(imps.map((imp) => imp.publicAuth)).toStrictEqual([null, null]);
+  expect([...exposures]).toBeEmpty();
 });
 
 test('#restoreBackup leaves the catalog and awake deadline on the original imp', async () => {
@@ -1894,7 +1899,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 098_add_owed_flushes, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 099_move_exposure_to_its_own_table, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');

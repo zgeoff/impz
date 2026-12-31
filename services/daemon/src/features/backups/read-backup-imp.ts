@@ -7,7 +7,6 @@ import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import type { SavedCheckpoint } from './types';
 
 const DiskBytesSchema = z.int().positive();
@@ -28,7 +27,7 @@ export interface BackupImp {
 export async function readBackupImp(
   db: ImpQueries,
   imp: ImpRecord,
-  copied: Pick<BackupImp, 'checkpoints'> & {
+  copied: Pick<BackupImp, 'checkpoints' | 'left'> & {
     readonly [Part in keyof BackupImp['parts']]: BackupImp['parts'][Part] | null;
   },
 ): Promise<BackupImp> {
@@ -41,15 +40,13 @@ export async function readBackupImp(
     DiskBytesSchema.parse(checkpoint.diskBytes);
   }
 
-  const exposure = pickCopyExposure('kept', imp.publicAuth !== null);
-
   return {
     definition: {
       ...toImpDefinition(imp, []),
       servicePorts: await readSettledPorts(db, imp),
     },
     parts: { grants, 'network-policy': policy },
-    left: exposure.left === null ? [] : [exposure.left],
+    left: copied.left,
     checkpoints: copied.checkpoints,
     image:
       imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId),

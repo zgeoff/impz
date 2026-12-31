@@ -8,7 +8,6 @@ import {
   LabelsSchema,
   MoveStateSchema,
   PrincipalIdSchema,
-  PublicAuthSchema,
 } from '@impz/api';
 import * as z from 'zod';
 import type { ImpRecord } from './list-imps';
@@ -50,7 +49,6 @@ const StoredImpSchema = z.object({
   httpPort: z.int(),
   diskBytes: z.number(),
   isDiskGrowPending: z.boolean(),
-  publicAuth: PublicAuthSchema.nullable(),
   cpu: z.object({ limit: z.number().nullable(), weight: z.number() }),
   wakeCount: z.int(),
   jailUid: z.int().nullable(),

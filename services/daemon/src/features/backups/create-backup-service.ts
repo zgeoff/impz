@@ -4,10 +4,11 @@ import { getErrorMessage } from '@impz/shared';
 import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
+import type { Left } from '../../core/definition/types';
 import type { Files, Hold, Holder } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
-import type { FilesID, ImpID } from '../../core/tables/types';
+import type { FilesID, ImpID, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -91,6 +92,9 @@ interface BackupServiceDeps extends BackupPartDeps {
   readonly imps: BackupImps;
   readonly requireCreatable: RestoredImpDeps['requireCreatable'];
   readonly runCreate: RestoredImpDeps['runCreate'];
+
+  // what an imp has that no backup of it keeps
+  readonly readLeft: (path: 'kept', id: ImpID, trx: Trx) => Promise<readonly Left[]>;
   readonly storage: StorageBackend;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
@@ -274,11 +278,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
     const known = await deps.transactions.transact(async (trx) => {
       const queries = deps.transactions.read(trx);
+      const id = toTagged<ImpID>(imp.id);
 
       const saved = await readBackupImp(queries, imp, {
-        grants: await deps.grants.readCopied('kept', toTagged<ImpID>(imp.id), trx),
-        'network-policy': await deps.policies.readCopied('kept', imp.id, trx),
+        grants: await deps.grants.readCopied('kept', id, trx),
+        'network-policy': await deps.policies.readCopied('kept', id, trx),
         checkpoints: await deps.checkpoints.readCopied('kept', queries, imp.id),
+        left: await deps.readLeft('kept', id, trx),
       });
 
       return { imp: saved, held: await holdSources(deps, trx, saved.checkpoints) };

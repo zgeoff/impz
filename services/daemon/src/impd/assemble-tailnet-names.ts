@@ -7,8 +7,8 @@ import { createServiceServe } from '../features/tailnet-names/service-serve';
 import { createServicesApi } from '../features/tailnet-names/services-api';
 import { countSlots } from '../host-net/net/derive-slot-address';
 import { parseServeStatus } from '../host-net/net/read-serve-ports';
-import type { ProxyIngress } from '../platform/http/proxy/types';
 import { runChecked } from '../platform/process/run-checked';
+import type { ProxyIngress } from '../services/wake-proxy/types';
 import type { TailnetNamesAssembly } from './types';
 
 interface TailnetNamesCore extends Pick<TailnetNamesDeps, 'imps' | 'stopping'> {

@@ -611,6 +611,30 @@ export const callerContract = {
         UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
       },
     ),
+    expose: bindProcedure(
+      publicParts['public-exposure'].procedures.imps.expose,
+      publicParts['public-exposure'].procedures.imps.expose.output,
+      {
+        BUSY: IMP_ERRORS.BUSY,
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        MOVING: IMP_ERRORS.MOVING,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        PARKED: IMP_ERRORS.PARKED,
+        PRECONDITION_FAILED: IMP_ERRORS.PRECONDITION_FAILED,
+        SERVICE_UNAVAILABLE: IMP_ERRORS.SERVICE_UNAVAILABLE,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+    unexpose: bindProcedure(publicParts['public-exposure'].procedures.imps.unexpose, ImpSchema, {
+      BUSY: IMP_ERRORS.BUSY,
+      FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+      MOVING: IMP_ERRORS.MOVING,
+      NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+      PARKED: IMP_ERRORS.PARKED,
+      PRECONDITION_FAILED: IMP_ERRORS.PRECONDITION_FAILED,
+      SERVICE_UNAVAILABLE: IMP_ERRORS.SERVICE_UNAVAILABLE,
+      UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+    }),
   },
   services: {
     list: bindProcedure(

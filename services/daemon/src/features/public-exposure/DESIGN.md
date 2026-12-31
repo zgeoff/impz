@@ -10,8 +10,10 @@ again, and works without those settings, so an operator who removes them can sti
 impd keeps only a sha256 digest of the credential. The answer to `imps.expose` is the one place that
 shows the credential. A caller that loses the answer calls again and gets a new credential.
 
-[HTTPS](../https/DESIGN.md) holds the certificate, opens the public listeners and writes the DNS
-records.
+This feature decides who gets in, and which imps have a public DNS record.
+[HTTPS](../https/DESIGN.md) holds the certificate, and lends its listeners and its DNS provider.
+
+An imp is public while it has a row in `exposures`.
 
 ## What a request goes through
 
@@ -23,6 +25,10 @@ impd checks a request in this order, so a stranger never wakes an imp that asks 
    limit for wrong credentials, so a stranger can't block the password prompt of a browser.
 3. The imp must be under its limit for open requests.
 4. An imp that sleeps must be under its limit for wakes.
+5. The exposure must still be the same once the imp's turn comes, before the imp wakes.
+
+When the exposure changes, impd also ends the requests and WebSockets that came in under the old
+one.
 
 [public-limits.ts](./public-limits.ts) holds the numbers. The limits count by imp. Behind a
 container's network, every visitor can share one address, so a limit by address would lock everyone

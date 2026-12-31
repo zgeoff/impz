@@ -12,7 +12,6 @@ import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { FollowImpRows } from '../state/types';
 import type { Claim } from '../write-imp/claim';
-import { createImpRightsWriter } from '../write-imp/create-imp-rights-writer';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
@@ -145,7 +144,6 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       catalog.requireOwners(owners);
     },
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
-    writeImpRights: createImpRightsWriter(transactions, writer, options.requireLiveCredential),
     writeServicePorts,
     transact: transactions.transact,
     transactions,

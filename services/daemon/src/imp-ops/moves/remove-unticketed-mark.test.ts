@@ -14,7 +14,8 @@ async function setupTest() {
   const peer = await createSetPeer();
 
   const db = peer.source.db;
-  const claims = createTestMoveClaims(db);
+
+  const claims = await createTestMoveClaims(db);
 
   return {
     ...peer,

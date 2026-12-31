@@ -107,7 +107,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
   const tickets = createSendTickets({
-    claims: createTestMoveClaims(source.db),
+    claims: await createTestMoveClaims(source.db),
     fileHolds: createTestMoveFileHolds(source.db),
     grants: await createTestGrantCopies(source.db),
     db: source.db,

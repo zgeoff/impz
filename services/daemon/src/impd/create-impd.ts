@@ -9,7 +9,6 @@ import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
-import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -187,8 +186,6 @@ async function startImpdParts(
   });
 
   plan.oauth = access.oauth.admin;
-
-  const publicRecords = createPublicRecordsLink(parts.https);
 
   begin('disks');
 
@@ -378,6 +375,7 @@ async function startImpdParts(
     secretTables: core.secretTables,
     accessTables: parts.access,
     tokens: access.tokens,
+    exposures: parts.exposures,
   });
 
   const state = { ready: false };
@@ -412,7 +410,7 @@ async function startImpdParts(
 
   const networks = firewall.networks;
   const fitChecks = createFitChecks(config, deps, { host, stored, egress, networks });
-  const network = { broker, egress, publicRecords, readTailscale };
+  const network = { broker, egress, readTailscale };
   const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
   const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
   const mcp = createMcpLink(deps.clock, access.oauth.server?.issuer ?? null);
@@ -458,9 +456,8 @@ async function startImpdParts(
 
   begin('open');
 
-  const api = createImpdApp(config, deps, {
+  const api = createImpdApp(deps, {
     apiParts: runtime.apiParts,
-    writeImpRights: core.writeImpRights,
     storage: stored,
     access,
     services,
@@ -473,7 +470,6 @@ async function startImpdParts(
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     moves,
-    publicRecords,
     isReady: () => lifecycle.isReady(state.ready),
     hostId: self.id,
   });
@@ -564,7 +560,6 @@ async function startImpdParts(
     moves,
     api,
     idle,
-    publicRecords,
     readTailscale,
     identity: governed.identity,
     state,

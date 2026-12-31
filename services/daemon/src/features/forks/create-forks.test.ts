@@ -34,7 +34,6 @@ import { createTestCatalog } from '../../test-utils/platform/create-test-catalog
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
-import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
 import { listGrants } from '../../test-utils/secrets/list-grants';
@@ -45,6 +44,7 @@ import { seedLegacyZfsCheckpoint } from '../../test-utils/vm/seed-legacy-zfs-che
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
+import { seedImpExposure } from '../public-exposure/test-utils/seed-imp-exposure';
 
 interface ForkCall {
   readonly source: string;

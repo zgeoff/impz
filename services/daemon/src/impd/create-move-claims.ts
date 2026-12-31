@@ -3,14 +3,13 @@ import { toTagged } from '@zgeoff/std';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
-import type { ImpID } from '../core/tables/types';
+import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { Claim } from '../core/write-imp/claim';
 import type { ImpWriter } from '../core/write-imp/imp-writer';
 import type { MoveClaims } from '../features/moves/move-claims';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { readImpById } from '../platform/db/list-imps';
-import { pickCopyExposure } from '../platform/db/pick-copy-exposure';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -21,7 +20,12 @@ import { requireLiveCredential } from '../services/access/auth/require-live-cred
 type MoveCore = Pick<
   Awaited<ReturnType<typeof openTableCore>>,
   'openClaims' | 'transact' | 'readLegacyQueries'
-> & { readonly imps: ImpWriter };
+> & {
+  readonly imps: ImpWriter;
+
+  // no while the imp has something that can't leave this host with it
+  readonly mayMove: (id: ImpID, trx: Trx) => Promise<boolean>;
+};
 
 export function createMoveClaims(core: MoveCore): MoveClaims {
   const claims = core.openClaims({
@@ -72,7 +76,7 @@ export function createMoveClaims(core: MoveCore): MoveClaims {
 
                 if (
                   current !== undefined &&
-                  pickCopyExposure('same', current.publicAuth !== null).kind === 'refuse'
+                  !(await core.mayMove(toTagged<ImpID>(current.id), trx))
                 ) {
                   throw buildPublicError(formatImpRef(current));
                 }

@@ -36,7 +36,6 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     httpPort: faker.internet.port(),
     diskBytes: faker.number.int({ min: 1024 ** 3, max: 64 * 1024 ** 3 }),
     isDiskGrowPending: false,
-    publicAuth: null,
     wakeCount: faker.number.int({ min: 0, max: 100 }),
     jailUid: faker.number.int({ min: 900_000, max: 965_535 }),
     awakeMs: faker.number.int({ min: 0, max: 86_400_000 }),

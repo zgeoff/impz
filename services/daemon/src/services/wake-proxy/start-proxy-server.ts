@@ -1,6 +1,5 @@
 import type { WebSocketHandler } from 'bun';
-import type { ListenOnPort, ListenOnSocket } from '../../platform/http/proxy/types';
-import type { ProxyServer, SocketData } from './types';
+import type { ListenOnPort, ListenOnSocket, ProxyServer, SocketData } from './types';
 
 export function startProxyServer(
   at: Omit<ListenOnPort, 'route'> | Omit<ListenOnSocket, 'route'>,

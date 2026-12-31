@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ListenOnPort, ListenOnSocket } from '../../platform/http/proxy/types';
+import type { ListenOnPort, ListenOnSocket } from '../../services/wake-proxy/types';
 
 export function buildStubProxyListen() {
   const events: string[] = [];

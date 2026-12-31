@@ -3,7 +3,6 @@ import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readShares } from '../../platform/process/read-shares';
-import type { ImpHttpsConfig } from '../imps-config';
 import { readBootStatus } from './boot-status';
 import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
@@ -113,10 +112,6 @@ export function createImpPresenter(
       api.backup = false;
     }
 
-    if (imp.publicAuth !== null) {
-      api.public = { auth: imp.publicAuth };
-    }
-
     if (imp.holdUntil !== null && imp.holdUntil.getTime() > atMs) {
       api.holdUntil = imp.holdUntil;
     }
@@ -220,7 +215,8 @@ export function createImpPresenter(
       const https = context.formatHttpsUrl(formatHostLabel(imp));
       const services = listServiceUrls(imp);
       const service = context.readServiceUrl(imp);
-      const publicUrl = buildPublicUrl(imp, context.config.https);
+
+      const publicUrl = await context.readPublicUrl(imp);
 
       if (!context.config.tailscaleEnabled) {
         return { local, https, public: publicUrl, service, tailnet: null, services };
@@ -248,13 +244,4 @@ function buildAccounting(imp: ImpRecord, atMs: number) {
   const awakeForMs = imp.awakeSince === null ? 0 : Math.max(0, atMs - imp.awakeSince.getTime());
 
   return { wakeCount: imp.wakeCount, awakeMs: imp.awakeMs + awakeForMs };
-}
-
-// Docker publishes the public listener as 443, so the URL has no port.
-function buildPublicUrl(imp: ImpRecord, https: ImpHttpsConfig | null): string | null {
-  if (imp.publicAuth === null || https === null || https.public === null) {
-    return null;
-  }
-
-  return `https://${formatHostLabel(imp)}.${https.domain}`;
 }

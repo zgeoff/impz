@@ -1,6 +1,6 @@
 import type { Config } from '../config';
+import type { CheckedTarget } from '../core/write-imp/ask';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpdDeps } from './impd-deps';
 import type { WakeProxyAssembly } from './types';
@@ -15,7 +15,7 @@ interface ProxyUse {
 export interface ProxyDrivers extends Pick<ImpdDeps, 'proxyPorts'> {
   readonly peers: ForwardedPeers;
   readonly openGuest: (
-    target: ImpTarget,
+    target: CheckedTarget,
     use: ProxyUse,
   ) => ReturnType<WakeProxyAssembly['openGuest']>;
 }
@@ -41,6 +41,7 @@ export function buildWakeProxyAssembly(
           kind: 'resolved',
           imp: { id: route.id, name: route.label, project: null },
           reference: route.label,
+          ...(route.by !== undefined && { by: route.by }),
         },
         { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
       ),

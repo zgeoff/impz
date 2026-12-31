@@ -84,7 +84,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
   };
 
   const sendTickets = createSendTickets({
-    claims: createTestMoveClaims(database.db),
+    claims: await createTestMoveClaims(database.db),
     fileHolds: createTestMoveFileHolds(database.db),
     grants: await createTestGrantCopies(database.db),
     db: database.db,

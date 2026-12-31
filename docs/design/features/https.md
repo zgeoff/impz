@@ -52,9 +52,12 @@ export interface Https extends Feature, ApiPart {
 export interface ListenerSet {
   readonly readAddresses: () => Promise<readonly string[] | null>; // every 30 s; null: keep the last
   readonly ports: { readonly https: number; readonly http: number };
-  readonly redirectPort: number;
-  readonly pick: (label: string | null, request: Request) => Promise<ProxyRoute>; // null: the API's host
-  readonly mayRedirect: (label: string | null) => Promise<boolean>; // no gives a 404
+  readonly routing: {
+    readonly readRoute: (label: string | null, request: Request) => Promise<ProxyRoute>; // null: the API's host
+    readonly mayRedirect: (label: string | null) => Promise<boolean>; // no gives a 404
+    readonly redirectPort: number | null; // null: the one these listeners hold
+    readonly hint: string; // the words of a 404
+  };
 }
 ```
 
@@ -76,25 +79,27 @@ const openTailnetListeners = (settings: HttpsSettings) =>
       return tailnet.address === null ? ['127.0.0.1'] : ['127.0.0.1', tailnet.address];
     },
     ports: settings.ports,
-    redirectPort: settings.ports.https,
-    mayRedirect: async () => true,
-    pick: async (label) => {
-      if (label === null) {
-        return { kind: 'api' };
-      }
+    routing: {
+      redirectPort: null,
+      hint: `Use https://<imp>.${settings.domain}/.`,
+      mayRedirect: async () => true,
+      readRoute: async (label) => {
+        if (label === null) {
+          return { kind: 'api' };
+        }
 
-      const found = await deps.findLabel(label);
+        const found = await deps.findLabel(label);
 
-      return found === null
-        ? { kind: 'answer', response: buildNoImpPage(label) }
-        : {
-            kind: 'imp',
-            ...found,
-            by: 'impd',
-            visitor: 'tailnet',
-            dropsAuthorization: false,
-            keepsForwardedHost: false,
-          };
+        return found === null
+          ? { kind: 'none', hint: `There is no imp named ${label}.` }
+          : {
+              ...found,
+              kind: 'imp',
+              visitor: 'tailnet',
+              dropsAuthorization: false,
+              keepsForwardedHost: false,
+            };
+      },
     },
   });
 ```

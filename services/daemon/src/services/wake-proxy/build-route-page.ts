@@ -1,5 +1,5 @@
 import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
-import type { ImpRoute } from '../../platform/http/proxy/types';
+import type { ImpRoute } from './types';
 
 // a stranger on the internet learns no more than the status
 const PUBLIC_DETAILS = {

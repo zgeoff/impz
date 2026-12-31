@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildPublicOwner } from './dns-provider';
+import { buildPublicOwner } from './build-public-owner';
 
 test('it names the domain in the owner of its public imps’ records', () => {
   expect(buildPublicOwner('pub.example.com')).toBe('impd public imps of pub.example.com');

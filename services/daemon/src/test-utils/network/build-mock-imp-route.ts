@@ -1,5 +1,5 @@
 import { formatHostLabel } from '@impz/api';
-import type { ImpRoute } from '../../platform/http/proxy/types';
+import type { ImpRoute } from '../../services/wake-proxy/types';
 
 type Overrides = Partial<ImpRoute> & Pick<ImpRoute, 'id' | 'label'>;
 

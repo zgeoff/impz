@@ -168,6 +168,13 @@ export interface Events {
   target_id: string | null;
 }
 
+export interface Exposures {
+  auth: string;
+  hash: string | null;
+  imp_id: string;
+  user: string | null;
+}
+
 export interface FileHolds {
   alias_of: string | null;
   artifact_id: string;
@@ -247,7 +254,6 @@ export interface Imps {
   egress_allow: Generated<string>;
   egress_policy: Generated<string>;
   error: string | null;
-  exposure: Generated<string>;
   firecracker_version: string | null;
   guest_link: string | null;
   hold_until: number | null;
@@ -277,9 +283,6 @@ export interface Imps {
   owner_iss: string | null;
   owner_sub: string | null;
   project: string | null;
-  public_auth: string | null;
-  public_hash: string | null;
-  public_user: string | null;
   service_ports: Generated<string>;
   slept_at: number | null;
   slot: number;
@@ -704,6 +707,7 @@ export interface DB {
   event_log_outside_writes: EventLogOutsideWrites;
   event_positions: EventPositions;
   events: Events;
+  exposures: Exposures;
   file_holds: FileHolds;
   grants: Grants;
   image_aliases: ImageAliases;

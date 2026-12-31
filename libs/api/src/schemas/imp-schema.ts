@@ -1,6 +1,5 @@
 import * as z from 'zod';
 import { partFields } from '../generated/part-fields';
-import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { ImpStateSchema } from './imp-state-schema';
 import { LabelsSchema } from './labels-schema';
@@ -82,8 +81,6 @@ const ImpFieldsBeforeSessions = {
   port: z.int().positive(),
   httpPort: z.int().positive(),
   url: z.url(),
-
-  public: z.object({ auth: PublicAuthSchema }).optional(),
   createdAt: z.date(),
   lastActiveAt: z.date(),
 

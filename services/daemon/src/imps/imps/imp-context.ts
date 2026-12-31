@@ -145,6 +145,9 @@ export interface ImpServiceDeps {
   readonly readServiceUrl?: (
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
+  readonly readPublicUrl?: (
+    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
+  ) => Promise<string | null>;
   readonly formatHttpsUrl?: (label: string) => string | null;
 
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
@@ -265,6 +268,11 @@ export interface ImpNetwork {
   readonly readServiceUrl: (
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
+
+  // null for an imp that is not on the internet
+  readonly readPublicUrl: (
+    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
+  ) => Promise<string | null>;
   readonly formatHttpsUrl: (label: string) => string | null;
 }
 
@@ -448,6 +456,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     egress: deps.egress ?? NO_EGRESS,
     readTailnetHostname: deps.readTailnetHostname,
     readServiceUrl: deps.readServiceUrl ?? (() => null),
+    readPublicUrl: deps.readPublicUrl ?? (() => Promise.resolve(null)),
     formatHttpsUrl: deps.formatHttpsUrl ?? (() => null),
   };
 

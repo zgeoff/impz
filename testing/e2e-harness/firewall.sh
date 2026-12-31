@@ -70,9 +70,16 @@ read_rights() {
     impz policy "$name" | jq -ecS --arg name "$name" '{name: $name, policy: .}'
     impz grants list "$name" | jq -ecS --arg name "$name" '{name: $name, grants: .}'
   done
-  run_sql "SELECT name, slot, ip, exposure, public_auth, public_user FROM imps ORDER BY slot"
+  local rights="SELECT name, slot, ip, exposure, public_auth, public_user, public_hash FROM imps"
+  # The candidate keeps a row for each public imp in place of the release's columns.
+  if [ "$(run_sql "SELECT count(*) FROM pragma_table_info('imps') WHERE name = 'exposure'")" = 0 ]; then
+    rights="SELECT name, slot, ip, iif(imp_id IS NULL, 'tailnet', 'public') AS exposure,
+      auth AS public_auth, user AS public_user, hash AS public_hash
+      FROM imps LEFT JOIN exposures ON imp_id = id"
+  fi
+  run_sql "SELECT name, slot, ip, exposure, public_auth, public_user FROM ($rights) ORDER BY slot"
   # A digest, so a difference never prints a credential.
-  run_sql "SELECT name, public_hash FROM imps ORDER BY slot" | sha256sum
+  run_sql "SELECT name, public_hash FROM ($rights) ORDER BY slot" | sha256sum
 }
 
 check_same() {
@@ -135,6 +142,7 @@ grep -q '"name":"net1"' "$root/rules-released"
 grep -qF '"chain":"slot11"' "$root/rules-released"
 grep -q -- '--comment imp-network' "$root/rules-released"
 [ "$(jq -sr 'map(.policy.mode? // empty) | unique | join(",")' <(grep '"policy"' "$root/rights-released"))" = box,none,open,public ]
+[ "$(grep -cE '\|public\|(none|token|basic)\|' "$root/rights-released")" = 3 ]
 
 echo "Upgrade it, and expect the rules it had"
 docker stop -t 120 "$host"

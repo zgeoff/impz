@@ -1,8 +1,6 @@
 import * as z from 'zod';
 import { ImpRefSchema } from './imp-ref-schema';
 
-/* @internal */
-export const ExposureSchema = z.enum(['tailnet', 'public']);
 export const PublicAuthSchema = z.enum(['none', 'token', 'basic']);
 
 export type PublicAuth = z.infer<typeof PublicAuthSchema>;

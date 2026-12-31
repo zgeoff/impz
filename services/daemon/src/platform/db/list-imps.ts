@@ -1,4 +1,4 @@
-import type { ImpKind, ImpState, MoveState, PrincipalId, PublicAuth } from '@impz/api';
+import type { ImpKind, ImpState, MoveState, PrincipalId } from '@impz/api';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
@@ -58,7 +58,6 @@ export interface ImpRecord {
   readonly diskChangedAtMs: number | null;
   readonly isDiskGrowPending: boolean;
 
-  readonly publicAuth: PublicAuth | null;
   readonly cpu: CpuSettings;
   readonly wakeCount: number;
 
@@ -365,33 +364,6 @@ export function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise
       .where('id', '=', id)
       .execute();
   });
-}
-
-export interface StoredPublicAuth {
-  readonly auth: PublicAuth;
-  readonly user: string | null;
-  readonly hash: string | null;
-}
-
-export async function writeImpExposure(
-  trx: ImpTransaction,
-  id: string,
-  at: number,
-  exposure: StoredPublicAuth | null,
-): Promise<ImpRecord> {
-  const row = await trx
-    .updateTable('imps')
-    .set({
-      exposure: exposure === null ? 'tailnet' : 'public',
-      public_auth: exposure?.auth ?? null,
-      public_user: exposure?.user ?? null,
-      public_hash: exposure?.hash ?? null,
-    })
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  return appendImpChange(trx, at, toImpRecord(row), { reason: 'exposed' });
 }
 
 export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {

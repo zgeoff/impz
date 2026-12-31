@@ -88,7 +88,6 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     httpPort: 8080,
     diskBytes: 32 * 1024 ** 3,
     isDiskGrowPending: false,
-    publicAuth: null,
     cpu: { limit: null, weight: 100 },
     wakeCount: 0,
     jailUid: JAIL_UIDS.first,

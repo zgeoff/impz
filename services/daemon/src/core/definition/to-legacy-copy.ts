@@ -1,6 +1,5 @@
-import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { DefinitionSchema } from './definition-schema';
-import type { CopyParts } from './types';
+import type { CopyParts, Left } from './types';
 
 interface Common extends NonNullable<CopyParts['grants']> {
   readonly clonedDigest?: string | undefined;
@@ -105,8 +104,10 @@ export function toLegacyCopy(source: LegacyCopy) {
           label: checkpoint.label,
         }));
 
-  const exposure = pickCopyExposure(path, 'imp' in source && source.imp.isPublic);
-  const left = exposure.left === null ? [] : [exposure.left];
+  const left: Left[] =
+    'imp' in source && source.imp.isPublic
+      ? [{ what: 'exposure', why: 'A restored imp starts private.' }]
+      : [];
 
   // Older move headers recorded leases. The legacy copy format keeps their count in the
   // omission report and uses zero for the number of rows it contains.

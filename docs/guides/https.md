@@ -100,8 +100,9 @@ If the host has no tailnet, use your existing CLI connection to publish the imp.
    name even from the tailnet. If you connect directly to the tailnet listener, you can still reach
    the imp without its public credential. See
    [how the wake proxy handles public requests](../architecture/network/guest-networking.md#wake-proxy).
-5. To take the imp private again, run `impz unexpose web`. The public listener stops forwarding new
-   requests to the imp even while a resolver still has the public DNS record cached.
+5. To take the imp private again, run `impz unexpose web`. impd ends the requests and WebSockets
+   that visitors have open to the imp, and the public listener forwards no new ones, even while a
+   resolver still has the public DNS record cached.
 
 ## Fix DNS or certificate failures
 

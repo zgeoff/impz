@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { checkpointsCopyPart } from '../../features/checkpoints/checkpoints-copy-part';
-import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
+import { exposureCopyPart } from '../../features/public-exposure/exposure-copy-part';
 import { grantsCopyPart } from '../../services/secrets-and-grants/grants/grants-copy-part';
 import { defineCopyPart } from './define-copy-part';
 
@@ -26,7 +26,7 @@ test.each([
   { path: 'kept', exposure: 'drop', grants: 'carry', checkpoints: 'carry' },
 ] as const)('it applies exposure, grant and checkpoint rules to a $path copy', (row) => {
   expect({
-    exposure: pickCopyExposure(row.path, true).kind,
+    exposure: exposureCopyPart.pick(row.path, { auth: 'none' }).kind,
     grants: grantsCopyPart.pick(row.path, { grants: ['registry'] }).kind,
     checkpoints: checkpointsCopyPart.pick(row.path, [{ id: 'cp-old', label: 'before-update' }])
       .kind,

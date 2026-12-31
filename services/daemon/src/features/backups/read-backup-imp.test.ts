@@ -41,6 +41,7 @@ test('it reads the settings of an imp, and keeps the grants and the policy that 
     grants: { grants: ['npm'], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'box', allow: ['github.com'], networks: ['db', 'web'] },
     checkpoints: [checkpoint],
+    left: [{ what: 'exposure', why: 'A restored imp starts private.' }],
   });
 
   expect(saved).toStrictEqual({
@@ -68,7 +69,7 @@ test('it reads the settings of an imp, and keeps the grants and the policy that 
       grants: { grants: ['npm'], filteredGrants: [], scopedGrants: [] },
       'network-policy': { mode: 'box', allow: ['github.com'], networks: ['db', 'web'] },
     },
-    left: [],
+    left: [{ what: 'exposure', why: 'A restored imp starts private.' }],
     checkpoints: [checkpoint],
     image: expect.objectContaining({ id: image.id, digest: image.digest }),
   });
@@ -84,6 +85,7 @@ test('it keeps settled ports and omits ports that another host cannot reconcile'
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],
+    left: [],
   });
 
   expect(saved.definition.servicePorts).toStrictEqual({ api: 3000 });
@@ -98,6 +100,7 @@ test.each([4096.5, 0, -1])('it rejects a checkpoint size of %p bytes', async (di
       grants: { grants: [], filteredGrants: [], scopedGrants: [] },
       'network-policy': { mode: 'open', allow: [], networks: [] },
       checkpoints: [buildMockCheckpointRecord({ impId: imp.id, diskBytes })],
+      left: [],
     }),
   ).rejects.toThrow();
 });
@@ -118,6 +121,7 @@ test('it reads the original ref and arch of an image that lost its last name', a
     grants: { grants: [], filteredGrants: [], scopedGrants: [] },
     'network-policy': { mode: 'open', allow: [], networks: [] },
     checkpoints: [],
+    left: [],
   });
 
   expect(saved.image).toMatchObject({

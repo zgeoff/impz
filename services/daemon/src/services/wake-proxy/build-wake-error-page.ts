@@ -2,8 +2,8 @@ import { getErrorMessage } from '@impz/shared';
 import { isRecord } from '@zgeoff/std';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import { isImpdError } from '../../platform/errors/impd-error';
-import type { ImpRoute } from '../../platform/http/proxy/types';
 import { buildNotFoundPage, buildRoutePage } from './build-route-page';
+import type { ImpRoute } from './types';
 
 export function buildWakeErrorPage(
   route: Pick<ImpRoute, 'label' | 'visitor'>,

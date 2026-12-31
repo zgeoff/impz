@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { BasicUserSchema } from './exposure-schema';
 import { NameSchema } from './name-schema';
+import { BasicUserSchema } from './public-auth-schema';
 
 // impd keeps each value in a file named for the secret, so a name is never a
 // path or a flag.

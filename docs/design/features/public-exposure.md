@@ -22,96 +22,87 @@ interface ExposureTables {
 type Exposure = Omit<ExposureTables['perImp']['exposures'], 'impID'>;
 
 export interface PublicExposureDeps {
-  readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'writeImp' | 'followImps'>;
   readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly events: Pick<Core['events'], 'append'>;
-  readonly findLabel: WakeProxy['findLabel']; // the wake proxy's
-  readonly openListeners: OpenListeners; // of HTTPS, which has the certificate
-  readonly dns: PublicRecords; // the DNS driver
-  readonly settings: ExposureSettings;
+  readonly appendChange: (trx: Trx, id: ImpID, reason: 'exposed') => Promise<void>;
+  readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'writeImp' | 'followImps'>;
+  readonly findKnownLabel: WakeProxy['findKnownLabel']; // reads no imp for a name it lacks
+
+  // null: IMP_DOMAIN is not set, so this feature is off, and so is HTTPS
+  readonly site: {
+    readonly domain: string;
+    readonly openListeners: OpenListeners; // of HTTPS, which has the certificate
+    readonly dns: PublicDns; // the DNS driver
+    readonly place: PublicPlace | null; // null: IMP_PUBLIC_IP is not set, so no imp is served
+  } | null;
   readonly nowMs: () => number;
-  readonly log: Log;
+  readonly stopping: AbortSignal; // aborted once impd stops
 }
 
-export interface ExposureSettings {
-  readonly domain: string | null; // IMP_DOMAIN; null: this feature is off, and so is HTTPS
-  readonly publicAddress: string | null; // IMP_PUBLIC_IP, for DNS; null: this feature is off
+interface PublicPlace {
+  readonly address: string; // IMP_PUBLIC_IP, for DNS
 
   // IMP_PUBLIC_HTTPS_PORT and IMP_PUBLIC_HTTP_PORT, which the operator publishes as 443 and 80
   readonly ports: { readonly https: number; readonly http: number };
-
-  // every address of the host, since the public one may belong to a router in front of it
-  readonly bindAddress: '0.0.0.0' | '127.0.0.1'; // loopback is for tests
 }
 
 type OpenListeners = (set: PublicListeners) => { readonly close: () => Promise<void> };
 
 interface PublicListeners {
   readonly readAddresses: () => Promise<readonly string[]>;
-  readonly ports: ExposureSettings['ports'];
-  readonly redirectPort: number;
-  readonly pick: (label: string | null, request: Request) => Promise<ProxyRoute>;
-  readonly mayRedirect: (label: string | null) => Promise<boolean>;
+  readonly ports: PublicPlace['ports'];
+  readonly routing: {
+    readonly readRoute: (label: string | null, request: Request) => Promise<ProxyRoute>;
+    readonly mayRedirect: (label: string | null) => Promise<boolean>;
+    readonly redirectPort: number;
+    readonly hint: string; // the words of the 404
+  };
 }
 
-interface PublicRecords {
+interface PublicDns {
   readonly setA: (name: string, address: string, owner: string) => Promise<void>;
   readonly listA: (domain: string, owner: string) => Promise<ReadonlyMap<string, string>>;
   readonly removeA: (name: string, owner: string) => Promise<void>;
 }
 
 export interface PublicExposure extends Feature, ApiPart {
-  readonly part: StoredPart;
-
-  // the imp's `exposure`: tailnet or public, and how a visitor proves who they are
+  // the imp's `public`: how a visitor proves who they are, and why its DNS record is late
   readonly impFields: ImpFields;
 
-  // the public URL, once the imp is public
-  readonly listAddresses: (imp: Imp) => Promise<readonly ImpAddress[]>;
+  // the public URL, or null while the imp isn't public
+  readonly readUrl: (imp: Pick<Imp, 'id' | 'project' | 'name'>) => Promise<string | null>;
 }
 ```
+
+The rows sit in a store of their own, `createExposureStore`, which opens before the feature does. A
+fork, a restore and a move ask it what an imp's exposure means for the copy.
 
 ## Expose and unexpose
 
 ```ts
-const tables = deps.openTables<ExposureTables>({
-  feature: 'public-exposure',
-  own: {},
-  perImp: { exposures: 'part' }, // the part's rules keep them out of every copy
-});
-
 // null takes the imp off the internet
-const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
-  const done = await deps.transact(async (trx) => {
-    const imp = await deps.imps.writeImp(trx, { id, by }, {}); // refuses a claimed imp
+const setExposure = async (call: Call, next: Exposure | null) => {
+  const changed = await deps.transact(async (trx) => {
+    const imp = await deps.imps.writeImp(trx, { id: call.impID, by: call.by }, {});
 
     if (isRefused(imp)) {
-      return imp;
+      return imp; // such as a claimed imp
     }
 
-    await tables.removeFor(trx, imp, 'exposures', {});
+    await store.writeExposure(trx, imp, next); // removes the row, then writes the next one
+    await deps.appendChange(trx, call.impID, 'exposed');
 
-    if (next !== null) {
-      await tables.putFor(trx, imp, 'exposures', next);
-    }
-
-    await deps.events.append(trx, {
-      kind: 'exposed',
-      impID: id,
-      body: { auth: next?.auth ?? null },
-    });
-
-    return null;
+    return imp;
   });
 
-  if (isRefused(done)) {
-    return done;
+  if (isRefused(changed)) {
+    return changed;
   }
 
-  endRequests(id); // those that came in under the old credential
+  requests.endRequests(call.impID); // those that came in under the old credential
 
-  return syncRecords(); // a failure is a warning in the answer: the row stands
+  await records.syncRecords(); // keeps its own failure: the row stands
+
+  return changed;
 };
 ```
 
@@ -128,17 +119,10 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
 ### When the imp is copied
 
 ```ts
-const part = definePart<Exposure | null>({
-  name: 'exposure',
-  initial: null,
-  parse: parseExposure,
-  read: async (trx, id) => {
-    const [row] = await tables.select(trx).from('exposures').where('impID', '=', id).list();
-
-    return row === undefined ? null : { auth: row.auth, user: row.user, hash: row.hash };
-  },
-  write: async () => [], // no path carries it
-  rules: { twin: 'drop', same: 'refuse', kept: 'drop' },
+export const exposureCopyPart = defineCopyPart('exposure', {
+  twin: 'drop',
+  same: 'refuse',
+  kept: 'drop',
 });
 ```
 
@@ -155,72 +139,81 @@ staged is never public.
 The public imp listeners stand beside the API server's public listener and never serve its API:
 
 ```ts
-// in open(), when the feature is on
-deps.openListeners({
-  readAddresses: async () => [deps.settings.bindAddress],
-  ports: deps.settings.ports,
-  redirectPort: 443, // what the operator publishes
-  mayRedirect: async (label) => (await findPublic(label)) !== null,
-  pick,
+// in open(), when the host has a public address
+site.openListeners({
+  // every address of the host, since the public one may belong to a router in front of it
+  readAddresses: () => Promise.resolve(['0.0.0.0']),
+  ports: place.ports,
+  routing: {
+    readRoute,
+    mayRedirect: async (label) => (await findPublic(label)) !== null,
+    redirectPort: 443, // what the operator publishes
+    hint: 'No public imp here.',
+  },
 });
 ```
 
 ```ts
-// Never leaves impd: the wake proxy gives a public visitor whose "by" is refused the 404 page.
-const NOT_PUBLIC = buildRefused('NOT_PUBLIC', 'this imp is not on the internet');
+const NOT_HERE = { kind: 'none', hint: 'No public imp here.' }; // the same for "none" and "not public"
+
+// The code gives the visitor the page for no such imp. The words never leave impd.
+const NOT_PUBLIC = buildRefused('NOT_FOUND', 'The imp is not on the internet under this exposure.');
 
 // null: no such imp, a service, or an imp that isn't public
 const findPublic = async (label: string | null) => {
-  const found = label === null ? null : await deps.findLabel(label);
+  const found = label === null ? null : deps.findKnownLabel(label);
 
   if (found === null || found.service !== null) {
     return null;
   }
 
   const imp = await deps.imps.readImp(found.id);
-  const exposure = imp === null ? null : await readExposure(imp.id);
+  const exposure = imp === null ? null : await store.readExposure(imp.id);
 
   return imp === null || exposure === null ? null : { found, imp, exposure };
 };
 
-const pick = async (label: string | null, request: Request): Promise<ProxyRoute> => {
+const readRoute = async (label: string | null, request: Request): Promise<ProxyRoute> => {
   const target = await findPublic(label);
 
   if (target === null) {
-    return { kind: 'answer', response: buildNoSitePage() }; // the same for "none" and "not public"
+    return NOT_HERE;
   }
 
   const { found, imp, exposure } = target;
-  const no = checkCredential(exposure, request, imp.id); // 401 with a challenge, or 429
+  const no = checkCredential(exposure, request, imp.id); // "unauthorized" or "limited"
 
   if (no !== null) {
-    return { kind: 'answer', response: no };
+    return no;
   }
 
-  const slot = limits.takeSlot(imp.id);
+  const releaseSlot = limits.tryOpen(imp.id);
 
-  if (slot === null || (imp.state !== 'running' && !limits.tryWake(imp.id))) {
-    slot?.release();
+  if (releaseSlot === null || (imp.state !== 'running' && !limits.tryWake(imp.id))) {
+    releaseSlot?.();
 
-    return { kind: 'answer', response: buildLimitedPage() };
+    return { kind: 'limited', detail: '…', retryAfterS: limits.readRetryS('wake') };
   }
 
   return {
     kind: 'imp',
     ...found, // by ID, so a new project can't send the visitor to another imp
-    by: async (trx) => ((await isSameExposure(imp.id, exposure, trx)) ? null : NOT_PUBLIC),
+    by: async (trx, now) =>
+      found.isStill(now) && isSameExposure(await store.readExposure(imp.id, trx), exposure)
+        ? null
+        : NOT_PUBLIC,
     visitor: 'public',
     dropsAuthorization: exposure.auth !== 'none',
     keepsForwardedHost: false,
-    until: readEnd(imp.id), // aborts in endRequests
-    release: slot.release,
+    until: visit.signal, // aborts in endRequests
+    release: releaseSlot,
   };
 };
 ```
 
 Keep this order: public, credential, open slot, wake. A stranger never wakes an imp that asks for a
-credential. `by` checks the exposure again after the wait for the imp, so an imp that was taken off
-meanwhile stays asleep.
+credential. `by` checks the exposure and the address again after the wait for the imp, so an imp
+that was taken off or got another address meanwhile stays asleep.
 
 | Limit, for each imp | Number                 | What it guards                            |
 | ------------------- | ---------------------- | ----------------------------------------- |
@@ -270,20 +263,22 @@ one.
 
 ## Behaviour kept and changed
 
-| Behaviour                               | Here                             | Test                                                                             |
-| --------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
-| the caller is checked in the write      | kept                             | "#expose reads the caller first in the transaction that writes the exposure"     |
-| a moving imp can't be exposed           | kept                             | "#expose refuses an imp a move marks between its read and its write"             |
-| no wake without the token               | kept                             | "it wakes no token imp for a request without its token"                          |
-| the credential isn't passed to the imp  | kept, but for `none`             | "it serves a token imp given its token, without passing the token on"            |
-| "not public" looks like "no such imp"   | kept                             | "it answers an imp that does not exist on the public listener with the same 404" |
-| `unexpose` answers with the whole imp   | kept                             | the builder writes "it answers an unexpose with the imp"                         |
-| the exposure is four columns of the imp | changed: a table of this feature | the builder writes "it keeps an imp public across the migration"                 |
+| Behaviour                               | Here                             | Test                                                                                            |
+| --------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| the caller is checked in the write      | kept                             | "it checks the caller again before it exposes the imp"                                          |
+| a moving imp can't be exposed           | kept                             | "it refuses to expose an imp that a move claims after the call read it"                         |
+| no wake without the token               | kept                             | "it leaves an imp asleep for $visitor without its token"                                        |
+| the credential isn't passed to the imp  | kept, but for `none`             | "it shows a fresh credential once, and stores only its hash"                                    |
+| "not public" looks like "no such imp"   | kept                             | "it answers Host %s with the same 404, wakes nothing and names no imp while the imp is private" |
+| `unexpose` answers with the whole imp   | kept                             | "it answers an unexpose with the imp"                                                           |
+| the exposure is four columns of the imp | changed: a table of this feature | "it keeps an imp public across the migration"                                                   |
 
 A change of the exposure ends the requests that came in under the old one, so that nobody on the
 internet stays connected to an imp that was taken off it.
 
-The migration takes the four columns out of the core's table, so it sits in the core's folder.
+The migration takes the four columns out of the core's table, so it sits in the core's folder. When
+the columns of an imp contradict each other, the migration changes nothing, and impd fails to start
+with an error that names the imp.
 
 ## Builder decides
 
@@ -295,25 +290,37 @@ The migration takes the four columns out of the core's table, so it sits in the 
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] "it keeps an imp public across the migration" compares the old columns with the new rows.
+- [x] "it keeps an imp public across the migration" compares the old columns with the new rows:
+      `it keeps an imp public across the migration` in
+      `platform/db/migrations/migration-099-move-exposure-to-its-own-table.test.ts`
 - [x] A move or an expose gets through, never both, in either order:
-      `#expose refuses an imp a move marks between its read and its write` in
-      `features/public-exposure/exposure-service.test.ts` and
+      `it refuses to expose an imp that a move claims after the call read it` in
+      `features/public-exposure/create-public-exposure.test.ts` and
       `it leaves the guest running when exposure commits while a move is checking its start` in
       `imp-ops/moves/create-set-move-start.test.ts`
-- [ ] "it leaves an imp asleep that was taken off during the wait" passes.
-- [ ] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket.
+- [x] "it leaves an imp asleep that was taken off during the wait" passes:
+      `it leaves an imp asleep, and answers 404, when it was taken off during the wait` in
+      `features/public-exposure/create-public-exposure.test.ts`
+- [x] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket:
+      `it ends an open request when the imp is taken off` and
+      `it ends an open WebSocket when the imp is taken off` in
+      `features/public-exposure/create-public-exposure.test.ts`
 - [ ] The answer of a fork says that the copy is not public. Today the fork is private, and its
       answer shows no exposure, but `left` doesn't name it
 - [x] The answer of a restore says that the copy is not public:
       `#restoreBackup says which imps were public, and leaves them off the internet` in
       `features/backups/create-backup-service.test.ts`
-- [ ] "it never serves a service or the API" tries both names on the public imp listeners.
+- [x] "it never serves a service or the API" tries both names on the public imp listeners:
+      `it never serves a service or the API` in
+      `features/public-exposure/create-public-exposure.test.ts`
 - [x] An expose is refused with no public address, and an imp can still be taken off:
-      `#expose refuses when the host has a domain but no public IP` and
-      `#unexpose takes the imp off the internet` in
-      `features/public-exposure/exposure-service.test.ts`
-- [ ] "it answers 404 to a visitor whose imp was taken off during the wait" passes.
-- [ ] The listed tests that are kept pass against the new folder.
+      `it refuses an expose on a host with %p, and still takes an imp off` in
+      `features/public-exposure/create-public-exposure.test.ts`
+- [x] "it answers 404 to a visitor whose imp was taken off during the wait" passes:
+      `it leaves an imp asleep, and answers 404, when it was taken off during the wait` in
+      `features/public-exposure/create-public-exposure.test.ts`
+- [x] The listed tests that are kept pass against the new folder: those of the kept rows in
+      [the table](#behaviour-kept-and-changed), in
+      `features/public-exposure/create-public-exposure.test.ts`
 - [x] On real Firecracker, `scripts/test-e2e.sh --only https` passes: both tests in
       `services/daemon/e2e/journey-https.test.ts`

@@ -2,7 +2,6 @@ import * as z from 'zod';
 import { CpuLimitSchema } from '../schemas/cpu-limit-schema';
 import { CpuWeightSchema } from '../schemas/cpu-weight-schema';
 import { EmptySchema } from '../schemas/empty-schema';
-import { ExposeInputSchema, ExposeResultSchema } from '../schemas/exposure-schema';
 import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
 import { ImpIDSchema } from '../schemas/imp-id-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
@@ -86,12 +85,6 @@ export const impsContract = {
         services: z.array(ServiceUrlsSchema).readonly().optional(),
       }),
     ),
-
-  // a caller publishes only an imp it may manage, so the grants that reach an
-  // imp also decide who reaches it from the internet
-  expose: base.meta(ACCESS.manageImp).input(ExposeInputSchema).output(ExposeResultSchema),
-
-  unexpose: base.meta(ACCESS.manageImp).input(ImpRefInputSchema).output(ImpSchema),
 
   // a CPU limit or weight takes from, or gives back to, the other imps, and
   // a new HTTP port moves the imp's URL to another service, and a new project moves it to the host

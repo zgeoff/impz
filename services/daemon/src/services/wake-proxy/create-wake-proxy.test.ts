@@ -2273,6 +2273,32 @@ test('it reads the imps again for each label it does not know', async () => {
   expect(found?.id).toBe(imp.id);
 });
 
+test('#findKnownLabel finds an imp the proxy follows, and reads no imps for a label it lacks', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const web = await ctx.impd.imps.createImp({ name: 'web' });
+
+  const proxy = startTestWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    followImps: () => () => {},
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await proxy.syncListeners();
+  await ctx.impd.imps.createImp({ name: 'unfollowed' });
+
+  const found = ['web', 'unfollowed'].map((label) => proxy.findKnownLabel(label)?.id);
+
+  expect(found).toStrictEqual([web.id, undefined]);
+});
+
 test('it ends the connections of every way in when it stops', async () => {
   const ctx = await setupTest();
 

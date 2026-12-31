@@ -1,12 +1,15 @@
 import { publicParts } from '@impz/api';
+import { toTagged } from '@zgeoff/std';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { FollowImpRows } from '../core/state/types';
 import { openTableCore } from '../core/tables/open-table-core';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
+import type { ImpID } from '../core/tables/types';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import { makeRequireCheck } from '../core/write-imp/make-require-check';
+import { createExposureStore } from '../features/public-exposure/create-exposure-store';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
@@ -73,7 +76,14 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    requiredOwners: new Set(['access', 'images', 'moves', 'network-policy', 'secrets-and-grants']),
+    requiredOwners: new Set([
+      'access',
+      'images',
+      'moves',
+      'network-policy',
+      'public-exposure',
+      'secrets-and-grants',
+    ]),
     extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
@@ -99,9 +109,12 @@ export async function createImpdTables(
     openGuest: requireGuestRuntime,
   };
 
+  const exposures = createExposureStore(tableCore);
+
   const registered = createParts(
     {
       ...tableCore,
+      exposures,
       programRuntime: {
         openGuest: requireGuestRuntime,
         withImp: requireGuestRuntime,
@@ -164,6 +177,7 @@ export async function createImpdTables(
       secretTables: registered.secretTables,
       policyTables: registered.policyTables,
     },
+    exposures,
     access: registered.access,
     trust: registered.trust,
     activity: registered.activity,
@@ -183,14 +197,19 @@ export async function createImpdTables(
       },
       encodeClaim: tableCore.encodeClaim,
       readClaimToken: tableCore.readClaimToken,
-      moveClaims: createMoveClaims(tableCore),
+      moveClaims: createMoveClaims({ ...tableCore, mayMove: exposures.mayMove }),
       moveFileHolds: createMoveFileHolds(db, tableCore),
       impParts: {
         stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
         fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
-      formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
+      urls: {
+        readPublicUrl: (imp: Readonly<{ id: string; project: string | null; name: string }>) =>
+          registered.publicExposure?.readUrl({ ...imp, id: toTagged<ImpID>(imp.id) }) ??
+          Promise.resolve(null),
+        formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
+      },
       sessions: {
         countSessions: (imp: ImpRecord) =>
           registered.sessions?.countSessions({
