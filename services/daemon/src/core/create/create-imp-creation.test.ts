@@ -7,11 +7,11 @@ import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -217,11 +217,7 @@ test.each([
     clones: 1,
   });
 
-  await waitFor(async () => {
-    const leases = await listSlotLeases(ctx.db);
-
-    expect(leases).toBeEmpty();
-  });
+  await waitForFreeSlots(ctx.db);
 });
 
 test.each([

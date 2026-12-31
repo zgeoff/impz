@@ -10,10 +10,10 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -837,11 +837,7 @@ test('it boots a fork fresh on its first wake once namespaces are off, and never
   // impd starts without namespaces only when no slot holds one
   await ctx.client.imps.remove({ name: 'dev' });
 
-  await waitFor(async () => {
-    const leases = await listSlotLeases(ctx.db);
-
-    expect(leases).toBeEmpty();
-  });
+  await waitForFreeSlots(ctx.db);
 
   const loadsBefore = ctx.fake.loads.length;
 
