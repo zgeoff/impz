@@ -19,7 +19,10 @@ export interface ServiceSettings {
   readonly clients: ServiceClients;
 }
 
-export async function readServiceSettings(files: Readonly<ServiceFiles>): Promise<ServiceSettings> {
+export async function readServiceSettings(
+  files: Readonly<ServiceFiles>,
+  resource: string,
+): Promise<ServiceSettings> {
   const tokenText = await readText('IMP_MCP_SERVICE_TOKEN_FILE', files.tokenFile);
   const clientsText = await readText('IMP_MCP_SERVICE_CLIENTS_FILE', files.clientsFile);
 
@@ -30,6 +33,12 @@ export async function readServiceSettings(files: Readonly<ServiceFiles>): Promis
 
   if (!tokens.ok) {
     throw new Error(`IMP_MCP_SERVICE_TOKEN_FILE ${files.tokenFile}: ${tokens.reason}`);
+  }
+
+  if (tokens.file.resource !== resource) {
+    throw new Error(
+      `IMP_MCP_SERVICE_TOKEN_FILE ${files.tokenFile} is for ${tokens.file.resource}, and this host serves ${resource}`,
+    );
   }
 
   try {

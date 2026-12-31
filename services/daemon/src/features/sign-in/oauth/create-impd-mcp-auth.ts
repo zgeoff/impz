@@ -71,7 +71,11 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
 
   // With no public route, impd still keeps the clients, grants and passkeys its CLI manages.
   const serviceFiles = config?.serviceFiles ?? null;
-  const service = serviceFiles === null ? null : await readServiceSettings(serviceFiles);
+
+  const service =
+    config === null || serviceFiles === null
+      ? null
+      : await readServiceSettings(serviceFiles, `${config.origin}${DEFAULT_PATHS.machine.mcp}`);
 
   const opened =
     config === null

@@ -410,6 +410,22 @@ test.each([
   },
 );
 
+test('it refuses to open with a token file for another host, and names the variable', async () => {
+  const ctx = await setupTest();
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const seeded = await seedServiceFiles(stack, 'https://other.example/mcp', [
+    { name: 'wringer-ro', scopes: ['read'], imps: ['wringer-*'] },
+  ]);
+
+  const opening = ctx.openServiceAuth(seeded.files);
+
+  await expect(opening).rejects.toThrow('IMP_MCP_SERVICE_TOKEN_FILE');
+});
+
 test('it refuses to open when a service file is missing', async () => {
   const ctx = await setupTest();
 

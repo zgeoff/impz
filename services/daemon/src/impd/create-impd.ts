@@ -377,15 +377,6 @@ async function startImpdParts(
 
   const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
 
-  const access = await loadImpdAccess(config, deps, {
-    hostId: self.id,
-    trust,
-    accessTables: parts.access,
-    revocations: parts.revocations,
-  });
-
-  plan.oauth = access.oauth.admin;
-
   const services = createImpdServices(config, deps, capture, {
     storage: stored,
     imps,
