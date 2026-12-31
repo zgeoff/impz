@@ -7,6 +7,7 @@ import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
 import type { CheckFit } from '../core/fits/types';
 import type { openTableCore } from '../core/tables/open-table-core';
+import { isRefused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { createBackups } from '../features/backups/create-backups';
@@ -77,8 +78,6 @@ import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleHttps } from './assemble-https';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
-import { wireGuestServiceDeps } from './build-guest-service-calls';
-import type { GuestServiceCore } from './build-guest-service-calls';
 import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
 import { assembleSessions } from './create-sessions-link';
@@ -90,7 +89,16 @@ import type { ProgramBindings } from './programs/types';
 import { wireProgramBackend } from './programs/wire-program-backend';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part, PartTurns } from './types';
+import type {
+  CommandDrivers,
+  GuestAssemblies,
+  GuestServiceDrivers,
+  HttpsAssembly,
+  Part,
+  PartTurns,
+} from './types';
+import { wireGuestServiceDeps } from './wire-guest-service-deps';
+import type { GuestServiceCore } from './wire-guest-service-deps';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -135,11 +143,6 @@ export interface SignInAccess {
   readonly oauth: SignInDeps['oauth'];
   readonly dashboardSessions: SignInDeps['sessions'];
 }
-
-export type GuestServiceDrivers = Pick<
-  GuestServiceDeps,
-  'runtime' | 'readLegacyServices' | 'clock'
->;
 
 interface PartCore
   extends
@@ -422,7 +425,15 @@ export function createParts(
 
   return {
     earlyParts,
-    holdServicePorts: guestServices.holdServicePorts,
+    holdServicePorts: async (id: string, hold: DisposableStack) => {
+      const held = await guestServices.holdServicePorts(id, hold);
+
+      if (isRefused(held)) {
+        throw new ImpdError(held.code, { message: held.message, data: held.data });
+      }
+
+      return held;
+    },
     createRuntimeParts,
     https,
     tailnetNames,

@@ -29,16 +29,17 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { buildGuestServiceCalls } from '@impz/testing/test-utils/build-guest-service-calls';
 import { buildOperationKiller } from '@impz/testing/test-utils/build-operation-killer';
+import { wireGuestServiceDeps } from '@impz/testing/test-utils/wire-guest-service-deps';
 import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import type { FakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { P, match } from 'ts-pattern';
+import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import { createServiceReads } from './service-api';
-import type { GuestEvent, GuestRecord } from './types';
+import { createServiceReads } from './create-service-reads';
+import type { GuestDeps, ServiceAsk } from './types';
 
 async function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'wrapDatabase'> & {
@@ -89,28 +90,53 @@ async function setupTest(
     return path;
   };
 
-  const events = {
-    subscribe: (listener: (event: GuestEvent) => void) =>
-      harness.impd.imps.events.subscribe((event) => {
-        match(event)
-          .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
-            listener(changed.imp);
-          })
-          .otherwise(() => {
-            // a part's event names an imp that did not change
-          });
-      }),
+  // reads for one imp, on this impd and on the clock that the test moves
+  const createReads = (
+    impID: string,
+    clock: FakeClock,
+    followImps: GuestDeps['followImps'] = harness.impd.tableCore.imps.followImps,
+  ) => {
+    const imps = harness.impd.imps;
+    const core = { ...harness.impd.tableCore, db: harness.impd.db };
+
+    const wired = wireGuestServiceDeps(
+      { ...core, stopping: new AbortController().signal },
+      {
+        runtime: {
+          openGuest: imps.openGuest,
+          dial: imps.dialImp,
+          findPaths: harness.impd.storage.resolveImpPaths,
+        },
+        readLegacyServices: () => Promise.resolve(undefined),
+        clock,
+      },
+    );
+
+    const reads = createServiceReads({
+      ...wired,
+      followImps,
+      readSavedServices: () => Promise.resolve(undefined),
+    });
+
+    const from: ServiceAsk = { caller: null, ask: { id: toTagged<ImpID>(impID), by: 'impd' } };
+
+    return {
+      listServices: () => reads.listServices(from),
+      openFollow: async (service: string) => {
+        const stream = await reads.openServiceLogs(from, { service, lines: 100, follow: true });
+
+        invariant(!isRefused(stream));
+
+        stack.defer(async () => {
+          await stream.return?.();
+        });
+
+        return stream;
+      },
+    };
   };
 
-  return Object.assign(harness, {
-    writeOutput,
-    requests,
-    stack,
-    getVsockPath,
-    events,
-    readRunningServices: (imp: Pick<GuestRecord, 'id'>) =>
-      harness.client.services.list({ name: imp.id }),
-  });
+  return Object.assign(harness, { writeOutput, requests, stack, getVsockPath, createReads });
 }
 
 test('it sends the agent the service an add names, its env values included', async () => {
@@ -859,24 +885,7 @@ test('it leaves the imp asleep when a follow that a sleep cut looks again after 
 
   const timers = createFakeClock();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
-  ctx.stack.defer(async () => {
-    await stream.return?.();
-  });
-
+  const stream = await ctx.createReads(imp.id, timers).openFollow('web');
   const one = await stream.next();
 
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -893,7 +902,7 @@ test('it leaves the imp asleep when a follow that a sleep cut looks again after 
 
   const sleeping = await cut;
 
-  const waiting = expect(stream.next()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  const waiting = stream.next();
 
   await waitFor(() => {
     expect(timers.countPending()).toBe(1);
@@ -912,10 +921,11 @@ test('it leaves the imp asleep when a follow that a sleep cut looks again after 
 
   await ctx.client.imps.remove({ name: 'dev' });
 
-  await waiting;
+  const last = await waiting;
 
   expect(one.value).toStrictEqual({ type: 'log', service: 'web', text: 'one\n' });
   expect(sleeping.value).toStrictEqual({ type: 'sleeping', state: 'sleeping' });
+  expect(last).toMatchObject({ done: true, value: { kind: 'refused', code: 'NOT_FOUND' } });
   expect(recheckMs).toBe(5000);
   expect(after.state).toBe('sleeping');
   expect(ctx.fake.wakes).toStrictEqual([]);
@@ -1207,23 +1217,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
   const timers = createFakeClock();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
-  ctx.stack.defer(async () => {
-    await stream.return?.();
-  });
+  const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
@@ -1281,23 +1275,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
   const timers = createFakeClock();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
-  ctx.stack.defer(async () => {
-    await stream.return?.();
-  });
+  const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
@@ -1352,23 +1330,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
   const timers = createFakeClock();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
-  ctx.stack.defer(async () => {
-    await stream.return?.();
-  });
+  const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
@@ -1423,34 +1385,18 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   const timers = createFakeClock();
 
-  // the test sends the follow its imp events, so one can come while the imp's lock is held
-  const listeners = new Set<(event: GuestEvent) => void>();
+  // the test sends the follow its imp changes, so one can come while the imp's lock is held
+  const listeners = new Set<Parameters<GuestDeps['followImps']>[1]>();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: {
-      subscribe: (listener) => {
-        listeners.add(listener);
+  const reads = ctx.createReads(imp.id, timers, (_which, listener) => {
+    listeners.add(listener);
 
-        return () => {
-          listeners.delete(listener);
-        };
-      },
-    },
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
+    return () => {
+      listeners.delete(listener);
+    };
   });
 
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
-  ctx.stack.defer(async () => {
-    await stream.return?.();
-  });
+  const stream = await reads.openFollow('web');
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1475,9 +1421,13 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const pendingMs = await ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, (held) => {
+  const [awakeImp] = await ctx.impd.tableCore.imps.listImps('all');
+
+  invariant(awakeImp);
+
+  const pendingMs = await ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => {
     for (const listener of listeners) {
-      listener(held);
+      listener({ before: null, after: awakeImp });
     }
 
     return waitFor(() => {
@@ -1517,20 +1467,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
   const timers = createFakeClock();
 
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
-  const stream = await api.openServiceLogs(
-    { kind: 'name', name: 'dev' },
-    { service: 'web', lines: 100, follow: true },
-  );
-
+  const stream = await ctx.createReads(imp.id, timers).openFollow('web');
   const first = await stream.next();
 
   agent.failing.logs = true;
@@ -1560,24 +1497,14 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   await ctx.createTestImage('base');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
   const timers = createFakeClock();
-
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
-  const listing = api.listServices({ kind: 'name', name: 'dev' });
+  const listing = ctx.createReads(imp.id, timers).listServices();
 
   await waitFor(() => {
     expect(readNextDelayMs(timers)).not.toBeNull();
@@ -1587,11 +1514,10 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   await held;
 
-  fireNextTimer(timers);
-
   const listed = await listing;
 
-  expect(listed.services.map((service) => service.name)).toStrictEqual(['web']);
+  expect(listed).toMatchObject({ recorded: true, services: [{ name: 'web' }] });
+  expect(timers.countPending()).toBe(0);
 });
 
 test('it refuses a list as INVALID_STATE once a step holds a running imp past 10 s', async () => {
@@ -1599,19 +1525,9 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
 
   await ctx.createTestImage('base');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const timers = createFakeClock();
-
-  const api = createServiceReads({
-    runtime: ctx.impd.imps,
-    guest: buildGuestServiceCalls(timers.now),
-    events: ctx.events,
-    readSleptServices: () => Promise.resolve(undefined),
-    readRunningServices: ctx.readRunningServices,
-    clock: timers,
-  });
-
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
@@ -1621,15 +1537,21 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
     await held;
   });
 
-  const listing = api.listServices({ kind: 'name', name: 'dev' });
+  const listing = ctx.createReads(imp.id, timers).listServices();
 
   await waitFor(() => {
-    expect(readNextDelayMs(timers)).not.toBeNull();
+    expect(readNextDelayMs(timers)).toBe(10_000);
   });
 
-  timers.advance(10_001);
+  timers.advance(10_000);
 
-  await expect(listing).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  const refused = await listing;
+
+  expect(refused).toMatchObject({
+    kind: 'refused',
+    code: 'INVALID_STATE',
+    data: { state: 'running' },
+  });
 });
 
 test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a step holds a running imp', async () => {
@@ -1687,6 +1609,80 @@ test('it reports that the imp was removed while following logs', async () => {
 
   expect(ended).toMatchObject({ code: 'NOT_FOUND' });
   expect(reading.items).toStrictEqual([{ type: 'sleeping', state: 'sleeping' }]);
+});
+
+test('it ends a follow as UNAUTHORIZED, and reads no more of the log, once its token is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const token = await ctx.client.tokens.create({ name: 'reader', scope: 'exec' });
+
+  const stream = await ctx
+    .buildClient(token.secret)
+    .services.logs({ name: 'dev', service: 'web', follow: true });
+
+  const reading = readInBackground(stream);
+
+  await waitFor(() => {
+    expect(reading.items).not.toBeEmpty();
+  });
+
+  await ctx.client.tokens.remove({ name: 'reader' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const ended = await reading.ended;
+
+  expect(ended).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(reading.items).toStrictEqual([{ type: 'sleeping', state: 'sleeping' }]);
+  expect(ctx.requests.filter((request) => request.op === 'services.logs')).toBeEmpty();
+});
+
+test('it ends a follow of a running imp as UNAUTHORIZED once its token is gone, and closes its log', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const agent = await startStubServiceAgent(ctx.getVsockPath(imp.id), {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
+
+  agent.writeLog('web', 'one\n');
+
+  const token = await ctx.client.tokens.create({ name: 'reader', scope: 'exec' });
+
+  const stream = await ctx
+    .buildClient(token.secret)
+    .services.logs({ name: 'dev', service: 'web', follow: true });
+
+  const reading = readInBackground(stream);
+
+  await waitFor(() => {
+    expect(reading.items).not.toBeEmpty();
+  });
+
+  await ctx.client.tokens.remove({ name: 'reader' });
+
+  await waitFor(() => {
+    expect(agent.follows.map((follow) => follow.isClosed)).toStrictEqual([true]);
+  });
+
+  const ended = await reading.ended;
+
+  expect(ended).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(reading.items).toStrictEqual([{ type: 'log', service: 'web', text: 'one\n' }]);
 });
 
 test('it ends a follow with restarting when impd restarts', async () => {

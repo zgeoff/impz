@@ -13,9 +13,9 @@
     ".": "./src/index.ts",
     "./identity": "./src/identity/index.ts",
     "./test-token": "./src/test-token.ts",
-    "./test-utils/build-guest-service-calls": "./src/test-utils/build-guest-service-calls.ts",
     "./test-utils/build-operation-killer": "./src/test-utils/build-operation-killer.ts",
     "./test-utils/guest-channels": "./src/test-utils/guest-channels.ts",
+    "./test-utils/wire-guest-service-deps": "./src/test-utils/wire-guest-service-deps.ts",
     "./stand-in/*": "./src/stand-in/*.ts"
   },
   "dependencies": {

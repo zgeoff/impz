@@ -7,7 +7,6 @@ import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { OpenGuest } from '../core/uses/types';
-import type { CheckedTarget } from '../core/write-imp/ask';
 import { toApiActor } from '../platform/caller/to-api-actor';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
@@ -32,6 +31,7 @@ import { requireFeature } from '../vm/sleep/require-feature';
 import type { CommandDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
+import { makeGuestOpener } from './make-guest-opener';
 import { makeOpenProgram } from './programs/make-open-program';
 import type { Programs } from './programs/types';
 import { wireProgramOpener } from './programs/wire-program-opener';
@@ -113,29 +113,7 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
       makeOpenProgram(openGuestProgram, (work) =>
         withRefusal(work, (failure) => showError(caller, toAgentRefusal(failure))),
       )(...opening),
-    openGuest: async (caller, ask, how) => {
-      const target: CheckedTarget = {
-        kind: 'resolved',
-        imp: { id: ask.id, name: ask.id, project: null },
-        ...(ask.by !== 'impd' && { by: ask.by }),
-      };
-
-      const opened = await toSettledResult(
-        runtime.openGuest(target, {
-          countAs: how.countAs,
-          mode: how.mode,
-          ...(ask.signal !== undefined && { signal: ask.signal }),
-        }),
-      );
-
-      if (opened.status === 'rejected') {
-        return toFileRefusal(showError(caller, opened.reason));
-      }
-
-      const guest = opened.value;
-
-      return { id: ask.id, dial: runtime.dial(guest.imp), end: guest.end };
-    },
+    openGuest: makeGuestOpener({ runtime, now, toRefusal: toFileRefusal }),
     writeFile: (guest, path, content) =>
       sendFile(guest, async (dial) => {
         await sendFilesWrite(dial, path, new TextEncoder().encode(content));

@@ -40,7 +40,7 @@ export interface StopPart {
   readonly hooks?: Partial<StopHooks>;
   readonly hookCodes?: PublicPart['hookCodes'];
   readonly readMoveOmission?: (id: string) => Promise<MoveOmission | null>;
-  readonly requireMovable?: (id: string) => Promise<void>;
+  readonly checkMovable?: (id: string) => Promise<Refused | null>;
   readonly readSnapshotMetadata?: ReadSnapshotMetadata;
 }
 

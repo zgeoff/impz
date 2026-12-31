@@ -32,7 +32,7 @@ export { readHostNetfilter } from './host-net/read-host-netfilter';
 export { runInNetns } from './host-net/run-in-netns';
 export { buildQueryGate } from './platform/build-query-gate';
 export { readInBackground } from '@impz/shared/test-utils/read-in-background';
-export { buildGuestServiceCalls } from '../impd/build-guest-service-calls';
+export { wireGuestServiceDeps } from '../impd/wire-guest-service-deps';
 export { runEventPrune } from './platform/run-event-prune';
 
 export {

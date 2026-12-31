@@ -11,13 +11,14 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
-import type { GuestServiceDrivers, TunnelImps } from './create-parts';
+import type { TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 import type {
   CommandDrivers,
+  GuestServiceDrivers,
   HttpsAssembly,
   IdleSleepAssembly,
   PartTurns,
@@ -114,9 +115,9 @@ export async function createImpdTables(
       },
       guestServices: options?.guestServices ?? {
         runtime: {
-          sendToAgent: requireGuestRuntime,
-          openAgentStream: requireGuestRuntime,
-          readAgent: requireGuestRuntime,
+          openGuest: requireGuestRuntime,
+          dial: requireGuestRuntime,
+          findPaths: requireGuestRuntime,
         },
         readLegacyServices: requireGuestRuntime,
         clock: { now: db.log.now, schedule: requireGuestRuntime },

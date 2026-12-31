@@ -190,6 +190,7 @@ a service.
   cursor. It registers before it reads the imp's state, so it misses no wake, and also looks again
   every 5 seconds.
 - Each time it opens the guest, the core runs the caller's check again. A refusal ends the follow.
+  So does the end of the caller's credential, at once, and the follow then closes the guest's log.
 - A character that a sleep splits is still decoded whole.
 - A follow ends with `restarting` when impd stops, and with an error when the imp is removed or the
   log fails to open five times in a row.
@@ -240,7 +241,7 @@ a service.
 ## Done when
 
 A line gets its tick when a test proves it, and names that test. The tests are in
-[service-api.test.ts](../../../services/daemon/src/features/guest-services/service-api.test.ts).
+[create-service-api.test.ts](../../../services/daemon/src/features/guest-services/create-service-api.test.ts).
 
 - [x] An address that a kill left without a service is settled, for a kill after each commit:
       `it settles the address of an add killed $cut` and
