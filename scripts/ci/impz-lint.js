@@ -45,7 +45,7 @@ const PART_NOUNS = new Set([
 
 // Impd's one database, its queries and its transactions carry the product's name. A guest's
 // architecture is the host's own.
-const PLATFORM_NAME = /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch)/giu;
+const PLATFORM_NAME = /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch\b)/giu;
 
 // a word of a camelCase, snake_case or kebab-case name
 const WORD = /[A-Z]+s?(?![a-z])|[A-Z]?[a-z\d]+/gu;
@@ -64,6 +64,8 @@ const TABLE_CALLS = new Set([
   'table',
   'updateTable',
 ]);
+
+const SQL_START = /^\s*(?:alter|create|delete|drop|insert|replace|select|update|with)\b/iu;
 
 // the table that a piece of raw SQL reads or writes
 const SQL_TABLE = /\b(?:from|into|join|table|update)\s+["`]?(?<table>\w+)/giu;
@@ -100,10 +102,8 @@ const platformNames = {
     };
 
     const checkSQL = (node, text) => {
-      if (typeof text === 'string') {
-        for (const match of text.matchAll(SQL_TABLE)) {
-          checkTable(node, match.groups.table.toLowerCase());
-        }
+      for (const match of text.matchAll(SQL_TABLE)) {
+        checkTable(node, match.groups.table.toLowerCase());
       }
     };
 
@@ -144,7 +144,9 @@ const platformNames = {
         }
       },
       Literal(node) {
-        checkSQL(node, node.value);
+        if (typeof node.value === 'string' && SQL_START.test(node.value)) {
+          checkSQL(node, node.value);
+        }
       },
       Property(node) {
         if (node.key.type === 'Literal' && typeof node.key.value === 'string') {
@@ -161,8 +163,14 @@ const platformNames = {
           checkTypeKeys(source, keys);
         }
       },
-      TemplateElement(node) {
-        checkSQL(node, node.value.cooked);
+      TemplateLiteral(node) {
+        const isTagged = node.parent.type === 'TaggedTemplateExpression';
+
+        if (isTagged || SQL_START.test(node.quasis[0].value.cooked ?? '')) {
+          for (const quasi of node.quasis) {
+            checkSQL(quasi, quasi.value.cooked ?? '');
+          }
+        }
       },
     };
   },

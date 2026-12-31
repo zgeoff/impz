@@ -664,6 +664,11 @@ test.each([
     named: 'the table networks',
   },
   {
+    title: 'a type of a guest whose name starts like its arch',
+    source: 'export type GuestArchive = string;\n',
+    named: 'GuestArchive',
+  },
+  {
     title: "a part's plural acronym",
     source: 'export type VMs = readonly string[];\n',
     named: 'VMs',
@@ -716,7 +721,7 @@ test('it lets platform name the database, the tables of the migrator and the arc
 
   ctx.writeSource(
     'services/daemon/src/platform/db/probe.ts',
-    "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n\nexport const guestArch = Buffer.from('networks');\n",
+    "import type { ImpQueries } from './open-database';\n\nexport const read = (db: ImpQueries) => db.selectFrom('kysely_migration');\n\nexport const guestArch = Buffer.from('networks');\nexport const title = 'an answer from networks';\n",
   );
 
   const failures = await ctx.readAllFailures();
