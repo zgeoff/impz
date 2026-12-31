@@ -1,7 +1,7 @@
 import type { Identity } from '@impz/api';
+import type { Principal } from '../../../platform/caller/types';
 import { toApiActor } from './to-api-actor';
 import { toLegacyReach } from './to-legacy-reach';
-import type { Principal } from './types';
 
 // whoami's answer; the scope and imp patterns are the old fields, which stay until grants replace
 // them

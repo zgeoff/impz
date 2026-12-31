@@ -32,9 +32,9 @@ import {
 } from '../../platform/db/read-open-captures';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import type { OperationRouteDeps } from './types';
 
 const LIST_LIMIT = 100;

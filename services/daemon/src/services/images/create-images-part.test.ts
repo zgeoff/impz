@@ -3,11 +3,11 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { createImage } from '../../platform/db/create-image';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
+import { buildCredentialGoneError } from '../access/build-credential-gone-error';
 import { createImagesPart } from './create-images-part';
 
 async function setupTest() {

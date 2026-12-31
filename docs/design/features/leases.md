@@ -326,7 +326,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it keeps the migrated hold private from a service named legacy` in
       `features/leases/create-leases.test.ts`
 - [x] Each stored form of a holder matches the same caller:
-      `it maps $title to a principal of this host` in `platform/db/to-principal-id.test.ts`
+      `it maps $title to a principal of this host` in
+      `services/access/principal/to-principal-id.test.ts`
 - [x] "it brings no lease along in a fork, a move or a backup":
       `it leaves the leases and hold on the source when forking $kind`,
       `it leaves active leases and holds on the original imp when restoring a backup` and

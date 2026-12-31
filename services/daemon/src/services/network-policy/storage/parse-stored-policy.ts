@@ -1,6 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
-import { parseEgressPolicy } from '../../../platform/db/parse-egress-policy';
 import type { StoredPolicy } from '../types';
+import { parseEgressPolicy } from './parse-egress-policy';
 
 // none blocks everything: a value impd did not write fails closed
 const CLOSED: EgressPolicy = { mode: 'none', allow: [] };

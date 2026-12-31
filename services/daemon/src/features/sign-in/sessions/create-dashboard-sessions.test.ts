@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -88,7 +87,7 @@ test('it takes the live session behind an ended one', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const ended = sessions.buildSession(ROOT_TOKEN_ID);
+  const ended = sessions.buildSession('root');
   const live = sessions.buildSession(tokenId);
 
   for (const session of sessions.readSessions([ended])) {
@@ -147,7 +146,7 @@ test('it takes the session of a root login as root, from the page that logged in
       headers: {
         host: 'imp:7070',
         'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${sessions.buildSession(ROOT_TOKEN_ID)}`,
+        cookie: `imp_session=${sessions.buildSession('root')}`,
       },
     }),
   );
@@ -174,7 +173,7 @@ test('it takes no session at its expiry', async () => {
       headers: {
         host: 'imp:7070',
         'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId: ROOT_TOKEN_ID, expiresAt: 1_800_000_060_000 })}`,
+        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId: 'root', expiresAt: 1_800_000_060_000 })}`,
       },
     }),
   );
@@ -255,7 +254,7 @@ test('it finds the real session behind a bad one an imp planted first', async ()
       headers: {
         host: 'imp:7070',
         'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=planted; imp_session=${sessions.buildSession(ROOT_TOKEN_ID)}`,
+        cookie: `imp_session=planted; imp_session=${sessions.buildSession('root')}`,
       },
     }),
   );
@@ -279,7 +278,7 @@ test('it takes no session from another port of the same host', async () => {
       headers: {
         host: 'imp:7070',
         'sec-fetch-site': 'same-site',
-        cookie: `imp_session=${sessions.buildSession(ROOT_TOKEN_ID)}`,
+        cookie: `imp_session=${sessions.buildSession('root')}`,
       },
     }),
   );
@@ -303,7 +302,7 @@ test('it takes no session on a route where cookies do not count', async () => {
       headers: {
         host: 'imp:7070',
         'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${sessions.buildSession(ROOT_TOKEN_ID)}`,
+        cookie: `imp_session=${sessions.buildSession('root')}`,
       },
     }),
   );

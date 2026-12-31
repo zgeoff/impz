@@ -9,7 +9,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../platform/caller/types';
 import type { LiveCredential } from '../../platform/db/types';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';

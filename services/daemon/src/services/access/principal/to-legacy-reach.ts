@@ -1,7 +1,7 @@
 import { hasScope } from '@impz/api';
 import type { AccessGrant, Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { Principal } from './types';
+import type { Principal } from '../../../platform/caller/types';
 
 interface LegacyReach {
   readonly scope: Scope;

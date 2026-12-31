@@ -1,7 +1,7 @@
-import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { Principal } from '../../../platform/caller/types';
 import { formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import type { AuthorizedKey, AuthorizedKeys } from '../../../platform/ssh/authorized-keys';
+import { toLegacyGrants } from '../principal/to-legacy-grants';
 import type { BoundSshKey } from './token-store';
 
 interface LoginKey {

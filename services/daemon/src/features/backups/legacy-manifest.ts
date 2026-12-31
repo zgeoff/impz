@@ -11,8 +11,8 @@ import * as z from 'zod';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
-import { FilteredGrantSchema } from '../../platform/secrets/filtered-grant-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
+import { FilteredGrantSchema } from '../../services/secrets-and-grants/grants/filtered-grant-schema';
 import { SavedImpIDSchema } from './saved-imp-id-schema';
 import { TreePathSchema } from './tree-path-schema';
 

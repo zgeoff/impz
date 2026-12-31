@@ -1,11 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import type { Principal } from '../../../platform/caller/types';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { ROOT_TOKEN_ID } from '../constants';
 import { authenticate } from './authenticate';
 import { createTailnetIdentities, runWhois } from './create-tailnet-identities';
 import { createKnownHosts } from './is-allowed-ambient-request';

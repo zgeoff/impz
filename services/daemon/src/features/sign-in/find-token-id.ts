@@ -1,4 +1,4 @@
-import type { Principal } from './types';
+import type { Principal } from '../../platform/caller/types';
 
 // The ID of the token behind a token principal, or behind the dashboard session that a token
 // opened. Any other principal has none: an SSH key's credential is the key, and an OAuth grant's

@@ -17,7 +17,7 @@ import { buildRefused } from '../core/tables/refused';
 import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../services/access/build-credential-gone-error';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';

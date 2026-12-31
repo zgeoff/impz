@@ -32,7 +32,7 @@ import { createImp, listImps, readImpById, readImpByName } from '../../platform/
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';

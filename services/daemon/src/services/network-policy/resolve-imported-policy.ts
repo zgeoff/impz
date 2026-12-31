@@ -1,5 +1,5 @@
 import type { EgressPolicy } from '@impz/api';
-import { parseEgressPolicy } from './parse-egress-policy';
+import { parseEgressPolicy } from './storage/parse-egress-policy';
 
 interface ImportedPolicy {
   readonly mode: string;

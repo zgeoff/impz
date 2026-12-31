@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -69,8 +68,8 @@ test('#authenticate takes the root token as root, with every scope and every imp
     grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    credentialId: ROOT_TOKEN_ID,
-    revokedBy: [ROOT_TOKEN_ID],
+    credentialId: 'root',
+    revokedBy: ['root'],
     expiresAt: null,
     impId: null,
     canOwn: true,
@@ -81,7 +80,7 @@ test('#findById finds root by its id, as a root dashboard session names it', asy
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.findById(ROOT_TOKEN_ID)).toStrictEqual(tokens.authenticate('root-secret'));
+  expect(tokens.findById('root')).toStrictEqual(tokens.authenticate('root-secret'));
 });
 
 test('#list leaves out the root token', async () => {

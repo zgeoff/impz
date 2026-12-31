@@ -1,8 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
-import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { GrantableSecret, Principal } from '../../../platform/caller/types';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import {
@@ -16,6 +14,8 @@ import { mintOpaqueToken } from '../../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../../platform/secrets/parse-opaque-token';
 import { formatKeyFingerprint, parsePublicKey } from '../../../platform/ssh/authorized-keys';
 import type { AuthorizedKey } from '../../../platform/ssh/authorized-keys';
+import { ROOT_TOKEN_ID } from '../constants';
+import { toLegacyGrants } from '../principal/to-legacy-grants';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,

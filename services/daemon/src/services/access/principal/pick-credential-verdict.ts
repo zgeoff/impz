@@ -1,5 +1,5 @@
-import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import type { Principal } from '../../../platform/caller/types';
+import { ROOT_TOKEN_ID } from '../constants';
 
 type CredentialSubject = Pick<
   Principal,

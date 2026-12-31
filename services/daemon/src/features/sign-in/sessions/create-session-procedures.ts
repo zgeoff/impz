@@ -1,7 +1,7 @@
 import type { Handlers, OpenCall } from '../../../api/types';
 import { buildRefused } from '../../../core/tables/refused';
-import { findTokenID } from '../../../platform/caller/find-token-id';
 import type { TokenStore } from '../../../services/access/auth/token-store';
+import { findTokenID } from '../find-token-id';
 import type { DashboardSessions } from './create-dashboard-sessions';
 import type { EndedSessions } from './create-ended-sessions';
 import { buildClearedSessionCookies, buildSessionCookie } from './session-cookie';

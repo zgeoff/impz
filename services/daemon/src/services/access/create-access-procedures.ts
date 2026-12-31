@@ -1,8 +1,8 @@
 import { toExactOptional } from '@zgeoff/std';
 import type { Handlers } from '../../api/types';
-import { toIdentity } from '../../platform/caller/to-identity';
 import { readCallAudit } from './audit/read-call-audit';
 import type { TokenStore } from './auth/token-store';
+import { toIdentity } from './principal/to-identity';
 
 type AccessDeps = Parameters<typeof readCallAudit>[0] & {
   readonly tokens: TokenStore;

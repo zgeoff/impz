@@ -26,7 +26,6 @@ import { MOVE_TICKET_PREFIX, buildTicketHeader } from '../features/moves/peers/b
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import type { ImpService } from '../imps/imps/imp-service';
-import { ROOT_TOKEN_ID } from '../platform/caller/constants';
 import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
 import { listMoveTickets } from '../platform/db/read-move-ticket';
@@ -2169,7 +2168,7 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
 
   await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
-  const session = ctx.impd.dashboardSessions.buildSession(ROOT_TOKEN_ID);
+  const session = ctx.impd.dashboardSessions.buildSession('root');
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
   const dashboard: RouterContractClient<ImpContract> = createORPCClient(
