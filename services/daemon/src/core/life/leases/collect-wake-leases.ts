@@ -1,7 +1,7 @@
-import { pickStepLease } from '../../core/life/leases/pick-step-lease';
-import type { SlotLease } from '../../platform/db/slot-lease';
+import type { SlotLease } from '../../../platform/db/slot-lease';
+import { pickStepLease } from './pick-step-lease';
 
-interface OpenWake {
+export interface OpenWake {
   readonly impId: string;
   readonly slot: number;
   readonly leaseId: string | null;

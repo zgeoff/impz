@@ -9,7 +9,7 @@ export async function matchImpdImps(
   deps: Pick<ImpdDeps, 'clock' | 'background'>,
   lifecycle: Pick<ReturnType<typeof createImpdLifecycle>, 'begin' | 'stopping'>,
   governed: Readonly<{
-    imps: { reconcileImps: () => Promise<void> };
+    imps: { matchImps: () => Promise<void> };
     governor: Pick<RamGovernor, 'reconcileInventory'>;
     readVmInventory: () => Promise<readonly FoundCharge[]>;
   }>,
@@ -17,7 +17,7 @@ export async function matchImpdImps(
 ): Promise<void> {
   lifecycle.begin('match');
 
-  await governed.imps.reconcileImps();
+  await governed.imps.matchImps();
 
   const inventory = await governed.readVmInventory();
 

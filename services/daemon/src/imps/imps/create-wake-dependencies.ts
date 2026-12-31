@@ -3,6 +3,7 @@ import { toTagged } from '@zgeoff/std';
 import type { LoadCalls } from '../../core/life/load/types';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
+import { readElasticPoolMib } from '../../core/life/start/read-elastic-pool-mib';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
@@ -16,7 +17,6 @@ import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
-import { readElasticPoolMib } from './read-elastic-pool-mib';
 
 // What the steps of a start, a sleep and a capture ask of impd, by imp ID: durable work runs them
 // for a step that this process queued and for one that a restart cut.

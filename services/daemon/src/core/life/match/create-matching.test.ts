@@ -8,37 +8,37 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
-import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
-import { readImpByName } from '../../platform/db/list-imps';
-import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
-import { runMigrations } from '../../platform/db/run-migrations';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
-import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
-import { seedNoOperations } from '../../test-utils/platform/seed-no-operations';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { seedRestoredSleep } from '../../test-utils/vm/seed-restored-sleep';
-import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
-import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
-import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
-import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
-import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
-import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
-import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
+import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
+import { readImpByName } from '../../../platform/db/list-imps';
+import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
+import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
+import { runMigrations } from '../../../platform/db/run-migrations';
+import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
+import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
+import { seedNoOperations } from '../../../test-utils/platform/seed-no-operations';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { seedPidReleaseImp } from '../../../test-utils/platform/seed-pid-release-imp';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { seedRestoredSleep } from '../../../test-utils/vm/seed-restored-sleep';
+import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
+import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
+import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { readLegacyVmPids } from '../../../vm/runtime/read-legacy-vm-pids';
+import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
+import { WAKE_KIND } from '../../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { createSleepMemory } from '../../../vm/sleep/create-sleep-memory';
+import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
+import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -676,7 +676,7 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
 
   ctx.fake.spawnOrphan({ paths });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'build-a');
 
@@ -1788,7 +1788,7 @@ test('it stops a VM whose ID no imp row and no open operation holds', async () =
     vmId: 'v_unheld',
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
@@ -1811,7 +1811,7 @@ test.each(['queued', 'undoing'] as const)(
       nowMs: ctx.now(),
     });
 
-    await ctx.imps.reconcileImps();
+    await ctx.imps.matchImps();
 
     expect(ctx.fake.alive.has(pid)).toBeTrue();
   },
@@ -1833,7 +1833,7 @@ test('it stops a VM whose operation has ended', async () => {
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
@@ -1860,7 +1860,7 @@ test('it keeps a VM that an undoing operation holds, though its imp row names no
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   expect(ctx.fake.alive.has(pid)).toBeTrue();
 });
@@ -1886,7 +1886,7 @@ test('it sends a sleeping imp to error, with the VM of a wake that recovery coul
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -1929,7 +1929,7 @@ test('it sends a sleeping imp to error, with the VM of a wake from an earlier im
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -1976,7 +1976,7 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2023,7 +2023,7 @@ test('it keeps a running imp running, with its VM, when a capture of its memory 
     nowMs: ctx.now(),
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2089,7 +2089,7 @@ test.each(['queued', 'undoing'] as const)(
       nowMs: ctx.now(),
     });
 
-    await ctx.imps.reconcileImps();
+    await ctx.imps.matchImps();
 
     expect(ctx.fake.alive.has(pid)).toBeTrue();
   },
@@ -2327,7 +2327,7 @@ test('it reconciles a spent snapshot without releasing a different VM grant for 
     memoryMib: 512,
   });
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const [imp, usage] = await Promise.all([readImpByName(ctx.db, 'dev'), ctx.governor.readUsage()]);
 
@@ -2886,7 +2886,7 @@ test('it records a disk change when startup stops a boot VM before the row saw i
 
   ctx.advance(500);
 
-  await ctx.imps.reconcileImps();
+  await ctx.imps.matchImps();
 
   const row = await readImpByName(ctx.db, 'grove');
 

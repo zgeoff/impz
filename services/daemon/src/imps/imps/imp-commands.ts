@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { requireFreeName } from '../../core/create/require-free-name';
 import type { CreateDiskSizing } from '../../core/create/types';
+import { checkLiveness } from '../../core/life/match/check-liveness';
 import { requireTransition } from '../../core/state/require-transition';
 import { isRefused } from '../../core/tables/refused';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
@@ -29,7 +30,6 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { checkLiveness } from './check-liveness';
 import { MIB, growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';

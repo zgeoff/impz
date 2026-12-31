@@ -379,6 +379,15 @@
             "services/daemon/src/vm/storage/build-imp-paths.ts",
             "services/daemon/src/vm/templates/boot-templates.ts"
           ],
+          "daemon-core-match": ["services/daemon/src/core/life/match/**"],
+          "daemon-match-dependencies": [
+            "services/daemon/src/core/create/read-open-create-imps.ts",
+            "services/daemon/src/vm/agent-client/send-agent-request.ts",
+            "services/daemon/src/vm/host/{create-kernel-oops-watch,host-resources}.ts",
+            "services/daemon/src/vm/imps-contract/{memory-admission,vm-handle}.ts",
+            "services/daemon/src/vm/runtime/{index,read-booted-vm-ids,read-held-vm-ids,read-open-memory-captures,read-open-sleeps,read-open-wakes,remove-legacy-vm-pids,remove-partial-files,vm-runtime}.ts",
+            "services/daemon/src/vm/sleep/{types,vm-identity}.ts"
+          ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
           "daemon-wake-dependencies": [
             "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts",
@@ -1291,6 +1300,27 @@
             "reason": "Pass the VM calls and the sleep memory to a wake under its imp turn. A wake that can't use its memory ends in a start."
           },
           {
+            "name": "daemon-layer-core-match",
+            "from": ["daemon-core-match"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-boot",
+              "daemon-core-grow",
+              "daemon-core-leases",
+              "daemon-core-match",
+              "daemon-core-restart",
+              "daemon-core-restore",
+              "daemon-core-start",
+              "daemon-match-dependencies",
+              "daemon-disk-contract",
+              "daemon-driver-types",
+              "daemon-platform",
+              "daemon-state-input",
+              "daemon-held-record"
+            ],
+            "reason": "Make each imp's row agree with its VM through the VM calls that are passed in. A wake, a sleep and a start never import this."
+          },
+          {
             "name": "daemon-layer-core-restore",
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
@@ -1333,6 +1363,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-match",
               "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",
@@ -2467,6 +2498,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-load",
+              "daemon-core-match",
               "daemon-core-sleep",
               "daemon-core-start",
               "daemon-core-wake",

@@ -1,10 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import { removeSlotLease } from '../../platform/db/remove-slot-lease';
-import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
-import { writeLeaseState } from '../../platform/db/write-lease-state';
-import { runSql } from '../../test-utils/platform/run-sql';
+import { listSlotLeases } from '../../../platform/db/list-slot-leases';
+import { removeSlotLease } from '../../../platform/db/remove-slot-lease';
+import { writeLeaseAttachment } from '../../../platform/db/write-lease-attachment';
+import { writeLeaseState } from '../../../platform/db/write-lease-state';
+import { runSql } from '../../../test-utils/platform/run-sql';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();

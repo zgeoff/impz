@@ -1,23 +1,25 @@
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
-import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
-import { hasKernelFault } from '../../core/state/decide-imp-change';
-import type { ObservedImpFact } from '../../core/state/types';
-import { commitImpFact } from '../../core/state/write-imp-fact';
-import { isHeldRecord } from '../../core/turns/is-held-record';
-import type { HeldRecord } from '../../core/turns/types';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
-import { findImpHandle } from './find-imp-handle';
-import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { readImpById } from '../../../platform/db/list-imps';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { probeOpenWake } from '../../../vm/runtime/read-open-wakes';
+import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../state/constants';
+import { hasKernelFault } from '../../state/decide-imp-change';
+import type { ObservedImpFact } from '../../state/types';
+import { commitImpFact } from '../../state/write-imp-fact';
+import { isHeldRecord } from '../../turns/is-held-record';
+import type { HeldRecord } from '../../turns/types';
+import { RESTART_KIND } from '../restart/create-restart-operation';
+import type { LivenessDependencies } from './types';
 
+// Reads whether the VM of an imp still lives, and its memory when it sleeps, and writes what
+// happened when one is gone. Every turn on an imp starts with this.
 export async function checkLiveness(
-  context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
+  context: LivenessDependencies,
   imp: HeldRecord,
 ): Promise<ImpRecord> {
   invariant(isHeldRecord(imp), 'Repair needs an active turn.');
@@ -33,7 +35,10 @@ export async function checkLiveness(
     (await context.sleepMemory.readLoaded(imp.id)) === null &&
     !(await probeOpenWake(context.db, imp.id));
 
-  const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
+  const handle =
+    imp.vmId === null
+      ? (context.adoptedHandles.get(imp.id) ?? null)
+      : buildFirecrackerHandle(imp.vmId);
 
   if (imp.state === 'error' && handle !== null) {
     context.faults.sampleKernelFault(imp);
@@ -145,7 +150,7 @@ export async function checkLiveness(
 }
 
 async function stopLostGroup(
-  context: ImpHost & ImpVms & ImpMemory,
+  context: Pick<LivenessDependencies, 'db' | 'vms'>,
   imp: HeldRecord,
   handle: VmHandle,
 ): Promise<ImpRecord | null> {
@@ -176,7 +181,7 @@ async function stopLostGroup(
 }
 
 async function readSleptAt(
-  context: Pick<ImpDisk, 'sleepMemory'>,
+  context: Pick<LivenessDependencies, 'sleepMemory'>,
   imp: ImpRecord,
 ): Promise<Date | null> {
   const meta = await context.sleepMemory.readMeta(imp.id);
@@ -188,7 +193,10 @@ async function readSleptAt(
   return new Date(meta.createdAt);
 }
 
-function readLastSeenAlive(context: ImpMemory, imp: Readonly<ImpRecord>): Date {
+function readLastSeenAlive(
+  context: Pick<LivenessDependencies, 'resources'>,
+  imp: Readonly<ImpRecord>,
+): Date {
   const sampled = context.resources.readLastSeenAt(imp.id)?.getTime() ?? 0;
 
   return new Date(Math.max(sampled, imp.lastActiveAt.getTime()));
