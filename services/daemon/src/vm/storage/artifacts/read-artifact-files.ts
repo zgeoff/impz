@@ -81,7 +81,7 @@ async function dropLeftReady(
   );
 }
 
-// An image's or template's name, and a checkpoint's label in its imp's scope.
+// The first name of an image or a template, and a checkpoint's label.
 async function readNames(
   db: ImpQueries,
   bad: readonly BadCandidate[],
@@ -94,29 +94,17 @@ async function readNames(
     return new Map();
   }
 
-  const tags = await db
-    .selectFrom('artifact_tags')
-    .select(['artifact_id', 'scope', 'name'])
+  const labels = await db
+    .selectFrom('file_holds')
+    .select(['artifact_id', 'label'])
     .where(
       'artifact_id',
       'in',
       named.map((candidate) => candidate.id),
     )
-    .orderBy('name')
+    .where('label', 'is not', null)
+    .orderBy('label', 'desc')
     .execute();
 
-  const names = new Map<string, string>();
-
-  for (const candidate of named) {
-    const scope =
-      candidate.kind === 'checkpoint' ? `imp:${candidate.origin?.impId ?? ''}` : 'images';
-
-    const tag = tags.find((entry) => entry.artifact_id === candidate.id && entry.scope === scope);
-
-    if (tag !== undefined) {
-      names.set(candidate.id, tag.name);
-    }
-  }
-
-  return names;
+  return new Map(labels.map((entry) => [entry.artifact_id, entry.label ?? '']));
 }

@@ -96,34 +96,22 @@ test('it rejects a duplicate label on one imp', async () => {
 
   await expect(
     seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: ctx.imp.id, label: 'clean' })),
-  ).rejects.toThrowWithMessage(Error, /UNIQUE constraint failed/u);
+  ).rejects.toThrowWithMessage(Error, /is label-taken/u);
 });
 
-test.each([
-  { label: 'clean', tags: (scope: string) => [{ scope, name: 'clean' }] },
-  { label: null, tags: () => [] },
-])('it holds the files for the imp, with the label $label as a tag', async (row) => {
+test.each(['clean', null])('it gives the imp one hold with the label %p', async (label) => {
   const ctx = await setupTest();
 
   const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
-    buildMockNewCheckpoint({ impId: ctx.imp.id, label: row.label }),
+    buildMockNewCheckpoint({ impId: ctx.imp.id, label }),
   );
 
-  const tags = await ctx.db
-    .selectFrom('artifact_tags')
-    .select(['scope', 'name'])
+  const holds = await ctx.db
+    .selectFrom('file_holds')
+    .select(['holder', 'label'])
     .where('artifact_id', '=', checkpoint.id)
     .execute();
 
-  const holders = await ctx.db
-    .selectFrom('artifact_holders')
-    .select('holder')
-    .where('artifact_id', '=', checkpoint.id)
-    .execute();
-
-  expect({ tags, holders }).toStrictEqual({
-    tags: row.tags(`imp:${ctx.imp.id}`),
-    holders: [{ holder: `imp:${ctx.imp.id}` }],
-  });
+  expect(holds).toStrictEqual([{ holder: `checkpoints:${ctx.imp.id}`, label }]);
 });

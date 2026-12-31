@@ -31,6 +31,7 @@ export const PART_COLUMNS = {
     outcome: 'outcome',
     procedure: 'procedure',
   },
+  checkpoint_pins: { caller: 'caller', filesID: 'files_id', impID: 'imp_id' },
   saved_services: { impID: 'imp_id', run: 'run', services: 'services' },
   unsettled_addresses: {
     impID: 'imp_id',
@@ -89,6 +90,7 @@ export const TABLE_OWNERS = {
   tokens: { feature: 'access', rule: true },
   token_ssh_keys: { feature: 'access', rule: true },
   api_audit: { feature: 'access', rule: 'outlives' },
+  checkpoint_pins: { feature: 'checkpoints', rule: 'outlives' },
   saved_services: { feature: 'guest-services', rule: 'stays' },
   unsettled_addresses: { feature: 'guest-services', rule: 'stays' },
   image_file_metadata: { feature: 'images', rule: true },

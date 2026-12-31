@@ -5,6 +5,7 @@ import { appendImpEvent } from '../../platform/db/append-imp-event';
 import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { IMP_HOLDER_PREFIX, PIN_HOLDER_PREFIX } from './constants';
 
 export interface CheckpointRecord {
   readonly id: string;
@@ -37,45 +38,28 @@ export function parseCheckpointMeta(json: string | null) {
   };
 }
 
-function selectCheckpoints(db: ImpQueries) {
-  return (
-    db
-      .selectFrom('artifacts')
-      .leftJoin('artifact_tags', (join) =>
-        join
-          .onRef('artifact_tags.artifact_id', '=', 'artifacts.id')
-          .on('artifact_tags.scope', 'like', 'imp:%'),
-      )
-      .select([
-        'artifacts.id',
-        'artifacts.origin_imp_id',
-        'artifacts.storage_key',
-        'artifacts.meta',
-        'artifacts.size_bytes',
-        'artifacts.created_at',
-        'artifact_tags.name as label',
-      ])
-      .where('artifacts.kind', '=', 'checkpoint')
-      .where('artifacts.state', '=', 'ready')
-      .where('artifacts.origin_imp_id', 'is not', null)
+const FILE_COLUMNS = [
+  'artifacts.id',
+  'artifacts.origin_imp_id',
+  'artifacts.storage_key',
+  'artifacts.meta',
+  'artifacts.size_bytes',
+  'artifacts.created_at',
+] as const;
 
-      // A deleted checkpoint can outlive its imp's hold, because a fork's hold keeps its files.
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.holder')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
-            .where((held) =>
-              held(
-                'artifact_holders.holder',
-                '=',
-                held.fn<string>('concat', [held.val('imp:'), held.ref('artifacts.origin_imp_id')]),
-              ),
-            ),
-        ),
-      )
-  );
+// The hold makes the checkpoint: its files can outlive it, because a pin or a fork holds them too.
+function selectCheckpoints(db: ImpQueries) {
+  return db
+    .selectFrom('artifacts')
+    .innerJoin('file_holds', 'file_holds.artifact_id', 'artifacts.id')
+    .select([...FILE_COLUMNS, 'file_holds.label'])
+    .where('artifacts.kind', '=', 'checkpoint')
+    .where('artifacts.state', '=', 'ready')
+    .where((eb) => {
+      const origin = eb.ref('artifacts.origin_imp_id');
+
+      return eb('file_holds.holder', '=', eb(eb.val(IMP_HOLDER_PREFIX), '||', origin));
+    });
 }
 
 interface CheckpointRow {
@@ -126,7 +110,7 @@ export async function readCheckpoint(
 ): Promise<CheckpointRecord | undefined> {
   const row = await selectCheckpoints(db)
     .where('artifacts.origin_imp_id', '=', impId)
-    .where((eb) => eb.or([eb('artifacts.id', '=', ref), eb('artifact_tags.name', '=', ref)]))
+    .where((eb) => eb.or([eb('artifacts.id', '=', ref), eb('file_holds.label', '=', ref)]))
     .executeTakeFirst();
 
   return row === undefined ? undefined : toCheckpointRecord(row);
@@ -158,83 +142,49 @@ export interface CheckpointDetailRecord {
 export async function readCheckpointDetails(
   db: ImpQueries,
   checkpoints: readonly CheckpointRecord[],
+  pinnedIDs: ReadonlySet<string>,
 ): Promise<CheckpointDetailRecord[]> {
   if (checkpoints.length === 0) {
     return [];
   }
 
-  const ids = checkpoints.map((checkpoint) => checkpoint.id);
-
-  const pins = await db
-    .selectFrom('file_holds')
-    .select('artifact_id')
-    .where('artifact_id', 'in', ids)
-    .where('holder', 'like', 'pin:%')
-    .execute();
-
   const digests = await db
     .selectFrom('artifacts')
     .select(['id', 'digest'])
-    .where('id', 'in', ids)
+    .where(
+      'id',
+      'in',
+      checkpoints.map((checkpoint) => checkpoint.id),
+    )
     .execute();
 
-  const pinned = new Set(pins.map((row) => row.artifact_id));
   const digestById = new Map(digests.map((row) => [row.id, row.digest]));
 
   return checkpoints.map((checkpoint) => ({
     checkpoint,
-    isPinned: pinned.has(checkpoint.id),
+    isPinned: pinnedIDs.has(checkpoint.id),
     digest: digestById.get(checkpoint.id) ?? null,
   }));
 }
 
-// The checkpoints that a pin keeps and no imp holds any longer: their imp was destroyed, or let
-// the checkpoint go. Names an imp to list only the ones that imp took.
+// Those of the pinned checkpoints that no imp holds any longer: their imp was removed, or let the
+// checkpoint go.
 export async function listKeptCheckpoints(
   db: ImpQueries,
-  impId: string | null,
+  pinnedIDs: readonly string[],
 ): Promise<CheckpointDetailRecord[]> {
+  if (pinnedIDs.length === 0) {
+    return [];
+  }
+
+  const held = selectCheckpoints(db).clearSelect().select('artifacts.id');
+
   const rows = await db
     .selectFrom('artifacts')
-    .select([
-      'artifacts.id',
-      'artifacts.origin_imp_id',
-      'artifacts.storage_key',
-      'artifacts.meta',
-      'artifacts.size_bytes',
-      'artifacts.created_at',
-      'artifacts.digest',
-    ])
-    .where('artifacts.kind', '=', 'checkpoint')
+    .select([...FILE_COLUMNS, 'artifacts.digest'])
     .where('artifacts.state', '=', 'ready')
-    .where('artifacts.origin_imp_id', 'is not', null)
-    .$if(impId !== null, (query) => query.where('artifacts.origin_imp_id', '=', impId))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom('file_holds')
-          .select('file_holds.holder')
-          .whereRef('file_holds.artifact_id', '=', 'artifacts.id')
-          .where('file_holds.holder', 'like', 'pin:%'),
-      ),
-    )
-    .where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.holder')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
-            .where((held) =>
-              held(
-                'artifact_holders.holder',
-                '=',
-                held.fn<string>('concat', [held.val('imp:'), held.ref('artifacts.origin_imp_id')]),
-              ),
-            ),
-        ),
-      ),
-    )
+    .where('artifacts.id', 'in', [...pinnedIDs])
+    .where('artifacts.id', 'not in', held)
     .orderBy('artifacts.created_at', 'desc')
     .orderBy('artifacts.id', 'desc')
     .execute();
@@ -246,16 +196,40 @@ export async function listKeptCheckpoints(
   }));
 }
 
-export async function readPinHolders(db: ImpQueries, checkpointID: string): Promise<string[]> {
-  const rows = await db
+// every checkpoint of the host that an imp or a pin keeps
+export function listCheckpointFiles(db: ImpQueries) {
+  return db
+    .selectFrom('artifacts')
+    .select(['artifacts.id', 'artifacts.storage_key as storageKey'])
+    .where('artifacts.kind', '=', 'checkpoint')
+    .where('artifacts.state', '=', 'ready')
+    .where('artifacts.id', 'in', (eb) =>
+      eb
+        .selectFrom('file_holds')
+        .select('file_holds.artifact_id')
+        .where('file_holds.holder', 'like', `${IMP_HOLDER_PREFIX}%`),
+    )
+    .orderBy('artifacts.id')
+    .execute();
+}
+
+// the imps that hold checkpoints and have no row any more
+export async function listGoneImpIDs(db: ImpQueries): Promise<string[]> {
+  const holds = await db
     .selectFrom('file_holds')
     .select('holder')
     .distinct()
-    .where('artifact_id', '=', checkpointID)
-    .where('holder', 'like', 'pin:%')
+    .where('holder', 'like', `${IMP_HOLDER_PREFIX}%`)
+    .where('holder', 'not like', `${PIN_HOLDER_PREFIX}%`)
     .execute();
 
-  return rows.map((row) => row.holder);
+  const imps = await db.selectFrom('imps').select('id').execute();
+
+  const impIDs = new Set<string>(imps.map((imp) => imp.id));
+
+  return holds
+    .map((hold) => hold.holder.slice(IMP_HOLDER_PREFIX.length))
+    .filter((id) => !impIDs.has(id));
 }
 
 export function toApiCheckpointDetail(detail: Readonly<CheckpointDetailRecord>): CheckpointDetail {

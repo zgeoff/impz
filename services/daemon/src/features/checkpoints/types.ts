@@ -6,6 +6,7 @@ import type { FilesID, Log, Trx } from '../../core/tables/types';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { CheckpointRecord } from './checkpoint-record';
+import type { CheckpointPins } from './create-checkpoint-pins';
 
 // 0 turns a limit off
 export interface CheckpointLimits {
@@ -24,7 +25,7 @@ export interface HeldFacts {
 
 interface CaptureRequest {
   readonly id: FilesID;
-  readonly holds: readonly Hold[];
+  readonly hold: Hold;
 }
 
 // an imp in its turn, with what may be done to its disk meanwhile
@@ -45,7 +46,8 @@ export interface CheckpointDeps {
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
   readonly writeImp: ImpWriter['writeImp'];
-  readonly files: Pick<Files, 'holdFiles' | 'dropFiles'>;
+  readonly files: Pick<Files, 'dropFiles'>;
+  readonly pins: CheckpointPins;
 
   // Waits for the imp's turn, and then checks the caller again. It refuses a claimed imp.
   readonly withImp: <T>(
@@ -68,4 +70,5 @@ export interface CheckpointDeps {
   readonly limits: CheckpointLimits;
   readonly nowMs: () => number;
   readonly buildLog: (impName: string) => Log;
+  readonly logWarning: Log['warn'];
 }

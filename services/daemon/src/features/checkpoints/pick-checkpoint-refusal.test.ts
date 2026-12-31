@@ -85,14 +85,14 @@ test('it offers only the setting when the disk alone passes the bytes', () => {
   );
 });
 
-test.each([
-  { label: 'cp-abc', message: 'a label must not start with cp-' },
-  { label: 'sleep', message: 'a label must not be sleep' },
-])('it refuses the label $label', (row) => {
+test('it refuses a label that looks like the ID of a checkpoint', () => {
   const imp = { name: 'ash', project: null, diskBytes: 10 };
-  const refusal = pickCheckpointRefusal(imp, row.label, [], { maxCount: 0, maxBytes: 0 });
+  const refusal = pickCheckpointRefusal(imp, 'cp-abc', [], { maxCount: 0, maxBytes: 0 });
 
-  expect(refusal).toMatchObject({ code: 'BAD_REQUEST', message: row.message });
+  expect(refusal).toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'a label must not start with cp-',
+  });
 });
 
 test('it refuses a label that a checkpoint has with the ID of that checkpoint, even at the limit', () => {

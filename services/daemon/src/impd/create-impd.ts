@@ -41,7 +41,11 @@ import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
-import { captureHooks, createImpdAudit, createImpdServices } from './create-impd-services';
+import {
+  appendCapturedCheckpoint,
+  createImpdAudit,
+  createImpdServices,
+} from './create-impd-services';
 import { createImpdStartHooks } from './create-impd-start-hooks';
 import { createImpdStorage } from './create-impd-storage';
 import { startOtlpExport } from './create-parts';
@@ -59,8 +63,6 @@ import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { wireImpdRuntime } from './wire-impd-runtime';
-
-export { captureHooks } from './create-impd-services';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
   const lifecycle = createImpdLifecycle(boundaries);
@@ -199,7 +201,7 @@ async function startImpdParts(
 
   await writeDiskOriginHolds(db, storage);
 
-  const stored = createImpdStorage(config, deps, parts.tableCore, captureHooks);
+  const stored = createImpdStorage(config, deps, parts.tableCore, appendCapturedCheckpoint);
 
   plan.diskUsage = stored.diskUsage;
 
@@ -299,8 +301,7 @@ async function startImpdParts(
 
   await imps.restoreNetwork();
 
-  // A legacy checkpoint's operation hold can prove its addition was interrupted.
-  await governed.capture.recoverEnded().then(() => removeStaleOperationHolders(db));
+  await removeStaleOperationHolders(db);
 
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
@@ -326,7 +327,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await savedFiles.recoverCaptures(governed.capture.recover);
+    await savedFiles.recoverCaptures(governed.operations.recover);
   } finally {
     reconcilerHolder.runner = null;
 

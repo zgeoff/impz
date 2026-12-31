@@ -8,7 +8,7 @@ export function buildStubCheckpointDeps(db: ImpDatabase): CheckpointDeps {
     readQueries: refuseCall,
     transact: refuseCall,
     writeImp: refuseCall,
-    files: { holdFiles: refuseCall, dropFiles: refuseCall },
+    files: { dropFiles: refuseCall },
     withImp: refuseCall,
     writeLegacy: refuseCall,
     readDiskState: refuseCall,
@@ -17,6 +17,7 @@ export function buildStubCheckpointDeps(db: ImpDatabase): CheckpointDeps {
     limits: { maxCount: 0, maxBytes: 0 },
     nowMs: refuseCall,
     buildLog: refuseCall,
+    logWarning: refuseCall,
   };
 }
 

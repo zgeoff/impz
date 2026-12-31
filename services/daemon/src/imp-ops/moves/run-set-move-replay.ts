@@ -48,8 +48,13 @@ export async function runSetMoveReplay(
   try {
     // a rerun frees the room of what the cut run wrote before it asks for room
     await removeReplayLeftovers(
-      { db: deps.db, artifacts: deps.artifacts, storage: deps.parts.storage },
-      { ticketId: row.id, impId: received.header.imp.id },
+      { db: deps.db, fileHolds: deps.fileHolds, storage: deps.parts.storage },
+      {
+        ticketId: row.id,
+        impId: received.header.imp.id,
+        holder,
+        fetchedIDs: received.progress.artifactIds,
+      },
     );
 
     if (choice.kind === 'refuse') {
@@ -72,6 +77,7 @@ export async function runSetMoveReplay(
         impId: received.header.imp.id,
         history,
         checkpoints: choice.value,
+        holder,
       },
     );
   } finally {

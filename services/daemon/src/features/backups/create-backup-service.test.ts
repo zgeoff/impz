@@ -1623,7 +1623,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
   });
 
   await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
-    "the database is at migration 095_add_ended_sessions, newer than this impd's last, 088_add_backup_and_watchdog_files",
+    "the database is at migration 096_give_checkpoints_holds, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');
@@ -1781,29 +1781,13 @@ test('#restoreBackup keeps each checkpoint’s capture identity when a different
     isIdentityResetPending: true,
   });
 
-  await ctx.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: original.id },
-    source: { kind: 'imp-disk', impId: original.id },
-    holder: `imp:${original.id}`,
-    tag: { scope: { imp: original.id }, name: 'inherited' },
-    meta: { diskBytes: 1024 ** 2, identity: { origin: original.id, wasPending: true } },
-  });
+  await ctx.client.checkpoints.create({ name: 'orchard', label: 'inherited' });
 
   ctx.advance(1000);
 
   await ctx.client.imps.start({ name: 'orchard' });
   await ctx.client.imps.stop({ name: 'orchard' });
-
-  await ctx.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: original.id },
-    source: { kind: 'imp-disk', impId: original.id },
-    holder: `imp:${original.id}`,
-    tag: { scope: { imp: original.id }, name: 'settled' },
-    meta: { diskBytes: 1024 ** 2, identity: { origin: original.id, wasPending: false } },
-  });
-
+  await ctx.client.checkpoints.create({ name: 'orchard', label: 'settled' });
   await backups.runBackup();
   await backups.restoreBackup({ name: 'orchard', as: 'grove' });
 

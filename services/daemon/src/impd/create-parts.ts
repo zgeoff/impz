@@ -12,6 +12,8 @@ import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { createBackups } from '../features/backups/create-backups';
 import { removeRestoreFiles } from '../features/backups/remove-restore-files';
+import { createCheckpointPins } from '../features/checkpoints/create-checkpoint-pins';
+import { createCheckpointRemoval } from '../features/checkpoints/create-checkpoint-removal';
 import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
 import { createCommands } from '../features/commands/create-commands';
 import { createDashboard } from '../features/dashboard/create-dashboard';
@@ -110,7 +112,7 @@ export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
-export type CheckpointDeps = Parameters<typeof createCheckpoints>[0];
+export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
@@ -138,7 +140,7 @@ interface PartCore
     CommandDrivers,
     GuestAssemblies,
     GuestServiceCore,
-    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions'> {
+    Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners' | 'transactions' | 'files'> {
   readonly checkList: () => void;
   readonly wakeProxy: Parameters<typeof createWakeProxy>[0];
 
@@ -283,6 +285,7 @@ export function createParts(
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions, wakeProxy) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
+  const checkpointPins = createCheckpointPins(core);
   const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
   const endedSessions = createEndedSessions({ ...core, revocations, now });
 
@@ -371,9 +374,8 @@ export function createParts(
   const dataDir = core.dataDir;
 
   const earlyParts: readonly Part[] = [
-    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'checkpoints'].map((name) => ({
-      name,
-    })),
+    ...['images', 'dashboard', 'mcp', 'secrets-and-grants'].map((name) => ({ name })),
+    { name: 'checkpoints', hooks: createCheckpointRemoval(core) },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
     { name: 'sign-in', beforeImps: endedSessions.load },
     {
@@ -414,7 +416,7 @@ export function createParts(
         endedSessions,
         transact: core.transact,
       }),
-      createCheckpoints(wiring.checkpoints),
+      createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
       createBackups({
         service: wiring.backups,
         requireLive: (principal) => requireLiveCredential(core.db, principal, now()),

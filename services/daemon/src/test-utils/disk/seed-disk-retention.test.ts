@@ -10,7 +10,7 @@ test('it leaves the migrated checkpoint with a pin and no imp hold and retains a
 
   const db = retention.daemon.db;
 
-  const kept = await listKeptCheckpoints(db, DISK_ID);
+  const kept = await listKeptCheckpoints(db, [CHECKPOINT_ID]);
 
   await expect(listCheckpoints(db, DISK_ID)).resolves.toStrictEqual([]);
 

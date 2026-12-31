@@ -1,13 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { dirname, join } from 'node:path';
 import type { Request } from '@impz/agent-protocol';
-import {
-  appendEvent,
-  pruneEvents,
-  pruneOperations,
-  readOpenOperations,
-  readOperationsOfKind,
-} from '@impz/durable';
+import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -15,14 +9,10 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import {
-  appendCheckpointEvent,
-  listCheckpoints,
-} from '../../features/checkpoints/checkpoint-record';
-import { captureHooks } from '../../impd/create-impd';
+import { appendCapturedCheckpoint } from '../../features/checkpoints/append-captured-checkpoint';
+import { listCheckpoints } from '../../features/checkpoints/checkpoint-record';
 import { createImpdOperations } from '../../impd/register-reconcilers';
 import { readImpById } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -31,11 +21,7 @@ import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
 import { sendFreeze, sendThawProof } from '../../vm/agent-client/send-agent-request';
-import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
-import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
-import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import { isRoomFailure } from '../../vm/storage/is-room-failure';
-import { writeDiskPart } from '../../vm/storage/write-disk-part';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createFiles } from '../files/create-files';
 import { createTransactions } from '../tables/create-transactions';
@@ -76,23 +62,12 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
   const readThawProof = mock((): 'unknown' | 'held' | 'expired' => 'unknown');
   const readMonotonic = mock(harness.now);
-  const readJournalNow = mock(harness.now);
   const ids = buildTimeSortedIds();
 
   const createStack = (cut = buildKillPoints(() => false)) => {
     const db = failure.wrap(cut.wrapDatabase(harness.db));
     const transactions = createTransactions(db);
     const rename = (from: string, to: string) => cut.wrapCall('rename', () => renameDisk(from, to));
-
-    const legacy = createArtifactOperation({
-      db,
-      storage: { ...harness.storage, renameArtifact: rename },
-      now: harness.now,
-      writeTree: () => Promise.reject(new Error('This checkpoint has no tar source.')),
-      writeFiles: writeDiskPart,
-    });
-
-    const recovery = captureHooks.withLegacyCheckpointRecovery(db, legacy.definition);
 
     const operation = createCaptureOperation({
       db,
@@ -104,7 +79,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         rename,
         remove: (key) => cut.wrapCall('discard-capture', () => removeDisk(key)),
       },
-      onPublished: captureHooks.appendCapturedCheckpoint,
+      onPublished: appendCapturedCheckpoint,
       isRoomFailure,
       findRunner: () => runner,
       findMemory: () => {
@@ -114,10 +89,10 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
     const runner = createImpdOperations({
       db,
-      now: readJournalNow,
+      now: harness.now,
       pause: harness.clock.sleep,
       ids,
-      definitions: [operation.definition, recovery.definition],
+      definitions: [operation.definition],
     });
 
     const synced = createSyncedDiskCapture({
@@ -141,36 +116,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
     return {
       runner,
-      recover: async () => {
-        await recovery.recoverEnded();
-        await recovery.recover(runner.recover);
-      },
-      createLegacy: async (id: string, impID: string) => {
-        legacy.markLive(id);
-
-        const queued = await runner.start(recovery.definition, {
-          params: {
-            artifactId: id,
-            kind: 'checkpoint',
-            origin: { impId: impID },
-            source: { kind: 'imp-disk', impId: impID },
-            parentId: null,
-            tag: { scope: `imp:${impID}`, name: 'legacy', ref: null },
-            holder: `imp:${impID}`,
-            configPath: null,
-            meta: null,
-            sourceDigest: null,
-            createdAtMs: null,
-          },
-          principal: 'impd',
-          targetId: id,
-          parentId: null,
-          retryKey: null,
-        });
-
-        await runner.run(queued.operationId);
-        await cut.wrapCall('legacy-succeeded', () => Promise.resolve());
-      },
+      recover: runner.recover,
       capture: async (name: string, label: string) => {
         const id = `cp-${label}`;
 
@@ -179,10 +125,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
             kind: 'checkpoint',
             id,
             principal: 'impd',
-            holds: [
-              { holder: `imp:${imp.id}`, label: null },
-              { holder: `imp:${imp.id}`, label },
-            ],
+            holds: [{ holder: `checkpoints:${imp.id}`, label }],
           }),
         );
 
@@ -212,7 +155,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
     failure,
     readThawProof,
     readMonotonic,
-    readJournalNow,
     requests,
     createStack,
     parkOnDaemon: async (parked: ParkedCapture) => {
@@ -226,221 +168,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
     },
   });
 }
-
-test.each([
-  { history: 'both operation events retained', prune: 'none', last: 'none', adds: 1 },
-  { history: 'the start pruned', prune: 'before-terminal', last: 'none', adds: 1 },
-  {
-    history: 'the terminal event pruned and the operation hold retained',
-    prune: 'including-terminal',
-    last: 'none',
-    adds: 1,
-  },
-  {
-    history: 'a later event pruned and the operation hold retained',
-    prune: 'past-terminal',
-    last: 'unrelated',
-    adds: 1,
-  },
-  {
-    history: 'a later event pruned after the hold was dropped',
-    prune: 'past-terminal',
-    last: 'unrelated-without-hold',
-    adds: 0,
-  },
-  {
-    history: 'a later unmarked addition pruned after the hold was dropped',
-    prune: 'past-terminal',
-    last: 'addition',
-    adds: 0,
-  },
-] as const)('it recovers proven missing legacy additions with $history', async (row) => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const imp = await createReadyImp(ctx.client, { name: 'ash' });
-
-  await ctx.client.imps.stop({ name: imp.name });
-
-  const initialAtMs = ctx.now();
-  const id = `cp-${Bun.randomUUIDv7('hex', initialAtMs)}`;
-
-  const cut = buildKillPoints(
-    (point) =>
-      point.kind === 'driver' && point.method === 'legacy-succeeded' && point.moment === 'before',
-  );
-
-  const running = ctx.createStack(cut);
-
-  if (row.prune === 'before-terminal' || row.prune === 'past-terminal') {
-    ctx.renameDisk.mockImplementation(async (from, to) => {
-      ctx.setClock(ctx.now() + 8 * 24 * 60 * 60 * 1000);
-
-      await ctx.storage.renameArtifact(from, to);
-    });
-  }
-
-  cut.arm();
-
-  await Promise.race([cut.stopped, running.createLegacy(id, imp.id)]);
-
-  invariant(cut.hasStopped(), 'the cut reached the gap after the old operation succeeded');
-
-  const [operation] = await readOperationsOfKind(ctx.db, 'artifact-create');
-
-  invariant(operation?.state === 'succeeded');
-
-  if (row.prune === 'including-terminal') {
-    ctx.setClock(ctx.now() + 8 * 24 * 60 * 60 * 1000);
-  }
-
-  if (row.last === 'addition' || row.last === 'unrelated-without-hold') {
-    await removeOperationHolder(ctx.db, operation.id);
-  }
-
-  if (row.prune === 'past-terminal') {
-    const [checkpoint] = await listCheckpoints(ctx.db, imp.id);
-
-    invariant(checkpoint?.id === id);
-
-    const pruneAtMs = ctx.now();
-
-    ctx.setClock(initialAtMs);
-
-    await withImpTransaction(ctx.db, async (trx, atMs) => {
-      if (row.last === 'addition') {
-        await appendCheckpointEvent(trx, atMs, 'CheckpointAdded', checkpoint);
-      } else {
-        await appendEvent(trx, {
-          at: atMs,
-          kind: 'core.event',
-          targetId: null,
-          operationId: null,
-          payload: null,
-        });
-      }
-    });
-
-    ctx.setClock(pruneAtMs);
-  }
-
-  if (row.prune !== 'none') {
-    await withImpTransaction(ctx.db, async (trx, atMs) => {
-      await pruneEvents(trx, atMs);
-      await pruneOperations(trx, atMs);
-    });
-
-    const retained = await ctx.db
-      .selectFrom('events')
-      .select(['kind', 'seq'])
-      .where('operation_id', '=', operation.id)
-      .execute();
-
-    const terminal = retained.find((event) => event.kind === 'operation.ended');
-
-    const log = await ctx.db
-      .selectFrom('event_log')
-      .select('pruned_through')
-      .executeTakeFirstOrThrow();
-
-    const holds = await ctx.db
-      .selectFrom('file_holds')
-      .select('holder')
-      .where('artifact_id', '=', id)
-      .where('holder', '=', buildOperationHolder(operation.id))
-      .execute();
-
-    const addition = await ctx.db
-      .selectFrom('events')
-      .select('seq')
-      .where('kind', '=', 'CheckpointAdded')
-      .where('target_id', '=', imp.id)
-      .executeTakeFirst();
-
-    if (row.prune === 'including-terminal') {
-      const [kept] = await readOperationsOfKind(ctx.db, 'artifact-create');
-
-      invariant(retained.length === 0 && kept?.id === operation.id && kept.state === 'succeeded');
-    } else {
-      invariant(terminal && retained.every((event) => event.kind !== 'operation.started'));
-      invariant(terminal.seq < log.pruned_through === (row.prune === 'past-terminal'));
-    }
-
-    invariant(
-      (holds.length === 0) === (row.last === 'addition' || row.last === 'unrelated-without-hold'),
-    );
-
-    invariant(addition === undefined);
-  }
-
-  const head = await ctx.db.log.readHead();
-
-  await ctx.restartImpd();
-  await ctx.restartImpd();
-
-  const checkpoints = await listCheckpoints(ctx.db, imp.id);
-  const events = await readLoggedEvents(ctx.db, head);
-
-  const staleHold = await ctx.db
-    .selectFrom('file_holds')
-    .select('holder')
-    .where('holder', '=', buildOperationHolder(operation.id))
-    .executeTakeFirst();
-
-  expect({
-    labels: checkpoints.map((checkpoint) => checkpoint.label),
-    added: events.flatMap((event) => (event.ev === 'CheckpointAdded' ? [event.checkpoint.id] : [])),
-    staleHold,
-  }).toStrictEqual({ labels: ['legacy'], added: [id].slice(0, row.adds), staleHold: undefined });
-});
-
-test('it leaves a legacy checkpoint alone after its addition was pruned', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const imp = await createReadyImp(ctx.client, { name: 'ash' });
-
-  const id = `cp-${Bun.randomUUIDv7('hex', ctx.now())}`;
-
-  await ctx.client.imps.stop({ name: imp.name });
-  await ctx.createStack().createLegacy(id, imp.id);
-
-  const [operation] = await readOperationsOfKind(ctx.db, 'artifact-create');
-  const [record] = await listCheckpoints(ctx.db, imp.id);
-
-  invariant(operation?.state === 'succeeded' && record?.id === id);
-
-  await removeOperationHolder(ctx.db, operation.id);
-
-  await withImpTransaction(ctx.db, (trx, atMs) =>
-    appendCheckpointEvent(trx, atMs, 'CheckpointAdded', record),
-  );
-
-  const [checkpoint] = await ctx.client.checkpoints.list({ name: imp.name });
-
-  invariant(checkpoint?.id === id);
-
-  ctx.advance(8 * 24 * 60 * 60 * 1000);
-
-  await withImpTransaction(ctx.db, (trx, atMs) => pruneEvents(trx, atMs));
-
-  const head = await ctx.db.log.readHead();
-
-  await ctx.restartImpd();
-
-  const events = await readLoggedEvents(ctx.db, head);
-  const visible = await ctx.client.checkpoints.list({ name: imp.name });
-
-  expect({
-    visible,
-    added: events.filter((event) => event.ev === 'CheckpointAdded'),
-  }).toStrictEqual({
-    visible: [checkpoint],
-    added: [],
-  });
-});
 
 test('it discards a parked capture on retry after its owner is removed', async () => {
   const ctx = await setupTest();
@@ -1112,111 +839,6 @@ test.each(['before-rename', 'after-rename', 'publication'] as const)(
       keys: [checkpoint.storageKey],
       work: [],
       arrivals: [],
-    });
-  },
-);
-
-test.each([
-  { history: 'the addition is retained', pruneAddition: false, additions: 1 },
-  { history: 'only the terminal event remains', pruneAddition: true, additions: 0 },
-])(
-  'it finishes a shipped checkpoint create from its rename without duplicates when $history',
-  async (row) => {
-    const ctx = await setupTest();
-
-    await ctx.createTestImage('base');
-
-    const imp = await createReadyImp(ctx.client, { name: 'ash' });
-
-    await ctx.client.imps.stop({ name: imp.name });
-
-    const id = `cp-${Bun.randomUUIDv7('hex', ctx.now())}`;
-
-    let head = await ctx.db.log.readHead();
-
-    const cut = buildKillPoints(
-      (point) => point.kind === 'driver' && point.method === 'rename' && point.moment === 'after',
-    );
-
-    const running = ctx.createStack(cut);
-
-    cut.arm();
-
-    await Promise.race([cut.stopped, running.createLegacy(id, imp.id)]);
-
-    invariant(cut.hasStopped(), 'the old artifact stopped after its rename');
-
-    const terminalAtMs = ctx.now() + 8 * 24 * 60 * 60 * 1000;
-
-    if (row.pruneAddition) {
-      ctx.readJournalNow.mockReturnValue(terminalAtMs);
-    }
-
-    await ctx.createStack().recover();
-
-    if (row.pruneAddition) {
-      const [work] = await readOperationsOfKind(ctx.db, 'artifact-create');
-      const beforePrune = await readLoggedEvents(ctx.db, head);
-
-      invariant(work?.state === 'succeeded');
-
-      invariant(
-        beforePrune.some((event) => event.ev === 'CheckpointAdded' && event.checkpoint.id === id),
-      );
-
-      ctx.setClock(terminalAtMs);
-
-      await withImpTransaction(ctx.db, async (trx, atMs) => {
-        await pruneEvents(trx, atMs);
-
-        const terminal = await trx
-          .selectFrom('events')
-          .select('seq')
-          .where('operation_id', '=', work.id)
-          .where('kind', '=', 'operation.ended')
-          .where('seq', '>', (eb) =>
-            eb.selectFrom('event_log').select('pruned_through').where('id', '=', 1),
-          )
-          .executeTakeFirst();
-
-        const addition = await trx
-          .selectFrom('events')
-          .select('seq')
-          .where('kind', '=', 'CheckpointAdded')
-          .where('target_id', '=', imp.id)
-          .executeTakeFirst();
-
-        invariant(
-          terminal !== undefined && addition === undefined,
-          'retention cuts before the terminal event',
-        );
-      });
-
-      head = await ctx.db.log.readHead();
-    }
-
-    await ctx.restartImpd();
-
-    const [stored] = await listCheckpoints(ctx.db, imp.id);
-    const events = await readLoggedEvents(ctx.db, head);
-    const [operation] = await readOperationsOfKind(ctx.db, 'artifact-create');
-
-    expect({
-      id: stored?.id,
-      key: stored?.storageKey,
-      label: stored?.label,
-      state: operation?.state,
-      added: events.flatMap((event) =>
-        event.ev === 'CheckpointAdded' ? [event.checkpoint.id] : [],
-      ),
-      staged: readStoredArtifactKeys(ctx.dataDir),
-    }).toStrictEqual({
-      id,
-      key: id,
-      label: 'legacy',
-      state: 'succeeded',
-      added: [id].slice(0, row.additions),
-      staged: [id],
     });
   },
 );

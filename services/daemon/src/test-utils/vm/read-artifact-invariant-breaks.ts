@@ -25,22 +25,7 @@ export async function readArtifactInvariantBreaks(
     .selectFrom('artifacts')
     .select(['id', 'storage_key', 'parts'])
     .where('state', '=', 'ready')
-    .where((eb) =>
-      eb.or([
-        eb.exists(
-          eb
-            .selectFrom('artifact_tags')
-            .select('artifact_tags.artifact_id')
-            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id'),
-        ),
-        eb.exists(
-          eb
-            .selectFrom('artifact_holders')
-            .select('artifact_holders.artifact_id')
-            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
-        ),
-      ]),
-    )
+    .where('id', 'in', (eb) => eb.selectFrom('file_holds').select('file_holds.artifact_id'))
     .execute();
 
   const breaks: string[] = [];

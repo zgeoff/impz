@@ -4521,27 +4521,10 @@ test('it moves each checkpoint with the identity held before and after the first
     isIdentityResetPending: true,
   });
 
-  await ctx.source.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: created.id },
-    source: { kind: 'imp-disk', impId: created.id },
-    holder: `imp:${created.id}`,
-    tag: { scope: { imp: created.id }, name: 'early' },
-    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: true } },
-  });
-
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'early' });
   await ctx.sourceApp.client.imps.start({ name: 'birch' });
   await ctx.sourceApp.client.imps.stop({ name: 'birch' });
-
-  await ctx.source.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: created.id },
-    source: { kind: 'imp-disk', impId: created.id },
-    holder: `imp:${created.id}`,
-    tag: { scope: { imp: created.id }, name: 'late' },
-    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: false } },
-  });
-
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'late' });
   await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
   await ctx.waitForCommitted(created.id);
 
@@ -4552,6 +4535,45 @@ test('it moves each checkpoint with the identity held before and after the first
   ).toStrictEqual({
     early: { origin: created.id, wasPending: true },
     late: { origin: created.id, wasPending: false },
+  });
+});
+
+test('it brings more checkpoints than the budget allows along in a move', async () => {
+  const ctx = await setupTest({ target: { env: { IMP_CHECKPOINT_MAX_COUNT: '1' } } });
+
+  await ctx.stockImages();
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  const created = await ctx.source.imps.createImp({
+    name: 'birch',
+    image,
+    diskMib: 1,
+    start: false,
+  });
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'first' });
+
+  ctx.source.advance(1000);
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch', label: 'sleep' });
+
+  ctx.source.advance(1000);
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'birch' });
+  await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.targetApp.client.checkpoints.list({ name: 'birch' });
+
+  expect(received.map((checkpoint) => checkpoint.label)).toStrictEqual([
+    undefined,
+    'sleep',
+    'first',
+  ]);
+
+  await expect(ctx.targetApp.client.checkpoints.create({ name: 'birch' })).rejects.toMatchObject({
+    code: 'CHECKPOINT_BUDGET_EXCEEDED',
   });
 });
 
