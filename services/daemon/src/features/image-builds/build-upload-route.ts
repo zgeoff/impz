@@ -28,7 +28,7 @@ export function buildUploadRoute(
     );
 
     return query.success
-      ? uploads.addUpload(request, query.data, caller.principal)
+      ? uploads.addUpload(request, query.data, caller)
       : buildRefused('BAD_REQUEST', query.error.issues.map((issue) => issue.message).join('; '));
   };
 

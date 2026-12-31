@@ -4,6 +4,7 @@ import type { BuildContextQuery } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createActor } from 'xstate';
 import type { Actor } from 'xstate';
+import type { Caller } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { BuildSlots } from './build-slots';
@@ -38,7 +39,7 @@ export interface BuildUploads {
   readonly addUpload: (
     request: Request,
     query: BuildContextQuery,
-    caller: BuildCaller,
+    caller: Caller,
   ) => Promise<UploadTicket | Refused>;
 
   // an upload goes to the credential that sent it, once
@@ -149,13 +150,21 @@ export function createBuildUploads(deps: Readonly<BuildUploadsDeps>): BuildUploa
         releaseSlot();
       };
 
+      const findEnd = (): Refused | null => {
+        if (closing.signal.aborted) {
+          return buildStoppingRefusal();
+        }
+
+        return caller.ended.aborted ? buildEndedRefusal() : null;
+      };
+
       try {
         const refused = await writeInRoom(request.body, tarPath, limitBytes, {
-          signal: AbortSignal.any([request.signal, closing.signal]),
+          signal: AbortSignal.any([request.signal, closing.signal, caller.ended]),
           freed: freed.promise,
         });
 
-        const ended = refused ?? (closing.signal.aborted ? buildStoppingRefusal() : null);
+        const ended = refused ?? findEnd();
 
         if (ended !== null) {
           free();
@@ -165,8 +174,10 @@ export function createBuildUploads(deps: Readonly<BuildUploadsDeps>): BuildUploa
       } catch (error) {
         free();
 
-        if (closing.signal.aborted) {
-          return buildStoppingRefusal();
+        const ended = findEnd();
+
+        if (ended !== null) {
+          return ended;
         }
 
         throw error;
@@ -188,7 +199,7 @@ export function createBuildUploads(deps: Readonly<BuildUploadsDeps>): BuildUploa
         },
       };
 
-      held.set(id, { upload, owner: formatOwner(caller), actor });
+      held.set(id, { upload, owner: formatOwner(caller.principal), actor });
       run.setExpiry(expiresAtMs);
       actor.start();
 
@@ -227,6 +238,13 @@ function isStopTimer(value: unknown): value is () => void {
 
 function buildStoppingRefusal(): Refused {
   return buildRefused('SERVICE_UNAVAILABLE', 'impd is stopping; upload the context again');
+}
+
+function buildEndedRefusal(): Refused {
+  return buildRefused(
+    'UNAUTHORIZED',
+    'the credential behind this upload ended; sign in again, then upload the context again',
+  );
 }
 
 function formatOwner(caller: BuildCaller): string {
