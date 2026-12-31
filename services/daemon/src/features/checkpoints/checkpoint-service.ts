@@ -2,8 +2,6 @@ import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { HeldRecord } from '../../core/turns/types';
-import type { ForkRequest, ForkedImp } from '../../features/forks/types';
-import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
 import {
   appendCheckpointEvent,
   listCheckpoints,
@@ -32,7 +30,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { ImpOpsConfig } from '../imp-ops-config';
+import type { ForkRequest, ForkedImp } from '../forks/types';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
 export { captureHooks } from './create-checkpoint-artifact';
@@ -69,11 +67,18 @@ export interface CheckpointService {
 
 export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
-  readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
+  readonly config: Readonly<{ checkpointMaxCount: number; checkpointMaxBytes: number }>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
   readonly forkImp: CheckpointService['forkImp'];
-  readonly imps: ImpCheckpointHooks;
-  readonly startRestore: StartRestore;
+  readonly imps: {
+    readonly withImp: <T>(target: ImpTarget, action: (imp: HeldRecord) => Promise<T>) => Promise<T>;
+    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+  };
+  readonly startRestore: (
+    imp: HeldRecord,
+    checkpoint: CheckpointRecord,
+    caller: ImpTarget['caller'],
+  ) => Promise<ImpRecord>;
   readonly captureCheckpoint: (
     imp: HeldRecord,
     label: string | undefined,

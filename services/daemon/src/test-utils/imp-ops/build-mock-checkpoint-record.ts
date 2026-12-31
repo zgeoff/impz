@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import { CHECKPOINT_ID_ALPHABET } from '../../imp-ops/checkpoints/checkpoint-service';
+import { CHECKPOINT_ID_ALPHABET } from '../../features/checkpoints/checkpoint-service';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 
 export function buildMockCheckpointRecord(

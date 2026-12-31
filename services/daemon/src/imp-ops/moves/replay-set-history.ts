@@ -1,10 +1,10 @@
+import { createCheckpointArtifact } from '../../features/checkpoints/create-checkpoint-artifact';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { applyDiskDelta } from '../../vm/storage/apply-disk-delta';
 import type { Artifact, ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toReplayDiskId } from '../../vm/storage/to-replay-disk-id';
-import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import { removeReplayDisk } from './remove-replay-disk';
 
 interface SetHistoryDeps {

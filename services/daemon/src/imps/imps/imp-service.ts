@@ -68,8 +68,6 @@ interface MoveTurn {
   readonly removal?: 'internal';
 }
 
-export type StartRestore = ImpCreates['startRestore'];
-
 export type RunCreate = ImpCreates['runCreate'];
 
 export interface ImpCheckpointHooks {

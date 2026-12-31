@@ -305,7 +305,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket.
 - [x] The answer of a fork and of a restore says that the copy is not public:
       `it forks %s privately, reports the exposure and leaves the pinned checkpoint on the source`
-      in `imp-ops/checkpoints/checkpoint-service.test.ts` and
+      in `features/checkpoints/checkpoint-service.test.ts` and
       `#restoreBackup says which imps were public, and leaves them off the internet` in
       `imp-ops/backup/backup-service.test.ts`
 - [ ] "it never serves a service or the API" tries both names on the public imp listeners.
