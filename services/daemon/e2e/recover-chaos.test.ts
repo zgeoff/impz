@@ -60,7 +60,10 @@ async function setupTest() {
   const killImpdDuringBoot = async (name: string): Promise<BootKill> => {
     registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
 
-    const start = await client.events.list({});
+    const snapshot = await client.events.snapshot();
+
+    const start = snapshot.position;
+
     const impdPid = await readImpdPid();
 
     invariant(impdPid !== null, 'no impd runs');

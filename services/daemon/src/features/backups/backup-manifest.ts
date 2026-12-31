@@ -1,142 +1,84 @@
-import {
-  GrantFilterSchema,
-  GuestArchSchema,
-  ImageSourceSchema,
-  LabelsSchema,
-  NameSchema,
-  PrincipalIdSchema,
-  ProjectNameSchema,
-  isProjectImpName,
-} from '@impz/api';
+import { GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
-import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
-import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
-import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
-import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
+import type { Json } from '../../core/tables/types';
+import { SavedImpIDSchema } from './saved-imp-id-schema';
+import { TreePathSchema } from './tree-path-schema';
 
-const ManifestCheckpointSchema = z
+const JsonSchema: z.ZodType<Json> = z.json();
+
+const SavedDiskSchema = z
   .object({
-    id: z.string(),
-    label: z.string().nullable(),
-    createdAt: z.coerce.date(),
-    disk: z.string(),
+    id: z.string().min(1),
 
-    identity: CheckpointIdentitySchema,
-    diskBytes: z.int().positive().default(LEGACY_DISK_BYTES),
-    usedBytes: z.int().nonnegative().optional(),
+    // each disk is alone in a folder, since restic restores a folder at a time
+    path: TreePathSchema,
+    origin: z.string().nullable(),
+    wasPending: z.boolean(),
+    diskBytes: z.int().nonnegative(),
+
+    // what the disk takes up, which a restore needs room for; a disk is mostly holes
+    usedBytes: z.int().nonnegative(),
+    createdAtMs: z.int().nonnegative(),
   })
   .readonly();
 
-const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSchema }).readonly();
-
-const ManifestImpSchema = z
+const SavedImpSchema = z
   .object({
-    id: z.string(),
-    name: NameSchema,
-    imageDigest: z.string(),
-
-    // Optional, so a manifest from before it restores with the image's digest.
-    clonedDigest: z.string().optional(),
-
-    // The name of an image the host held no copy of, set in place of an image digest: the imp
-    // restores with its whole disk and no image.
-    absentImageName: z.string().optional(),
-    vcpus: z.int(),
-    memoryMib: z.int(),
-    maxMemoryMib: z.int().nullable().optional(),
-    httpPort: z.int(),
+    id: SavedImpIDSchema,
+    copy: JsonSchema,
     state: z.string(),
-    synced: z.boolean(),
-
-    dir: z.string(),
-    disk: z.string(),
-
-    diskBytes: z.int().positive().default(LEGACY_DISK_BYTES),
-    usedBytes: z.int().nonnegative().optional(),
-    egressPolicy: z.string().default('open'),
-    egressAllow: z.array(z.string()).readonly().default([]),
-    grants: z.array(z.string()).readonly().default([]),
-
-    // Kept apart from the plain grants, so an impd that predates filters
-    // restores none of them rather than grant the whole host.
-    filteredGrants: z.array(FilteredGrantSchema).readonly().default([]),
-
-    // A list of its own, so an impd that predates scopes restores no scoped grant rather than
-    // grant the whole installation. The reader takes fields it doesn't know, as a manifest is stored
-    // data, but skips a grant whose scope holds one.
-    scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
-
-    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret. A
-    // restore refuses a github-app secret in those lists whatever the flag says, because they hold
-    // no owner; it is still written for an older impd, which grants every repo when it is false.
-    grantsScoped: z.boolean().default(false),
-    identityResetPending: z.boolean().default(false),
-
-    // a manifest from before owners restores an imp with none
-    owner: PrincipalIdSchema.nullable().default(null),
-    project: ProjectNameSchema.nullable().default(null),
-    labels: LabelsSchema.default({}),
-    servicePorts: ServicePortsSchema.default({}),
-    networks: z.array(z.string()).readonly().default([]),
-
-    // a manifest from before these restores an imp with no limit, the default weight and no report
-    // that it was public
-    cpuLimit: z.number().positive().nullable().default(null),
-    cpuWeight: z.int().positive().default(100),
-    isPublic: z.boolean().default(false),
-
-    checkpoints: z.array(ManifestCheckpointSchema).readonly(),
-  })
-  .refine((imp) => imp.project === null || isProjectImpName(imp.name), {
-    error: 'a name in a project is 3 or more characters with no doubled hyphen',
-    path: ['name'],
+    isSynced: z.boolean(),
+    disk: SavedDiskSchema,
+    files: z.array(SavedDiskSchema).readonly(),
   })
   .readonly();
 
-const ManifestImageSchema = z
-  .object({
-    name: z.string(),
-    ref: z.string(),
-    digest: z.string(),
-    source: ImageSourceSchema.default('oci'),
-    sourceImp: z.string().nullable().default(null),
-
-    // a manifest from before guest architectures holds x86_64 images only
-    arch: GuestArchSchema.default('x86_64'),
-    sizeBytes: z.int(),
-
-    dir: z.string(),
-  })
+const ExcludedSchema = z
+  .object({ id: z.string(), project: z.string().nullable(), name: z.string() })
   .readonly();
 
-// A manifest from before an excluded imp recorded its ID and project holds neither.
-const ManifestExcludedSchema = z
-  .object({
-    id: z.string().nullable().default(null),
-    project: z.string().nullable().default(null),
-    name: z.string(),
-    reason: z.string(),
-  })
+const SkippedSchema = ExcludedSchema.unwrap().extend({ why: z.string() }).readonly();
+
+const HostPartSchema = z
+  .object({ value: JsonSchema, files: z.array(SavedDiskSchema).readonly() })
   .readonly();
 
 export const BackupManifestSchema = z
   .object({
-    version: z.literal(1),
-    runId: z.string(),
-    createdAt: z.coerce.date(),
-    imps: z.array(ManifestImpSchema).readonly(),
-    excluded: z.array(ManifestExcludedSchema).readonly().default([]),
-    images: z.array(ManifestImageSchema).readonly(),
+    version: z.literal(2),
+    imps: z.array(SavedImpSchema).readonly(),
+    excluded: z.array(ExcludedSchema).readonly(),
+    skipped: z.array(SkippedSchema).readonly(),
+    hostParts: z.record(z.string(), HostPartSchema).readonly(),
     database: z
-      .object({ file: z.string(), sizeBytes: z.int().nonnegative() })
+      .object({ path: TreePathSchema, sizeBytes: z.int().nonnegative() })
       .readonly()
-      .nullable()
-      .default(null),
+      .nullable(),
   })
   .readonly();
 
 export type BackupManifest = z.infer<typeof BackupManifestSchema>;
 
-export type ManifestImp = z.infer<typeof ManifestImpSchema>;
+export type SavedImp = BackupManifest['imps'][number];
 
-export type ManifestImage = z.infer<typeof ManifestImageSchema>;
+export type SavedDisk = z.infer<typeof SavedDiskSchema>;
+
+export type HostPart = z.infer<typeof HostPartSchema>;
+
+const SavedImageSchema = z
+  .object({
+    filesID: z.string(),
+    name: z.string(),
+    ref: z.string(),
+    digest: z.string(),
+    source: ImageSourceSchema,
+    sourceImp: z.string().nullable(),
+    arch: GuestArchSchema,
+    sizeBytes: z.int(),
+  })
+  .readonly();
+
+// the value of the host part of images
+export const SavedImagesSchema = z.array(SavedImageSchema).readonly();
+
+export type SavedImage = z.infer<typeof SavedImageSchema>;

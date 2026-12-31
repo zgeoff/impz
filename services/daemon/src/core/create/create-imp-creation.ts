@@ -17,6 +17,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
+import { START_PARAM } from './constants';
 import { createCreateSteps } from './create-create-steps';
 import { toVisibleCreate } from './to-visible-create';
 import type {
@@ -24,6 +25,7 @@ import type {
   CreateRequest,
   HeldCreate,
   ImpCreation,
+  RunCreateRequest,
   StartedCreate,
 } from './types';
 
@@ -53,7 +55,10 @@ interface ImpCreationDeps<TInput> extends Omit<Parameters<typeof createCreateSte
   // imp's row, so what it writes commits with the row.
   readonly prepare: (
     input: TInput,
-    onInserted: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>,
+    create: Readonly<{
+      start: 'stopped' | undefined;
+      onInserted: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+    }>,
   ) => Promise<PreparedCreate>;
 }
 
@@ -85,21 +90,22 @@ export function createImpCreation<TInput>(
   };
 
   const queueCreate = async (
-    request: Readonly<Omit<CreateRequest<TInput>, 'retryKey'>>,
+    request: Readonly<RunCreateRequest<TInput>>,
     retryKey: string | null,
   ): Promise<QueuedCreate> => {
     const startedAtMs = performance.now();
+    const start = request.start;
 
     const input = await request.readInput();
 
     const queued: { operationId: string | null } = { operationId: null };
 
-    const prepared = await deps.prepare(input, async (trx, imp) => {
+    const onInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
       const outcome = await queueOperation(
         trx,
         deps.definition,
         {
-          params: request.params,
+          params: { ...request.params, ...(start !== undefined && { [START_PARAM]: start }) },
           principal:
             request.principal === null ? 'impd' : formatOperationPrincipal(request.principal),
           targetId: imp.id,
@@ -114,7 +120,9 @@ export function createImpCreation<TInput>(
       invariant(outcome.kind === 'queued', 'the create holds its key, which was free');
 
       queued.operationId = outcome.operationId;
-    });
+    };
+
+    const prepared = await deps.prepare(input, { start, onInserted });
 
     const started = Promise.withResolvers<string>();
 

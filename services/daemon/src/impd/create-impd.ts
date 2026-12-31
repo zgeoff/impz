@@ -3,10 +3,10 @@ import type { ReconcilerRunner } from '@impz/durable';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
 import type { FollowImpRows } from '../core/state/types';
+import { removeRestoreFiles } from '../features/backups/remove-restore-files';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
-import { removeCutOffRestore } from '../imp-ops/backup/remove-cut-off-restore';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { wireBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
@@ -358,7 +358,7 @@ async function startImpdParts(
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
 
-  await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
+  removeRestoreFiles(config.dataDir);
 
   const capture = { ...governed, saved: savedFiles, transactions: core.transactions };
 
@@ -394,8 +394,6 @@ async function startImpdParts(
           openDatabase: deps.openDatabase,
           imps,
           artifacts: governed.artifacts,
-          images: stored.images,
-          grants: broker,
           tokens: access.tokens,
           networks: services.networks,
           runCommand: deps.runCommand,

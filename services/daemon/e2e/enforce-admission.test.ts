@@ -33,7 +33,9 @@ test('it sleeps an idle guest to boot another on a full host', async () => {
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
   const before = await ctx.client.system.info();
-  const cursor = await ctx.client.events.list({});
+  const snapshot = await ctx.client.events.snapshot();
+
+  const cursor = snapshot.position;
 
   expect(before.ramBudgetMib - (before.host?.hugePool?.totalMib ?? 0)).toBe(512);
   expect(first.state).toBe('running');

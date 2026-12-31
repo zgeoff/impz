@@ -13,6 +13,7 @@ import type { ObservedImpFact, WriteWithFact } from '../state/types';
 import { writeImpFact } from '../state/write-imp-fact';
 import { toHeldRecord } from '../turns/to-held-record';
 import type { HeldRecord } from '../turns/types';
+import { START_PARAM } from './constants';
 import { findBootFailure } from './find-boot-failure';
 import { findStuckCreate } from './find-stuck-create';
 import { growNewDisk } from './grow-new-disk';
@@ -143,7 +144,10 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     const timing = { sizeMs: 0 };
 
     const sizeDisk = async (): Promise<void> => {
-      await growNewDisk(deps.diskSizing, imp, { diskBytes: imp.diskBytes, isGrowPending: false });
+      await growNewDisk(deps.diskSizing, imp, {
+        diskBytes: imp.diskBytes,
+        isGrowPending: imp.isDiskGrowPending,
+      });
 
       timing.sizeMs = Math.round(performance.now() - bootStarted);
     };
@@ -186,8 +190,8 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       );
   };
 
-  // The disk was saved with the memory, so its size is the imp's own and no filesystem grows
-  const setUpSleepingImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+  // An imp that doesn't boot ends with the disk that it was made from
+  const setUpUnbootedDisk = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
     if (!create.hasDisk) {
       await createDiskCopy(create, imp);
     }
@@ -196,6 +200,16 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       diskBytes: imp.diskBytes,
       isGrowPending: imp.isDiskGrowPending,
     });
+  };
+
+  const finishStoppedImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+    await setUpUnbootedDisk(create, imp);
+
+    await deps.updateState(imp, { kind: 'stopped' }, () => Promise.resolve());
+  };
+
+  const setUpSleepingImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
+    await setUpUnbootedDisk(create, imp);
 
     await deps.memory.setUp(imp);
   };
@@ -279,11 +293,13 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       const imp = await readHeldImp(create);
       const queued = await readCreate(ctx.operationId);
 
+      const start = () =>
+        ctx.params[START_PARAM] === 'stopped'
+          ? finishStoppedImp(create, imp)
+          : startNewImp(create, imp, queued, ctx.signal);
+
       // in any later state the boot has ended, and a restart came before the step did
-      const booted =
-        imp.state === 'creating'
-          ? await toSettledResult(startNewImp(create, imp, queued, ctx.signal))
-          : null;
+      const booted = imp.state === 'creating' ? await toSettledResult(start()) : null;
 
       if (booted?.status === 'rejected') {
         writeFailure(ctx, booted.reason);

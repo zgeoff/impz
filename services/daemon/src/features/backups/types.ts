@@ -1,0 +1,98 @@
+import type { BackupRestore, Imp } from '@impz/api';
+import type { RunCreateRequest } from '../../core/create/types';
+import type { ImpCopy } from '../../core/definition/export-imp';
+import type { Files, Hold } from '../../core/files/types';
+import type { Transactions } from '../../core/tables/create-transactions';
+import type { AbsentImage, ImageRecord } from '../../platform/db/image-record';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { SavedDisk, SavedImage } from './backup-manifest';
+import type { buildRestoredInput } from './build-restored-input';
+import type { Restic } from './restic';
+
+// A disk that a backup holds. A backup of version 1 can lack how much of the disk is in use.
+export interface RestorableDisk extends Omit<SavedDisk, 'usedBytes'> {
+  readonly usedBytes: number | null;
+}
+
+export interface RestorableImage extends SavedImage {
+  // the folder of its files in the backup
+  readonly directory: string;
+}
+
+// The image an imp was made from. A missing one was on the host and isn't in the backup; an absent
+// one wasn't on the host either.
+export type SavedImageRef =
+  | { readonly kind: 'saved'; readonly digest: string }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'absent' };
+
+// An imp of a backup, as a restore reads it from a manifest of any version
+export interface RestorableImp {
+  readonly id: string;
+  readonly name: string;
+  readonly project: string | null;
+  readonly servicePorts: ServicePorts;
+  readonly copy: ImpCopy<'kept'>;
+  readonly image: SavedImageRef;
+  readonly disk: RestorableDisk;
+
+  // oldest first
+  readonly checkpoints: readonly RestorableCheckpoint[];
+}
+
+interface RestorableCheckpoint {
+  readonly label: string | null;
+  readonly disk: RestorableDisk;
+}
+
+export interface LeftOutImp {
+  // null in a backup of version 1 from before it recorded the ID and the project
+  readonly id: string | null;
+  readonly project: string | null;
+  readonly name: string;
+}
+
+export type SkippedGrant = BackupRestore['skippedGrants'][number];
+
+export type LoweredCpuLimit = NonNullable<BackupRestore['loweredCpuLimits']>[number];
+
+type RestoredInput = ReturnType<typeof buildRestoredInput>['input'];
+
+interface RestoredCreate extends Omit<RestoredInput, 'image'> {
+  readonly image: AbsentImage | ImageRecord;
+  readonly networkIds: readonly string[];
+  readonly diskFiles: { readonly id: string; readonly diskBytes: number };
+  readonly onInserted: (trx: ImpTransaction, created: ImpRecord) => Promise<void>;
+}
+
+export interface RestoredFilesDeps {
+  readonly files: Pick<Files, 'createFiles'>;
+  readonly restic: Pick<Restic, 'restore'>;
+
+  // keeps the downloaded files of the imp that is being restored; the next start drops it
+  readonly restoreHold: Hold;
+}
+
+export interface RestoredImpDeps extends RestoredFilesDeps {
+  readonly db: ImpDatabase;
+  readonly imps: {
+    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+    readonly readCpuHost: () => { readonly hostCpus: number };
+  };
+  readonly requireCreatable: (input: RestoredInput) => Promise<void>;
+  readonly runCreate: (request: Readonly<RunCreateRequest<RestoredCreate>>) => Promise<ImpRecord>;
+  readonly files: Pick<Files, 'createFiles' | 'dropFiles'>;
+  readonly transactions: Pick<Transactions, 'transact'>;
+  readonly networks: {
+    readonly writeMissingNetworks: (
+      names: readonly string[],
+    ) => Promise<{ readonly ids: readonly string[]; readonly created: readonly string[] }>;
+    readonly removeEmptyNetworks: (names: readonly string[]) => Promise<void>;
+  };
+
+  // the image here that has the digest, whatever its name is by now
+  readonly readImage: (digest: string) => Promise<ImageRecord | undefined>;
+}

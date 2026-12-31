@@ -558,7 +558,9 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
@@ -577,7 +579,9 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
   await ctx.createTestImage('ubuntu');
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
-  const seen = await ctx.client.events.list({});
+  const before = await ctx.client.events.snapshot();
+
+  const seen = before.position;
 
   await ctx.client.leases.acquire({ name: imp.id, label: 'job', ttlSeconds: 60 });
 

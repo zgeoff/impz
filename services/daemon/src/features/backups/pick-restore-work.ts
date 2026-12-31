@@ -1,12 +1,12 @@
 import { formatImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ManifestImp } from './backup-manifest';
 import { findNameClash } from './require-restorable-name';
+import type { RestorableImp } from './types';
 
 type PresentImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'servicePorts' | 'state' | 'error'>;
 
-type BackedUpImp = Pick<ManifestImp, 'id' | 'name' | 'project' | 'servicePorts'>;
+type BackedUpImp = Pick<RestorableImp, 'id' | 'name' | 'project' | 'servicePorts'>;
 
 export interface FailedImp {
   readonly imp: string;

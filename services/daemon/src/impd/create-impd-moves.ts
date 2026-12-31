@@ -81,14 +81,17 @@ export function createImpdMoves(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
-    storage: Pick<ImpdStorage, 'diskBudget' | 'images'>;
+    storage: Pick<ImpdStorage, 'diskBudget'>;
     imps: Imps;
     broker: SetMoveStartParts['grants'] & SetMoveReceiveParts['grants'];
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'readTrustEnd'>;
-    governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
+    governed: Pick<
+      GovernedImps,
+      'artifacts' | 'creates' | 'moveStart' | 'moveReceive' | 'operations'
+    >;
     movePorts: Pick<GovernedParts, 'moveClaims' | 'moveFileHolds'>;
     wait: StoppableWait['wait'];
   }>,
@@ -168,10 +171,10 @@ export function createImpdMoves(
 
   parts.governed.moveReceive.attach({
     imps: parts.imps,
+    creates: parts.governed.creates,
     grants: parts.broker,
     storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
-    images: parts.storage.images,
     peer: peerDeps,
     ranges: buildPeerRanges(config.moves.testCidr),
     config,

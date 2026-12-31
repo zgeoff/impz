@@ -19,16 +19,16 @@ import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import {
+  buildAddGrantError,
+  buildNotGrantableError,
+} from '../../platform/db/build-add-grant-error';
+import {
   listGrantNames,
   listGrantedRules,
   listGrants,
   readSecret,
 } from '../../platform/db/create-checked-grant';
-import type {
-  GrantAuthority,
-  GrantClash,
-  GrantOptions,
-} from '../../platform/db/create-checked-grant';
+import type { GrantAuthority, GrantOptions } from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import type {
@@ -49,11 +49,7 @@ import { withImpSavepoint } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import {
-  buildConflictError,
-  buildForbiddenError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -376,18 +372,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         return;
       }
 
-      throw match(outcome)
-        .with({ kind: 'no-secret' }, () => buildNotFoundError('secret', secretName))
-        .with({ kind: 'no-token' }, () => buildCredentialGoneError())
-        .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
-        .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
-        .with({ kind: 'binding-changed' }, () => buildBindingChangedError(impName, secretName))
-        .with({ kind: 'scope-missing' }, () => buildScopeMissingError(secretName))
-        .with({ kind: 'scope-kind' }, (refused) =>
-          buildScopeKindError(secretName, refused.secretKind, refused.scopeKind),
-        )
-        .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
-        .exhaustive();
+      throw buildAddGrantError(impName, secretName, outcome);
     },
 
     removeGrant: async (target, secretName, authority) => {
@@ -410,7 +395,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       if (outcome.kind !== 'revoked') {
         throw match(outcome)
           .with({ kind: 'no-token' }, () => buildCredentialGoneError())
-          .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
+          .with({ kind: 'not-grantable' }, () => buildNotGrantableError(secretName))
           .with({ kind: 'no-grant' }, () => buildNotFoundError('grant', `${impName}/${secretName}`))
           .exhaustive();
       }
@@ -546,49 +531,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await Promise.all([stopRefreshes(), proxy.stop()]);
     },
   };
-}
-
-function buildGenerationChangedError(secretName: string) {
-  return buildConflictError(
-    'secret',
-    secretName,
-    `secret ${secretName} was rebound or deleted since its generation was read`,
-  );
-}
-
-function buildStaleError(secretName: string) {
-  return buildForbiddenError(
-    `secret ${secretName} is not one this caller may grant`,
-    'not_grantable',
-  );
-}
-
-function buildBindingChangedError(impName: string, secretName: string) {
-  return buildConflictError(
-    'grant',
-    `${impName}/${secretName}`,
-    `secret ${secretName} has another client ID or permission set than the one the grant was made under`,
-  );
-}
-
-function buildScopeMissingError(secretName: string) {
-  return new ImpdError('BAD_REQUEST', {
-    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grants add (--repos octo-org/widgets,octo-org/gadgets, or --repos octo-org:all)`,
-  });
-}
-
-function buildScopeKindError(secretName: string, secretKind: string, scopeKind: string) {
-  return new ImpdError('BAD_REQUEST', {
-    message: `scope is for a ${scopeKind} secret, but ${secretName} is a ${secretKind} secret, which takes no scope; leave scope out`,
-  });
-}
-
-function buildClashError(impName: string, secretName: string, clash: Readonly<GrantClash>) {
-  return buildConflictError(
-    'grant',
-    `${impName}/${secretName}`,
-    `secret ${clash.secretName} already gives ${impName} a credential for ${clash.host}`,
-  );
 }
 
 function requireIdentity(identity: Identity | null): Identity {

@@ -4,7 +4,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildKillPoints } from './build-kill-points';
 import { runWithStack } from './run-with-stack';
 
-type TrialImpd = Omit<TestImpd, 'db'> & { readonly db: ImpDatabase };
+export type TrialImpd = Omit<TestImpd, 'db'> & { readonly db: ImpDatabase };
 
 export type WrapCall = ReturnType<typeof buildKillPoints>['wrapCall'];
 

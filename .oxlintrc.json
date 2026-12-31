@@ -21,12 +21,12 @@
         "platform/db/is-staged-for.ts",
         "platform/db/move-transitions.ts",
         "vm/storage/storage-gate.ts",
+        "imp-ops/backup/create-restored-imp.ts",
+        "imp-ops/backup/remove-cut-off-restore.ts",
         "imps/imps/create-memory-forked-imp.ts",
         "imps/imps/make-memory-fork.ts"
       ],
       "oldPaths": {
-        "imp-ops/backup/create-restored-imp.ts": 13,
-        "imp-ops/backup/remove-cut-off-restore.ts": 13,
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
         "network/broker/": 15,
@@ -129,9 +129,10 @@
           {
             "key": "dir",
             "files": [
-              "services/daemon/src/imp-ops/backup/backup-service.{test.,}ts",
-              "services/daemon/src/features/backups/backup-manifest.{test.,}ts",
-              "services/daemon/src/features/backups/read-database-copy.ts"
+              "services/daemon/src/imp-ops/backup/backup-service.test.ts",
+              "services/daemon/src/features/backups/legacy-manifest.{test.,}ts",
+              "services/daemon/src/features/backups/parse-backup-manifest.test.ts",
+              "services/daemon/src/test-utils/imp-ops/write-legacy-snapshot.ts"
             ]
           }
         ]
@@ -584,10 +585,12 @@
           "daemon-legacy-backups": [
             "services/daemon/src/imp-ops/backup/**",
             "services/daemon/src/imp-ops/imp-ops-config.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test}.ts"
+            "services/daemon/src/impd/create-impd.ts",
+            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+            "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
           ],
           "daemon-backup-storage": [
-            "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts"
+            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,storage-backend,write-changed-blocks}.ts"
           ],
           "daemon-move-transfers": [
             "services/daemon/src/features/moves/{move-file-holds,remove-unused-move-set-holds,settle-move-operations,undo-unrecorded-move-set}.ts",
@@ -598,6 +601,7 @@
             "services/daemon/src/vm/storage/artifacts/types.ts",
             "services/daemon/src/vm/storage/storage-backend.ts"
           ],
+          "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
           ],
@@ -1270,7 +1274,9 @@
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
               "services/daemon/src/surface/moves/**",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test}.ts",
+              "services/daemon/src/impd/create-impd.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+              "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
             ],
@@ -1342,9 +1348,10 @@
               "daemon-access-entries",
               "daemon-definition-readers",
               "daemon-file-hold-contract",
+              "daemon-create-request",
               "daemon-backup-storage"
             ],
-            "reason": "Backups reads the stored forms, the platform tables and the storage paths. Pass the calls to imps and images in."
+            "reason": "Backups reads the stored forms, the platform tables and the storage paths, and writes the files that a restore downloads. Pass the calls to imps and images in."
           },
           {
             "name": "daemon-legacy-trust-imports",
@@ -1407,7 +1414,6 @@
             "to": ["daemon-definition-readers"],
             "ignore": [
               "services/daemon/src/imp-ops/moves/{read-move-header,create-staged-imp,create-set-move-receive.test}.ts",
-              "services/daemon/src/imp-ops/backup/create-restored-imp.ts",
               "services/daemon/src/imp-ops/checkpoints/checkpoint-service.ts"
             ],
             "reason": "Only the copy readers and writers use the definition."
@@ -1441,6 +1447,7 @@
               "daemon-held-record",
               "daemon-turn-entry",
               "daemon-claim-contract",
+              "daemon-create-request",
               "daemon-fork-source",
               "daemon-imp-ops"
             ],

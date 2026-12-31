@@ -54,7 +54,10 @@ export interface CreateRequest<TInput> {
   readonly readInput: () => Promise<TInput>;
 }
 
-export type RunCreateRequest<TInput> = Omit<CreateRequest<TInput>, 'retryKey'>;
+export interface RunCreateRequest<TInput> extends Omit<CreateRequest<TInput>, 'retryKey'> {
+  // ends with the imp stopped, without a boot; left out, the imp boots
+  readonly start?: 'stopped';
+}
 
 export interface StartedCreate {
   readonly operationId: string;

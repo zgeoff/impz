@@ -15,8 +15,8 @@ flowchart LR
 ```
 
 A cursor has `after`, the sequence number a client has read through. It can also include `logId`,
-which identifies the log history. In an imp snapshot, impd sends current, visible imps as
-schema-valid `ImpAdded` events with reason `snapshot`.
+which identifies the log history. An imp snapshot holds the current, visible imps and the cursor to
+read on from.
 
 See [reading events](../../guides/operations.md#follow-and-resume-events),
 [how impd checks access](../access/authorization.md), and
@@ -63,9 +63,10 @@ the caller gets `ImpRemoved` with only the logged record, as the caller last cou
 comes into sight, the caller gets `ImpAdded` with the reason `appeared`. Any other event is judged
 by the one imp record in it, and an event with none is visible only to a host manager.
 
-The RPCs `events.list` and `events.stream` require read access. For a page, impd uses the call's
-time when checking visibility. For a stream, impd checks visibility as it reads and ends the stream
-when the credential expires or is revoked. Dashboard streams also end on logout.
+The RPCs `events.snapshot`, `events.list` and `events.stream` require read access. For a snapshot or
+a page, impd uses the call's time when checking visibility. For a stream, impd checks visibility as
+it reads and ends the stream when the credential expires or is revoked. Dashboard streams also end
+on logout.
 
 ## Cursors and snapshots
 
@@ -79,24 +80,21 @@ range. The ID survives a normal restart. impd clears any existing log ID in expo
 can assign a fresh ID when it opens a restored copy. When impd opens a database, it also replaces
 the ID if another connection left a mark by writing to tracked imp or artifact tables.
 
-If you omit `after`, impd sends an imp snapshot. If you pass an `after` past the head, below the
-prune mark, or paired with a different `logId`, impd sends `Reset` followed by a snapshot. For
-compatibility, impd omits `Reset` and `Position` on streams opened without `after`, so it closes
-those streams if pruning overtakes their read position. Reopen without `after` to start a fresh
-snapshot.
+To start, call `events.snapshot`, and pass its `position` to `events.stream` or `events.list`. impd
+takes that position, the head, before reading the imps. A change made during the snapshot read can
+appear in both the snapshot and the events after it, so apply imp records by ID and tolerate
+repeats.
 
-impd takes the head before reading current imps and resumes after that head. A change made during
-the snapshot read can appear in both the snapshot and the replay, so apply imp records by ID and
-tolerate repeats. impd ignores the requested page size for snapshot pages. For paged reads, use the
-returned `after`, `logId` and `hasMore`, even when the page contains zero visible events.
+If you pass an `after` past the head, below the prune mark, or paired with a different `logId`, impd
+answers with `Reset`. A stream sends `Reset` and ends. It does the same when pruning overtakes its
+read position. A page holds `Reset` as its one event. When you get `Reset`, discard the old cursor
+and view, and start again from a new snapshot.
 
-When `Reset` arrives, discard the old cursor and view. On streams opened with `after`, `Position`
-marks a completed snapshot or advances past filtered events. Save the stream cursor after processing
-a logged event or receiving `Position`. Resuming from a snapshot row could skip the rest of that
-snapshot after a disconnect.
+On a stream, `Position` advances past filtered events. Save the stream cursor after processing a
+logged event or receiving `Position`. For paged reads, use the returned `after`, `logId` and
+`hasMore`, even when the page contains zero visible events.
 
 After a gap, query current state for data outside the imp snapshot, such as checkpoints. The
-dashboard invalidates its queries on `Reset` or a reconnect without a cursor. After a reset,
-`impz explain` can report an unknown last boot because a snapshot cannot recover lost history. You
-can see another snapshot and miss changes between connections because `impz events` opens a new
-stream without a cursor when it reconnects.
+dashboard invalidates its queries whenever it takes another snapshot. After a reset, `impz explain`
+can report an unknown last boot because a snapshot cannot recover lost history. When `impz events`
+reconnects, it takes a new snapshot, so you can miss changes between connections.

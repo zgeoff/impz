@@ -38,9 +38,9 @@ your CLI version omits the warning.
    and storage credentials. Set `IMP_BACKUP_FORGET=false` during recovery to keep scheduled
    retention from removing your restore point. Start impd and connect with the replacement host's
    root token. Use `impz backups list` to pick a point from before the cutover. The replacement impd
-   can write its own backup before you restore. If the point includes a database copy, use an impd
-   release that supports the copy's schema. If you rolled back impd and it refuses the copy, pick a
-   point from before the upgrade or restore individual imps from the newer point.
+   can write its own backup before you restore. Use an impd release that is at least as new as the
+   one that wrote the point, because an older release can refuse it. If you rolled back impd and it
+   refuses the point, upgrade it again or pick a point from before the upgrade.
 3. If the backup has no database copy, add the [connector secrets](./connectors.md) before you
    restore. Use the same secret names as on the old host so impd can restore the grants. If the
    backup includes a database copy, wait until after the restore to fill in the values. If you add a
@@ -49,14 +49,17 @@ your CLI version omits the warning.
 4. Run `impz backups restore --all --at <utc-time>` with the time of your chosen restore point. If
    the destination already has imps, add `--merge` to keep them as they are and restore the others.
    In the output, check which imps impd restored, left as they were, excluded or could not restore.
-   Check the grants that it skipped, and the CPU limits that it lowered to the new host's core
-   count. No restored imp is on the internet. For each imp that the output says was public and that
-   you want public again, [expose it](./https.md) with the `--auth` and `--user` options it had. The
-   backup holds no public credential, so give its clients any that the command prints.
-5. If impd restarts during the restore, or some imps were not restored, fix the causes in the output
-   and run the same command again. impd restores only the imps that are missing, and doesn't change
-   the ones already back. If a different imp has the name of a missing one, restore the missing imp
-   with `impz backups restore <name> --at <utc-time> --as <new-name>`, then run the `--all` command
+   For an imp that the backup's run skipped, such as a busy one, run
+   `impz backups restore <name> --at <utc-time>` to use an older backup that has it. Check the
+   grants that impd skipped, and the CPU limits that it lowered to the new host's core count. No
+   restored imp is on the internet. For each imp that the output says was public and that you want
+   public again, [expose it](./https.md) with the `--auth` and `--user` options it had. The backup
+   holds no public credential, so give its clients any that the command prints.
+5. If impd restarts during the restore, or some imps or images were not restored, fix the causes in
+   the output and run the same command again. impd restores only what is missing, and doesn't change
+   the imps already back. You can start an imp whose image was not restored, because it runs from
+   its own disk. If a different imp has the name of a missing one, restore the missing imp with
+   `impz backups restore <name> --at <utc-time> --as <new-name>`, then run the `--all` command
    again. impd deletes no old backup until the restore is finished. To give up on an imp that can't
    come back, run `impz backups run`, then `impz backups restore --all --merge --at <utc-time>` with
    the current time.

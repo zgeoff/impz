@@ -1,9 +1,9 @@
 import type { ImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { BackupManifest, ManifestImp } from './backup-manifest';
+import type { LeftOutImp, RestorableImp } from './types';
 
-export type ManifestExcluded = BackupManifest['excluded'][number];
+type NamedImp = Pick<RestorableImp, 'id' | 'name' | 'project'>;
 
 type CopiedImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>;
 
@@ -12,18 +12,18 @@ type CopiedImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>;
 // imp then had one. An exclusion from before IDs and projects records the name alone.
 export interface SnapshotView {
   readonly ref: Readonly<ImpRef>;
-  readonly imps: readonly Readonly<Pick<ManifestImp, 'id' | 'name' | 'project'>>[];
-  readonly excluded: readonly Readonly<ManifestExcluded>[];
+  readonly imps: readonly NamedImp[];
+  readonly excluded: readonly LeftOutImp[];
 
-  // the imps in the snapshot's copy of impd's database: none when the snapshot carries no copy, and
-  // unread until the restore reads it
+  // the imps in the database copy of a version 1 snapshot: none when the snapshot carries no copy,
+  // and unread until the restore reads it
   readonly copy: 'none' | 'unread' | readonly Readonly<CopiedImp>[];
 }
 
 export type RestoreStep =
   | { readonly kind: 'restore'; readonly id: string }
   | { readonly kind: 'older' }
-  | { readonly kind: 'refuse'; readonly excluded: readonly ManifestExcluded[] }
+  | { readonly kind: 'refuse'; readonly excluded: readonly LeftOutImp[] }
   | { readonly kind: 'read-copy' };
 
 // An imp is held or left out from its creation on, so a snapshot never does both to one imp. Going
@@ -48,9 +48,7 @@ export function pickRestoreStep(view: Readonly<SnapshotView>): RestoreStep {
       ? view.excluded.filter((imp) => imp.id === null && imp.name === ref.name)
       : [];
 
-  const [first] = nameOnly;
-
-  if (ref.kind === 'id' || first === undefined) {
+  if (ref.kind === 'id' || nameOnly.length === 0) {
     return { kind: 'older' };
   }
 
@@ -71,20 +69,12 @@ export function pickRestoreStep(view: Readonly<SnapshotView>): RestoreStep {
         ? ({ kind: 'older' } as const)
         : ({
             kind: 'refuse',
-            excluded: named.map((imp) => ({
-              id: imp.id,
-              project: imp.project,
-              name: imp.name,
-              reason: first.reason,
-            })),
+            excluded: named.map((imp) => ({ id: imp.id, project: imp.project, name: imp.name })),
           } as const);
     });
 }
 
-function isNamedBy(
-  ref: Readonly<ImpRef>,
-  imp: Readonly<Pick<ManifestImp, 'name' | 'project'> & { id: string | null }>,
-): boolean {
+function isNamedBy(ref: Readonly<ImpRef>, imp: LeftOutImp): boolean {
   return match(ref)
     .with({ kind: 'id' }, (byID) => imp.id === byID.id)
     .with({ kind: 'name' }, (byName) => imp.name === byName.name && imp.project === byName.project)

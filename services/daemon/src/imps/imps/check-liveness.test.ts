@@ -1437,16 +1437,12 @@ test('it takes an event snapshot without writing any row after a VM dies', async
   const changes = ctx.db.sqlite.query('SELECT total_changes()');
   const before = changes.get();
 
-  const page = await ctx.client.events.list({});
+  const snapshot = await ctx.client.events.snapshot();
 
   expect(changes.get()).toStrictEqual(before);
 
-  expect(page.events).toStrictEqual([
-    expect.objectContaining({
-      ev: 'ImpAdded',
-      reason: 'snapshot',
-      imp: expect.objectContaining({ id: created.id, state: 'running' }),
-    }),
+  expect(snapshot.imps).toStrictEqual([
+    expect.objectContaining({ id: created.id, state: 'running' }),
   ]);
 });
 

@@ -146,12 +146,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           try {
             // The slot's firewall is in place before anything can bring its tap up.
             await context.egress.addSlot(imp.slot);
-
-            // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
-            // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
-            if (input.slot !== undefined) {
-              await context.guestNetwork.removeStrayTap(imp.slot);
-            }
           } catch (error) {
             await ops.writeFailure(imp, error);
 

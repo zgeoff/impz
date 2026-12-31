@@ -1,5 +1,4 @@
-import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync } from 'node:fs';
 import type { BackupRestore, BackupRun, BackupStatus } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { isRecord, toTagged } from '@zgeoff/std';
@@ -8,26 +7,33 @@ import type { createSyncedDiskCapture } from '../../core/capture/create-synced-d
 import type { Files, Hold, Holder } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
-import type { FilesID, ImpID } from '../../core/tables/types';
+import type { FilesID, ImpID, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { BackupConfig } from '../../features/backups/backup-config';
 import type { BackupManifest } from '../../features/backups/backup-manifest';
+import { collectBackupImages } from '../../features/backups/collect-backup-images';
 import {
   createBackupState,
   readBackupDiskRevision,
   readLastBackupAt,
   writeBackupSuccess,
 } from '../../features/backups/create-backup-state';
-import { readBackupManifest, readDatabaseCopy } from '../../features/backups/read-database-copy';
-import type { BackupDiskCopy } from '../../features/backups/read-database-copy';
+import { createTreeFiles } from '../../features/backups/create-tree-files';
+import { readAccessParts } from '../../features/backups/read-access-parts';
+import { readBackupImp } from '../../features/backups/read-backup-imp';
+import { readBackupManifest } from '../../features/backups/read-backup-manifest';
+import type { ArchivedImp, CapturedDisk } from '../../features/backups/read-backup-manifest';
 import { createRestic, isResticLocked } from '../../features/backups/restic';
 import type { Restic } from '../../features/backups/restic';
-import type { ImageService } from '../../imps/images/image-service';
+import type { RestoredImpDeps } from '../../features/backups/types';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
+import { listImages } from '../../platform/db/create-image';
+import type { ImageRecord } from '../../platform/db/create-image';
+import { listImps } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 import type { LiveGuard } from '../../platform/db/types';
-import { readDatabaseBytes, removePartialCopy } from '../../platform/db/write-database-copy';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
@@ -36,15 +42,13 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TokenStore } from '../../services/access/auth/token-store';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { ImpGrants } from '../imp-grants';
 import { runRestore } from './run-restore';
 import type { RestoreInput } from './run-restore';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DATABASE_COPY_FILE = 'db.sqlite';
 
 // A prune holds restic's exclusive lock, so it runs once a day; a check reads
 // packs back from the bucket, so it runs once a week and a part at a time.
@@ -58,10 +62,17 @@ const PRUNE_LOCK_TRIES = 6;
 const RETRY_FIRST_MS = 5 * 60 * 1000;
 const BUSY_REASON = 'busy with another job';
 
-interface DiskCopy extends BackupDiskCopy {
+interface DiskCopy extends CapturedDisk {
   readonly id: FilesID;
   readonly key: string;
   readonly revision: number | null;
+}
+
+interface HeldImp extends ArchivedImp {
+  readonly disk: DiskCopy;
+
+  // the files of its checkpoints and its image that the run holds
+  readonly held: ReadonlySet<string>;
 }
 
 interface RunSuccess {
@@ -82,22 +93,20 @@ export interface BackupServiceDeps {
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<
-    Imps,
-    'createImp' | 'destroyImp' | 'destroyImpId' | 'tryWithImp' | 'requireFreeName' | 'readCpuHost'
-  >;
-  readonly grants: Pick<ImpGrants, 'addGrant'>;
+  readonly imps: Pick<Imps, 'tryWithImp' | 'toApi' | 'requireFreeName' | 'readCpuHost'>;
+  readonly requireCreatable: RestoredImpDeps['requireCreatable'];
+  readonly runCreate: RestoredImpDeps['runCreate'];
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
   readonly storage: StorageBackend;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
-  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
+  readonly files: Pick<Files, 'createFiles' | 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
   readonly runHold: Hold;
+  readonly restoreHold: Hold;
   readonly keptHolder: Holder;
   readonly now: () => number;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
@@ -116,9 +125,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const storage = deps.storage;
   const paths = buildBackupPaths(deps.dataDir);
 
-  // a run that a crash cut short can leave the copy it was scrubbing
-  removePartialCopy(join(paths.directoryPath, DATABASE_COPY_FILE));
-
   const restic =
     deps.restic ??
     createRestic({
@@ -130,6 +136,14 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const stateFile = createBackupState(paths);
   const diskBudget = deps.diskBudget;
+
+  const treeFiles = createTreeFiles({
+    db: deps.db,
+    paths,
+    now,
+    withRoom: (bytes, work) => diskBudget.withRoom(bytes, work),
+  });
+
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
   const retry = { failures: 0, lastFailureAt: 0, pruneLocks: 0 };
@@ -192,7 +206,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             key: row.storage_key,
             state: imp.state,
             needsNewIdentity: saved.wasPending,
-            synced: imp.state === 'stopped',
+            isSynced: imp.state === 'stopped',
+            createdAtMs: saved.createdAtMs,
             revision,
           }
         : null;
@@ -240,27 +255,58 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       key: disk.storageKey,
       state: imp.state,
       needsNewIdentity: disk.wasPending,
-      synced: disk.isSynced,
+      isSynced: disk.isSynced,
+      createdAtMs: now(),
       revision,
     };
   };
 
-  const holdSources = async (ids: readonly string[]) => {
-    const available = await deps.transactions.transact(async (trx) => {
-      const held = new Set<string>();
+  // Keeps files until the upload has ended, and returns the IDs of those that are still here.
+  const holdSources = async (trx: Trx, ids: readonly string[]): Promise<Set<string>> => {
+    const held = new Set<string>();
 
-      for (const id of new Set(ids)) {
-        if ((await deps.files.holdFiles(trx, toTagged<FilesID>(id), deps.runHold)) === null) {
-          held.add(id);
-        }
+    for (const id of new Set(ids)) {
+      if ((await deps.files.holdFiles(trx, toTagged<FilesID>(id), deps.runHold)) === null) {
+        held.add(id);
       }
+    }
 
-      return held;
+    return held;
+  };
+
+  const readHeldImages = async (): Promise<ImageRecord[]> => {
+    const images = await deps.transactions.transact(async (trx) => {
+      const listed = await listImages(deps.transactions.read(trx));
+
+      const held = await holdSources(
+        trx,
+        listed.map((image) => image.id),
+      );
+
+      return listed.filter((image) => held.has(image.id));
     });
 
-    invariant(!isRefused(available));
+    invariant(!isRefused(images));
 
-    return available;
+    return images;
+  };
+
+  const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
+    const known = await deps.transactions.transact(async (trx) => {
+      const saved = await readBackupImp(deps.transactions.read(trx), imp);
+
+      const ids = saved.checkpoints.map((checkpoint) => checkpoint.id);
+
+      if (saved.image !== undefined) {
+        ids.push(saved.image.id);
+      }
+
+      return { imp: saved, held: await holdSources(trx, ids) };
+    });
+
+    invariant(!isRefused(known));
+
+    return { ...known, disk: await createCopy(imp) };
   };
 
   const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
@@ -288,61 +334,48 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     // A lock a crashed prune left would block the run.
     await restic.unlock();
 
-    const copyPath = join(paths.directoryPath, DATABASE_COPY_FILE);
+    // before any imp, so no old grant goes in beside a secret that is bound anew during the run
+    const access = deps.backup.database ? await readAccessParts(deps.db) : null;
 
-    const databaseBytes = await readDatabaseBytes(deps.db);
+    const listed = await listImps(deps.db);
 
-    // SQLite can keep the copied database, a rewrite, and a rollback journal during the scrub.
-    const copy = await diskBudget.withRoom(3 * databaseBytes, () =>
-      readDatabaseCopy(deps.db, copyPath, deps.now),
-    );
+    const shown = listed.filter((imp) => imp.claim?.isHidden !== true);
 
-    const available = await holdSources(copy.images.map((image) => image.id));
+    const named = await readHeldImages();
 
-    const copies = new Map<string, DiskCopy>();
+    const archived = new Map<string, HeldImp>();
 
-    const skipped: { name: string; reason: string }[] = [];
+    const skipped: BackupManifest['skipped'][number][] = [];
 
-    const excluded = copy.imps
-      .filter((imp) => imp.backup === 0)
-      .map((imp) => ({
-        id: imp.id,
-        project: imp.project,
-        name: imp.name,
-        reason: NOT_BACKED_UP_REASON,
-      }));
+    const skipImp = (imp: ImpRecord, why: string): void => {
+      skipped.push({ id: imp.id, project: imp.project, name: imp.name, why });
+    };
 
-    for (const imp of copy.imps) {
-      if (imp.backup === 0) {
+    const excluded = shown
+      .filter((imp) => !imp.isBackedUp)
+      .map((imp) => ({ id: imp.id, project: imp.project, name: imp.name }));
+
+    for (const imp of shown) {
+      if (!imp.isBackedUp) {
         continue;
       }
 
       if (imp.state === 'creating') {
-        skipped.push({ name: imp.name, reason: 'being created' });
+        skipImp(imp, 'being created');
         continue;
       }
 
       try {
-        const made = await deps.imps.tryWithImp(imp.id, async (locked) => {
+        const made = await deps.imps.tryWithImp(imp.id, (locked) => {
           if (locked === undefined) {
-            throw new Error('removed since the database copy');
+            throw new Error('removed since the run began');
           }
 
-          const ids = copy.checkpoints
-            .filter((checkpoint) => checkpoint.impId === imp.id)
-            .map((checkpoint) => checkpoint.id);
-
-          const checkpoints = await holdSources(ids);
-
-          for (const id of checkpoints) {
-            available.add(id);
-          }
-
-          return createCopy(locked);
+          return createHeldImp(locked);
         });
 
         if (!made.ran) {
-          skipped.push({ name: imp.name, reason: BUSY_REASON });
+          skipImp(imp, BUSY_REASON);
 
           getImpdLogger('backup').with({ imp: imp.name }).info('left out: {reason}', {
             reason: BUSY_REASON,
@@ -351,9 +384,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           continue;
         }
 
-        copies.set(imp.id, made.value);
+        archived.set(imp.id, made.value);
       } catch (error) {
-        skipped.push({ name: imp.name, reason: getErrorMessage(error) });
+        skipImp(imp, getErrorMessage(error));
 
         getImpdLogger('backup')
           .with({ imp: imp.name })
@@ -361,49 +394,43 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
     }
 
+    const images = collectBackupImages(named, [...archived.values()]);
+
     const tree = await storage.openBackupTree({
-      imps: [...copies].map(([id, disk]) => ({
+      imps: [...archived].map(([id, saved]) => ({
         impId: id,
-        key: disk.key,
-        checkpoints: copy.checkpoints
-          .filter((checkpoint) => checkpoint.impId === id && available.has(checkpoint.id))
-          .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.key })),
+        key: saved.disk.key,
+        checkpoints: saved.imp.checkpoints
+          .filter((checkpoint) => saved.held.has(checkpoint.id))
+          .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
       })),
-      images: copy.images
-        .filter((image) => available.has(image.id))
-        .map((image) => ({ digest: image.digest, key: image.key })),
+      images: images.map((image) => ({ digest: image.digest, key: image.storageKey })),
     });
 
     const upload = async () => {
       try {
-        for (const imp of copy.imps) {
-          if (copies.has(imp.id) && !tree.impIds.has(imp.id)) {
-            skipped.push({ name: imp.name, reason: 'captured disk is missing' });
+        for (const imp of shown) {
+          if (archived.has(imp.id) && !tree.impIds.has(imp.id)) {
+            skipImp(imp, 'captured disk is missing');
           }
         }
 
-        const database = deps.backup.database
-          ? { file: BACKUP_TREE.database, sizeBytes: statSync(copyPath).size }
-          : null;
-
-        const manifest: BackupManifest = readBackupManifest({
-          runId,
-          copy,
-          copies,
-          tree,
-          excluded,
-          database,
-          createdAt: readDate(),
-          treePath: paths.tree,
-        });
-
         mkdirSync(paths.tree, { recursive: true });
 
-        await writeTreeDatabase(copyPath, database);
+        const manifest = readBackupManifest({
+          tree,
+          treePath: paths.tree,
+          archived,
+          images,
+          excluded,
+          skipped,
+          access,
+          database: deps.backup.database ? await treeFiles.writeDatabase() : null,
+        });
 
-        writeFileSync(join(paths.tree, BACKUP_TREE.manifest), JSON.stringify(manifest, null, 2));
+        treeFiles.writeManifest(manifest);
 
-        const names = manifest.imps.map((imp) => imp.name);
+        const names = shown.filter((imp) => tree.impIds.has(imp.id)).map((imp) => imp.name);
 
         const summary = await restic.backup(paths.tree, [
           `run=${runId}`,
@@ -413,6 +440,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
         return { names, summary };
       } finally {
+        treeFiles.removeDatabase();
+
         await tree.close().catch((error: unknown) => {
           getImpdLogger('backup').warning('could not close the backup tree: {error}', {
             error: getErrorMessage(error),
@@ -427,7 +456,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       snapshotID: uploaded.summary.snapshotId,
       finishedAtMs: now(),
       archived: tree.impIds,
-      copies,
+      copies: new Map([...archived].map(([id, saved]) => [id, saved.disk])),
     });
 
     success.committed = true;
@@ -436,8 +465,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     const report: Omit<BackupRun, 'durationMs'> = {
       snapshotId: uploaded.summary.snapshotId,
       imps: uploaded.names,
-      skipped,
-      excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+      skipped: skipped.map((imp) => ({ name: imp.name, reason: imp.why })),
+      excluded: excluded.map((imp) => ({ name: imp.name, reason: NOT_BACKED_UP_REASON })),
       dataAddedBytes: uploaded.summary.dataAddedBytes,
     };
 
@@ -458,27 +487,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     }
 
     return { ...report, durationMs: Math.round(performance.now() - started) };
-  };
-
-  const writeTreeDatabase = async (
-    copyPath: string,
-    database: BackupManifest['database'],
-  ): Promise<void> => {
-    rmSync(join(paths.tree, dirname(BACKUP_TREE.database)), { recursive: true, force: true });
-
-    if (database === null) {
-      return;
-    }
-
-    const target = join(paths.tree, database.file);
-
-    await diskBudget.withRoom(database.sizeBytes, () => {
-      mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-      copyFileSync(copyPath, target);
-      chmodSync(target, 0o600);
-
-      return Promise.resolve();
-    });
   };
 
   const runCheck = async (subset: string): Promise<void> => {

@@ -34,7 +34,7 @@ interface NewImpInput {
   // the artifact the imp's disk is cloned from; the image's own when left out, none when null
   readonly imageArtifactId?: string | null | undefined;
   readonly requiresImageName: boolean;
-  readonly holdArtifactIds?: readonly string[] | undefined;
+  readonly diskFiles?: { readonly id: string } | undefined;
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
   readonly maxMemoryMib?: number | undefined;
@@ -43,9 +43,9 @@ interface NewImpInput {
   readonly policy?: EgressPolicy | undefined;
   readonly cpuLimit?: number | null | undefined;
   readonly cpuWeight?: number | undefined;
+  readonly isDiskGrowPending?: boolean | undefined;
   readonly isIdentityResetPending?: boolean;
 
-  readonly isDiskGrowPending?: boolean;
   readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
@@ -56,6 +56,7 @@ interface NewImpInput {
   readonly servicePorts?: ServicePorts | undefined;
 
   readonly slot?: number | undefined;
+  readonly slotReservationId?: string | undefined;
 
   // The principal behind the create. The transaction that writes the row checks its credential
   // first and decides the create again on the principal as its token's row holds it.
@@ -143,18 +144,15 @@ export async function createImpRecord(
         ...(input.labels !== undefined && { labels: input.labels }),
         ...(input.servicePorts !== undefined && { servicePorts: input.servicePorts }),
         cpu,
+        ...(input.isDiskGrowPending === true && { isDiskGrowPending: true }),
         ...(input.isIdentityResetPending === true && { isIdentityResetPending: true }),
-
-        // no boot fits the filesystem, so the row keeps what the first wake has to do
-        ...(input.memoryFiles !== undefined &&
-          input.isDiskGrowPending === true && { isDiskGrowPending: true }),
         ...(input.isBackedUp === false && { isBackedUp: false }),
       },
       {
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
-        ownTicketId: pickArrivalTicket(input.claimColumns),
+        ownTicketId: input.slotReservationId,
         now: context.now,
         check: (trx) => requireCreateCaller(context, trx, input),
 
@@ -193,8 +191,8 @@ export async function createImpRecord(
             }
           }
 
-          for (const diskArtifactId of input.holdArtifactIds ?? []) {
-            await hold(diskArtifactId, { holder: buildImpDiskHolder(created.id) });
+          if (input.diskFiles !== undefined) {
+            await hold(input.diskFiles.id, { holder: buildImpDiskHolder(created.id) });
           }
 
           if (input.memoryFiles !== undefined) {
@@ -224,13 +222,6 @@ export async function createImpRecord(
       throw error;
     }
   }
-}
-
-function pickArrivalTicket(columns: ImpClaimColumns | undefined): string | undefined {
-  const prefix = 'arriving/';
-  const key = columns?.claim_feature === 'moves' ? columns.claim_key : null;
-
-  return key?.startsWith(prefix) === true ? key.slice(prefix.length) : undefined;
 }
 
 function buildGoneImageError(name: string, refusal: string): ImpdError {

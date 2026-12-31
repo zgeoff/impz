@@ -5,16 +5,14 @@ operation or a place in the log, so impd can check only the caller's scope befor
 The handler then checks the caller against the imp it finds. A cancel records that imp in its audit
 row.
 
-Events carry a numeric sequence and log ID. A stream can begin with a snapshot or resume from a
-cursor. A cursor from another log or before retained history receives a reset. A reset on a read
-with a cursor includes the current snapshot. An event shows an imp with the fields that other parts
-add, so impd builds this feature from the list of all the others.
+Events carry a numeric sequence and log ID. A snapshot gives the imps that the caller may see, and
+the end of the log as a cursor. A stream or a page starts at a cursor. A cursor from another log or
+before retained history receives a reset alone. An event shows an imp with the fields that other
+parts add, so impd builds this feature from the list of all the others.
 
 Legacy event reads project the legacy rows. The log can also carry core facts and durable work
 records between those rows. Resume and retention use the shared sequence space, including the
 sequences of records the API skips.
 
-The [early folder move](../../../../../docs/design/plan.md#folders-that-move-early) preserves the
-published contracts and stored formats. The
-[event and operation design](../../../../../docs/design/features/events-and-operations.md) defines
-the later procedure and response changes.
+The [event and operation design](../../../../../docs/design/features/events-and-operations.md)
+defines the procedures and their answers, and lists what is still open.

@@ -343,7 +343,7 @@ test('it finishes the unfinished release of a slot before an explicit-slot creat
 
   expect([created.slot, ctx.removedTaps, leases.map((lease) => lease.impId)]).toStrictEqual([
     0,
-    ['imp0', 'imp0'],
+    ['imp0'],
     [created.id],
   ]);
 });

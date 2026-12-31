@@ -72,6 +72,7 @@ export {
   EVENT_VERSION,
   EventCursorSchema,
   EventPageSchema,
+  EventSnapshotSchema,
   GOVERNOR_DECISION_FIELDS,
   ImpChangeReasonSchema,
   ImpEventDetailSchema,
@@ -81,6 +82,7 @@ export {
 export type {
   EventCursor,
   EventPage,
+  EventSnapshot,
   ImpChangeReason,
   ImpEvent,
   ImpEventDetail,
@@ -325,7 +327,7 @@ export { parseGrantSpelling } from './rules/parse-grant-spelling';
 export type { ParsedGrant } from './rules/parse-grant-spelling';
 export { NewTokenSchema } from './schemas/new-token-schema';
 export type { NewToken } from './schemas/new-token-schema';
-export { AccessGrantSchema } from './schemas/access-grant-schema';
+export { AccessGrantInputSchema, AccessGrantSchema } from './schemas/access-grant-schema';
 export type { AccessGrant } from './schemas/access-grant-schema';
 export { ImpAttributesSchema } from './schemas/imp-attributes-schema';
 export type { ImpAttributes } from './schemas/imp-attributes-schema';

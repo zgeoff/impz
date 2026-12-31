@@ -9,7 +9,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
 import { buildExitError } from '../platform/process/build-exit-error';
 import { buildMockSendBegin } from '../test-utils/vm/build-mock-send-begin';
@@ -528,6 +528,35 @@ test('it fetches the Files digest of a legacy disk with extra manifest metadata'
   );
 
   expect(fetched).toMatchObject({ digest: sealed.digest, diskBytes: 4 });
+});
+
+test('it seals a checkpoint that states its disk size with the digest of one that does not', async () => {
+  const ctx = await setupTest();
+
+  const holds = ctx.impd.openHolds('review-files');
+
+  const plain = await ctx.impd.files.createFiles(
+    { kind: 'checkpoint', hold: { holder: holds.buildHolder('plain') }, roomBytes: 4096 },
+    (paths) => writeFile(paths.disk, 'disk'),
+  );
+
+  const sized = await ctx.impd.files.createFiles(
+    {
+      kind: 'checkpoint',
+      hold: { holder: holds.buildHolder('sized') },
+      roomBytes: 4096,
+      diskBytes: 4,
+    },
+    (paths) => writeFile(paths.disk, 'disk'),
+  );
+
+  invariant(!isRefused(plain) && !isRefused(sized));
+
+  const sealed = await ctx.impd.files.sealFiles([plain.id, sized.id], new AbortController().signal);
+
+  expect([...new Set(sealed.map((files) => files.digest))]).toStrictEqual([
+    expect.stringMatching(/^sha256:/u),
+  ]);
 });
 
 test('it proves legacy native artifacts by their disk without rewriting the stored wire digest', async () => {

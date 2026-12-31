@@ -58,9 +58,6 @@ export interface CreateImpInput {
   // the image of an imp that brings its own disk, when its files are still here
   readonly imageArtifactId?: string | null;
 
-  // more artifacts the imp holds from its first moment, such as the disk that a move brought
-  readonly holdArtifactIds?: readonly string[];
-
   readonly start?: boolean;
 
   readonly isIdentityResetPending?: boolean;
@@ -69,6 +66,9 @@ export interface CreateImpInput {
 
   readonly id?: string;
   readonly slot?: number;
+
+  // the reservation that keeps the named slot for this imp; any other one on it refuses the create
+  readonly slotReservationId?: string;
   readonly isDiskGrowPending?: boolean;
 
   readonly priorityName?: string;
@@ -147,7 +147,6 @@ export async function prepareNewImp(
       {
         ...input,
         ...(claimColumns !== undefined && { claimColumns }),
-        ...(input.diskFiles !== undefined && { holdArtifactIds: [input.diskFiles.id] }),
         memoryMib,
         maxMemoryMib,
         diskBytes,

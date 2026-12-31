@@ -1,7 +1,5 @@
 import type { MoveHeader } from '../../features/moves/move-header';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { GuestLink } from '../../platform/db/slot-lease';
@@ -30,10 +28,9 @@ interface CheckedSet {
     readonly driveKey: string | undefined;
   };
 
-  // the image that the header names, as this host holds it, or its name, digest and architecture
-  // when this host holds no copy: the set carries the whole disk
-  readonly image: ImageRecord | AbsentImage;
-  readonly diskKey: string;
+  // this host's copy of the image that the header names, null when it holds none: the set carries
+  // the whole disk
+  readonly imageArtifactId: string | null;
   readonly diskId: string;
 
   // the checkpoints' history, when the set carries one
@@ -104,13 +101,7 @@ export async function requireSetHeader(
 
   const checked = {
     header,
-    image: image ?? {
-      kind: 'absent' as const,
-      name: header.image.name,
-      digest: header.image.digest,
-      arch: header.image.arch,
-    },
-    diskKey: disk.artifact.storageKey,
+    imageArtifactId: image?.id ?? null,
     diskId: disk.artifact.id,
     history,
   };

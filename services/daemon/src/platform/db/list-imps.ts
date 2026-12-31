@@ -112,13 +112,11 @@ export interface NewImp {
   readonly httpPort?: number;
 
   readonly diskBytes?: number;
+  readonly isDiskGrowPending?: boolean;
 
   readonly egress?: EgressPolicy;
   readonly cpu?: CpuSettings;
   readonly isIdentityResetPending?: boolean;
-
-  readonly isDiskGrowPending?: boolean;
-
   readonly isBackedUp?: boolean;
 
   readonly networkIds?: readonly string[];
@@ -204,8 +202,8 @@ async function writeImpRow(
       ip: imp.ip,
       ...(imp.httpPort !== undefined && { http_port: imp.httpPort }),
       ...(imp.diskBytes !== undefined && { disk_bytes: imp.diskBytes }),
-      ...(imp.isIdentityResetPending === true && { identity_reset_pending: 1 }),
       ...(imp.isDiskGrowPending === true && { disk_grow_pending: 1 }),
+      ...(imp.isIdentityResetPending === true && { identity_reset_pending: 1 }),
       ...(imp.isBackedUp === false && { backup: 0 }),
       ...(imp.egress !== undefined && {
         egress_policy: imp.egress.mode,
