@@ -82,7 +82,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     sleepMemory: createSleepMemory({ ...harness, disk: harness.impd.disk }),
     adoptedHandles: new Map(),
     tracker: { endVm: () => {} },
-    resources: { readLastSeenAt: () => null },
+    sightings: { readLastSeenAt: () => null },
     faults: createKernelFaultReader({
       readOopsSeenAt: () => null,
       readCurrentBootId: () => null,
@@ -430,7 +430,7 @@ test('it holds only the imp whose Firecracker owned the thread a kernel oops kil
 
   mkdirSync(join(ctx.procRoot, String(otherPid), 'task', String(otherPid)), { recursive: true });
 
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   writeFileSync(
     ctx.kmsgPath,
@@ -482,7 +482,7 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
     recursive: true,
   });
 
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   writeFileSync(
     ctx.kmsgPath,
@@ -498,7 +498,7 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
   ctx.fake.alive.delete(getStubPid(ctx.fake, hit));
 
   await ctx.imps.readImp({ kind: 'name', name: 'hit' });
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, other));
 
@@ -537,7 +537,7 @@ test('it holds every imp lost after a kernel oops killed a thread that no VM own
     recursive: true,
   });
 
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   ctx.setClock(ctx.now() - 7);
 
@@ -1653,7 +1653,7 @@ test.each(['stop', 'sleep'] as const)(
     mkdirSync(join(ctx.procRoot, String(pid), 'task', '7186'), { recursive: true });
     mkdirSync(join(ctx.procRoot, String(pid), 'task', String(pid)), { recursive: true });
 
-    await ctx.imps.sampleResources();
+    await ctx.imps.lookAtVMs();
 
     ctx.setClock(ctx.now() - 7);
 
@@ -1678,6 +1678,30 @@ test.each(['stop', 'sleep'] as const)(
   },
 );
 
+test('it counts the time awake of a VM that died up to the last look that saw it alive', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'hazel' });
+  const before = await readImpById(ctx.db, created.id);
+
+  invariant(before);
+
+  ctx.advance(5000);
+
+  await ctx.tickers.fire('vm-looks');
+
+  ctx.advance(3000);
+  ctx.fake.alive.clear();
+
+  await ctx.imps.readImp({ kind: 'name', name: 'hazel' });
+
+  const after = await readImpById(ctx.db, created.id);
+
+  expect(after?.awakeMs).toBe(before.awakeMs + 5000);
+});
+
 test('it leaves a deliberately stopped disk free when no VM owns a kernel fault', async () => {
   const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
@@ -1689,7 +1713,7 @@ test('it leaves a deliberately stopped disk free when no VM owns a kernel fault'
 
   const created = await ctx.imps.createImp({ name: 'birch' });
 
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   ctx.setClock(ctx.now() - 7);
 
@@ -2260,7 +2284,7 @@ test.each([-7, 0, 1000])(
 
     mkdirSync(buildTaskPath(getStubPid(ctx.fake, earlier)), { recursive: true });
 
-    await ctx.imps.sampleResources();
+    await ctx.imps.lookAtVMs();
     await ctx.client.imps.stop({ name: 'beech' });
 
     writeFileSync(ctx.taintPath, '128');
@@ -2281,7 +2305,7 @@ test.each([-7, 0, 1000])(
       '4,611,94513145,-;Oops: 0000 [#1] PREEMPT SMP NOPTI\n4,612,94513153,-;CPU: 1 PID: 7161 Comm: fc_vcpu 0 Tainted: P O 6.8.0\n',
     );
 
-    await ctx.imps.sampleResources();
+    await ctx.imps.lookAtVMs();
 
     const fault = ctx.imps.wakeDependencies.readKernelFault();
 
@@ -2319,7 +2343,7 @@ test.each(['boot', 'wake', 'loss', 'failed stop'] as const)(
     }
 
     if (scenario === 'failed stop') {
-      await ctx.imps.sampleResources();
+      await ctx.imps.lookAtVMs();
 
       ctx.fake.queue('stop', 'fail');
 
@@ -2375,7 +2399,7 @@ test('it uses the sampled VM owner after the log rolls over and the clock moves 
 
   mkdirSync(join(ctx.procRoot, String(pid), 'task', '618'), { recursive: true });
 
-  await ctx.imps.sampleResources();
+  await ctx.tickers.fire('vm-looks');
 
   writeFileSync(
     ctx.kmsgPath,
@@ -2384,7 +2408,7 @@ test('it uses the sampled VM owner after the log rolls over and the clock moves 
 
   writeFileSync(ctx.taintPath, '128');
 
-  await ctx.imps.sampleResources();
+  await ctx.imps.lookAtVMs();
 
   rmSync(ctx.kmsgPath);
 

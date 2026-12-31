@@ -19,7 +19,6 @@ function setupTest() {
     memory: { ramMib: number | null; rssMib: number | null };
     memoryReads: number;
     holdNextMemoryRead: Promise<void> | null;
-    threads: number[] | null;
 
     // whether the VM has a record to keep its start in
     hasRecord: boolean;
@@ -31,7 +30,6 @@ function setupTest() {
     memory: { ramMib: null, rssMib: null },
     memoryReads: 0,
     holdNextMemoryRead: null,
-    threads: [],
     hasRecord: true,
   };
 
@@ -56,7 +54,6 @@ function setupTest() {
 
         return state.memory;
       },
-      threads: { readThreadIds: () => Promise.resolve(state.threads ?? []) },
     }),
     readNetBytes: () => state.net,
     starts: {
@@ -547,96 +544,6 @@ test('#startCounting counts the traffic after the baseline only', async () => {
   });
 });
 
-test('#readLastSeenAt answers null for an imp the sampler never saw', () => {
-  const ctx = setupTest();
-
-  expect(ctx.sampler.readLastSeenAt('a')).toBeNull();
-});
-
-test('#readLastSeenAt answers the time of the last look at the imp', async () => {
-  const ctx = setupTest();
-  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
-
-  ctx.state.now = 1000;
-
-  await ctx.sampler.readVmUsage(vm);
-
-  ctx.state.now = 4000;
-
-  await ctx.sampler.readVmUsage(vm);
-
-  expect(ctx.sampler.readLastSeenAt('a')).toStrictEqual(new Date(4000));
-});
-
-test('#readLastSeenAt answers null for an imp keepOnly dropped', async () => {
-  const ctx = setupTest();
-
-  await ctx.sampler.readVmUsage({
-    impId: 'a',
-    handle: buildFirecrackerHandle('v_10'),
-    tap: 'imp0',
-  });
-
-  ctx.sampler.keepOnly(new Set());
-
-  expect(ctx.sampler.readLastSeenAt('a')).toBeNull();
-});
-
-test('#listThreadOwners lists the VM that had the thread at an earlier look', async () => {
-  const ctx = setupTest();
-  const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
-
-  ctx.state.threads = [10, 4242];
-
-  await ctx.sampler.readVmUsage(vm);
-
-  ctx.state.threads = [10];
-
-  await ctx.sampler.readVmUsage(vm);
-
-  ctx.state.threads = null;
-
-  await ctx.sampler.readVmUsage(vm);
-
-  expect(ctx.sampler.listThreadOwners(4242)).toStrictEqual(['v_10']);
-});
-
-test('#listThreadOwners lists no imp for a thread no VM had', async () => {
-  const ctx = setupTest();
-
-  ctx.state.threads = [10, 4242];
-
-  await ctx.sampler.readVmUsage({
-    impId: 'a',
-    handle: buildFirecrackerHandle('v_10'),
-    tap: 'imp0',
-  });
-
-  expect(ctx.sampler.listThreadOwners(7777)).toStrictEqual([]);
-});
-
-test('#listThreadOwners forgets the threads of an earlier Firecracker of the imp', async () => {
-  const ctx = setupTest();
-
-  ctx.state.threads = [10, 4242];
-
-  await ctx.sampler.readVmUsage({
-    impId: 'a',
-    handle: buildFirecrackerHandle('v_10'),
-    tap: 'imp0',
-  });
-
-  ctx.state.threads = [11, 5151];
-
-  await ctx.sampler.readVmUsage({
-    impId: 'a',
-    handle: buildFirecrackerHandle('v_11'),
-    tap: 'imp0',
-  });
-
-  expect(ctx.sampler.listThreadOwners(4242)).toStrictEqual([]);
-});
-
 test('#readVmUsage leaves a later boot alone when a look at an earlier boot finishes after it started counting', async () => {
   const ctx = setupTest();
   const release = Promise.withResolvers<void>();
@@ -662,8 +569,6 @@ test('#readVmUsage leaves a later boot alone when a look at an earlier boot fini
 
   const delta = await ctx.sampler.readVmUsage(later);
 
-  expect(ctx.sampler.readLastSeenAt('a')).toStrictEqual(new Date(1200));
-
   expect(delta).toStrictEqual({
     intervalMs: 1000,
     cpuPercent: 50,
@@ -681,34 +586,26 @@ test('#readVmUsage leaves a later boot alone when a look at an earlier boot star
 
   ctx.state.now = 100;
   ctx.state.cpu = { usageUsec: 1_000_000, throttledUsec: 0 };
-  ctx.state.threads = [4242];
 
   await ctx.sampler.startCounting(later);
 
   ctx.state.now = 200;
-  ctx.state.threads = [9999];
 
   await ctx.sampler.readVmUsage(earlier);
 
   ctx.state.now = 1100;
   ctx.state.cpu = { usageUsec: 1_500_000, throttledUsec: 0 };
-  ctx.state.threads = [4242];
 
   const delta = await ctx.sampler.readVmUsage(later);
 
-  expect({ delta, owners: ctx.sampler.listThreadOwners(4242) }).toStrictEqual({
-    delta: {
-      intervalMs: 1000,
-      cpuPercent: 50,
-      cpuUsec: 500_000,
-      throttledUsec: 0,
-      netRxBytes: 0,
-      netTxBytes: 0,
-    },
-    owners: ['v_11'],
+  expect(delta).toStrictEqual({
+    intervalMs: 1000,
+    cpuPercent: 50,
+    cpuUsec: 500_000,
+    throttledUsec: 0,
+    netRxBytes: 0,
+    netTxBytes: 0,
   });
-
-  expect(ctx.sampler.listThreadOwners(9999)).toStrictEqual([]);
 });
 
 test.each([100, 200])(
@@ -761,15 +658,13 @@ test('it counts CPU and keeps the previous traffic baseline across a missed netw
 
   const during = await ctx.sampler.readVmUsage({ ...vm, tap: null });
 
-  const seen = ctx.sampler.readLastSeenAt('fern');
-
   ctx.state.now = 2000;
   ctx.state.net.rxBytes = 1020;
   ctx.state.net.txBytes = 930;
 
   const after = await ctx.sampler.readVmUsage(vm);
 
-  expect({ during, seen, after }).toStrictEqual({
+  expect({ during, after }).toStrictEqual({
     during: {
       intervalMs: 1000,
       cpuPercent: 20,
@@ -778,7 +673,6 @@ test('it counts CPU and keeps the previous traffic baseline across a missed netw
       netRxBytes: 0,
       netTxBytes: 0,
     },
-    seen: new Date(1000),
     after: {
       intervalMs: 1000,
       cpuPercent: 0,

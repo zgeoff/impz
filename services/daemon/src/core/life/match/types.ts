@@ -12,6 +12,7 @@ import type { HeldRecord } from '../../turns/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
+import type { VMSightings } from './create-vm-sightings';
 
 // What the match of an imp reads of the VM that the host has for it
 export type FoundVM = Pick<AdoptedVm, 'handle' | 'phase' | 'hasStrays' | 'hasLiveStrays'>;
@@ -92,8 +93,7 @@ export interface LivenessDependencies extends Pick<StartDependencies, 'db'> {
   // ends the uses that were counted on a VM that is gone
   readonly tracker: { readonly endVm: (impID: string, vmID: string) => void };
 
-  // when the host last counted the guest's resources
-  readonly resources: { readonly readLastSeenAt: (impID: string) => Date | null };
+  readonly sightings: Pick<VMSightings, 'readLastSeenAt'>;
 
   readonly listParked: () => readonly { readonly impIds: readonly string[] }[];
 }
