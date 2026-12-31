@@ -172,7 +172,11 @@ function listAuditRows(db: ImpDatabase, filter: Readonly<AuditRowFilter>) {
             name: row.imp_name,
             project: row.imp_project,
             owner: toImpOwner(row.imp_owner_iss, row.imp_owner_sub),
-            labels: row.imp_labels === null ? {} : LabelsSchema.parse(JSON.parse(row.imp_labels)),
+
+            // parsed only when read, because a scan passes up to 100,000 rows and most are of live imps
+            get labels() {
+              return row.imp_labels === null ? {} : LabelsSchema.parse(JSON.parse(row.imp_labels));
+            },
           });
 
   return listVisibleRows(

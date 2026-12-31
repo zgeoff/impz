@@ -398,22 +398,20 @@ test('it records a request to a host the imp used before under the project and l
   await ctx.client.imps.update({ name: 'dev', project: 'garden', labels: { tier: 'web' } });
   await ctx.guest.curl('https://api.github.com/later');
 
-  const rows: unknown = await waitFor(async () => {
-    const written = await ctx.db
-      .selectFrom('broker_audit')
-      .select(['path', 'status', 'imp_project', 'imp_labels'])
-      .orderBy('id')
-      .execute();
+  await waitFor(async () => {
+    const rows = await listAuditEntries(ctx.db, null, 10, null);
 
-    expect(written).toHaveLength(2);
-
-    return written;
+    expect(rows).toHaveLength(2);
   });
 
-  expect(rows).toStrictEqual([
-    { path: '/earlier', status: 200, imp_project: null, imp_labels: '{}' },
-    { path: '/later', status: 200, imp_project: 'garden', imp_labels: '{"tier":"web"}' },
-  ]);
+  const matching = await listAuditEntries(
+    ctx.db,
+    null,
+    10,
+    (imp) => imp.project === 'garden' && imp.labels['tier'] === 'web',
+  );
+
+  expect(matching.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
 });
 
 test('it records a websocket to a host the imp used before under the project the imp has now', async () => {
