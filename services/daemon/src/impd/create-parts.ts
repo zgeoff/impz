@@ -105,6 +105,7 @@ import type {
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
 import { wireHttpsDeps } from './wire-https-deps';
+import { wireWatchdogDeps } from './wire-watchdog-deps';
 
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
@@ -142,6 +143,8 @@ export type LeaseDeps = Parameters<typeof createLeases>[0];
 export type McpDeps = Parameters<typeof createMcp>[0];
 
 export type TunnelDeps = Parameters<typeof createTunnels>[0];
+
+export type WatchdogDeps = Parameters<typeof createWatchdog>[0];
 
 type SignInDeps = Parameters<typeof createSignIn>[0];
 
@@ -366,17 +369,7 @@ export function createParts(
   const checkpointPins = createCheckpointPins(core);
 
   const watchdog =
-    core.watchdog === undefined
-      ? null
-      : createWatchdog({
-          ...core.watchdog,
-          imps: core.imps,
-          readViewImps: core.readViewImps,
-          stopping: core.stopping,
-          holds: core.openHolds('watchdog'),
-          files: { ...core.files, listFiles: core.watchdog.listFiles },
-          transact: core.transact,
-        });
+    core.watchdog === undefined ? null : createWatchdog(wireWatchdogDeps(core, core.watchdog));
 
   const endedSessions = createEndedSessions({ ...core, revocations, now });
 
