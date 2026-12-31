@@ -1113,6 +1113,7 @@ test.each([
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
   { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
   { part: 'use after a parked destroy', seed: 1_498_347_993, path: '3' },
+  { part: 'shutdown after a parked destroy', seed: -764_522_773, path: '2' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1506,15 +1507,16 @@ test.each([
                 });
 
                 // A removal whose VM survives SIGKILL parks its imp until the next remove, and every
-                // call on that imp until then gets the same answer.
-                const parkedRemovals: { name: string; operationId: string }[] = [];
+                // call on that imp until then gets the same answer. A shutdown gets it too, and names no
+                // imp.
+                const parkedRemovals: { name: string | null; operationId: string }[] = [];
 
                 const unknown = errors.filter((error, index) => {
                   const op = ops[index];
 
                   if (
                     op !== undefined &&
-                    'name' in op &&
+                    ('name' in op || op.kind === 'sigterm') &&
                     error instanceof Error &&
                     'code' in error &&
                     error.code === 'PARKED' &&
@@ -1522,7 +1524,10 @@ test.each([
                     isRecord(error.data) &&
                     typeof error.data['operationId'] === 'string'
                   ) {
-                    const parked = { name: op.name, operationId: error.data['operationId'] };
+                    const parked = {
+                      name: 'name' in op ? op.name : null,
+                      operationId: error.data['operationId'],
+                    };
 
                     const isListed = parkedRemovals.some(
                       (removal) =>
@@ -1658,18 +1663,25 @@ test.each([
                   const target =
                     targetId === null ? undefined : await readImpById(ctx.db, targetId);
 
-                  // A removal that finished in the batch left its imp's name in the log.
-                  const removed = changes.find(
+                  // A removal that has finished, in the batch or for an earlier refusal here, left its
+                  // imp's name in the log.
+                  const logged = await readLoggedEvents(ctx.db, head);
+
+                  const removed = logged.find(
                     (event) => event.ev === 'ImpRemoved' && event.imp.id === targetId,
                   );
 
                   const targetName =
                     target?.name ?? (removed?.ev === 'ImpRemoved' ? removed.imp.name : null);
 
-                  if (work?.kind !== REMOVE_KIND || targetName !== parked.name) {
+                  if (
+                    work?.kind !== REMOVE_KIND ||
+                    targetName === null ||
+                    targetName !== (parked.name ?? targetName)
+                  ) {
                     strayParks.push({ ...parked, work, target });
                   } else if (work.state !== 'succeeded' && target !== undefined) {
-                    await client.imps.remove({ name: parked.name });
+                    await client.imps.remove({ name: targetName });
                   }
                 }
 
