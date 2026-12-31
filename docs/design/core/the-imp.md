@@ -121,7 +121,7 @@ the core:
 
 | Fact in impd today | What it says                                               | Becomes                                        | With the piece |
 | ------------------ | ---------------------------------------------------------- | ---------------------------------------------- | -------------- |
-| `running`          | a wake worked                                              | `memory-spent`, then `running`, `how: 'woke'`  | 14.5           |
+| `running`          | a wake worked, `how: 'woke'`                               | `memory-spent`, then `running`, `how: 'woke'`  | 14.5           |
 | `adopted`          | a VM was found running after a restart                     | `running`                                      | 14.5           |
 | `lost`             | a VM was gone after a restart                              | `stopped`, or `sleeping` when its memory holds | 14.5           |
 | `fallback`         | a wake failed, and the next start is cold or tries again   | `stopped`, or `sleeping`                       | 14.5           |
