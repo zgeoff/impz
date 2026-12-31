@@ -530,6 +530,9 @@
           "daemon-checkpoint-inputs": [
             "services/daemon/src/core/capture/create-synced-disk-capture.ts",
             "services/daemon/src/core/turns/types.ts",
+            "services/daemon/src/platform/db/{checkpoint-record,format-operation-principal,list-imps,observe-imp-writes,open-database,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts",
             "services/daemon/src/vm/storage/{disk-budget,storage-backend}.ts",
             "services/daemon/src/vm/storage/artifacts/{constants,types}.ts"
           ],
@@ -1387,13 +1390,15 @@
             "name": "daemon-checkpoints-dependencies",
             "from": ["daemon-checkpoints"],
             "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-checkpoints",
-              "daemon-platform",
-              "daemon-checkpoint-inputs",
-              "daemon-fork-source"
-            ],
+            "allow": ["daemon-checkpoints", "daemon-checkpoint-inputs", "daemon-fork-source"],
             "reason": "Checkpoints reads the platform tables and the storage contracts. The composition root supplies turns, captures, restores and forks."
+          },
+          {
+            "name": "daemon-checkpoints-test-parts",
+            "from": ["daemon-checkpoints"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-checkpoints", "daemon-access-entries", "daemon-forks"],
+            "reason": "The tests of checkpoints also test forks and the credential of a caller, until each moves to its own part."
           },
           {
             "name": "daemon-forks-dependencies",
@@ -1513,7 +1518,6 @@
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
-              "services/daemon/src/test-utils/imp-ops/build-mock-checkpoint-record.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{build-signed-peer-request,create-memory-artifact-repository,create-move-hosts,create-set-peer,create-stopping-artifact-repository,create-stub-peer-host,create-stub-registry,create-test-artifact-sets,create-test-backend-sets}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts",
               "services/daemon/src/features/backups/{create-restored-access,create-restored-access.test,read-access-parts}.ts",
@@ -1574,7 +1578,7 @@
               "daemon-move-trust",
               "daemon-secret-types"
             ],
-            "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust until the sender migration."
+            "reason": "The existing moves use the sets, the signed calls, the stored formats and host trust, and replay checkpoints through their feature, until the sender migration."
           },
           {
             "name": "daemon-move-composer-imports",
