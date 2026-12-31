@@ -1,11 +1,11 @@
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import type { OpenProgram } from '../../services/programs/types';
+import type { OpenGuestProgram } from '../../services/programs/types';
 import type { ExecBackend } from '../../vm/guest-channels/types';
 
 export function withProgramOverrides(
-  open: OpenProgram,
+  open: OpenGuestProgram,
   agent: Partial<ExecBackend> | undefined,
-): OpenProgram {
+): OpenGuestProgram {
   if (agent === undefined) {
     return open;
   }

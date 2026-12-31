@@ -104,7 +104,6 @@ export async function createImpdTables(
         dial: requireGuestRuntime,
         findPaths: requireGuestRuntime,
       },
-      sendToAgent: requireGuestRuntime,
       ...options?.commands,
       tunnelImps: options?.tunnelImps ?? {
         readImpRecord: requireGuestRuntime,

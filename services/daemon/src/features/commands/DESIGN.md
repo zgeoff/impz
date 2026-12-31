@@ -9,9 +9,10 @@ holds a use on the imp. The guest agent carries out file writes and removals.
 Connect to `/exec` on the API listener with a bearer token, a tailnet identity accepted by Access,
 or a ticket in the `ticket` query field. The browser obtains a ticket through `exec.ticket`, which
 needs `exec` on the named imp. The ticket identifies the imp by ID, expires after 30 seconds, and
-works once. A wrong secret leaves the ticket usable. At redemption, impd rereads token grants,
-checks access to the imp, and refuses redemption if a claim hides the imp. Impd keeps tickets in
-memory and evicts the oldest when the caller reaches 32 live tickets or the host reaches 1,024.
+works once. A wrong secret leaves the ticket usable. An open with a ticket runs as the caller that
+asked for the ticket. Impd checks that caller's rights again at the open, so a caller that lost them
+gets a refusal on the socket. Impd keeps tickets in memory and evicts the oldest when the caller
+reaches 32 live tickets or the host reaches 1,024.
 
 | First message                | Permission          | Ticket works | Audit name                           |
 | ---------------------------- | ------------------- | ------------ | ------------------------------------ |

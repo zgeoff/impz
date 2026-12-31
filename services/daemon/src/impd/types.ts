@@ -6,7 +6,6 @@ import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
 import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
-import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { CommandRunner } from '../platform/process/command-runner';
@@ -14,20 +13,13 @@ import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
-import type { AgentFeature } from '../vm/agent-client/build-agent-outdated-error';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { createWakeProxy } from './create-parts';
 
 export interface CommandDrivers {
   readonly programRuntime: ProgramRuntime;
-  readonly sendToAgent: <T>(
-    target: Readonly<CheckedTarget>,
-    send: (dial: AgentDial) => Promise<T>,
-    feature: AgentFeature,
-  ) => Promise<T>;
   readonly agent?: Partial<ExecBackend> | undefined;
   readonly createAudit?: ((access: AccessTables) => ApiAudit) | undefined;
   readonly now?: (() => number) | undefined;

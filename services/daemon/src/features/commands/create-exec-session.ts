@@ -9,22 +9,19 @@ import {
   decodeExecFrame,
   encodeExecFrame,
 } from '@impz/api';
-import type { DetachReason, ExecChannel, ExecServerMessage, SessionOutput } from '@impz/api';
-import { ignoreRejection } from '@zgeoff/std';
+import type {
+  DetachReason,
+  ExecChannel,
+  ExecClientMessage,
+  ExecServerMessage,
+  SessionOutput,
+} from '@impz/api';
+import { ignoreRejection, pick, toExactOptional } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { SocketPeer } from '../../api/types';
-import type {
-  AgentAttachRequest,
-  AgentExecRequest,
-  ExecEvent,
-  ExecStream,
-} from '../../vm/agent-client/exec-stream';
-import { buildGuestFailure } from '../../vm/guest-channels/build-guest-failure';
-import { createAckSender } from '../../vm/guest-channels/create-ack-sender';
-import { createAckWindow } from '../../vm/guest-channels/create-ack-window';
-import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
-import type { ExecBackend, OpenedExec } from '../../vm/guest-channels/types';
-import { TOOL_FEATURES, buildToolRequest } from './build-tool-request';
+import { isRefused } from '../../core/tables/refused';
+import type { ProgramEvent, ProgramStart, ProgramStream } from '../../services/programs/types';
+import type { ClientOpening, CommandChannels, OpenForClient } from './types';
 
 export interface ExecSession {
   readonly handleMessage: (message: unknown) => void;
@@ -34,11 +31,20 @@ export interface ExecSession {
 
 const DRAIN_POLL_MS = 100;
 
-export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecSession {
+type StreamControl = Exclude<ExecClientMessage, { readonly type: 'start' | 'attach' }>;
+
+interface ExecSessionDeps {
+  readonly open: OpenForClient;
+  readonly channels: CommandChannels;
+}
+
+export function createExecSession(peer: SocketPeer, deps: ExecSessionDeps): ExecSession {
+  const channels = deps.channels;
+
   const connection = new AbortController();
 
   const state: {
-    stream: ExecStream | null;
+    stream: ProgramStream | null;
     starting: boolean;
     closed: boolean;
     pending: unknown[];
@@ -64,7 +70,16 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
   };
 
   const sendFailure = (error: unknown): void => {
-    send(buildErrorMessage(error));
+    send({
+      type: 'error',
+      ...(isRefused(error)
+        ? {
+            code: error.code,
+            message: error.message,
+            ...(error.data !== undefined && { data: error.data }),
+          }
+        : channels.buildGuestFailure(error)),
+    });
 
     peer.close(1011, 'exec failed');
   };
@@ -93,7 +108,7 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
     peer.close(1011, 'output dropped');
   };
 
-  const sendEvent = (event: ExecEvent): void => {
+  const sendEvent = (event: ProgramEvent): void => {
     if (event.type === 'detached') {
       sendDetached(readDetachReason(event.reason));
 
@@ -106,7 +121,7 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
       send({
         type: 'exit',
         code: signalled ? null : event.code,
-        signal: signalled ? getSignalName(event.signal) : null,
+        signal: signalled ? channels.getSignalName(event.signal) : null,
         ...readOffset(),
       });
 
@@ -137,13 +152,13 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
   };
 
   const isOpen = (): boolean => !state.closed;
-  const stdoutWindow = createAckWindow(EXEC_STDOUT_WINDOW_BYTES, isOpen);
+  const stdoutWindow = channels.createAckWindow(EXEC_STDOUT_WINDOW_BYTES, isOpen);
 
-  const stdinAcks = createAckSender(isOpen, (bytes) => {
+  const stdinAcks = channels.createAckSender(isOpen, (bytes) => {
     send({ type: 'stdin_ack', bytes });
   });
 
-  const drainOutput = async (stream: OpenedExec): Promise<void> => {
+  const drainOutput = async (stream: ProgramStream): Promise<void> => {
     try {
       let ended: 'exited' | 'detached' | null = null;
 
@@ -189,13 +204,19 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
     }
   };
 
-  const runStream = async (open: () => Promise<OpenedExec>): Promise<void> => {
-    let stream: OpenedExec;
+  const runStream = async (opening: ClientOpening): Promise<void> => {
+    let stream: Awaited<ReturnType<OpenForClient>>;
 
     try {
-      stream = await open();
+      stream = await deps.open(opening);
     } catch (error) {
       sendFailure(error);
+
+      return;
+    }
+
+    if (isRefused(stream)) {
+      sendFailure(stream);
 
       return;
     }
@@ -269,84 +290,58 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
       return;
     }
 
-    const control = parsed.data;
+    match(parsed.data)
+      .with({ type: 'start' }, (start) => {
+        const isTool = start.tool !== undefined;
 
-    if (control.type === 'start' || control.type === 'attach') {
-      if (state.starting) {
-        sendFailure(new Error('exec already started'));
-
-        return;
-      }
-
-      state.starting = true;
-
-      const size = {
-        ...(control.cols !== undefined && { cols: control.cols }),
-        ...(control.rows !== undefined && { rows: control.rows }),
-      };
-
-      const target = { kind: 'name', name: control.name, signal: connection.signal } as const;
-
-      if (control.type === 'attach') {
-        const request: AgentAttachRequest = {
-          session: control.session,
-          ...size,
-          ...(control.resumeFrom !== undefined && { resumeFrom: control.resumeFrom }),
-          ...(control.wake !== undefined && { wake: control.wake }),
+        const opening = {
+          name: start.name,
+          start: buildStart(start),
+          wakes: true,
+          needsSetUp: start.require?.includes('broker') === true,
         };
 
-        ignoreRejection(
-          runStream(() => backend.openAttach(control.name, request, target)),
-          'runStream sends a failed open to the client',
-        );
+        openOnce(opening, () => {
+          state.tool = isTool;
+          state.killGrace = !isTool && start.killGraceMs !== undefined;
+          state.log = start.log === true;
+        });
+      })
+      .with({ type: 'attach' }, (attach) => {
+        openOnce({
+          name: attach.name,
+          start: buildAttach(attach),
+          wakes: attach.wake !== false,
+          needsSetUp: false,
+        });
+      })
+      .with(
+        { type: 'stdout_ack' },
+        { type: 'stdin_eof' },
+        { type: 'resize' },
+        { type: 'signal' },
+        sendControl,
+      )
+      .exhaustive();
+  };
 
-        return;
-      }
-
-      if (control.tool !== undefined) {
-        const request = buildToolRequest(control.tool, control.argv);
-        const feature = TOOL_FEATURES[control.tool];
-
-        state.tool = true;
-
-        ignoreRejection(
-          runStream(() => backend.openExec(control.name, request, feature, target)),
-          'runStream sends a failed open to the client',
-        );
-
-        return;
-      }
-
-      state.killGrace = control.killGraceMs !== undefined;
-      state.log = control.log === true;
-
-      const request: AgentExecRequest = {
-        argv: control.argv,
-        tty: control.tty,
-        ...(control.env !== undefined && {
-          env: Object.entries(control.env).map(([key, value]) => `${key}=${value}`),
-        }),
-        ...(control.cwd !== undefined && { cwd: control.cwd }),
-        ...(control.session !== undefined && { session: control.session }),
-        ...(control.killGraceMs !== undefined && { killGraceMs: control.killGraceMs }),
-        ...(control.resumeFrom !== undefined && { resumeFrom: control.resumeFrom }),
-        ...(control.log === true && { log: true }),
-        ...(control.outer === true && { outer: true }),
-        ...(control.dropSysAdmin === true && { dropSysAdmin: true }),
-        ...(control.require !== undefined && { require: control.require }),
-        ...size,
-      };
-
-      const feature = control.outer === true ? 'outer-exec' : undefined;
-
-      ignoreRejection(
-        runStream(() => backend.openExec(control.name, request, feature, target)),
-        'runStream sends a failed open to the client',
-      );
+  const openOnce = (opening: Omit<ClientOpening, 'signal'>, onAccepted?: () => void): void => {
+    if (state.starting) {
+      sendFailure(new Error('exec already started'));
 
       return;
     }
 
+    state.starting = true;
+    onAccepted?.();
+
+    ignoreRejection(
+      runStream({ ...opening, signal: connection.signal }),
+      'runStream sends a failed open to the client',
+    );
+  };
+
+  const sendControl = (control: StreamControl): void => {
     const stream = state.stream;
 
     if (stream === null) {
@@ -366,7 +361,7 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
         stream.resize(resize.cols, resize.rows);
       })
       .with({ type: 'signal' }, (signal) => {
-        const signalNumber = findSignalNumber(signal.signal);
+        const signalNumber = channels.findSignalNumber(signal.signal);
 
         if (signalNumber !== undefined) {
           stream.sendSignal(signalNumber);
@@ -418,10 +413,6 @@ export function createExecSession(peer: SocketPeer, backend: ExecBackend): ExecS
   };
 }
 
-function buildErrorMessage(error: unknown): ExecServerMessage {
-  return { type: 'error', ...buildGuestFailure(error) };
-}
-
 function readDetachReason(reason: string): DetachReason {
   return DETACH_REASONS.find((known) => known === reason) ?? 'lost';
 }
@@ -432,6 +423,50 @@ function withLogAnswer(output: SessionOutput | null, asked: boolean): SessionOut
   }
 
   return { ...output, log: { enabled: false } };
+}
+
+type StartMessage = Extract<ExecClientMessage, { readonly type: 'start' }>;
+
+function buildStart(control: StartMessage): ProgramStart {
+  if (control.tool !== undefined) {
+    return { kind: 'copy', request: { argv: [control.tool, ...control.argv], tty: false } };
+  }
+
+  return {
+    kind: pickKind(control),
+    request: {
+      argv: control.argv,
+      tty: control.tty,
+      ...(control.env !== undefined && {
+        env: Object.entries(control.env).map(([key, value]) => `${key}=${value}`),
+      }),
+      ...(control.log === true && { log: true }),
+      ...(control.dropSysAdmin === true && { dropSysAdmin: true }),
+      ...toExactOptional(
+        pick(control, ['cwd', 'session', 'killGraceMs', 'resumeFrom', 'require', 'cols', 'rows']),
+      ),
+    },
+  };
+}
+
+function pickKind(control: StartMessage): 'program' | 'session' | 'agent' {
+  if (control.outer === true) {
+    return 'agent';
+  }
+
+  return control.session === undefined ? 'program' : 'session';
+}
+
+type AttachMessage = Extract<ExecClientMessage, { readonly type: 'attach' }>;
+
+function buildAttach(control: AttachMessage): ProgramStart {
+  return {
+    kind: 'attach',
+    request: {
+      session: control.session,
+      ...toExactOptional(pick(control, ['cols', 'rows', 'resumeFrom'])),
+    },
+  };
 }
 
 function isStartMessage(message: unknown): boolean {

@@ -23,7 +23,7 @@ const COMMAND_REFUSALS = [
 
 const FILE = {
   access: EXEC,
-  refusals: COMMAND_REFUSALS,
+  refusals: ['BAD_REQUEST', ...COMMAND_REFUSALS],
   may: ['start'],
   answersWithin: null,
   whenCallerLeaves: 'goes on',

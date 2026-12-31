@@ -1,5 +1,5 @@
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { StreamGuest } from '../../vm/agent-client/types';
 import type { ProgramRuntime } from '../../vm/guest-channels/types';
@@ -11,7 +11,7 @@ import {
   readPreparedGeneration,
 } from './check-broker-attach';
 import { mergeEnv } from './merge-env';
-import type { OpenProgram, ProgramDrivers, ProgramRequest } from './types';
+import type { OpenGuestProgram, ProgramDrivers, ProgramRequest } from './types';
 
 interface ProgramOpenerDeps extends ProgramDrivers {
   readonly runtime: ProgramRuntime;
@@ -20,7 +20,7 @@ interface ProgramOpenerDeps extends ProgramDrivers {
   ) => Promise<{ readonly guest: ImpRecord; readonly stream: ConnectedExecStream }>;
 }
 
-export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenProgram {
+export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenGuestProgram {
   const runtime = deps.runtime;
 
   const toStreamGuest = (imp: ImpRecord): StreamGuest => ({
@@ -29,12 +29,12 @@ export function createProgramOpener(deps: Readonly<ProgramOpenerDeps>): OpenProg
     dial: runtime.dial(imp),
   });
 
-  const bindTarget = (target: ImpTarget) => {
+  const bindTarget = (target: CheckedTarget) => {
     const wait = target.signal === undefined ? {} : { signal: target.signal };
 
     return {
       openGuest: (previous: ImpRecord | undefined, mode: 'wake' | 'wait') => {
-        const selected: ImpTarget =
+        const selected: CheckedTarget =
           previous === undefined ? target : { ...target, kind: 'resolved', imp: previous };
 
         return runtime.openGuest(selected, { countAs: 'exec', mode, ...wait });

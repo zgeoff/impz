@@ -153,7 +153,7 @@ test('it wakes a sleeping imp to write a file and lets it sleep again', async ()
   });
 });
 
-test('it wakes a sleeping imp to remove a file and releases the exec use', async () => {
+test('it wakes a sleeping imp to remove a file and lets it sleep again', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -164,14 +164,25 @@ test('it wakes a sleeping imp to remove a file and releases the exec use', async
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const result = await ctx.client.files.remove({ name: 'dev', path: 'note' });
-  const after = await ctx.client.imps.get({ name: 'dev' });
+  const running = await ctx.client.imps.get({ name: 'dev' });
+
+  const uses = ctx.impd.imps.tracker.count(imp.id, 'exec');
+
+  const sleeping = await ctx.client.imps.sleep({ name: 'dev' });
 
   expect({
     result,
-    state: after.state,
-    uses: ctx.impd.imps.tracker.count(imp.id, 'exec'),
+    awake: running.state,
+    uses,
+    asleep: sleeping.state,
     file: ctx.findGuestFile(imp.id, 'note'),
-  }).toStrictEqual({ result: { removed: true }, state: 'running', uses: 0, file: undefined });
+  }).toStrictEqual({
+    result: { removed: true },
+    awake: 'running',
+    uses: 0,
+    asleep: 'sleeping',
+    file: undefined,
+  });
 });
 
 test('it reports a remove of a missing file as not removed', async () => {

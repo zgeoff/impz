@@ -7,18 +7,17 @@ import {
   encodeExecFrame,
 } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildRefused } from '../../core/tables/refused';
 import { buildMockSessionOutput } from '../../test-utils/imps/build-mock-session-output';
-import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
+import { buildStubClientOpener } from '../../test-utils/imps/build-stub-client-opener';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildStubExecSocket } from '../../test-utils/vm/build-stub-exec-socket';
-import { AgentError } from '../../vm/agent-client/agent-connection';
 import { createExecSession } from './create-exec-session';
 
 test("it opens the exec with the start's argv, env and size", async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -36,20 +35,23 @@ test("it opens the exec with the start's argv, env and size", async () => {
 
   expect(stub.opens).toStrictEqual([
     {
-      kind: 'exec',
       name: 'dev',
-      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-      request: { argv: ['sh'], tty: true, env: ['TERM=xterm'], cols: 100, rows: 30 },
-      feature: undefined,
+      start: {
+        kind: 'program',
+        request: { argv: ['sh'], tty: true, env: ['TERM=xterm'], cols: 100, rows: 30 },
+      },
+      wakes: true,
+      needsSetUp: false,
+      signal: expect.any(AbortSignal),
     },
   ]);
 });
 
 test('it passes input sent before started to the stream in order', async () => {
   const fake = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: true });
   session.handleMessage(encodeExecFrame(EXEC_CHANNELS.stdin, new TextEncoder().encode('ls\n')));
@@ -64,9 +66,9 @@ test('it passes input sent before started to the stream in order', async () => {
 
 test('it sends the output and the exit to the client, then closes the socket', async () => {
   const fake = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: true });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('out') });
@@ -85,8 +87,8 @@ test('it sends the output and the exit to the client, then closes the socket', a
 
 test('it closes the stream once the exec exits', async () => {
   const fake = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: fake.stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(fake.stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['true'], tty: false });
   fake.emitEvent({ type: 'exit', code: 0, signal: 0 });
@@ -99,25 +101,21 @@ test('it closes the stream once the exec exits', async () => {
 });
 
 test('it abandons a queued open when the client leaves', async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'rose', argv: ['true'], tty: false });
   session.handleClose();
 
   await waitFor(() => {
-    expect(stub.opens[0]?.target?.signal?.aborted).toBeTrue();
+    expect(stub.opens[0]?.signal.aborted).toBeTrue();
   });
 });
 
 test('it sends an exit code when no signal ended the process', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['false'], tty: false });
   fake.emitEvent({ type: 'exit', code: 1, signal: 0 });
@@ -130,9 +128,9 @@ test('it sends an exit code when no signal ended the process', async () => {
 });
 
 test('it reports an exec that cannot start and closes the socket with 1011', async () => {
-  const stub = buildStubExecBackend({ exec: new AgentError('EXEC_FAILED', 'no such file') });
+  const stub = buildStubClientOpener(buildRefused('EXEC_FAILED', 'no such file'));
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['nope'], tty: false });
 
@@ -146,9 +144,9 @@ test('it reports an exec that cannot start and closes the socket with 1011', asy
 });
 
 test('it reports a plain failure to start by its message alone', async () => {
-  const stub = buildStubExecBackend({ exec: new Error('dev is stopped') });
+  const stub = buildStubClientOpener(new Error('dev is stopped'));
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: false });
 
@@ -161,13 +159,9 @@ test('it reports a plain failure to start by its message alone', async () => {
 
 test('it passes a contract error on with its data', async () => {
   const data = { budgetMib: 1024, usedMib: 900, requestedMib: 512 };
-
-  const stub = buildStubExecBackend({
-    exec: new ImpdError('RAM_BUDGET_EXCEEDED', { message: 'no room', data }),
-  });
-
+  const stub = buildStubClientOpener(buildRefused('RAM_BUDGET_EXCEEDED', 'no room', data));
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: false });
 
@@ -180,7 +174,7 @@ test('it passes a contract error on with its data', async () => {
 
 test('it rejects a control message before start', () => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'resize', cols: 1, rows: 1 });
 
@@ -190,7 +184,7 @@ test('it rejects a control message before start', () => {
 
 test('it rejects a second start on the same socket', () => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: false });
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: false });
@@ -201,7 +195,7 @@ test('it rejects a second start on the same socket', () => {
 
 test('it reports a message that is not part of the protocol', () => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'launch', name: 'dev' });
 
@@ -215,11 +209,7 @@ test('it reports a message that is not part of the protocol', () => {
 test('it fails a plain exec whose stream ends without an exit', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('partial') });
@@ -238,11 +228,7 @@ test('it fails a plain exec whose stream ends without an exit', async () => {
 test('it reports a malformed binary frame instead of throwing', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
 
@@ -263,11 +249,7 @@ test('it reports a malformed binary frame instead of throwing', async () => {
 test('it closes the stream when the client closes the socket', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
 
@@ -283,11 +265,7 @@ test('it closes the stream when the client closes the socket', async () => {
 test('it closes a stream that opens after the client closed the socket', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
   session.handleClose();
@@ -301,9 +279,9 @@ test('it closes a stream that opens after the client closed the socket', async (
 
 test('it attaches to a session and ends with detached when the session is taken over', async () => {
   const fake = buildStubAgentExecStream({ session: 'main', created: false });
-  const stub = buildStubExecBackend({ attach: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main', cols: 100, rows: 30 });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('replay') });
@@ -315,10 +293,11 @@ test('it attaches to a session and ends with detached when the session is taken 
 
   expect(stub.opens).toStrictEqual([
     {
-      kind: 'attach',
       name: 'dev',
-      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-      request: { session: 'main', cols: 100, rows: 30 },
+      start: { kind: 'attach', request: { session: 'main', cols: 100, rows: 30 } },
+      wakes: true,
+      needsSetUp: false,
+      signal: expect.any(AbortSignal),
     },
   ]);
 
@@ -331,9 +310,9 @@ test('it attaches to a session and ends with detached when the session is taken 
 
 test('it starts a named session', async () => {
   const fake = buildStubAgentExecStream({ session: 'main', created: true });
-  const stub = buildStubExecBackend({ exec: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: true, session: 'main' });
 
@@ -345,11 +324,11 @@ test('it starts a named session', async () => {
 
   expect(stub.opens).toStrictEqual([
     {
-      kind: 'exec',
       name: 'dev',
-      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-      request: { argv: ['sh'], tty: true, session: 'main' },
-      feature: undefined,
+      start: { kind: 'session', request: { argv: ['sh'], tty: true, session: 'main' } },
+      wakes: true,
+      needsSetUp: false,
+      signal: expect.any(AbortSignal),
     },
   ]);
 });
@@ -358,9 +337,9 @@ test.each([true, false])(
   'it sends a kill grace to the agent and says in started whether the agent kills the group (%p)',
   async (groupKill) => {
     const fake = buildStubAgentExecStream({ groupKill });
-    const stub = buildStubExecBackend({ exec: fake.stream });
+    const stub = buildStubClientOpener(fake.stream);
     const socket = buildStubExecSocket();
-    const session = createExecSession(socket.peer, stub.backend);
+    const session = createExecSession(socket.peer, stub.deps);
 
     session.handleMessage({
       type: 'start',
@@ -376,22 +355,49 @@ test.each([true, false])(
 
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'exec',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: { argv: ['sleep', '9'], tty: false, killGraceMs: 2000 },
-        feature: undefined,
+        start: {
+          kind: 'program',
+          request: { argv: ['sleep', '9'], tty: false, killGraceMs: 2000 },
+        },
+        wakes: true,
+        needsSetUp: false,
+        signal: expect.any(AbortSignal),
       },
     ]);
   },
 );
+
+test('it leaves the kill grace of a tool out of the start and of started', async () => {
+  const fake = buildStubAgentExecStream({ groupKill: true });
+  const stub = buildStubClientOpener(fake.stream);
+  const socket = buildStubExecSocket();
+  const session = createExecSession(socket.peer, stub.deps);
+
+  session.handleMessage({
+    type: 'start',
+    name: 'dev',
+    tool: 'tar',
+    argv: ['create', '/srv'],
+    tty: false,
+    killGraceMs: 2000,
+  });
+
+  await waitFor(() => {
+    expect(socket.sent).toStrictEqual([{ type: 'started', pid: 7 }]);
+  });
+
+  expect(stub.opens.map((opening) => opening.start)).toStrictEqual([
+    { kind: 'copy', request: { argv: ['tar', 'create', '/srv'], tty: false } },
+  ]);
+});
 
 test.each([
   ['a plain tty exec', {}],
   ['a session', { session: 'main' }],
 ])('it refuses a kill grace for %s', (_label, extra) => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({
     type: 'start',
@@ -411,7 +417,7 @@ test.each([
 
 test('it refuses a session without a tty', () => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: false, session: 'main' });
 
@@ -425,11 +431,7 @@ test('it refuses a session without a tty', () => {
 test('it detaches as lost from a session whose stream ends without an exit or a detached', async () => {
   const fake = buildStubAgentExecStream({ session: 'main', created: false });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ attach: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('partial') });
@@ -445,11 +447,7 @@ test('it detaches as lost from a session whose stream ends without an exit or a 
 test('it reads a detach reason the agent sends that impd does not know as lost', async () => {
   const fake = buildStubAgentExecStream({ session: 'main', created: false });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ attach: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
   fake.emitEvent({ type: 'detached', reason: 'cosmic_rays' });
@@ -461,10 +459,10 @@ test('it reads a detach reason the agent sends that impd does not know as lost',
   expect(socket.sent.at(-1)).toStrictEqual({ type: 'detached', reason: 'lost' });
 });
 
-test('it runs a tool from the system drive as root, gated on its agent feature', async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+test('it opens a tool as a copy', async () => {
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -480,23 +478,19 @@ test('it runs a tool from the system drive as root, gated on its agent feature',
 
   expect(stub.opens).toStrictEqual([
     {
-      kind: 'exec',
       name: 'dev',
-      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-      request: {
-        argv: ['/run/imp/sys/imp-agent', 'tar', 'extract', '/srv/app'],
-        tty: false,
-        user: 'root',
-      },
-      feature: 'cp',
+      start: { kind: 'copy', request: { argv: ['tar', 'extract', '/srv/app'], tty: false } },
+      wakes: true,
+      needsSetUp: false,
+      signal: expect.any(AbortSignal),
     },
   ]);
 });
 
 test('it refuses a tool with a tty as a bad message', () => {
   const socket = buildStubExecSocket();
-  const stub = buildStubExecBackend();
-  const session = createExecSession(socket.peer, stub.backend);
+  const stub = buildStubClientOpener();
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -517,11 +511,7 @@ test('it refuses a tool with a tty as a bad message', () => {
 test("it acks none of a tool's stdin before the stream has it on its way", async () => {
   const fake = buildStubAgentExecStream({ stdinDrained: () => new Promise(() => {}) });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({
     type: 'start',
@@ -545,11 +535,7 @@ test("it acks none of a tool's stdin before the stream has it on its way", async
 test("it acks a tool's stdin once the stream has it on its way", async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({
     type: 'start',
@@ -578,11 +564,7 @@ test("it acks a tool's stdin once the stream has it on its way", async () => {
 test("it takes a tool's stdin up to the window and a frame past it", async () => {
   const fake = buildStubAgentExecStream({ stdinDrained: () => new Promise(() => {}) });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   const frames =
     (EXEC_STDIN_WINDOW_BYTES + EXEC_MAX_STDIN_FRAME_BYTES) / EXEC_MAX_STDIN_FRAME_BYTES;
@@ -621,11 +603,7 @@ test("it takes a tool's stdin up to the window and a frame past it", async () =>
 test('it cuts off a tool client that sends stdin past the window', async () => {
   const fake = buildStubAgentExecStream({ stdinDrained: () => new Promise(() => {}) });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   const frames =
     (EXEC_STDIN_WINDOW_BYTES + EXEC_MAX_STDIN_FRAME_BYTES) / EXEC_MAX_STDIN_FRAME_BYTES;
@@ -667,9 +645,9 @@ test('it cuts off a tool client that sends stdin past the window', async () => {
 
 test("it neither acks nor windows a plain exec's stdin", async () => {
   const fake = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
 
@@ -700,12 +678,7 @@ test("it neither acks nor windows a plain exec's stdin", async () => {
 test("it holds a tool's stdout once the client has not acked a window of it", async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
-
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
   const frames = EXEC_STDOUT_WINDOW_BYTES / 65_536 + 2;
 
   session.handleMessage({
@@ -728,12 +701,7 @@ test("it holds a tool's stdout once the client has not acked a window of it", as
 test("it sends a tool's held stdout once the client acks it", async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
-
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
   const frames = EXEC_STDOUT_WINDOW_BYTES / 65_536 + 2;
 
   session.handleMessage({
@@ -762,12 +730,7 @@ test("it sends a tool's held stdout once the client acks it", async () => {
 test("it sends a plain exec's stdout without waiting for acks", async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
-
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
   const frames = EXEC_STDOUT_WINDOW_BYTES / 65_536 + 4;
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
@@ -784,11 +747,7 @@ test("it sends a plain exec's stdout without waiting for acks", async () => {
 test('it holds the next output while the client has more than 1 MiB queued, until it drains', async () => {
   const fake = buildStubAgentExecStream();
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   socket.buffered.bytes = 2_000_000;
 
@@ -823,11 +782,7 @@ test("it places a session's data in started and gives the offset after it in the
   const output = buildMockSessionOutput({ bufferStart: 0, end: 100, offset: 90, prelude: 3 });
   const fake = buildStubAgentExecStream({ session: 'main', output });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ attach: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('\u001B[?0123456789') });
@@ -853,11 +808,7 @@ test('it detaches a session that loses the agent at the offset after its last by
   const output = buildMockSessionOutput({ end: 40, offset: 40, prelude: 0 });
   const fake = buildStubAgentExecStream({ session: 'main', output });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ attach: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('partial') });
@@ -873,11 +824,7 @@ test('it detaches a session that loses the agent at the offset after its last by
 test('it closes the socket and the stream when the client socket drops output', async () => {
   const fake = buildStubAgentExecStream({ session: 'main', output: buildMockSessionOutput() });
   const socket = buildStubExecSocket({ keeps: 1 });
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ attach: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('one') });
@@ -894,9 +841,9 @@ test('it closes the socket and the stream when the client socket drops output', 
 
 test('it sends a plain exec whose output was dropped no failure after the close', async () => {
   const fake = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: fake.stream });
+  const stub = buildStubClientOpener(fake.stream);
   const socket = buildStubExecSocket({ keeps: 0 });
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['cat'], tty: false });
   fake.emitEvent({ type: 'stdout', data: new TextEncoder().encode('partial') });
@@ -912,8 +859,8 @@ test('it sends a plain exec whose output was dropped no failure after the close'
 
 test('it passes an attach its resumeFrom and wake', async () => {
   const fake = buildStubAgentExecStream({ session: 'main' });
-  const stub = buildStubExecBackend({ attach: fake.stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(fake.stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({
     type: 'attach',
@@ -926,14 +873,17 @@ test('it passes an attach its resumeFrom and wake', async () => {
   await waitFor(() => {
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'attach',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: {
-          session: 'main',
-          resumeFrom: { executionGeneration: 'a'.repeat(32), offset: 12 },
-          wake: false,
+        start: {
+          kind: 'attach',
+          request: {
+            session: 'main',
+            resumeFrom: { executionGeneration: 'a'.repeat(32), offset: 12 },
+          },
         },
+        wakes: false,
+        needsSetUp: false,
+        signal: expect.any(AbortSignal),
       },
     ]);
   });
@@ -947,7 +897,7 @@ test.each([
 
   const session = createExecSession(
     socket.peer,
-    buildStubExecBackend({ attach: new AgentError(code, message, data) }).backend,
+    buildStubClientOpener(buildRefused(code, message, data)).deps,
   );
 
   session.handleMessage({ type: 'attach', name: 'dev', session: 'main' });
@@ -957,28 +907,28 @@ test.each([
   });
 });
 
-test('it sends an exec in the agent as outer, gated on its agent feature', async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+test('it opens an exec with outer in the agent', async () => {
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: true, outer: true });
 
   await waitFor(() => {
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'exec',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: { argv: ['sh'], tty: true, outer: true },
-        feature: 'outer-exec',
+        start: { kind: 'agent', request: { argv: ['sh'], tty: true } },
+        wakes: true,
+        needsSetUp: false,
+        signal: expect.any(AbortSignal),
       },
     ]);
   });
 });
 
 test('it passes a start that drops CAP_SYS_ADMIN to the backend', async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -992,11 +942,14 @@ test('it passes a start that drops CAP_SYS_ADMIN to the backend', async () => {
   await waitFor(() => {
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'exec',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: { argv: ['claude'], tty: true, session: 'main', dropSysAdmin: true },
-        feature: undefined,
+        start: {
+          kind: 'session',
+          request: { argv: ['claude'], tty: true, session: 'main', dropSysAdmin: true },
+        },
+        wakes: true,
+        needsSetUp: false,
+        signal: expect.any(AbortSignal),
       },
     ]);
   });
@@ -1007,7 +960,7 @@ test.each([
   ['a tool', { argv: ['create', 'x'], tty: false, tool: 'tar' }],
 ])('it refuses an exec in the agent with %s as a bad message', (_label, start) => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'start', name: 'dev', outer: true, ...start });
 
@@ -1017,8 +970,8 @@ test.each([
 });
 
 test("it passes a start's requirements to the backend", async () => {
-  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(buildStubAgentExecStream().stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -1031,11 +984,11 @@ test("it passes a start's requirements to the backend", async () => {
   await waitFor(() => {
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'exec',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: { argv: ['true'], tty: false, require: ['broker'] },
-        feature: undefined,
+        start: { kind: 'program', request: { argv: ['true'], tty: false, require: ['broker'] } },
+        wakes: true,
+        needsSetUp: true,
+        signal: expect.any(AbortSignal),
       },
     ]);
   });
@@ -1043,13 +996,9 @@ test("it passes a start's requirements to the backend", async () => {
 
 test("it passes the backend's refusal of a requirement on with its data", async () => {
   const data = { reason: 'broker_not_ready', detail: 'the imp has no grant' };
-
-  const stub = buildStubExecBackend({
-    exec: new ImpdError('PRECONDITION_FAILED', { message: 'not ready', data }),
-  });
-
+  const stub = buildStubClientOpener(buildRefused('PRECONDITION_FAILED', 'not ready', data));
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, stub.backend);
+  const session = createExecSession(socket.peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -1073,8 +1022,8 @@ test('it sends a log to the agent', async () => {
     output: buildMockSessionOutput(),
   });
 
-  const stub = buildStubExecBackend({ exec: fake.stream });
-  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+  const stub = buildStubClientOpener(fake.stream);
+  const session = createExecSession(buildStubExecSocket().peer, stub.deps);
 
   session.handleMessage({
     type: 'start',
@@ -1088,11 +1037,14 @@ test('it sends a log to the agent', async () => {
   await waitFor(() => {
     expect(stub.opens).toStrictEqual([
       {
-        kind: 'exec',
         name: 'dev',
-        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
-        request: { argv: ['sh'], tty: true, session: 'main', log: true },
-        feature: undefined,
+        start: {
+          kind: 'session',
+          request: { argv: ['sh'], tty: true, session: 'main', log: true },
+        },
+        wakes: true,
+        needsSetUp: false,
+        signal: expect.any(AbortSignal),
       },
     ]);
   });
@@ -1102,11 +1054,7 @@ test('it says in started that an agent which keeps no log keeps none', async () 
   const output = buildMockSessionOutput();
   const fake = buildStubAgentExecStream({ session: 'main', created: true, output });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({
     type: 'start',
@@ -1134,11 +1082,7 @@ test("it keeps the agent's own log answer in started", async () => {
   const output = buildMockSessionOutput({ log: { enabled: true } });
   const fake = buildStubAgentExecStream({ session: 'main', created: true, output });
   const socket = buildStubExecSocket();
-
-  const session = createExecSession(
-    socket.peer,
-    buildStubExecBackend({ exec: fake.stream }).backend,
-  );
+  const session = createExecSession(socket.peer, buildStubClientOpener(fake.stream).deps);
 
   session.handleMessage({
     type: 'start',
@@ -1158,7 +1102,7 @@ test("it keeps the agent's own log answer in started", async () => {
 
 test('it refuses a log without a session as a bad message', () => {
   const socket = buildStubExecSocket();
-  const session = createExecSession(socket.peer, buildStubExecBackend().backend);
+  const session = createExecSession(socket.peer, buildStubClientOpener().deps);
 
   session.handleMessage({ type: 'start', name: 'dev', argv: ['sh'], tty: true, log: true });
 
