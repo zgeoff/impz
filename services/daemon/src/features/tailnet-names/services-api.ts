@@ -19,7 +19,7 @@ export type TailnetService = z.infer<typeof ServiceSchema>;
 const ServiceListSchema = z.object({ vipServices: z.array(ServiceSchema).nullable().optional() });
 const TokenSchema = z.object({ access_token: z.string(), expires_in: z.number().positive() });
 
-export interface ServiceDefinition {
+interface ServiceDefinition {
   readonly name: string;
   readonly comment: string;
   readonly ports: readonly string[];

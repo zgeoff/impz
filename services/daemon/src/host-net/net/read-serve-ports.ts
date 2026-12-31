@@ -19,7 +19,7 @@ const ServeStatusSchema = z.object({
   Services: z.record(z.string(), ServiceConfigSchema).nullable().optional(),
 });
 
-export type ServedServices = ReadonlyMap<string, readonly string[]>;
+type ServedServices = ReadonlyMap<string, readonly string[]>;
 
 export interface ServeStatus {
   readonly ports: readonly number[];
