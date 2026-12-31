@@ -14,9 +14,6 @@ const LEGACY_HOURS = new Map([
   ['moves.abort', 1],
 ]);
 
-// These older declarations predate the optional imp filter on "any" access.
-const LEGACY_FILTERS = new Set(['audit.list', 'audit.refused']);
-
 // Waits a fixed 60 s, so its input holds no wait to read.
 const FIXED_WAITS = new Set(['operations.wait']);
 
@@ -35,7 +32,6 @@ export function collectProcedureLimits(
       deadlineMs: hours === undefined ? null : deadline({ hours }),
       liftsIdle:
         hours !== undefined ||
-        LEGACY_FILTERS.has(path) ||
         access?.on === 'imp' ||
         access?.on === 'grant' ||
         (access?.on === 'any' && access.filter !== undefined),

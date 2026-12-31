@@ -3,8 +3,6 @@ import type { PartAccess } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ApiAudit } from './audit/api-audit';
-import { readAuditFilter } from './audit/read-audit-filter';
-import { requireAuditImp } from './audit/require-audit-imp';
 import { authenticate } from './auth/authenticate';
 import { readEndSignal } from './auth/read-end-signal';
 import { requireLiveCredential } from './auth/require-live-credential';
@@ -88,12 +86,6 @@ export function createAccess(deps: AccessDeps): Access {
     isHostManager,
     isImpVisible,
     isOperationVisible,
-    readAuditView: async (sight, name) => {
-      const imp = await requireAuditImp(deps.imps, sight, name, true);
-      const isVisible = await readAuditFilter(deps, sight, name);
-
-      return { imp, isVisible };
-    },
     requireAllowed,
     requireNetworkScope,
     requireTemplateSource,

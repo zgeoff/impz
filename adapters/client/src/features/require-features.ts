@@ -40,7 +40,6 @@ const FEATURE_GAPS = {
   eventCursor: 'has no event cursor',
   secretGenerations: 'has no secret generations',
   githubAppSecrets: 'has no github-app secrets',
-  secretIdentity: 'has no identity issuer, or is older than identity tokens',
   tokenGrants: 'has no grants on tokens',
   hostTrust: 'has no host trust',
   signedMoves: 'signs no move request',

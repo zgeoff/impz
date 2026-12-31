@@ -125,6 +125,27 @@ test('it projects logical checkpoint fields from the migrated database', async (
   ]);
 });
 
+test('it lists the rows past the ones a limit skips, up to its count', async () => {
+  const ctx = await setupTest();
+
+  await ctx.core.transact(async (trx) => {
+    for (const createdAtMs of [1, 2, 3, 4, 5]) {
+      const id = `link-${String(createdAtMs)}`;
+
+      await ctx.tables.put(trx, 'networks', { id, name: id, createdAtMs });
+    }
+  });
+
+  const rows = await ctx.tables
+    .select()
+    .from('networks')
+    .orderBy('createdAtMs', 'desc')
+    .limit(2, 1)
+    .list();
+
+  expect(rows.map((row) => row.id)).toStrictEqual(['link-4', 'link-3']);
+});
+
 test('it scopes empty revocation to exactly one imp even after a claim', async () => {
   const ctx = await setupTest();
   const first = await createImp(ctx.db, buildMockNewImp());

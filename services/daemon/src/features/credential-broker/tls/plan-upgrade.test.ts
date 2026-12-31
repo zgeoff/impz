@@ -2,8 +2,8 @@ import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
-import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
+import type { NewAuditEntry } from '../audit/types';
 import { planUpgrade } from './plan-upgrade';
 
 test('it adds the real credential to the upgrade and leaves the handshake to the upstream client', async () => {

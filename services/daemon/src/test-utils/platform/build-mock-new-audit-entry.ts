@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { NewAuditEntry } from '../../platform/db/write-audit-entry';
+import type { NewAuditEntry } from '../../features/credential-broker/audit/types';
 
 export function buildMockNewAuditEntry(overrides: Partial<NewAuditEntry> = {}): NewAuditEntry {
   return {

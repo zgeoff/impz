@@ -286,20 +286,6 @@ test('it puts no name of an imp into the health answer', async () => {
   });
 });
 
-test('it refuses the key set while impd has no issuer', async () => {
-  const ctx = await setupTest();
-
-  await expect(ctx.client.identity.jwks()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-});
-
-test('it refuses a key change while impd has no issuer', async () => {
-  const ctx = await setupTest();
-
-  const staging = ctx.client.identity.stageKey({ at: new Date(Date.UTC(2027, 0, 1)) });
-
-  await expect(staging).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-});
-
 test('it answers the features without measuring an awake imp', async () => {
   const ctx = await setupTest();
 

@@ -19,6 +19,7 @@ import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
+import { TABLES_ONLY_OWNERS } from './tables-only-owners';
 import type {
   CommandDrivers,
   GuestServiceDrivers,
@@ -76,14 +77,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    requiredOwners: new Set([
-      'access',
-      'images',
-      'network-policy',
-      'programs',
-      'public-exposure',
-      'secrets-and-grants',
-    ]),
+    requiredOwners: TABLES_ONLY_OWNERS,
     extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
@@ -174,6 +168,7 @@ export async function createImpdTables(
       writeImageMetadata: registered.writeImageMetadata,
       secretTables: registered.secretTables,
       policyTables: registered.policyTables,
+      brokerTables: registered.brokerTables,
     },
     exposures,
     access: registered.access,

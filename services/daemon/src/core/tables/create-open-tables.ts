@@ -189,11 +189,16 @@ interface Source {
   readonly table: Table;
 }
 
+interface Page {
+  readonly count: number;
+  readonly skip: number;
+}
+
 function buildQuery<Item>(
   source: Source,
   conditions: readonly Condition[],
   order: readonly Order[],
-  limit?: number,
+  limit?: Page,
 ): Query<Item> {
   const table = source.table;
 
@@ -223,10 +228,11 @@ function buildQuery<Item>(
         [...order, { column: requireColumn(table, field), direction }],
         limit,
       ),
-    limit: (count) => {
+    limit: (count, skip = 0) => {
       invariant(Number.isSafeInteger(count) && count >= 0, 'Expected a nonnegative integer limit.');
+      invariant(Number.isSafeInteger(skip) && skip >= 0, 'Expected a nonnegative integer skip.');
 
-      return buildQuery(source, conditions, order, count);
+      return buildQuery(source, conditions, order, { count, skip });
     },
     list: async () => {
       const db = source.transactions.read(source.trx).$extendTables<Record<string, Row>>();
@@ -244,7 +250,9 @@ function buildQuery<Item>(
         query = query.orderBy(item.column, item.direction);
       }
 
-      const rows = await (limit === undefined ? query : query.limit(limit)).execute();
+      const page = limit === undefined ? query : query.limit(limit.count).offset(limit.skip);
+
+      const rows = await page.execute();
 
       return toRows<Item>(
         rows.map((row) =>

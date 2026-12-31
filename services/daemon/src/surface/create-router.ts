@@ -5,7 +5,6 @@ import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
-import type { BrokerService } from '../features/credential-broker/broker-service';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { ImageService } from '../impd/create-image-service';
@@ -17,8 +16,6 @@ import type { Access } from '../services/access/types';
 import type { NetworkService } from '../services/network-policy/network-service';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
-import { createAuditRoutes } from './create-audit-routes';
-import { createIdentityRoutes } from './create-identity-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
@@ -33,10 +30,6 @@ export interface RouterDeps {
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
-  readonly broker: Pick<
-    BrokerService,
-    'listAudit' | 'listRefused' | 'readIdentityDocument' | 'stageIdentityKey'
-  >;
   readonly networks: Pick<NetworkService, 'requireNetworks'>;
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
@@ -62,8 +55,6 @@ export function createRouter(deps: RouterDeps) {
     .router({
       imps: createImpRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
-      audit: createAuditRoutes(os, deps),
-      identity: createIdentityRoutes(os, deps),
     });
 
   return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });

@@ -60,7 +60,9 @@ export interface Query<Row> {
     values: readonly Row[Column][],
   ) => Query<Row>;
   readonly orderBy: (column: keyof Row & string, direction: 'asc' | 'desc') => Query<Row>;
-  readonly limit: (count: number) => Query<Row>;
+
+  // `skip` leaves out that many rows first, such as those that a cap keeps
+  readonly limit: (count: number, skip?: number) => Query<Row>;
   readonly list: () => Promise<readonly Row[]>;
 }
 

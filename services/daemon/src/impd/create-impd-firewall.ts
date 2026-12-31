@@ -9,6 +9,7 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../drivers/enforcement/run-forward-rules-list';
+import type { BrokerTables } from '../features/credential-broker/audit/types';
 import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
@@ -82,6 +83,7 @@ export async function createImpdFirewall(
       Pick<NewPolicyCore, 'transact'> &
       LeaseReads & {
         readonly policyTables: PolicyTables;
+        readonly brokerTables: BrokerTables;
         readonly imps: PolicyImps;
       }
   >,
@@ -153,6 +155,7 @@ export async function createImpdFirewall(
   const broker = await createBroker({
     config,
     db: deps.db,
+    storage: core.brokerTables,
     secrets,
     readPolicy: policies.readPolicy,
     reach,

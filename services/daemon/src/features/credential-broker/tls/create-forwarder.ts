@@ -3,7 +3,6 @@ import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
-import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
@@ -11,6 +10,7 @@ import type {
   Completed,
   Credentials,
 } from '../../../services/secrets-and-grants/credentials/types';
+import type { NewAuditEntry } from '../audit/types';
 import { admitRequest, isTokenRefusal, refuseToken } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
