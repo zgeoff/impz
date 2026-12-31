@@ -234,6 +234,7 @@ test('it serves system.info from config and the database', async () => {
     artifacts: { bad: [], badCount: 0 },
     defaults: { memoryMib: 2048, image: null },
     egress: { isEnforced: true },
+    proxy: { failedPorts: [] },
     public: null,
     https: null,
     features: {
