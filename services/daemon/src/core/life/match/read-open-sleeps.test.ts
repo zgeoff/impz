@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { readOpenSleeps } from './read-open-sleeps';
-import { SLEEP_KIND } from './sleep-params';
 
 test('#readOpenSleeps returns the params of a sleep that is queued or undoing, and none that ended', async () => {
   const ctx = await createTestDatabase();

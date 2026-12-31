@@ -6,7 +6,6 @@ import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import { probeOpenWake } from '../../../vm/runtime/read-open-wakes';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../state/constants';
 import { hasKernelFault } from '../../state/decide-imp-change';
 import type { FoundImpFact, KernelFault } from '../../state/types';
@@ -14,6 +13,7 @@ import { commitImpFact } from '../../state/write-imp-fact';
 import { isHeldRecord } from '../../turns/is-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { RESTART_KIND } from '../restart/create-restart-operation';
+import { probeOpenWake } from './read-open-wakes';
 import type { LivenessDependencies } from './types';
 
 // Reads whether the VM of an imp still lives, and its memory when it sleeps, and writes what

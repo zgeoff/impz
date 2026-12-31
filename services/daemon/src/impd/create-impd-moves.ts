@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
+import { createSleepMemory } from '../core/life/saved-memory/create-sleep-memory';
 import type { PeerDeps } from '../features/moves/peers/send-to-peer';
 import { createPeerRepository } from '../features/moves/sets/create-peer-repository';
 import { createSetReads } from '../features/moves/sets/create-set-reads';
@@ -19,7 +20,6 @@ import type { PolicyStore } from '../services/network-policy/types';
 import type { ImpGrants } from '../services/secrets-and-grants/grants/types';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
-import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { GovernedImps, GovernedParts } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';

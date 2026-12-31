@@ -1,22 +1,22 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { JsonValue } from '@bufbuild/protobuf';
-import { GUEST_LINK } from '../../host-net/leases/guest-link';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { GuestLink, SlotLease } from '../../platform/db/slot-lease';
-import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { isAgentError } from '../agent-client/is-agent-error';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import { requireFeature } from '../sleep/require-feature';
-import { buildSnapshotIdentity, encodeSnapshotMeta } from '../sleep/snapshot-meta';
-import type { SleepMemory } from '../sleep/types';
-import { readVmIdentity } from '../sleep/vm-identity';
-import type { HostIdentity } from '../sleep/vm-identity';
-import type { ImpPaths } from '../storage/build-imp-paths';
-import { MemoryCaptureParamsSchema } from './memory-capture-params';
-import type { MemoryCaptureParams } from './memory-capture-params';
-import type { VmPlacement } from './vm-runtime';
+import { GUEST_LINK } from '../../../host-net/leases/guest-link';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { GuestLink, SlotLease } from '../../../platform/db/slot-lease';
+import { buildAgentOutdatedApiError } from '../../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../../platform/errors/impd-error';
+import { isAgentError } from '../../../vm/agent-client/is-agent-error';
+import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { MemoryCaptureParamsSchema } from '../../../vm/runtime/memory-capture-params';
+import type { MemoryCaptureParams } from '../../../vm/runtime/memory-capture-params';
+import type { VmPlacement } from '../../../vm/runtime/vm-runtime';
+import { requireFeature } from '../../../vm/sleep/require-feature';
+import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
+import { readVmIdentity } from '../../../vm/sleep/vm-identity';
+import type { HostIdentity } from '../../../vm/sleep/vm-identity';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { SleepMemory } from '../saved-memory/types';
 
 interface MemoryPlanDeps {
   readonly hasMemoryCapture: boolean;

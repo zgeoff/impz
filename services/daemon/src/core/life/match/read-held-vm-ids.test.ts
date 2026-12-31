@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { FORCED_SLEEP_KIND, SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { readHeldVmIds, readVmHolds } from './read-held-vm-ids';
-import { FORCED_SLEEP_KIND, SLEEP_KIND } from './sleep-params';
 
 test.each([
   { kind: SLEEP_KIND, params: { vmId: 'current', impId: 'elm' } },

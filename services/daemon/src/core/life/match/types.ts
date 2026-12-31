@@ -6,11 +6,11 @@ import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission
 import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import type { CpuCgroups } from '../../../vm/runtime';
 import type { AdoptedVm, VmRuntime } from '../../../vm/runtime/vm-runtime';
-import type { SleepMemory } from '../../../vm/sleep/types';
 import type { DiskOperations } from '../../drivers/disk/types';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { SlotLeases } from '../leases/create-slot-leases';
+import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 
 // What the match of an imp reads of the VM that the host has for it

@@ -1,6 +1,6 @@
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { Artifact } from '../storage/artifacts/types';
-import type { SnapshotMeta } from './snapshot-meta';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { SnapshotMeta } from '../../../vm/sleep/snapshot-meta';
+import type { Artifact } from '../../../vm/storage/artifacts/types';
 
 type WriteInTransaction = (trx: ImpTransaction) => Promise<void>;
 

@@ -17,10 +17,10 @@ import type {
 import type { BootParent, WakeDependencies } from '../../../vm/runtime/types';
 import type { VmPlacement, VmRuntime, VmSleeps } from '../../../vm/runtime/vm-runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
-import type { SleepMemory } from '../../../vm/sleep/types';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;

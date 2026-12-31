@@ -1,12 +1,12 @@
 import { statSync } from 'node:fs';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { buildSleepTag } from '../sleep/build-sleep-tag';
-import type { SleepMemory, SleepMemoryRecord } from '../sleep/types';
-import { VmIdentitySchema, writeVmIdentity } from '../sleep/vm-identity';
-import type { ArtifactService } from '../storage/artifacts/types';
-import type { ImpPaths } from '../storage/build-imp-paths';
-import type { VmRuntime } from './vm-runtime';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { VmIdentitySchema, writeVmIdentity } from '../../../vm/sleep/vm-identity';
+import type { ArtifactService } from '../../../vm/storage/artifacts/types';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface NewImpMemoryDeps {
   readonly artifacts: Pick<ArtifactService, 'readTagged'>;
