@@ -3,8 +3,8 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { updateImageAlias } from '../../../platform/db/update-image-alias';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -386,7 +386,7 @@ test('#createArtifact moves the aliases of an image name with it and leaves its 
 
   await ctx.artifacts.holdArtifact(older.id, { tag: { scope: 'images', name: 'other' } });
 
-  await updateImageAlias(ctx.db, 'agent', 'ubuntu', {});
+  seedImageAlias(ctx, 'agent', { id: older.id, name: 'ubuntu' });
 
   const newerResult = await ctx.artifacts.createArtifact(request);
 

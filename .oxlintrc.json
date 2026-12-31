@@ -397,6 +397,15 @@
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-programs": ["services/daemon/src/services/programs/**"],
+          "daemon-images": ["services/daemon/src/services/images/**"],
+          "daemon-images-contract": ["services/daemon/src/services/images/{constants,types}.ts"],
+          "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
+          "daemon-legacy-images": ["services/daemon/src/imps/images/image-service.ts"],
+          "daemon-image-inputs": [
+            "services/daemon/src/platform/db/{create-image,image-record,open-database,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts"
+          ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -1007,6 +1016,8 @@
             ],
             "allow": [
               "daemon-access-entries",
+              "daemon-images-contract",
+              "daemon-images-entry",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
@@ -1091,6 +1102,7 @@
               "services/daemon/src/features/moves/trust/**",
               "services/daemon/src/features/https/**",
               "services/daemon/src/services/host-identity/**",
+              "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
@@ -1154,6 +1166,13 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-programs", "daemon-program-adapters"],
             "reason": "Programs opens streams through functions it is given. The composition root supplies the guest agent, the session records, guest admission, setup and session listeners."
+          },
+          {
+            "name": "daemon-images-dependencies",
+            "from": ["daemon-images"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-images", "daemon-part-contracts", "daemon-image-inputs"],
+            "reason": "Images reads and names saved files through the platform tables. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
           },
           {
             "name": "daemon-programs-drivers",
@@ -1258,7 +1277,12 @@
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
-            "allow": ["daemon-access-contract", "daemon-access-entries", "daemon-program-contract"],
+            "allow": [
+              "daemon-access-contract",
+              "daemon-access-entries",
+              "daemon-images-contract",
+              "daemon-program-contract"
+            ],
             "ignore": [
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
@@ -1272,6 +1296,7 @@
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,backup,checkpoints,moves}/**",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
+              "services/daemon/src/imps/images/image-service.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/surface/create-router.ts",
@@ -1332,6 +1357,13 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-access-entries", "daemon-fork-source"],
             "reason": "A memory fork reads its source as a disk fork does, until it moves to the forks feature."
+          },
+          {
+            "name": "daemon-legacy-image-imports",
+            "from": ["daemon-legacy-images"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-images-contract", "daemon-images-entry"],
+            "reason": "The existing pulls and builds join the images service here until they move there."
           },
           {
             "name": "daemon-legacy-backup-imports",

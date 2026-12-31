@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../platform/db/create-image';
-import { updateImageAlias } from '../../platform/db/update-image-alias';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { resolveImportedImageName } from './resolve-imported-image-name';
 
 async function setupTest() {
@@ -88,9 +88,9 @@ test('it refuses an image whose name and tagged name are both taken', async () =
 
 test('#resolveImportedImageName import falls back to the digest-suffixed name when an alias holds the name', async () => {
   const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
-  await updateImageAlias(ctx.db, 'web', 'base-1', {});
+  seedImageAlias(ctx, 'web', image);
 
   const name = await resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`);
 
@@ -99,9 +99,9 @@ test('#resolveImportedImageName import falls back to the digest-suffixed name wh
 
 test('it refuses an import whose digest-suffixed name an alias holds', async () => {
   const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
-  await updateImageAlias(ctx.db, 'web-a1a1a1a1', 'web', {});
+  seedImageAlias(ctx, 'web-a1a1a1a1', image);
 
   await expect(
     resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`),

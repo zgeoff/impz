@@ -1,18 +1,13 @@
 import { formatBytes, getErrorMessage } from '@impz/shared';
-import type { Clock } from '@zgeoff/std';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { FALLBACK_DEFAULT_IMAGE } from '../constants';
 import {
   listEvictableImages,
   readEvictableImage,
   updateHeldImageUse,
-} from '../../../platform/db/list-evictable-images';
-import type { EvictableImage } from '../../../platform/db/list-evictable-images';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { ArtifactService } from '../../../vm/storage/artifacts/types';
-import type { StorageBackend, StorageUsage } from '../../../vm/storage/storage-backend';
-import type { ImageEvictionConfig, ImpsConfig } from '../../imps-config';
-import { FALLBACK_DEFAULT_IMAGE } from '../create-image-adds';
+} from '../storage/list-evictable-images';
+import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';
 import { pickEvictedImage } from './pick-evicted-image';
@@ -21,16 +16,10 @@ export interface ImageEviction {
   readonly runEviction: () => Promise<void>;
 }
 
-export interface ImageEvictionDeps {
-  readonly config: Pick<ImpsConfig, 'imageEviction' | 'defaultImage'>;
-  readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'readUsage'>;
-  readonly findArtifacts: () => Pick<ArtifactService, 'releaseArtifact'>;
-
-  // runs the retention reconciler and waits for its pass to end
-  readonly readRetention: () => () => Promise<void>;
-  readonly clock: Pick<Clock, 'now'>;
-}
+export type ImageEvictionDeps = Pick<
+  ImagesDeps,
+  'config' | 'db' | 'storage' | 'findArtifacts' | 'readRetention' | 'clock'
+>;
 
 // A pass is bounded, so an image that retention cannot remove never keeps it from ending.
 const MAX_EVICTIONS = 1000;
@@ -45,10 +34,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
   const keptNames = new Set([deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]);
 
-  const reportNoneLeft = (
-    usage: Readonly<StorageUsage>,
-    marks: Readonly<ImageEvictionConfig>,
-  ): void => {
+  const reportNoneLeft = (usage: Readonly<DiskRoom>, marks: Readonly<EvictionMarks>): void => {
     if (report.isMade) {
       return;
     }

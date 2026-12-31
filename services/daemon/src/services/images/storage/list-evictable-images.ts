@@ -1,12 +1,5 @@
-import type { ImpQueries } from './open-database';
-
-// An image with only legacy tags and no aliases. Eviction drops its image names.
-export interface EvictableImage {
-  readonly id: string;
-  readonly names: readonly string[];
-  readonly sizeBytes: number;
-  readonly lastUsedAt: number;
-}
+import type { ImpQueries } from '../../../platform/db/open-database';
+import type { EvictableImage } from '../types';
 
 export async function listEvictableImages(db: ImpQueries): Promise<EvictableImage[]> {
   const rows = await selectEvictable(db).execute();

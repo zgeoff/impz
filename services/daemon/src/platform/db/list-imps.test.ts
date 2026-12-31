@@ -15,7 +15,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
-import { countImpsUsingImage, createImage } from './create-image';
+import { createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
   JAIL_UIDS,
@@ -490,31 +490,6 @@ test('#countImpsByState counts the imps in each state that has one', async () =>
       ['running', 1],
     ]),
   );
-});
-
-test('#countImpsUsingImage counts the imps of one image', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-  const other = await createImage(ctx.db, buildMockNewImage());
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
-  );
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
-  );
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: other.name, imageArtifactId: other.id, slot: 2, ip: '10.66.0.4' }),
-  );
-
-  const count = await countImpsUsingImage(ctx.db, image.name);
-
-  expect(count).toBe(2);
 });
 
 test('#createImpInFreeSlot puts the imp in the lowest free slot', async () => {

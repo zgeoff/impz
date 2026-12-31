@@ -22,10 +22,8 @@ import {
   listImages,
   readImageArtifact,
   readImageByName,
-  updateImagePin,
 } from '../../platform/db/create-image';
 import { createImp, removeImp } from '../../platform/db/list-imps';
-import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import type { LiveGuard } from '../../platform/db/types';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
@@ -1519,7 +1517,9 @@ test('#runImageEviction warns once, not on every pass, while the disk is over th
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-v1', digest: 'sha256:1' }));
-  await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
+
+  await images.updateImagePin('web-v1', { isPinned: true, subject: 'cli:owner' }, null);
+
   await seedImageLastUsed(ctx, { atMs: 0 });
 
   await images.runImageEviction();
@@ -1693,7 +1693,8 @@ test('#runImageEviction warns in the pass that finds its last candidate pinned s
   const eviction = images.runImageEviction();
 
   await gate.reached;
-  await updateImagePin(ctx.db, 'web-v1', { isPinned: true, subject: 'cli:owner' });
+
+  await ctx.images.updateImagePin('web-v1', { isPinned: true, subject: 'cli:owner' }, null);
 
   gate.release();
 
@@ -3094,9 +3095,9 @@ test('#removeImageAlias refuses a caller whose token row is gone, and keeps the 
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const found = await readImageByAlias(ctx.db, 'agent');
+  const found = await ctx.images.resolveCallerImage('agent');
 
-  expect(found?.name).toBe('base-1');
+  expect(found.name).toBe('base-1');
 });
 
 test('#removeImageAlias reads the caller first in the transaction that removes the alias', async () => {
