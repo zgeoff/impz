@@ -518,11 +518,11 @@
           "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
-            "services/daemon/src/api/{to-api-operation,to-create-answer,types}.ts",
+            "services/daemon/src/api/{to-api-checkpoint,to-api-operation,to-create-answer,types}.ts",
             "services/daemon/src/core/create/to-visible-create.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/{parse-operation-principal,types}.ts",
-            "services/daemon/src/platform/db/{checkpoint-record,create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-credential-gone-error,build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
             "services/daemon/src/services/access/types.ts"
@@ -541,10 +541,27 @@
           "daemon-checkpoint-artifact": [
             "services/daemon/src/features/checkpoints/create-checkpoint-artifact.ts"
           ],
+          "daemon-checkpoint-record": [
+            "services/daemon/src/features/checkpoints/checkpoint-record.ts"
+          ],
+          "daemon-checkpoint-replays": [
+            "services/daemon/src/features/checkpoints/{checkpoint-copies,checkpoints-copy-part}.ts"
+          ],
+          "daemon-restore-tests": ["services/daemon/src/imp-ops/backup/run-restore.test.ts"],
+          "daemon-checkpoint-tests": [
+            "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
+            "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
+            "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
+            "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
+            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
+            "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts"
+          ],
           "daemon-checkpoint-inputs": [
+            "services/daemon/src/api/to-api-checkpoint.ts",
             "services/daemon/src/core/capture/create-synced-disk-capture.ts",
+            "services/daemon/src/core/definition/define-copy-part.ts",
             "services/daemon/src/core/turns/types.ts",
-            "services/daemon/src/platform/db/{checkpoint-record,format-operation-principal,list-imps,observe-imp-writes,open-database,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{append-imp-event,checkpoint-identity-schema,format-operation-principal,list-imps,observe-imp-writes,open-database,read-imp-by-target,types,with-imp-transaction,write-artifact-hold}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts",
             "services/daemon/src/vm/storage/{disk-budget,storage-backend}.ts",
@@ -559,7 +576,7 @@
             "services/daemon/src/core/tables/create-transactions.ts",
             "services/daemon/src/core/turns/types.ts",
             "services/daemon/src/platform/arch/read-host-guest-arch.ts",
-            "services/daemon/src/platform/db/{checkpoint-record,create-image,list-imps,open-database,read-egress-policy,read-imp-by-target,service-ports-schema,slot-lease,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{create-image,list-imps,open-database,read-egress-policy,read-imp-by-target,service-ports-schema,slot-lease,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/services/access/principal/require-imp-change.ts",
             "services/daemon/src/vm/storage/storage-backend.ts"
@@ -766,8 +783,8 @@
             "services/daemon/src/core/turns/types.ts",
             "services/daemon/src/vm/storage/disk-budget.ts"
           ],
-          "daemon-backup-service-test": [
-            "services/daemon/src/features/backups/backup-service.test.ts"
+          "daemon-backup-tests": [
+            "services/daemon/src/features/backups/{backup-service,run-restore}.test.ts"
           ],
           "daemon-legacy-backups": [
             "services/daemon/src/imp-ops/imp-ops-config.ts",
@@ -1654,6 +1671,13 @@
               "services/daemon/src/config.ts",
               // passes a fork on to the forks feature, until the routes call that feature
               "services/daemon/src/features/checkpoints/checkpoint-service.{test.,}ts",
+              // may import only the checkpoint record, by daemon-checkpoint-test-imports
+              "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
+              "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
+              "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
+              "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
+              "services/daemon/src/vm/storage/zfs/create-zfs-moves.test.ts",
               "services/daemon/src/network/broker/broker-service.test.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
@@ -1670,7 +1694,7 @@
               "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/surface/create-backup-routes.ts",
               "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",
-              "services/daemon/src/features/backups/backup-service.test.ts",
+              "services/daemon/src/features/backups/{backup-service,run-restore}.test.ts",
               "services/daemon/src/imp-ops/imp-ops-config.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
@@ -1741,6 +1765,8 @@
             ],
             "allow": [
               "daemon-checkpoint-artifact",
+              "daemon-checkpoint-record",
+              "daemon-checkpoint-replays",
               "daemon-legacy-move-inputs",
               "daemon-move-claims",
               "daemon-move-grants",
@@ -1778,6 +1804,13 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-move-sets"],
             "reason": "These stand-ins hold the artifact sets of a test."
+          },
+          {
+            "name": "daemon-checkpoint-test-imports",
+            "from": ["daemon-checkpoint-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-checkpoint-record"],
+            "reason": "These tests and seeds read checkpoints through the module that writes them."
           },
           {
             "name": "daemon-move-host-test-imports",
@@ -1839,11 +1872,18 @@
             "reason": "The ticker, the routes and the identity test use the backup service alone, until backups answers its own calls."
           },
           {
-            "name": "daemon-backup-service-test-imports",
-            "from": ["daemon-backup-service-test"],
+            "name": "daemon-backup-test-imports",
+            "from": ["daemon-backup-tests"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-backups", "daemon-secret-storage"],
-            "reason": "The test reads the secrets that a restore wrote."
+            "allow": ["daemon-backups", "daemon-checkpoint-record", "daemon-secret-storage"],
+            "reason": "The tests read the secrets and the checkpoints that a restore wrote."
+          },
+          {
+            "name": "daemon-restore-test-imports",
+            "from": ["daemon-restore-tests"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-access-entries", "daemon-backups", "daemon-checkpoint-record"],
+            "reason": "A test of a restore reads the checkpoints that it brought back."
           },
           {
             "name": "daemon-backups-dependencies",
@@ -2019,6 +2059,8 @@
               "daemon-claim-contract",
               "daemon-create-request",
               "daemon-checkpoint-artifact",
+              "daemon-checkpoint-record",
+              "daemon-checkpoint-replays",
               "daemon-imp-ops",
               "daemon-secret-types"
             ],

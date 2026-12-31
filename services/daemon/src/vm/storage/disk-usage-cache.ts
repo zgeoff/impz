@@ -1,6 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -27,6 +26,7 @@ export interface DiskUsageCache {
 interface DiskUsageCacheDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'measureUsage'>;
+  readonly listCheckpointIDs: (impID: string) => Promise<string[]>;
   readonly now: () => number;
   readonly refreshDelayMs?: number;
   readonly startTimer?: StartTimer;
@@ -59,15 +59,11 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
       const imps = await listImps(deps.db);
 
       const listed = await Promise.all(
-        imps.map(async (imp) => {
-          const checkpoints = await listCheckpoints(deps.db, imp.id);
-
-          return {
-            impId: imp.id,
-            checkpointIds: checkpoints.map((checkpoint) => checkpoint.id),
-            sleepKeys: await listSleepKeys(deps.db, imp.id),
-          };
-        }),
+        imps.map(async (imp) => ({
+          impId: imp.id,
+          checkpointIds: await deps.listCheckpointIDs(imp.id),
+          sleepKeys: await listSleepKeys(deps.db, imp.id),
+        })),
       );
 
       const report = await deps.storage.measureUsage(listed);

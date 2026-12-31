@@ -10,7 +10,7 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readCheckpointById } from '../../../platform/db/checkpoint-record';
+import { readCheckpointById } from '../../../features/checkpoints/checkpoint-record';
 import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';

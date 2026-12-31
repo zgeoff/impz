@@ -1,5 +1,6 @@
 import type { Config } from '../config';
 import type { Transactions } from '../core/tables/create-transactions';
+import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
 import { createCheckpointService } from '../features/checkpoints/checkpoint-service';
 import { createFork } from '../features/forks/create-fork';
 import type { ForkDeps } from '../features/forks/create-fork';
@@ -65,6 +66,7 @@ export function createImpdServices(
     runCreate: work.creates.runCreate,
     captureDisk: capture.captureDisk,
     capturePaused: capture.capturePaused,
+    findCheckpoint: checkpointCopies.findCheckpoint,
     readPartState: storage.readPartState,
     dropFiles: saved.files.dropFiles,
     transact: transactions.transact,
@@ -117,6 +119,7 @@ export function createImpdServices(
 
   const backupWork = {
     grants: parts.grantCopies,
+    checkpoints: checkpointCopies,
     captureDisk: capture.captureDisk,
     files: saved.files,
     transactions,

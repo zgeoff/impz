@@ -24,7 +24,6 @@ import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -46,6 +45,7 @@ import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmig
 import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
+import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
@@ -60,6 +60,7 @@ import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-file
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
+import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
@@ -1108,6 +1109,36 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
   expect(recorded?.image).toStrictEqual({ kind: 'saved', digest: 'sha256:base' });
   expect(recorded?.checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one', 'two']);
   expect(manifest.images.map((image) => image.digest)).toStrictEqual(['sha256:base']);
+});
+
+test('#runBackup leaves out a deleted checkpoint that only a fork holds', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ impId: dev.id, label: 'kept' }));
+
+  const deleted = await seedLegacyCheckpoint(
+    ctx,
+    buildMockNewCheckpoint({ impId: dev.id, label: 'deleted' }),
+  );
+
+  await seedCheckpointForkHeld(ctx, {
+    checkpointId: deleted.id,
+    impId: dev.id,
+    forkId: 'fork',
+  });
+
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const [recorded] = parseBackupManifest(JSON.parse(manifestText)).imps;
+
+  expect(recorded?.checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['kept']);
 });
 
 test('#runBackup keeps the database copy and the token out of the snapshot', async () => {

@@ -15,9 +15,12 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import {
+  appendCheckpointEvent,
+  listCheckpoints,
+} from '../../features/checkpoints/checkpoint-record';
 import { captureHooks } from '../../impd/create-impd';
 import { createImpdOperations } from '../../impd/register-reconcilers';
-import { appendCheckpointEvent, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImpById } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';

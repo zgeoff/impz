@@ -3,14 +3,9 @@ import { readOpenOperations } from '@impz/durable';
 import type { JsonValue, OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { toApiCheckpoint } from '../../api/to-api-checkpoint';
 import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
 import type { HeldRecord } from '../../core/turns/types';
-import {
-  appendCheckpointEvent,
-  readCheckpointById,
-  toApiCheckpoint,
-} from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -20,6 +15,8 @@ import { buildConflictError } from '../../platform/errors/build-not-found-error'
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { OPERATION_HOLDER_PREFIX } from '../../vm/storage/artifacts/constants';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { appendCheckpointEvent, readCheckpointById } from './checkpoint-record';
+import type { CheckpointRecord } from './checkpoint-record';
 
 interface CheckpointArtifactDeps {
   readonly db: ImpDatabase;

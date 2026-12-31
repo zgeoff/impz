@@ -6,7 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
+import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { readImpByName } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';

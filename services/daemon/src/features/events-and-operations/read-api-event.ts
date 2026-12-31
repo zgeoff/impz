@@ -1,7 +1,7 @@
 import { EVENT_VERSION } from '@impz/api';
 import type { Imp, ImpEvent } from '@impz/api';
 import { P, match } from 'ts-pattern';
-import { toApiCheckpoint } from '../../platform/db/checkpoint-record';
+import { toApiCheckpoint } from '../../api/to-api-checkpoint';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { SeenEvent } from './pick-seen-event';
 

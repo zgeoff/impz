@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
+import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';

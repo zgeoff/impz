@@ -1,19 +1,44 @@
 import invariant from 'tiny-invariant';
-import { appendCheckpointEvent, readCheckpointById } from '../../platform/db/checkpoint-record';
+import type { CopyPath } from '../../core/definition/define-copy-part';
+import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import type { RestoredCheckpoint } from './create-restored-files';
+import {
+  appendCheckpointEvent,
+  listCheckpoints,
+  readCheckpoint,
+  readCheckpointById,
+} from './checkpoint-record';
+import type { CheckpointRecord } from './checkpoint-record';
+import { checkpointsCopyPart } from './checkpoints-copy-part';
 
 // The label that artifacts keep for a sleep is not free to a checkpoint now, and a checkpoint that
 // carried it before comes back without a label.
 const RESERVED_LABEL = 'sleep';
 
-// Makes saved files a checkpoint of the restored imp, in the transaction that writes the imp's row
-export async function writeRestoredCheckpoint(
+export const checkpointCopies = {
+  readCopied,
+  writeCopied,
+  findCheckpoint: readCheckpoint,
+};
+
+// The checkpoints that a copy on the path brings along, oldest first
+async function readCopied(
+  path: Exclude<CopyPath, 'twin'>,
+  db: ImpQueries,
+  impID: string,
+): Promise<readonly CheckpointRecord[]> {
+  const listed = await listCheckpoints(db, impID);
+
+  return checkpointsCopyPart.pick(path, listed.toReversed()).value ?? [];
+}
+
+// Makes saved files a checkpoint of the imp, in the transaction that writes the imp's row
+async function writeCopied(
   trx: ImpTransaction,
   impID: string,
-  checkpoint: RestoredCheckpoint,
+  checkpoint: Readonly<{ id: string; label: string | null }>,
   atMs: number,
 ): Promise<void> {
   const id = checkpoint.id;

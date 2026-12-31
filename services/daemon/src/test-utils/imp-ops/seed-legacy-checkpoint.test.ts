@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listCheckpoints } from '../../features/checkpoints/checkpoint-record';
 import { buildMockNewCheckpoint } from './build-mock-new-checkpoint';
 import { seedLegacyCheckpoint } from './seed-legacy-checkpoint';
 

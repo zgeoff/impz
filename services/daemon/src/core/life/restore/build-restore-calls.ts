@@ -2,7 +2,6 @@ import { rm } from 'node:fs/promises';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildImpDiskHolder } from '../../../platform/db/build-imp-disk-holder';
-import { readDiskHeldArtifactIds } from '../../../platform/db/checkpoint-record';
 import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
 import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artifacts';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
@@ -11,6 +10,7 @@ import type { FilesID } from '../../tables/types';
 import type { BootDependencies, ChildVmOps } from '../boot/build-child-boot';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { RestoreCalls } from './create-restore-operation';
+import { readDiskHeldArtifactIds } from './read-disk-held-artifact-ids';
 
 interface RestoreDependencies extends Pick<RestoreCalls, 'now' | 'startHooks'>, BootDependencies {
   readonly findPaths: (id: string) => { readonly snapshotDir: string };

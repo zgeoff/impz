@@ -13,8 +13,8 @@ import {
   RESTORE_KIND,
   createRestoreOperation,
 } from '../../core/life/restore/create-restore-operation';
+import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { createImpdOperations } from '../../impd/register-reconcilers';
-import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
 import { readImpById } from '../../platform/db/list-imps';
 import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../vm/runtime/boot-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';

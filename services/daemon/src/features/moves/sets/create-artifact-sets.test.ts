@@ -7,7 +7,6 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { listCheckpoints } from '../../../platform/db/checkpoint-record';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createMemoryArtifactRepository } from '../../../test-utils/imp-ops/create-memory-artifact-repository';
 import { createStoppingArtifactRepository } from '../../../test-utils/imp-ops/create-stopping-artifact-repository';
@@ -2390,23 +2389,23 @@ test.each(['xfs', 'zfs'] as const)(
 
     const [fetched] = fetchedSet.artifacts;
 
-    const sourceCheckpoints = await listCheckpoints(ctx.source.db, 'imp-a');
-    const targetCheckpoints = await listCheckpoints(ctx.target.db, 'imp-a');
+    const sent = await readArtifacts(ctx.source.db);
+    const received = await readArtifacts(ctx.target.db);
 
     expect({
       id: disk.id,
       kind: disk.kind,
       fetched: { id: fetched?.id, kind: fetched?.kind, parts: fetched?.parts },
       bytes: ctx.target.readStoredFile(disk.id, 'disk.ext4'),
-      sourceCheckpoints,
-      targetCheckpoints,
+      sentKinds: sent.map((artifact) => artifact.kind),
+      receivedKinds: received.map((artifact) => artifact.kind),
     }).toStrictEqual({
       id: expect.stringMatching(/^md-/u),
       kind: 'move-disk',
       fetched: { id: disk.id, kind: 'move-disk', parts: ['disk'] },
       bytes: 'the disk of a stopped imp',
-      sourceCheckpoints: [],
-      targetCheckpoints: [],
+      sentKinds: ['move-disk'],
+      receivedKinds: ['move-disk'],
     });
   },
 );

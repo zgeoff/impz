@@ -13,6 +13,7 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
+import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { STOP_KIND, parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
@@ -23,8 +24,6 @@ import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
-import { readDiskHeldArtifactIds } from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById } from '../../platform/db/list-imps';
@@ -54,7 +53,11 @@ export interface ImpCreates {
   readonly startRestart: (imp: HeldRecord, action: 'restart' | 'snapshot') => Promise<void>;
   readonly startRestore: (
     imp: HeldRecord,
-    checkpoint: CheckpointRecord,
+    checkpoint: Readonly<{
+      id: string;
+      storageKey: string;
+      identity?: Readonly<{ origin: string; wasPending: boolean }> | undefined;
+    }>,
     caller: ImpTarget['caller'],
   ) => Promise<ImpRecord>;
 

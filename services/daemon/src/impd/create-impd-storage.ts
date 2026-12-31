@@ -9,6 +9,7 @@ import type { createSavedFiles } from '../core/files/create-saved-files';
 import type { Files, Holder } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { FilesID } from '../core/tables/types';
+import { listCheckpoints } from '../features/checkpoints/checkpoint-record';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -180,6 +181,11 @@ export function createImpdStorage(
   const diskUsage = createDiskUsageCache({
     db: deps.db,
     storage,
+    listCheckpointIDs: async (impID) => {
+      const checkpoints = await listCheckpoints(deps.db, impID);
+
+      return checkpoints.map((checkpoint) => checkpoint.id);
+    },
     now: deps.clock.now,
     startTimer: deps.clock.schedule,
   });

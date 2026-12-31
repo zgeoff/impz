@@ -8,8 +8,6 @@ import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import type { FilesID } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
-import { readCheckpoint } from '../../platform/db/checkpoint-record';
-import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -32,10 +30,16 @@ type ForkInput = Awaited<ReturnType<typeof resolveForkInput>>['input'];
 
 // the saved files that the fork is made from
 interface SavedFiles {
-  readonly diskFiles: Pick<CheckpointRecord, 'id' | 'diskBytes'>;
+  readonly diskFiles: { readonly id: string; readonly diskBytes: number };
 
   // the memory that goes with the disk, for a fork that starts asleep
   readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
+}
+
+interface FoundCheckpoint {
+  readonly id: string;
+  readonly diskBytes: number;
+  readonly storageKey: string;
 }
 
 export interface ForkDeps {
@@ -52,6 +56,13 @@ export interface ForkDeps {
   // Captures the memory of a running imp with its disk. Refuses memory that no other imp could wake
   // with, before the imp pauses.
   readonly capturePaused: ReturnType<typeof createPausedCapture>;
+
+  // finds a checkpoint of the imp by its ID or its label
+  readonly findCheckpoint: (
+    db: ImpQueries,
+    impID: string,
+    ref: string,
+  ) => Promise<FoundCheckpoint | undefined>;
   readonly readPartState: StorageBackend['readPartState'];
   readonly dropFiles: Files['dropFiles'];
   readonly transact: Transactions['transact'];
@@ -72,6 +83,20 @@ interface ForkSource {
 // creates an imp from them. Each step holds one imp, and the source is free again before the new
 // imp exists.
 export function createFork(deps: ForkDeps) {
+  const requireCheckpoint = async (
+    db: ImpQueries,
+    impID: string,
+    ref: string,
+  ): Promise<FoundCheckpoint> => {
+    const checkpoint = await deps.findCheckpoint(db, impID, ref);
+
+    if (checkpoint === undefined) {
+      throw buildNotFoundError('checkpoint', ref);
+    }
+
+    return checkpoint;
+  };
+
   const createImp = async (
     request: Readonly<ForkRequest>,
     source: ForkSource,
@@ -223,18 +248,4 @@ export function createFork(deps: ForkDeps) {
     request.checkpoint === undefined
       ? forkCapture(request)
       : forkCheckpoint(request, request.checkpoint);
-}
-
-async function requireCheckpoint(
-  db: ImpQueries,
-  impId: string,
-  ref: string,
-): Promise<CheckpointRecord> {
-  const checkpoint = await readCheckpoint(db, impId, ref);
-
-  if (checkpoint === undefined) {
-    throw buildNotFoundError('checkpoint', ref);
-  }
-
-  return checkpoint;
 }

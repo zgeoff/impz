@@ -22,14 +22,9 @@ import { toSettledResult } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
-import {
-  adoptCheckpoint,
-  listCheckpoints,
-  readCheckpointById,
-  readDiskHeldArtifactIds,
-} from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -38,6 +33,7 @@ import { writeTokenRecord } from '../../services/access/storage/list-token-recor
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -65,6 +61,7 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { createFork } from '../forks/create-fork';
+import { listCheckpoints, readCheckpoint, readCheckpointById } from './checkpoint-record';
 import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
 interface SetupOptions extends Pick<
@@ -173,6 +170,7 @@ async function setupTest(options: SetupOptions) {
     },
     captureDisk: capture.captureDisk,
     capturePaused: capture.capturePaused,
+    findCheckpoint: readCheckpoint,
     readPartState: harness.storage.readPartState,
     dropFiles: harness.impd.files.dropFiles,
     transact: harness.impd.backupWork.transactions.transact,
@@ -1513,7 +1511,7 @@ test('it rejects a restore of an imp still being created', async () => {
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'v1' }));
+  await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'v1' }));
 
   await expect(
     ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
@@ -2200,7 +2198,7 @@ test('it forks a migrated zfs checkpoint, whose files are a snapshot', async () 
 
   await seedLegacyZfsCheckpoint({ run: ctx.zfs.run, root: 'tank/imp' }, source.id, 'cp-stone');
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-stone', impId: source.id, label: 'old', diskBytes: 6 }),
   );
@@ -2548,12 +2546,12 @@ test('it keeps a pinned checkpoint of the legacy layout through a destroy and dr
   seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-pinned');
   seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-loose');
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-pinned', impId: imp.id, label: 'pinned', sizeBytes: 6 }),
   );
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-loose', impId: imp.id, label: 'loose', sizeBytes: 6 }),
   );
@@ -2589,7 +2587,7 @@ test('it keeps the files of a pinned legacy checkpoint that its imp let go throu
 
   seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-pinned');
 
-  await adoptCheckpoint(
+  await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-pinned', impId: imp.id, label: 'pinned', sizeBytes: 6 }),
   );
@@ -2970,7 +2968,7 @@ test('it uses a migrated checkpoint’s physical key and treats its identity as 
 
   seedLegacyCheckpointFiles(ctx.storage, source.id, 'cp-stone');
 
-  const checkpoint = await adoptCheckpoint(
+  const checkpoint = await seedAdoptedCheckpoint(
     ctx.db,
     buildMockNewCheckpoint({ id: 'cp-stone', impId: source.id, label: 'old' }),
   );
