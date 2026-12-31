@@ -233,6 +233,11 @@ export interface ApiPart {
   readonly listWarnings?: () => readonly { readonly code: string; readonly message: string }[];
   readonly isReady?: () => boolean;
 
+  // why a running imp doesn't sleep
+  readonly explainAwake?: (
+    imp: Pick<Imp, 'id' | 'state' | 'vmID'>,
+  ) => Promise<{ readonly because: string; readonly message: string } | null>;
+
   // one more reason why a create would be refused
   readonly checkFit?: CheckFit;
   readonly routes?: readonly Route[];

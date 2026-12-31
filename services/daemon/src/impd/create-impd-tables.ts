@@ -15,7 +15,7 @@ import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
-import type { HttpsAssembly } from './types';
+import type { HttpsAssembly, IdleSleepAssembly } from './types';
 
 export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
@@ -36,6 +36,7 @@ interface AssemblyOptions {
   readonly guestServices?: GuestServiceDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
+  readonly idleSleep?: IdleSleepAssembly;
   readonly sessions?: SessionsAssembly;
 }
 
@@ -99,6 +100,7 @@ export async function createImpdTables(
         readLegacyServices: requireGuestRuntime,
         clock: { now: db.log.now, schedule: requireGuestRuntime },
       },
+      idleSleep: options?.idleSleep,
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
@@ -113,6 +115,7 @@ export async function createImpdTables(
     tableCore: { ...tableCore, writeImageMetadata: registered.writeImageMetadata },
     access: registered.access,
     activity: registered.activity,
+    idleSleep: registered.idleSleep,
     sessions: registered.sessions,
     wakeProxy: registered.wakeProxy,
     https: registered.https,

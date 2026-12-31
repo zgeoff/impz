@@ -7,6 +7,11 @@ import {
   listHttpsWarnings,
   readHttpsConfig,
 } from './features/https/read-https-config';
+import {
+  IdleSleepEnvSchema,
+  readIdleSleepConfig,
+} from './features/idle-sleep/read-idle-sleep-config';
+import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
 import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
@@ -109,8 +114,7 @@ const EnvSchema = z.object({
   IMP_PRIORITY_RAM_MIB: CountSchema.optional(),
   IMP_PRIORITY_ORDINARY_RAM_MIB: z.coerce.number().pipe(z.int().nonnegative()).optional(),
   IMP_PRIORITY_IMPS: z.string().transform(splitList).pipe(z.array(ImpPatternSchema)).optional(),
-  IMP_IDLE_TIMEOUT_S: CountSchema.default(60),
-  IMP_IDLE_CPU_PERCENT: z.coerce.number().nonnegative().default(10),
+  ...IdleSleepEnvSchema.shape,
   IMP_MEMORY_SHRINK_AFTER_S: CountSchema.default(60),
   IMP_MEMORY_SWAP_IN_MIB_PER_S: z.coerce.number().nonnegative().default(0.25),
   IMP_BOOT_RESERVE_PERCENT: CountSchema.pipe(z.int().max(100)).default(50),
@@ -216,7 +220,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
-export interface Config extends SurfaceConfig, ReturnType<typeof readSshConfig> {
+export interface Config extends SurfaceConfig, IdleSleepSettings, ReturnType<typeof readSshConfig> {
   readonly brokerTestUpstreams: string | null;
   readonly warnings: readonly string[];
 }
@@ -371,8 +375,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     identityIssuer: parsed.IMP_IDENTITY_ISSUER ?? null,
     ramBudgetMib: parsed.IMP_RAM_BUDGET_MIB,
     priorityRam: parsePriorityRam(parsed),
-    idleTimeoutS: parsed.IMP_IDLE_TIMEOUT_S,
-    idleCpuPercent: parsed.IMP_IDLE_CPU_PERCENT,
+    ...readIdleSleepConfig(parsed),
     memoryShrinkAfterMs: parsed.IMP_MEMORY_SHRINK_AFTER_S * 1000,
     memorySwapInMibPerS: parsed.IMP_MEMORY_SWAP_IN_MIB_PER_S,
     bootReservePercent: parsed.IMP_BOOT_RESERVE_PERCENT,

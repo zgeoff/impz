@@ -103,7 +103,7 @@ close. For a forward `open`, impd dials only the guest's loopback interface.
 - [x] A tunnel keeps an imp awake, and a listener does not:
       `it keeps an imp awake while a tunnel to it is open, and sleeps it after` and
       `it keeps an imp awake while a relay of a reverse forward is open, and not for its listener`
-      in `imp-ops/idle/idle-loop.test.ts`
+      in `impd/create-activity-loop.test.ts`
 - [ ] "it gives a place back however an open ends"
 - [ ] "it refuses an accept after the imp woke again"
 - [x] A client is accepted once a checkpoint has ended:

@@ -5,14 +5,10 @@ import invariant from 'tiny-invariant';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
-import { buildClaimToken } from '../core/claims/build-claim-token';
 import type { CheckFit } from '../core/fits/types';
-import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
-import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
@@ -21,6 +17,7 @@ import { createGuestServices } from '../features/guest-services/create-guest-ser
 import { createHostUpkeep } from '../features/host-upkeep/create-host-upkeep';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
+import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createLeases } from '../features/leases/create-leases';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
@@ -28,17 +25,13 @@ import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
 import { readServePorts } from '../host-net/net/read-serve-ports';
-import { listImps, readImpById } from '../platform/db/list-imps';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { toClaimKey } from '../platform/db/to-imp-claim';
-import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
-import { toPrincipalSub } from '../platform/db/to-principal-id';
-import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError } from '../platform/errors/impd-error';
 import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
 import { createPublicLimits } from '../platform/http/proxy/public-limits';
@@ -80,6 +73,7 @@ import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import { wireGuestServiceDeps } from './build-guest-service-calls';
 import type { GuestServiceCore } from './build-guest-service-calls';
+import { buildLeaseDeps } from './build-lease-deps';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { assembleSessions } from './create-sessions-link';
 import type { SessionsAssembly } from './create-sessions-link';
@@ -91,7 +85,7 @@ import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, HttpsAssembly, Part } from './types';
+import type { CommandDrivers, HttpsAssembly, IdleSleepAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -107,6 +101,8 @@ type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
+
+export type LeaseDeps = Parameters<typeof createLeases>[0];
 
 export interface PartTurns {
   readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
@@ -127,6 +123,9 @@ interface PartCore
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
+
+  // undefined where nothing runs a guest, so nothing is put to sleep
+  readonly idleSleep: IdleSleepAssembly | undefined;
 }
 
 interface ProgramBindings {
@@ -229,6 +228,7 @@ export function createParts(
       createRuntimeParts,
       https: null,
       activity: null,
+      idleSleep: null,
       sessions: null,
       access,
       writeImageMetadata,
@@ -244,6 +244,11 @@ export function createParts(
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
 
+  const idleSleep =
+    core.idleSleep === undefined
+      ? null
+      : createIdleSleep({ ...core.idleSleep, transact: core.transact, imps: core.imps });
+
   programs.onSessionOpened(sessions.observeOpened);
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
@@ -254,6 +259,7 @@ export function createParts(
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
+    idleSleep ?? { name: 'idle-sleep' },
     sessions,
     createCommands({
       openProgram: withProgramOverrides(
@@ -298,69 +304,7 @@ export function createParts(
       }),
     ),
     guestServices,
-    createLeases({
-      openTables: core.openTables,
-      writeImp: core.imps.writeImp,
-      transact: core.transact,
-      transactForcedStop: (id, joined, work) => {
-        invariant(isForcedStopWrite(joined, id), 'Lease cleanup requires this imp’s forced stop.');
-
-        return core.transact(async (trx, atMs) => {
-          const current = await core.imps.readImp(id, trx);
-
-          const claim = toClaimKey(current?.claim);
-          const token = claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };
-
-          const imp = await core.imps.writeImp(trx, { id, by: 'impd', ...token }, {});
-
-          return isRefused(imp) ? imp : work(trx, atMs, imp);
-        }, joined);
-      },
-      appendChange: core.appendChange,
-      nowMs: core.db.log.now,
-      toPrincipalSub,
-      toLegacyPrincipal,
-      listImps: async () => {
-        const imps = await listImps(core.db);
-
-        return imps.map((row) => ({
-          id: row.id,
-          name: row.name,
-          owner: row.owner,
-          labels: row.labels,
-          project: row.project,
-          isHidden: row.claim?.isHidden === true,
-        }));
-      },
-      withImp: async (id, work) => {
-        const imp = await readImpById(core.db, id);
-
-        if (!imp) {
-          return buildRefused('NOT_FOUND', 'The imp no longer exists.');
-        }
-
-        return core.turns.withImp({ kind: 'resolved', imp }, (held) =>
-          work(async () => {
-            const updated = await readImpById(core.db, id);
-
-            invariant(updated, 'The imp disappeared during its turn.');
-
-            await core.turns.requireRunningImp(toHeldRecord(held, updated));
-          }),
-        );
-      },
-      logInfo: (name, message, fields, joined) => {
-        const publish = () => {
-          getImpdLogger('imps').with({ imp: name }).info(message, fields);
-        };
-
-        if (joined === undefined) {
-          publish();
-        } else {
-          publishJoined(joined, publish);
-        }
-      },
-    }),
+    createLeases(buildLeaseDeps(core)),
   ];
 
   const earlyParts: readonly Part[] = [{ name: 'images' }, ...services, ...features];
@@ -408,6 +352,7 @@ export function createParts(
     createRuntimeParts,
     https,
     activity,
+    idleSleep,
     sessions,
     access,
     writeImageMetadata,

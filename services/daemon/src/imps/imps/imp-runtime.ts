@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
+import { isRefused } from '../../core/tables/refused';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { createTrySleep } from '../../core/turns/create-try-sleep';
 import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/create-try-sleep';
@@ -129,6 +130,9 @@ export interface ImpRuntime extends ExecBackend {
   readonly reconcileImps: () => Promise<void>;
 
   readonly isImpBusy: (id: string) => boolean;
+
+  // the stored work that is parked on this imp, with why it waits
+  readonly readParked: (id: string) => { readonly id: string; readonly why: string } | undefined;
 
   readonly countTurnQueue: (id: string) => number;
 
@@ -360,6 +364,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     try {
       const after = await ops.sleepImpVm(imp, how, reason, youngGuest);
 
+      if (isRefused(after)) {
+        return after;
+      }
+
       return after.state === 'sleeping' ? 'slept' : 'skipped';
     } catch (error) {
       if (isDiskFullError(error)) {
@@ -515,8 +523,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         const outcome = await sleepIfRunning(imp, 'shutdown', 'impd is stopping');
 
         if (outcome !== 'slept') {
+          const why = typeof outcome === 'string' ? outcome : outcome.message;
+
           throw new ImpdError('SERVICE_UNAVAILABLE', {
-            message: `imp ${imp.name} could not sleep: ${outcome}`,
+            message: `imp ${imp.name} could not sleep: ${why}`,
           });
         }
       });
@@ -532,6 +542,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       recovery.isWaitingForRam(id) ||
       turns.isTaken(id) ||
       context.listParked().some((entry) => entry.impIds.includes(id)),
+    readParked: (id) => context.listParked().find((entry) => entry.impIds.includes(id)),
     countTurnQueue: (id) => turns.countQueued(id),
     isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
 

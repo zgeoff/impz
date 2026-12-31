@@ -7,7 +7,6 @@ import { removeRestoreFiles } from '../features/backups/remove-restore-files';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
-import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { wireBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
 import { importBootTemplates } from '../imps/imps/import-boot-templates';
@@ -517,10 +516,7 @@ async function startImpdParts(
 
   await lifecycle.runPhase('open', runtime.parts);
 
-  const idle = createActivityLoop(
-    { db, imps, host, now, idle: createIdleLoop({ config, db, imps }) },
-    parts,
-  );
+  const idle = createActivityLoop({ db, imps, host, now }, parts);
 
   broker.startRefreshes();
   parts.https?.start();

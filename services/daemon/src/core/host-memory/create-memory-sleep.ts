@@ -12,7 +12,9 @@ export function createMemorySleep(trySleep: TrySleep): MemoryDeps['trySleep'] {
     return match(outcome)
       .with('slept', () => null)
       .with('diskFull', () => buildRefused('DISK_FULL', 'The disk has no room for the snapshot.'))
-      .with('skipped', 'failed', () => buildRefused('CANNOT_SLEEP', 'This imp could not sleep.'))
+      .with('skipped', 'failed', { kind: 'refused' }, () =>
+        buildRefused('CANNOT_SLEEP', 'This imp could not sleep.'),
+      )
       .exhaustive();
   };
 }

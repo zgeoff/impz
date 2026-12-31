@@ -2,6 +2,7 @@ import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
 import type { StopPart } from '../core/life/stop/types';
+import type { TrySleep } from '../core/turns/create-try-sleep';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { ProxyIngress } from '../platform/http/proxy/types';
@@ -12,6 +13,7 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { AgentFeature } from '../vm/agent-client/build-agent-outdated-error';
 import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
+import type { buildIdleSleepDrivers } from './build-idle-sleep-drivers';
 import type { createWakeProxy } from './create-parts';
 
 export interface CommandDrivers {
@@ -35,6 +37,15 @@ export interface HttpsAssembly {
   readonly tickerTimer?: TickerTimer;
   readonly proxy: ProxyIngress;
   readonly wakeRequests: ReturnType<typeof createWakeProxy>;
+}
+
+export interface IdleSleepRuntime {
+  readonly trySleepImp: TrySleep;
+  readonly readParked: (id: string) => { readonly id: string; readonly why: string } | undefined;
+}
+
+export interface IdleSleepAssembly extends ReturnType<typeof buildIdleSleepDrivers> {
+  readonly settings: Pick<Config, 'idleTimeoutS' | 'idleCpuPercent'>;
 }
 
 export interface Part extends ApiPart, StopPart {
