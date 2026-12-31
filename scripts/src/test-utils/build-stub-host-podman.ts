@@ -18,6 +18,10 @@ interface StubHostPodman {
   // the work that the pulled image dropped
   readonly droppedWork?: string;
 
+  // The query for open moves in the pulled image, and the database of the running host that it reads.
+  // Left unset, the host has no open move; null is a host image without sqlite3.
+  readonly openMoves?: { readonly queryPath: string; readonly databasePath: string } | null;
+
   // what a database copy prints; null fails it, and left unset, the copy is whole
   readonly databaseCopy?: string | null;
   readonly impInfo?: string | null;
@@ -62,6 +66,14 @@ export function buildStubHostPodman(stub: StubHostPodman): string {
       ? noSuchObject
       : `echo ${stub.pulledIsRunning === true ? 'old' : 'new'}`;
 
+  const moves = stub.openMoves ?? null;
+
+  // sqlite3 -readonly ... <database> gets the test's database in place of the last argument
+  const openMoves =
+    moves === null
+      ? 'cat > /dev/null'
+      : `sqlite3 "\${@:5:$#-5}" ${formatShellWord(moves.databasePath)}`;
+
   // Podman prints an image id without the sha256: that Docker puts before it.
   return `#!/bin/bash
 case "$*" in
@@ -73,12 +85,15 @@ case "$*" in
   "run --rm "${formatShellWord(stub.image)}" cat "*${formatShellWord(stub.unreadableFile ?? 'none')}) exit 1 ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.service) printf '%s' ${formatShellWord(stub.pulledUnit)} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*/dropped-work.json) echo ${formatShellWord(stub.droppedWork ?? '[]')} ;;
+  "run --rm "${formatShellWord(stub.image)}" cat "*/open-moves.sql) ${moves === null ? 'echo' : `cat ${formatShellWord(moves.queryPath)}`} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.json) echo '{}' ;;
   "run --rm -i --network none --pull=never -v "*":/var/lib/imp "*" bash -s -- /var/lib/imp/db-copies/"*) ;;
   "exec imp-host impz --version") ${version} ;;
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host impz operations list") echo ${formatShellWord(stub.operationList ?? '[]')} ;;
+  "exec imp-host sqlite3 -version") ${stub.openMoves === null ? 'exit 127' : ''} ;;
+  "exec -i imp-host sqlite3 "*" /var/lib/imp/db/imp.sqlite") ${openMoves} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
   "exec imp-host ${cli} ${copy}") ${databaseCopy} ;;

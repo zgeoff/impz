@@ -140,6 +140,6 @@ either kind of move.
 If the CLI reports an abort without a reason, look for the ticket ID in the destination's impd logs
 before retrying.
 
-If impd refuses to start after an upgrade because a move is open, start the older impd again and
-settle each move that the message names. See
+If `deploy/upgrade.sh` refuses because a move is open, settle each move that the message names, and
+run it again. If impd itself refuses to start for that reason, start the older impd first. See
 [Upgrades with an open move](../architecture/storage/moves.md#upgrades-with-an-open-move).

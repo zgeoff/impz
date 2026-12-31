@@ -52,6 +52,8 @@ case "$*" in
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host impz operations list") echo '[]' ;;
+  "exec imp-host sqlite3 -version") ;;
+  "exec -i imp-host sqlite3 "*" /var/lib/imp/db/imp.sqlite") cat > /dev/null ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
   "exec imp-host ${cli} ${copy}") ${databaseCopy} ;;

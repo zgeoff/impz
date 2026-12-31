@@ -39,14 +39,16 @@ to replace the container.
 
    <!-- x-release-please-end -->
 
-3. Wait for the script to report readiness and list the imps. If listing or sleeping an imp fails,
-   the host stays on the old image. Check which imps slept before the error. Resolve the error and
-   retry. The script also stops when it cannot copy the database. To upgrade without a copy, set
-   `IMP_SKIP_DB_COPY=1` when you run it. If the upgraded host fails to start or become ready, read
-   `journalctl -u imp-host` and `podman logs imp-host`. Save the rollback commands and database copy
-   path that the script prints. Delete the copy from the host's `db-copies` directory once you no
-   longer need to roll back. If the host is running the target image under Podman, the script
-   updates the deployment files without a restart.
+3. Wait for the script to report readiness and list the imps. If the script names an open move or
+   other unfinished work, settle each one as its line says and run the script again. Nothing on the
+   host has changed. If listing or sleeping an imp fails, the host stays on the old image. Check
+   which imps slept before the error. Resolve the error and retry. The script also stops when it
+   cannot copy the database. To upgrade without a copy, set `IMP_SKIP_DB_COPY=1` when you run it. If
+   the upgraded host fails to start or become ready, read `journalctl -u imp-host` and
+   `podman logs imp-host`. Save the rollback commands and database copy path that the script prints.
+   Delete the copy from the host's `db-copies` directory once you no longer need to roll back. If
+   the host is running the target image under Podman, the script updates the deployment files
+   without a restart.
 4. After an upgrade to a new major version, install the
    [CLI of the host's release](./install.md#connect-from-the-cli).
 5. Check the boot status in `impz info --human` and the notes in `impz list --human` before waking
