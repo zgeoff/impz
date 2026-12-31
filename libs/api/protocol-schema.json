@@ -19993,6 +19993,9 @@
           "features": {
             "type": "object",
             "properties": {
+              "backups": {
+                "type": "boolean"
+              },
               "leases": {
                 "type": "boolean"
               },
@@ -20348,6 +20351,9 @@
           "features": {
             "type": "object",
             "properties": {
+              "backups": {
+                "type": "boolean"
+              },
               "leases": {
                 "type": "boolean"
               },

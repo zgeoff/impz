@@ -332,7 +332,8 @@ prune falls due again. A restore waits until somebody asks for it again.
 ## Refusals and warnings
 
 `listWarnings` gives `BACKUP_OVERDUE` when no run has succeeded for two intervals. Its message has
-the error of the last run.
+the code of the last failure. It leaves out the error, which can name the repository, because
+`/health` shows a warning to a caller with no token.
 
 | Code                     | Means                                                                 | What to do                                 |
 | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------ |
@@ -361,9 +362,9 @@ the error of the last run.
 
 | Behaviour                                                  | Here                             | Test                                                                     |
 | ---------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| freeze a running imp, never wake one, copy when that fails | kept                             | `backup-service.test.ts`                                                 |
+| freeze a running imp, never wake one, copy when that fails | kept                             | `create-backup-service.test.ts`                                          |
 | a repeat goes on with the snapshot it began with           | kept                             | `run-restore.test.ts`                                                    |
-| an imp of the same name is never taken for another         | kept: every call is by ID        | `backup-service.test.ts`                                                 |
+| an imp of the same name is never taken for another         | kept: every call is by ID        | `create-backup-service.test.ts`                                          |
 | `backup` is set when an imp is made, and never after       | kept                             | the update of the [imps API](./imps-api.md) has no such field            |
 | the fields of a copy are listed here                       | dropped, for `exportImp`         | the core's "it carries every carried field through a move and a backup"  |
 | clean-up waits for the upload                              | dropped: holds protect the files | "it uploads a backup for an hour while clean-up runs, and loses nothing" |
@@ -404,14 +405,14 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A run skips a busy imp and a moving one, and waits for neither:
       `#runBackup leaves out an imp another job holds, without waiting on it` and
       `#runBackup leaves out an imp that is moving to another host, without waiting on it` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [x] A run is restored on an empty host with its templates, secrets and tokens, and the restore
       names each imp that the run skipped:
       `#restoreBackup brings a run back on an empty host with its templates, secrets and tokens, and names each imp that the run skipped`
-      in `features/backups/backup-service.test.ts`
+      in `features/backups/create-backup-service.test.ts`
 - [x] A checkpoint that is removed during the upload stays until the upload ends:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
 - [x] A restore that is killed at any write before the commit that makes the imp leaves no imp and
       no files. One that is killed from that commit on leaves the whole imp:
@@ -427,27 +428,27 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/backups/run-restore.test.ts`
 - [x] A copy beside its original gets a new identity:
       `#restoreBackup gives a copy restored beside its imp a new ID and guest identity` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [x] A fork that never woke gets an identity of its own when another host restores it:
       `#restoreBackup gives a fork that never woke an identity of its own on another host` in
       `features/backups/run-restore.test.ts`
 - [x] An excluded imp is refused, and no older snapshot is used:
       `#restoreBackup refuses a project imp that the newest backup leaves out, not restoring an older copy`
-      in `features/backups/backup-service.test.ts`
+      in `features/backups/create-backup-service.test.ts`
 - [x] An imp that the newest snapshot skipped is found in an older one:
       `#restoreBackup finds an imp that the newest backup skipped in an older one` in
       `features/backups/run-restore.test.ts`
 - [x] A version 1 snapshot, written out by the test, is restored with no database copy:
       `#restoreBackup recovers the disk, image and checkpoint from a version 1 backup without a database`
-      in `features/backups/backup-service.test.ts`
+      in `features/backups/create-backup-service.test.ts`
 - [x] A version 1 snapshot that an old release wrote, kept as a sample, is restored with no database
       copy:
       `#restoreBackup says that no token or secret came back when the backup of an old release has no database copy`
       in `features/backups/run-restore.test.ts`
 - [x] A run whose forgetting alone failed is not made a second time:
       `#runScheduled waits for the next run interval when forget fails after upload` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in
-      `features/backups/backup-service.test.ts`
+      `features/backups/create-backup-service.test.ts`
 - [ ] "it reads nothing of a sleeping imp the second time", with the real restic on XFS and on ZFS

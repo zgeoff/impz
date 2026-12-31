@@ -6,7 +6,6 @@ import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Repeat } from '../api/run-image-op';
 import type { PartAccess, SecretRef } from '../api/types';
-import type { BackupService } from '../features/backups/backup-service';
 import type { ForkRequest, ForkedImp } from '../features/forks/types';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
@@ -29,7 +28,6 @@ import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/typ
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
-import { createBackupRoutes } from './create-backup-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
@@ -71,7 +69,6 @@ export interface RouterDeps {
   };
   readonly egress: Pick<EgressService, 'readPolicy' | 'setPolicy'>;
   readonly networks: NetworkService;
-  readonly backups: BackupService | null;
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
@@ -99,7 +96,6 @@ export function createRouter(deps: RouterDeps) {
     .router({
       imps: createImpRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
-      backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       audit: createAuditRoutes(os, deps),

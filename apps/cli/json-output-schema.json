@@ -547,6 +547,9 @@
           "features": {
             "type": "object",
             "properties": {
+              "backups": {
+                "type": "boolean"
+              },
               "leases": {
                 "type": "boolean"
               },

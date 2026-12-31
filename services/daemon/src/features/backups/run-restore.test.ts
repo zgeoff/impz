@@ -38,7 +38,7 @@ import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { BackupManifestSchema } from './backup-manifest';
-import { createBackupService } from './backup-service';
+import { createBackupService } from './create-backup-service';
 import { LegacyManifestSchema } from './legacy-manifest';
 
 async function setupTest() {

@@ -3,8 +3,6 @@ import type { ReconcilerRunner } from '@impz/durable';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
 import type { FollowImpRows } from '../core/state/types';
-import { createBackupService } from '../features/backups/backup-service';
-import { removeRestoreFiles } from '../features/backups/remove-restore-files';
 import type { TailnetNames } from '../features/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../features/tailnet-names/wire-tailnet-names';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
@@ -366,8 +364,6 @@ async function startImpdParts(
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
 
-  removeRestoreFiles(config.dataDir);
-
   const capture = { ...governed, saved: savedFiles, core };
 
   const services = createImpdServices(config, deps, capture, {
@@ -384,20 +380,6 @@ async function startImpdParts(
   });
 
   const state = { ready: false };
-
-  const backups =
-    config.backup === null
-      ? null
-      : createBackupService({
-          dataDir: config.dataDir,
-          ...services.backupWork,
-          backup: config.backup,
-          db,
-          openDatabase: deps.openDatabase,
-          imps,
-          networks: services.networks,
-          runCommand: deps.runCommand,
-        });
 
   const tailnetNames =
     config.tailnetNames === null
@@ -463,6 +445,19 @@ async function startImpdParts(
     images: stored.imagesPart,
     checkpoints: services.checkpointDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
+    backups:
+      config.backup === null
+        ? null
+        : {
+            ...services.backupWork,
+            dataDir: config.dataDir,
+            backup: config.backup,
+            db,
+            openDatabase: deps.openDatabase,
+            imps,
+            networks: services.networks,
+            runCommand: deps.runCommand,
+          },
     governed,
     buildUpkeepDeps,
   };
@@ -492,7 +487,6 @@ async function startImpdParts(
     egress,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
-    backups,
     moves,
     publicRecords,
     isReady: () => lifecycle.isReady(state.ready),
@@ -528,7 +522,6 @@ async function startImpdParts(
       tailnetNames,
       services,
       storage: stored,
-      backups,
     },
     {
       onStart: lifecycle.onStartTicker,
@@ -586,7 +579,6 @@ async function startImpdParts(
     broker,
     egress,
     builders,
-    backups,
     authorizedKeys: access.authorizedKeys,
     peers,
     tailnetNames,

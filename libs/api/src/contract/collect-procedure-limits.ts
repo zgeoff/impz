@@ -10,9 +10,6 @@ interface ProcedureLimit {
 
 // Drop each entry when its owner declares the procedure.
 const LEGACY_HOURS = new Map([
-  ['backups.run', 24],
-  ['backups.restore', 24],
-  ['backups.check', 24],
   ['images.add', 6],
   ['moves.send', 6],
   ['moves.abort', 1],

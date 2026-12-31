@@ -273,6 +273,7 @@ test('it serves system.info from config and the database', async () => {
       trustGrants: true,
       memoryForks: true,
       projects: true,
+      backups: false,
       secretIdentity: false,
       tokenGrants: true,
       hostTrust: true,
@@ -2242,20 +2243,28 @@ test('it lets a silent call answer late for every hour limit', async () => {
 
   const router = ctx.impd.api.router;
   const system: unknown = Reflect.get(router, 'system');
+  const backups: unknown = Reflect.get(router, 'backups');
 
   invariant(isRecord(system));
+  invariant(isRecord(backups));
 
   const cleanUp = system['gc'];
   const build: unknown = Reflect.get(router.images, 'build');
+  const runBackup = backups['run'];
+  const restoreBackup = backups['restore'];
+  const checkBackups = backups['check'];
 
   invariant(cleanUp instanceof Procedure);
   invariant(build instanceof Procedure);
+  invariant(runBackup instanceof Procedure);
+  invariant(restoreBackup instanceof Procedure);
+  invariant(checkBackups instanceof Procedure);
 
   // Independent of the limits map, so a missing hour deadline cannot skip its own test.
   const expected = [
-    ['backups.run', router.backups.run, {}],
-    ['backups.restore', router.backups.restore, { name: 'field' }],
-    ['backups.check', router.backups.check, {}],
+    ['backups.run', runBackup, {}],
+    ['backups.restore', restoreBackup, { name: 'field' }],
+    ['backups.check', checkBackups, {}],
     ['images.add', router.images.add, { ref: 'alpine:3.20' }],
     ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
     ['system.gc', cleanUp, {}],

@@ -51,6 +51,7 @@ interface AssemblyOptions {
   readonly watchdog?: WatchdogAssembly;
   readonly sessions?: SessionsAssembly;
   readonly uploadFolder?: string;
+  readonly dataDir?: string;
 }
 
 export async function createImpdTables(
@@ -134,6 +135,7 @@ export async function createImpdTables(
       idleSleep: options?.idleSleep,
       watchdog: options?.watchdog,
       uploadFolder: options?.uploadFolder,
+      dataDir: options?.dataDir,
       db,
       turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,

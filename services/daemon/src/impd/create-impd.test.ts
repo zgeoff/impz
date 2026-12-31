@@ -50,6 +50,7 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
+import { ImpdError } from '../platform/errors/impd-error';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -1400,7 +1401,8 @@ test('it opens a restored database without the host worker failure handler', asy
     env: { IMP_BACKUP_REPOSITORY: 'store', IMP_BACKUP_PASSWORD_FILE: 'password-file' },
     boundaries: {
       openHostDatabase: () => Promise.reject(new Error('used the primary opener')),
-      openDatabase: () => Promise.reject(new Error('copy failed to open')),
+      openDatabase: () =>
+        Promise.reject(new ImpdError('SERVICE_UNAVAILABLE', { message: 'copy failed to open' })),
       runCommand: (argv, options) => {
         if (!argv.includes('restic')) {
           return runCommand(argv, options);
@@ -1415,11 +1417,7 @@ test('it opens a restored database without the host worker failure handler', asy
     },
   });
 
-  invariant(host.impd.backups !== null);
-
-  await expect(host.impd.backups.restoreBackup({ all: true })).rejects.toThrow(
-    'copy failed to open',
-  );
+  await expect(host.client.backups.restore({ all: true })).rejects.toThrow('copy failed to open');
 });
 
 // The test harness waits for the default image's seed, so this test boots impd itself.
