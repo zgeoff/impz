@@ -1,10 +1,10 @@
 import { toTagged } from '@zgeoff/std';
+import { buildArtifactID } from '../core/files/artifacts/build-artifact-id';
 import type { Files } from '../core/files/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { FilesID, Log } from '../core/tables/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildFirecrackerHandle } from '../vm/imps-contract/vm-handle';
-import { buildArtifactID } from '../vm/storage/artifacts/build-artifact-id';
 import type { HeldImp } from './create-parts';
 import type { WatchdogPorts } from './types';
 
