@@ -27,9 +27,11 @@ export interface CommandDrivers {
   readonly now?: (() => number) | undefined;
 }
 
+export type GuestRuntime = Parameters<typeof makeGuestOpener<UseRequest>>[0]['runtime'] &
+  Pick<ProgramRuntime, 'findPaths'>;
+
 export interface GuestServiceDrivers {
-  readonly runtime: Parameters<typeof makeGuestOpener<UseRequest>>[0]['runtime'] &
-    Pick<ProgramRuntime, 'findPaths'>;
+  readonly runtime: GuestRuntime;
   readonly readLegacyServices: GuestServiceDeps['readLegacyServices'];
   readonly clock: GuestServiceDeps['clock'];
 }

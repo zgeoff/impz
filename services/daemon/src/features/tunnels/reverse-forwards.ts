@@ -2,10 +2,10 @@ import type { Caller } from '../../api/types';
 import type { TunnelChannels } from './tunnel-channels';
 
 export interface ReverseForwards {
-  readonly register: (listener: string, impId: string, owner: string) => () => void;
+  readonly register: (listener: string, impID: string, owner: string) => () => void;
   readonly tryAccept: (
     listener: string,
-    impId: string,
+    impID: string,
     owner: string | null,
   ) => { readonly release: () => void } | { readonly refused: 'unknown' | 'full' };
   readonly isFull: (listener: string) => boolean;
@@ -23,7 +23,7 @@ export function buildTunnelOwner(
 }
 
 interface ForwardEntry {
-  readonly impId: string;
+  readonly impID: string;
   readonly owner: string;
 }
 
@@ -36,17 +36,17 @@ export function createReverseForwards(
   const relays = channels.createCountedLimit(max);
 
   return {
-    register: (listener, impId, owner) => {
-      entries.set(listener, { impId, owner });
+    register: (listener, impID, owner) => {
+      entries.set(listener, { impID, owner });
 
       return () => {
         entries.delete(listener);
       };
     },
-    tryAccept: (listener, impId, owner) => {
+    tryAccept: (listener, impID, owner) => {
       const entry = entries.get(listener);
 
-      if (entry?.impId !== impId || entry.owner !== owner) {
+      if (entry?.impID !== impID || entry.owner !== owner) {
         return { refused: 'unknown' };
       }
 

@@ -30,7 +30,8 @@ before waiting for the imp’s turn, so a later idle check cannot put the imp to
 never wakes a sleeping imp.
 
 After a wait, such as for a checkpoint, impd checks that the listener still belongs to the original
-VM. Each listener gets a fresh handle because a replacement VM can reuse a guest listener ID.
+VM. When it doesn't, you get `NOT_FOUND`. Each listener gets a fresh handle because a replacement VM
+can reuse a guest listener ID.
 
 If you disconnect during the wait, impd cancels the request and releases the use. If the guest
 answers too late, impd closes the new connection. Closing the listener leaves each accepted
@@ -45,9 +46,10 @@ Use the API listener for `/tunnel`. You cannot open it through the in-process di
 valid bearer token or an authorised tailnet identity, you get HTTP 401 before the WebSocket opens.
 An exec ticket or a dashboard cookie cannot open a tunnel.
 
-On the first request on each socket, impd checks permission to run commands using the grants from
-the upgrade. An unauthorised request gets `FORBIDDEN` before impd looks for a listener. A forward
-reaches only the guest’s loopback interface.
+On the first request on each socket, impd checks that the caller may run commands in the imp now. A
+caller who sees the imp but may not run commands gets `FORBIDDEN` before impd looks for a listener.
+An imp that the caller can't see gives the same `NOT_FOUND` as an absent one. After any wait for the
+imp, impd checks again. A forward reaches only the guest’s loopback interface.
 
 A hidden claim gives the same reply as an absent imp. If a visible claim blocks a forward, reverse
 listen, or accept, impd sends the owner's refusal. Recording a claim leaves established connections
@@ -94,18 +96,21 @@ larger frame or more than 1 MiB plus 64 KiB of unacknowledged input.
 
 ## Done when
 
-A ticked line names the test that proves it, with a path that starts in `services/daemon/src/`. An
-open line has its test title from the original tunnel design in `cb1f1879`. After a checkpoint, impd
-accepts the waiting client only if the original VM still owns the listener. Impd closes the socket
-with `4000` when it loses the guest listener. The caller closes its socket with `1000` for a normal
-close. For a forward `open`, impd dials only the guest's loopback interface.
+A ticked line names the test that proves it, with a path that starts in `services/daemon/src/`.
+After a checkpoint, impd accepts the waiting client only if the original VM still owns the listener.
+Impd closes the socket with `4000` when it loses the guest listener. The caller closes its socket
+with `1000` for a normal close. For a forward `open`, impd dials only the guest's loopback
+interface.
 
 - [x] A tunnel keeps an imp awake, and a listener does not:
       `it keeps an imp awake while a tunnel to it is open, and sleeps it after` and
       `it keeps an imp awake while a relay of a reverse forward is open, and not for its listener`
       in `impd/create-activity-loop.test.ts`
-- [ ] "it gives a place back however an open ends"
-- [ ] "it refuses an accept after the imp woke again"
+- [x] A place comes back however an open ends: `it gives a place back however an open ends: $ending`
+      in `features/tunnels/tunnel-session.test.ts`
+- [x] An accept is refused after the imp woke again: `it refuses an accept after the imp woke again`
+      and `it refuses an accept when a restore replaces the VM ahead of it` in
+      `features/tunnels/create-tunnels.test.ts`
 - [x] A client is accepted once a checkpoint has ended:
       `it waits for the checkpoint before accepting the client and audits only the listen` in
       `features/tunnels/create-tunnels.test.ts`

@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
 import {
   TUNNEL_CLOSE_LOST,
   TUNNEL_CLOSE_NORMAL,
@@ -7,21 +8,21 @@ import {
   TUNNEL_WINDOW_BYTES,
 } from '@impz/api';
 import {
-  AgentError,
   buildStubDialStream,
   buildStubGuestListener,
   guestChannels,
 } from '@impz/testing/test-utils/guest-channels';
+import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import { createReverseForwards } from './reverse-forwards';
 import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
 import { createTunnelLimits, createTunnelSession } from './tunnel-session';
-import type {
-  TunnelStream as DialStream,
-  TunnelListener as GuestListener,
-  TunnelBackend,
-} from './types';
+import type { TunnelSession } from './tunnel-session';
+import type { TunnelBackend, TunnelListener, TunnelStream } from './types';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();
@@ -32,7 +33,7 @@ test('it dials the port on the guest loopback for an open', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial,
       openListener: mock(),
       openAccept: mock(),
@@ -63,7 +64,7 @@ test('it writes the client bytes to the guest and acks them', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -97,7 +98,7 @@ test("it half-closes the guest connection on the client's eof", async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -127,7 +128,7 @@ test('it relays the guest bytes and its eof to the client', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -162,7 +163,7 @@ test('it closes as done once both sides sent their eof and the relay ends', asyn
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -195,7 +196,7 @@ test('it closes as lost when the relay ends without both eofs', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -227,7 +228,7 @@ test('it closes as lost when the agent connection breaks mid-relay', async () =>
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -253,7 +254,7 @@ test('it closes as lost when the agent connection breaks mid-relay', async () =>
 });
 
 test.each(['DIAL_FAILED', 'AGENT_OUTDATED'])(
-  'it sends the client a %s agent error with its detail',
+  'it sends the client a %s refusal with its message',
   async (code) => {
     const tunnel = buildStubTunnelPeer();
 
@@ -261,8 +262,8 @@ test.each(['DIAL_FAILED', 'AGENT_OUTDATED'])(
       guestChannels,
       tunnel.peer,
       {
-        readImpId: () => Promise.resolve('imp-1'),
-        openDial: () => Promise.reject(new AgentError(code, 'the detail')),
+        readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
+        openDial: () => Promise.resolve(buildRefused(code, 'the detail')),
         openListener: mock(),
         openAccept: mock(),
         recordRefusal: mock<() => void>(),
@@ -288,8 +289,8 @@ test('it closes the socket normally after a failed open', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
-      openDial: () => Promise.reject(new AgentError('DIAL_FAILED', 'the detail')),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
+      openDial: () => Promise.resolve(buildRefused('DIAL_FAILED', 'the detail')),
       openListener: mock(),
       openAccept: mock(),
       recordRefusal: mock<() => void>(),
@@ -312,7 +313,7 @@ test('it sends the client an uncoded error for a failure that carries no code', 
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.reject(new Error('socket gone')),
       openListener: mock(),
       openAccept: mock(),
@@ -339,7 +340,7 @@ test('it sends the client NOT_FOUND for an imp that does not exist', async () =>
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.reject(guestChannels.buildError('NOT_FOUND', 'no imp named box')),
+      readImpID: () => Promise.resolve(buildRefused('NOT_FOUND', 'no imp named box')),
       openDial,
       openListener: mock(),
       openAccept: mock(),
@@ -370,7 +371,7 @@ test('it holds the guest output past the window while the client has not acked',
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -405,7 +406,7 @@ test('it sends the held guest output once the client acks', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -446,7 +447,7 @@ test('it holds the ack of the client bytes until the guest has taken them', asyn
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -504,7 +505,7 @@ test('it keeps a client that sends up to one frame past the window unacked', asy
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -540,7 +541,7 @@ test('it closes a client that ignores the window past one frame over it', async 
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -578,7 +579,7 @@ test('it closes a client that sends a binary message larger than a frame', async
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -608,7 +609,7 @@ test('it names the imp limit it was given in the TUNNEL_LIMIT message', async ()
     guestChannels,
     first.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -624,7 +625,7 @@ test('it names the imp limit it was given in the TUNNEL_LIMIT message', async ()
     guestChannels,
     second.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -640,7 +641,7 @@ test('it names the imp limit it was given in the TUNNEL_LIMIT message', async ()
     guestChannels,
     third.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -679,7 +680,7 @@ test('it refuses the 257th tunnel to an imp under the default limit', async () =
       guestChannels,
       tunnel.peer,
       {
-        readImpId: () => Promise.resolve('imp-1'),
+        readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
         openDial: () => Promise.resolve(buildStubDialStream().stream),
         openListener: mock(),
         openAccept: mock(),
@@ -699,7 +700,7 @@ test('it refuses the 257th tunnel to an imp under the default limit', async () =
     guestChannels,
     last.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -730,11 +731,7 @@ test('it refuses the 257th tunnel to an imp under the default limit', async () =
     (sent: readonly unknown[]) => sent.length === 1 && Bun.deepEquals(sent[0], { type: 'opened' }),
   );
 
-  expect(recordRefusal).toHaveBeenCalledExactlyOnceWith(
-    'tunnel:80',
-    'box',
-    expect.objectContaining({ code: 'TUNNEL_LIMIT' }),
-  );
+  expect(recordRefusal).toHaveBeenCalledExactlyOnceWith('tunnel:80', 'box', 'TUNNEL_LIMIT');
 
   expect(last.sent).toStrictEqual([
     { type: 'error', code: 'TUNNEL_LIMIT', message: 'box has 256 tunnels open already' },
@@ -749,7 +746,7 @@ test('it refuses a tunnel past the limit of its imp with TUNNEL_LIMIT', async ()
     guestChannels,
     first.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -765,7 +762,7 @@ test('it refuses a tunnel past the limit of its imp with TUNNEL_LIMIT', async ()
     guestChannels,
     second.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -800,7 +797,7 @@ test('it frees the place of a tunnel once its socket closes', async () => {
     guestChannels,
     first.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -816,7 +813,7 @@ test('it frees the place of a tunnel once its socket closes', async () => {
     guestChannels,
     second.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -840,6 +837,91 @@ test('it frees the place of a tunnel once its socket closes', async () => {
   });
 });
 
+test.each<{
+  readonly ending: string;
+  readonly answer: (stream: TunnelStream) => Promise<TunnelStream | Refused>;
+  readonly end: (session: TunnelSession, dial: ReturnType<typeof buildStubDialStream>) => void;
+}>([
+  {
+    ending: 'refused by the guest',
+    answer: () => Promise.resolve(buildRefused('DIAL_FAILED', 'connection refused')),
+    end: () => {},
+  },
+  {
+    ending: 'failed',
+    answer: () => Promise.reject(new Error('the agent went away')),
+    end: () => {},
+  },
+  {
+    ending: 'left by its client while it opens',
+    answer: () => new Promise(() => {}),
+    end: (session) => {
+      session.handleClose();
+    },
+  },
+  {
+    ending: 'closed by its client',
+    answer: (stream) => Promise.resolve(stream),
+    end: (session) => {
+      session.handleClose();
+    },
+  },
+  {
+    ending: 'closed for a bad message',
+    answer: (stream) => Promise.resolve(stream),
+    end: (session) => {
+      session.handleMessage({ type: 'unknown' });
+    },
+  },
+  {
+    ending: 'ended by the guest',
+    answer: (stream) => Promise.resolve(stream),
+    end: (_session, dial) => {
+      dial.end();
+    },
+  },
+  {
+    ending: 'broken off',
+    answer: (stream) => Promise.resolve(stream),
+    end: (_session, dial) => {
+      dial.fail(new Error('connection reset'));
+    },
+  },
+])('it gives a place back however an open ends: $ending', async (row) => {
+  const limits = createTunnelLimits(guestChannels, 1);
+  const dial = buildStubDialStream();
+  const openDial = mock(() => row.answer(dial.stream));
+
+  const session = createTunnelSession(
+    guestChannels,
+    buildStubTunnelPeer().peer,
+    {
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
+      openDial,
+      openListener: mock(),
+      openAccept: mock(),
+      recordRefusal: mock<() => void>(),
+      owner: 'token:me:1',
+    },
+    { limits, forwards: createReverseForwards(guestChannels) },
+  );
+
+  session.handleMessage({ type: 'open', name: 'box', port: 80 });
+
+  await waitFor(() => {
+    expect(openDial).toHaveBeenCalledOnce();
+  });
+
+  // lets the session take the answer
+  await setImmediate();
+
+  row.end(session, dial);
+
+  await waitFor(() => {
+    expect(limits.tryOpen(toTagged<ImpID>('imp-1'))).not.toBeNull();
+  });
+});
+
 test('it counts the limit by imp id, so an imp recreated under the same name starts at zero', async () => {
   const limits = createTunnelLimits(guestChannels, 1);
   const old = buildStubTunnelPeer();
@@ -848,7 +930,7 @@ test('it counts the limit by imp id, so an imp recreated under the same name sta
     guestChannels,
     old.peer,
     {
-      readImpId: () => Promise.resolve('old-id'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('old-id')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -864,7 +946,7 @@ test('it counts the limit by imp id, so an imp recreated under the same name sta
     guestChannels,
     recreated.peer,
     {
-      readImpId: () => Promise.resolve('new-id'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('new-id')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -889,7 +971,7 @@ test('it counts the limit by imp id, so an imp recreated under the same name sta
 
 test('it closes the dial of a client that goes while the imp wakes', async () => {
   const dial = buildStubDialStream();
-  const pending = Promise.withResolvers<DialStream>();
+  const pending = Promise.withResolvers<TunnelStream>();
   const openDial = mock(() => pending.promise);
   const tunnel = buildStubTunnelPeer();
 
@@ -897,7 +979,7 @@ test('it closes the dial of a client that goes while the imp wakes', async () =>
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial,
       openListener: mock(),
       openAccept: mock(),
@@ -930,7 +1012,7 @@ test('it closes a client that sends data before the tunnel opened', () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
@@ -958,7 +1040,7 @@ test.each([
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
@@ -983,7 +1065,7 @@ test('it closes a client that sends a second open', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
@@ -1015,7 +1097,7 @@ test('it closes a client that sends data after its own eof', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
@@ -1049,7 +1131,7 @@ test('it closes a client that sends a control message the protocol rejects', () 
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
@@ -1073,7 +1155,7 @@ test('it answers a listen with where the guest listens', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener,
       openAccept: mock(),
@@ -1112,7 +1194,7 @@ test('it asks the guest for a socket of its choosing for a unix listen with no p
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener,
       openAccept: mock(),
@@ -1151,7 +1233,7 @@ test('it listens on the guest port a tcp listen names', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener,
       openAccept: mock(),
@@ -1189,7 +1271,7 @@ test('it names each guest client of a forward to the client', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
@@ -1228,9 +1310,9 @@ test('it reports a listener the agent cannot open', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
-      openListener: () => Promise.reject(new AgentError('LISTEN_FAILED', 'address in use')),
+      openListener: () => Promise.resolve(buildRefused('LISTEN_FAILED', 'address in use')),
       openAccept: mock(),
       recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
@@ -1251,7 +1333,7 @@ test('it reports a listener the agent cannot open', async () => {
 
 test('it closes a listener that opens after the client went', async () => {
   const guest = buildStubGuestListener('fwd1', { network: 'unix', path: null });
-  const pending = Promise.withResolvers<GuestListener>();
+  const pending = Promise.withResolvers<TunnelListener>();
   const openListener = mock(() => pending.promise);
   const tunnel = buildStubTunnelPeer();
 
@@ -1259,7 +1341,7 @@ test('it closes a listener that opens after the client went', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener,
       openAccept: mock(),
@@ -1291,7 +1373,7 @@ test('it opens a relay for an accept from the caller that listened', async () =>
   const openAccept = mock(() => Promise.resolve(accepted.stream));
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
@@ -1340,7 +1422,7 @@ test('it relays both ways through an accepted client, as through an open', async
   const accepted = buildStubDialStream();
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(accepted.stream),
@@ -1400,7 +1482,7 @@ test('it refuses an accept from another caller with NOT_FOUND', async () => {
     guestChannels,
     control.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept,
@@ -1416,7 +1498,7 @@ test('it refuses an accept from another caller with NOT_FOUND', async () => {
     guestChannels,
     other.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: mock(),
       openAccept,
@@ -1460,7 +1542,7 @@ test('it refuses an accept for another imp with NOT_FOUND', async () => {
     guestChannels,
     control.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept,
@@ -1476,7 +1558,7 @@ test('it refuses an accept for another imp with NOT_FOUND', async () => {
     guestChannels,
     otherImp.peer,
     {
-      readImpId: () => Promise.resolve('imp-2'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-2')),
       openDial: mock(),
       openListener: mock(),
       openAccept,
@@ -1519,7 +1601,7 @@ test('it refuses an accept past the most relays of a forward with TUNNEL_LIMIT',
   const guest = buildStubGuestListener('fwd1', { network: 'unix', path: '/tmp/app.sock' });
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(buildStubDialStream().stream),
@@ -1591,7 +1673,7 @@ test('it closes a guest client at once while the forward has its most relays ope
     .mockResolvedValueOnce(refused.stream);
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
@@ -1646,10 +1728,11 @@ test('it keeps the forward listening when a refused guest client is gone already
 
   const openAccept = mock<TunnelBackend['openAccept']>()
     .mockResolvedValueOnce(buildStubDialStream().stream)
-    .mockRejectedValue(new AgentError('ACCEPT_FAILED', 'the client left'));
+    .mockResolvedValueOnce(buildRefused('ACCEPT_FAILED', 'the client left'))
+    .mockRejectedValue(new Error('the connection to the agent broke'));
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
@@ -1703,7 +1786,7 @@ test('it counts every relay against the tunnel limit of its imp', async () => {
   const guest = buildStubGuestListener('fwd1', { network: 'unix', path: '/tmp/app.sock' });
 
   const backend: TunnelBackend = {
-    readImpId: () => Promise.resolve('imp-1'),
+    readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(buildStubDialStream().stream),
@@ -1770,7 +1853,7 @@ test('it refuses a listen past the tunnel limit of its imp, since a listener hol
     guestChannels,
     first.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd1', { network: 'unix', path: null }).listener),
@@ -1787,7 +1870,7 @@ test('it refuses a listen past the tunnel limit of its imp, since a listener hol
     guestChannels,
     second.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd2', { network: 'unix', path: null }).listener),
@@ -1823,7 +1906,7 @@ test('it frees the tunnel of a listener once its socket closes', async () => {
     guestChannels,
     first.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd1', { network: 'unix', path: null }).listener),
@@ -1840,7 +1923,7 @@ test('it frees the tunnel of a listener once its socket closes', async () => {
     guestChannels,
     second.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd2', { network: 'unix', path: null }).listener),
@@ -1875,7 +1958,7 @@ test('it ends the forward as lost when its guest listener ends', async () => {
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
@@ -1911,7 +1994,7 @@ test('it closes the guest listener when the client closes the socket', async () 
     guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.resolve('imp-1'),
+      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
@@ -1962,7 +2045,7 @@ test.each([
   { type: 'listen', procedure: 'reverse:7100' },
 ])('it records a disconnected $type once after a successful lookup', async (row) => {
   const peer = buildStubTunnelPeer();
-  const lookup = Promise.withResolvers<string>();
+  const lookup = Promise.withResolvers<ImpID>();
   const recordRefusal = mock<TunnelBackend['recordRefusal']>();
   const open = mock();
 
@@ -1970,7 +2053,7 @@ test.each([
     guestChannels,
     peer.peer,
     {
-      readImpId: () => lookup.promise,
+      readImpID: () => lookup.promise,
       openDial: open,
       openListener: open,
       openAccept: open,
@@ -1982,13 +2065,13 @@ test.each([
 
   session.handleMessage({ type: row.type, network: 'tcp', name: 'meadow', port: 7100 });
   session.handleClose();
-  lookup.resolve('imp-2');
+  lookup.resolve(toTagged<ImpID>('imp-2'));
 
   await waitFor(() => {
     expect(recordRefusal).toHaveBeenCalledExactlyOnceWith(
       row.procedure,
       'meadow',
-      expect.any(Error),
+      'INTERNAL_SERVER_ERROR',
     );
   });
 

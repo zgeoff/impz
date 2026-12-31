@@ -15,7 +15,6 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
-import type { TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
 import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
@@ -49,7 +48,6 @@ interface AssemblyOptions {
   readonly flushSpans?: (() => Promise<void>) | null;
   readonly followImpRows?: FollowImpRows;
   readonly commands?: CommandDrivers;
-  readonly tunnelImps?: TunnelImps;
   readonly guestServices?: GuestServiceDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
@@ -123,13 +121,6 @@ export async function createImpdTables(
         findPaths: requireGuestRuntime,
       },
       ...options?.commands,
-      tunnelImps: options?.tunnelImps ?? {
-        readImpRecord: requireGuestRuntime,
-        readImp: requireGuestRuntime,
-        openDial: requireGuestRuntime,
-        openListener: requireGuestRuntime,
-        openAccept: requireGuestRuntime,
-      },
       guestServices: options?.guestServices ?? {
         runtime: {
           openGuest: requireGuestRuntime,

@@ -1,25 +1,16 @@
 import { callerContract } from '@impz/api';
-import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { Caller } from '../api/types';
 import { withRefusal } from '../core/fits/with-refusal';
-import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { ImpID } from '../core/tables/types';
 import type { OpenGuest } from '../core/uses/types';
 import { toApiActor } from '../platform/caller/to-api-actor';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { ImpdError } from '../platform/errors/impd-error';
 import { hashSecret } from '../platform/secrets/hash-secret';
 import { isSameDigest } from '../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../platform/secrets/parse-opaque-token';
-import { toAuditedImp } from '../services/access/audit/api-audit';
-import type { ApiAudit } from '../services/access/audit/api-audit';
-import { createCallerChecks } from '../services/access/create-caller-checks';
 import { toCallerError } from '../services/access/to-caller-error';
-import { AgentError } from '../vm/agent-client/agent-connection';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { buildGuestFailure } from '../vm/guest-channels/build-guest-failure';
@@ -28,30 +19,21 @@ import { createAckWindow } from '../vm/guest-channels/create-ack-window';
 import { findSignalNumber, getSignalName } from '../vm/guest-channels/get-signal-name';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { requireFeature } from '../vm/sleep/require-feature';
+import { createClientAccess } from './create-client-access';
+import type { ClientCore, ClientParts } from './create-client-access';
 import type { CommandDeps } from './create-parts';
-import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
 import { makeOpenProgram } from './programs/make-open-program';
 import type { ProgramParts } from './programs/types';
 import { wireProgramOpener } from './programs/wire-program-opener';
 import { withProgramOverrides } from './programs/with-program-overrides';
+import { toAgentRefusal } from './to-agent-refusal';
 import type { CommandDrivers } from './types';
 
-interface CommandCore
-  extends
-    Pick<CommandDrivers, 'programRuntime' | 'agent'>,
-    Pick<
-      Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
-      'imps' | 'readCredential' | 'transact'
-    > {
-  readonly db: ImpDatabase;
-}
+interface CommandCore extends ClientCore, Pick<CommandDrivers, 'programRuntime' | 'agent'> {}
 
-interface CommandParts extends ProgramParts {
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly now: () => number;
-}
+interface CommandParts extends ClientParts, ProgramParts {}
 
 const toFileRefusal = makeDeclaredRefusal(callerContract.files.write['~orpc'].errorMap);
 
@@ -72,38 +54,7 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
     });
 
   return {
-    readImp: async (ref) => {
-      const imp = await readImpByRef(db, ref);
-
-      return imp === undefined
-        ? null
-        : { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project };
-    },
-    checkStoredImp: (id, by) =>
-      core.transact(async (trx) => {
-        const imp = await core.imps.readImp(id, trx);
-
-        return imp === null
-          ? buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name: id })
-          : by(trx, imp);
-      }),
-    access: {
-      ...createCallerChecks({ readCredential: core.readCredential, now }),
-      recordCall: (call) => {
-        const refusal =
-          call.refusedWith === null ? null : new ImpdError(call.refusedWith, { message: '' });
-
-        parts.audit.record(
-          {
-            procedure: call.procedure,
-            actor: call.caller.principal,
-            imp: toAuditedImp(call.reference, call.imp ?? undefined),
-            startedAt: call.startedAtMs,
-          },
-          refusal,
-        );
-      },
-    },
+    ...createClientAccess(core, parts),
     openProgram: (caller, ...opening) =>
       makeOpenProgram(openGuestProgram, (work) =>
         withRefusal(work, (failure) => showError(caller, toAgentRefusal(failure))),
@@ -133,7 +84,6 @@ export function createCommandDeps(core: CommandCore, parts: CommandParts): Comma
         'the event log logs a failed write',
       );
     },
-    nowMs: now,
     tickets: {
       mint: () => {
         const minted = mintOpaqueToken('');
@@ -175,11 +125,4 @@ async function sendFileRequest<T>(send: () => Promise<T>): Promise<T | Refused> 
   }
 
   throw error;
-}
-
-// The guest agent refuses a start with an error of its own.
-function toAgentRefusal(error: unknown): unknown {
-  return error instanceof AgentError
-    ? new ImpdError(error.code, { message: error.detail, data: error.data })
-    : error;
 }

@@ -34,9 +34,7 @@ import { createSignIn } from '../features/sign-in/create-sign-in';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import { wireSsh } from '../features/ssh/wire-ssh';
-import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
-import type { TunnelImps } from '../features/tunnels/types';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -46,7 +44,7 @@ import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
-import { createApiAudit, toAuditedImp } from '../services/access/audit/api-audit';
+import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
 import { createLoginKeys } from '../services/access/auth/login-keys';
@@ -87,13 +85,13 @@ import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
 import { createSessionDeps } from './create-session-deps';
 import type { SessionsAssembly } from './create-sessions-link';
+import { createTunnelDeps } from './create-tunnel-deps';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import type { ProgramBindings } from './programs/types';
 import { wireProgramBackend } from './programs/wire-program-backend';
 import { requireRegisteredParts } from './require-registered-parts';
-import { tunnelChannels } from './tunnel-channels';
 import type {
   CommandDrivers,
   GuestAssemblies,
@@ -115,7 +113,6 @@ export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export { createTemplates } from '../features/templates/create-templates';
 export type { TemplateDeps } from '../features/templates/types';
-export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
@@ -141,6 +138,8 @@ export type ImageCalls = Omit<ImagesPartDeps, 'requireLive'>;
 export type LeaseDeps = Parameters<typeof createLeases>[0];
 
 export type McpDeps = Parameters<typeof createMcp>[0];
+
+export type TunnelDeps = Parameters<typeof createTunnels>[0];
 
 type SignInDeps = Parameters<typeof createSignIn>[0];
 
@@ -168,7 +167,6 @@ interface PartCore
   readonly flushSpans: (() => Promise<void>) | null;
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
-  readonly tunnelImps: TunnelImps;
   readonly moves: MovesAssembly;
 
   // where build contexts wait; undefined where nothing builds
@@ -372,18 +370,7 @@ export function createParts(
     assembleTelemetry(core),
     sessions,
     createCommands(createCommandDeps(core, { programs, preparedSessions, audit, now })),
-    createTunnels(
-      tunnelChannels,
-      createTunnelAccess({
-        imps: core.tunnelImps,
-        buildNamedAttributes,
-        isImpVisible,
-        toAuditedImp,
-        withAuditedImpOpen,
-        audit,
-        now,
-      }),
-    ),
+    createTunnels(createTunnelDeps(core, { audit, now }, core.guestServices.runtime)),
     guestServices,
     createLeases(buildLeaseDeps(core)),
     moves.part,

@@ -1,138 +1,191 @@
 import { parseImpRef } from '@impz/api';
-import { formatPrincipal } from '../../platform/caller/format-principal';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import {
-  buildForbiddenError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
-import type { ApiAudit, AuditedImp, toAuditedImp } from '../../services/access/audit/api-audit';
-import type { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
-import type { buildNamedAttributes } from '../../services/access/build-named-attributes';
-import type { isImpVisible } from '../../services/access/principal/is-imp-visible';
-import type { TunnelAccess, TunnelImps, TunnelListenSpec } from './types';
+import { isRecord } from '@zgeoff/std';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { OpenGuest } from '../../core/uses/types';
+import type { Ask } from '../../core/write-imp/ask';
+import type {
+  NamedImp,
+  TunnelAccess,
+  TunnelDeps,
+  TunnelListenSpec,
+  TunnelListener,
+  TunnelStream,
+} from './types';
 
-interface TunnelAccessDeps {
-  readonly imps: TunnelImps;
-  readonly buildNamedAttributes: typeof buildNamedAttributes;
-  readonly isImpVisible: typeof isImpVisible;
-  readonly toAuditedImp: typeof toAuditedImp;
-  readonly withAuditedImpOpen: typeof withAuditedImpOpen;
-  readonly audit: Pick<ApiAudit, 'record'>;
-  readonly now: () => number;
+interface GuestEnd {
+  readonly vmID: string;
+
+  // the guest's own ID for the listener, which another VM can give again
+  readonly listenerID: string;
 }
 
-export function createTunnelAccess(deps: TunnelAccessDeps): TunnelAccess {
-  const auditDeps = { audit: deps.audit, readImp: deps.imps.readImpRecord, now: deps.now };
+export function createTunnelAccess(deps: TunnelDeps): TunnelAccess {
+  const listeners = new Map<string, GuestEnd>();
 
-  return (caller, signal) => {
-    const principal = caller.principal;
-    let audited: AuditedImp | null = null;
-    let startedAt = 0;
+  const keepListener = (guest: OpenGuest, listener: TunnelListener): TunnelListener => {
+    const id = crypto.randomUUID();
+
+    listeners.set(id, { vmID: guest.vmID, listenerID: listener.id });
 
     return {
-      recordRefusal: (procedure, name, error) => {
-        deps.audit.record(
-          {
-            procedure,
-            actor: principal,
-            imp: audited ?? deps.toAuditedImp(name, undefined),
-            startedAt,
+      ...listener,
+      id,
+      close: () => {
+        listeners.delete(id);
+        listener.close();
+      },
+    };
+  };
+
+  return (caller, signal) => {
+    const by = deps.access.checkImp(caller, { scope: 'exec' });
+    let imp: NamedImp | null = null;
+    let startedAtMs = 0;
+
+    const record = (procedure: string, reference: string, refusedWith: string | null) => {
+      deps.access.recordCall({ procedure, caller, reference, imp, startedAtMs, refusedWith });
+    };
+
+    const openRecorded = async <T>(
+      procedure: string,
+      reference: string,
+      open: () => Promise<T | Refused>,
+    ): Promise<T | Refused> => {
+      try {
+        const opened = await open();
+
+        if (isRefused(opened)) {
+          record(procedure, reference, opened.code);
+
+          return nameMissingImp(opened, reference);
+        }
+
+        record(procedure, reference, null);
+
+        return opened;
+      } catch (error) {
+        record(procedure, reference, 'INTERNAL_SERVER_ERROR');
+        throw error;
+      }
+    };
+
+    // The use counts from before the wait for the imp, so idle sleep can't come in between.
+    const openCounted = async (
+      ask: Ask,
+      mode: 'wake' | 'wait',
+      open: (guest: OpenGuest) => Promise<TunnelStream | Refused>,
+    ): Promise<TunnelStream | Refused> => {
+      const guest = await deps.openGuest(caller, ask, { countAs: 'tunnel', mode });
+
+      if (isRefused(guest)) {
+        return guest;
+      }
+
+      try {
+        const stream = await open(guest);
+
+        if (isRefused(stream)) {
+          guest.end();
+
+          return stream;
+        }
+
+        return {
+          ...stream,
+          close: () => {
+            guest.end();
+            stream.close();
           },
-          error,
-        );
-      },
-      readImpId: async (name) => {
-        startedAt = deps.now();
+        };
+      } catch (error) {
+        guest.end();
+        throw error;
+      }
+    };
 
-        const found = await deps.imps.readImpRecord(name);
+    return {
+      recordRefusal: record,
+      readImpID: async (reference) => {
+        startedAtMs = deps.nowMs();
 
-        const record = found?.claim?.isHidden === true ? undefined : found;
+        const ref = parseImpRef(reference);
+        const found = ref === null ? null : await deps.readImp(ref);
 
-        audited = deps.toAuditedImp(name, record);
+        imp = found;
 
-        const isAllowed = deps.isImpVisible(
-          principal,
-          deps.buildNamedAttributes(name, parseImpRef(name), record),
-          'exec',
-          deps.now(),
-        );
-
-        if (!isAllowed) {
-          throw buildForbiddenError(
-            `${formatPrincipal(principal)} may not open a tunnel into imp ${name}`,
-          );
+        if (found === null) {
+          return buildMissingImp(reference);
         }
 
-        if (record === undefined) {
-          throw buildNotFoundError('imp', name);
-        }
+        // The core answers for a claimed imp before it runs the check of an open. So the check runs
+        // here first, or that answer would tell a caller of an imp that it can't see.
+        const refused = await deps.checkStoredImp(found.id, by);
 
-        const imp = await deps.imps.readImp({ kind: 'resolved', imp: record });
-
-        return imp.id;
+        return refused === null ? found.id : nameMissingImp(refused, reference);
       },
-      openDial: (impId, target, reference) => {
+      openDial: (id, target, reference) => {
         const port = target.address.split(':').at(-1) ?? '';
 
-        const call = {
-          procedure: `tunnel:${port}`,
-          actor: principal,
-          name: impId,
-          caller: principal,
-        };
-
-        return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
-          deps.imps.openDial(impId, target, 'tunnel', bindTarget(imp, reference, signal)),
+        return openRecorded(`tunnel:${port}`, reference, () =>
+          openCounted({ id, by, signal }, 'wake', (guest) => deps.guest.dial(guest, target)),
         );
       },
-      openListener: (impId, spec, reference) => {
+      openListener: (id, spec, reference) => {
         const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
 
-        const call = {
-          procedure: `reverse:${where}`,
-          actor: principal,
-          name: impId,
-          caller: principal,
-        };
+        return openRecorded(`reverse:${where}`, reference, async () => {
+          const ask = { id, by, signal };
 
-        return deps.withAuditedImpOpen(auditDeps, call, (imp) =>
-          deps.imps.openListener(impId, spec, null, bindTarget(imp, reference, signal)),
-        );
+          const guest = await deps.openGuest(caller, ask, { countAs: null, mode: 'wake' });
+
+          if (isRefused(guest)) {
+            return guest;
+          }
+
+          try {
+            const listener = await deps.guest.listen(guest, spec);
+
+            return isRefused(listener) ? listener : keepListener(guest, listener);
+          } finally {
+            guest.end();
+          }
+        });
       },
-      openAccept: async (impId, listener, connection, reference) => {
-        const imp = await readAcceptTarget(deps.imps, impId);
+      openAccept: async (id, listenerID, connection, reference) => {
+        const ask: Ask = { id, by: reference === undefined ? 'impd' : by, signal };
 
-        const target =
-          reference === undefined
-            ? { ...imp, signal }
-            : { ...bindTarget(imp, reference, signal), caller: principal };
+        // "wait" never wakes, and lets a checkpoint that is under way end first
+        const opened = await openCounted(ask, 'wait', (guest) => {
+          const kept = listeners.get(listenerID);
 
-        return deps.imps.openAccept(target, listener, connection, 'tunnel');
+          return kept?.vmID === guest.vmID
+            ? deps.guest.accept(guest, kept.listenerID, connection)
+            : Promise.resolve(
+                buildRefused('NOT_FOUND', 'the listener is gone from this guest; listen again'),
+              );
+        });
+
+        return isRefused(opened) && reference !== undefined
+          ? nameMissingImp(opened, reference)
+          : opened;
       },
     };
   };
 }
 
-function bindTarget(
-  target: Readonly<ImpTarget>,
-  reference: string,
-  signal: AbortSignal,
-): ImpTarget {
-  return target.kind === 'resolved'
-    ? { ...target, reference, signal }
-    : { ...target, name: reference, signal };
+// The core knows an imp by its ID. A caller reads the name that it gave, in the same words for an
+// imp that is gone, hidden or was never there.
+function nameMissingImp(refused: Refused, reference: string): Refused {
+  return refused.code === 'NOT_FOUND' && isRecord(refused.data) && refused.data['kind'] === 'imp'
+    ? buildMissingImp(reference)
+    : refused;
+}
+
+function buildMissingImp(reference: string): Refused {
+  return buildRefused('NOT_FOUND', `imp ${reference} not found`, { kind: 'imp', name: reference });
 }
 
 function readListenPath(spec: TunnelListenSpec): string {
   return spec.network === 'unix' ? (spec.path ?? 'auto') : spec.network;
-}
-
-// The imp a listener's client connects from, read again by its ID; an ID of no imp opens none.
-async function readAcceptTarget(
-  imps: Pick<TunnelImps, 'readImpRecord'>,
-  impId: string,
-): Promise<ImpTarget> {
-  const record = await imps.readImpRecord(impId);
-
-  return record === undefined ? { kind: 'none', name: impId } : { kind: 'resolved', imp: record };
 }

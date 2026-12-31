@@ -202,34 +202,34 @@ how today's code becomes this design, and `plan` for the order of the work.
 | [`secrets-and-grants`](./services/secrets-and-grants.md) | Which imp may use which credential?                        |
 | [`wake-proxy`](./services/wake-proxy.md)                 | How does a request reach an imp by name, and wake it?      |
 
-| Feature                                                         | What it covers                                           |
-| --------------------------------------------------------------- | -------------------------------------------------------- |
-| [`backups`](./features/backups.md)                              | copies kept elsewhere, and restores                      |
-| [`checkpoints`](./features/checkpoints.md)                      | saved disks of an imp, their limits, pins and restores   |
-| [`commands`](./features/commands.md)                            | running a program in a guest, and copying files          |
-| [`credential-broker`](./features/credential-broker.md)          | adding a credential to a request as it leaves            |
-| [`dashboard`](./features/dashboard.md)                          | the web pages that impd serves                           |
-| [`events-and-operations`](./features/events-and-operations.md)  | what clients follow and wait for                         |
-| [`forks`](./features/forks.md)                                  | new imps from a disk, a checkpoint or running memory     |
-| [`guest-services`](./features/guest-services.md)                | programs a guest keeps running, and their addresses      |
-| [`host-calls`](./features/host-calls.md)                        | what two hosts say to each other, and whom a host trusts |
-| [`host-upkeep`](./features/host-upkeep.md)                      | host facts, clean-up, upgrades and database copies       |
-| [`https`](./features/https.md)                                  | names and certificates on the operator's own domain      |
-| [`idle-sleep`](./features/idle-sleep.md)                        | putting an unused imp to sleep                           |
-| [`image-builds`](./features/image-builds.md)                    | images from a Dockerfile                                 |
-| [`imps-api`](./features/imps-api.md)                            | creating, listing, changing and removing imps            |
-| [`leases`](../../services/daemon/src/features/leases/DESIGN.md) | keeping an imp awake for a caller                        |
-| [`mcp`](./features/mcp.md)                                      | impz as tools for an agent                               |
-| [`moves`](./features/moves.md)                                  | an imp going to another host                             |
-| [`public-exposure`](./features/public-exposure.md)              | an imp on the public internet                            |
-| [`sessions`](./features/sessions.md)                            | terminals that outlive a connection, and their logs      |
-| [`sign-in`](./features/sign-in.md)                              | browser sessions, passkeys and OAuth clients             |
-| [`ssh`](./features/ssh.md)                                      | SSH into an imp                                          |
-| [`tailnet-names`](./features/tailnet-names.md)                  | a Tailscale name for each imp                            |
-| [`telemetry`](./features/telemetry.md)                          | metrics, traces and samples                              |
-| [`templates`](./features/templates.md)                          | an image made from an imp                                |
-| [`tunnels`](./features/tunnels.md)                              | ports forwarded in either direction                      |
-| [`watchdog`](./features/watchdog.md)                            | a guest that stopped answering                           |
+| Feature                                                           | What it covers                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------- |
+| [`backups`](./features/backups.md)                                | copies kept elsewhere, and restores                      |
+| [`checkpoints`](./features/checkpoints.md)                        | saved disks of an imp, their limits, pins and restores   |
+| [`commands`](./features/commands.md)                              | running a program in a guest, and copying files          |
+| [`credential-broker`](./features/credential-broker.md)            | adding a credential to a request as it leaves            |
+| [`dashboard`](./features/dashboard.md)                            | the web pages that impd serves                           |
+| [`events-and-operations`](./features/events-and-operations.md)    | what clients follow and wait for                         |
+| [`forks`](./features/forks.md)                                    | new imps from a disk, a checkpoint or running memory     |
+| [`guest-services`](./features/guest-services.md)                  | programs a guest keeps running, and their addresses      |
+| [`host-calls`](./features/host-calls.md)                          | what two hosts say to each other, and whom a host trusts |
+| [`host-upkeep`](./features/host-upkeep.md)                        | host facts, clean-up, upgrades and database copies       |
+| [`https`](./features/https.md)                                    | names and certificates on the operator's own domain      |
+| [`idle-sleep`](./features/idle-sleep.md)                          | putting an unused imp to sleep                           |
+| [`image-builds`](./features/image-builds.md)                      | images from a Dockerfile                                 |
+| [`imps-api`](./features/imps-api.md)                              | creating, listing, changing and removing imps            |
+| [`leases`](../../services/daemon/src/features/leases/DESIGN.md)   | keeping an imp awake for a caller                        |
+| [`mcp`](./features/mcp.md)                                        | impz as tools for an agent                               |
+| [`moves`](./features/moves.md)                                    | an imp going to another host                             |
+| [`public-exposure`](./features/public-exposure.md)                | an imp on the public internet                            |
+| [`sessions`](./features/sessions.md)                              | terminals that outlive a connection, and their logs      |
+| [`sign-in`](./features/sign-in.md)                                | browser sessions, passkeys and OAuth clients             |
+| [`ssh`](./features/ssh.md)                                        | SSH into an imp                                          |
+| [`tailnet-names`](./features/tailnet-names.md)                    | a Tailscale name for each imp                            |
+| [`telemetry`](./features/telemetry.md)                            | metrics, traces and samples                              |
+| [`templates`](./features/templates.md)                            | an image made from an imp                                |
+| [`tunnels`](../../services/daemon/src/features/tunnels/DESIGN.md) | ports forwarded in either direction                      |
+| [`watchdog`](./features/watchdog.md)                              | a guest that stopped answering                           |
 
 Two sketches test the public API from beyond impd: a [controller](./outside/controller.md) and a
 [plugin](./outside/plugin.md).

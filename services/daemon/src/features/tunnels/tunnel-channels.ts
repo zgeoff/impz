@@ -1,4 +1,4 @@
-import type { TunnelListener, TunnelStream } from './types';
+import type { TunnelListener } from './types';
 
 interface ListenerHandlers {
   readonly deliver: (id: number) => Promise<void>;
@@ -7,11 +7,6 @@ interface ListenerHandlers {
 }
 
 export interface TunnelChannels {
-  readonly buildGuestFailure: (error: unknown) => {
-    readonly code?: string;
-    readonly message: string;
-  };
-  readonly buildError: (code: 'TUNNEL_LIMIT' | 'NOT_FOUND' | 'FORBIDDEN', message: string) => Error;
   readonly createAckSender: (
     isOpen: () => boolean,
     sendAck: (bytes: number) => void,
@@ -36,6 +31,5 @@ export interface TunnelChannels {
     listener: TunnelListener,
     handlers: ListenerHandlers,
   ) => Promise<void>;
-  readonly stopGuestClient: (open: () => Promise<TunnelStream>) => Promise<void>;
   readonly maxRelays: number;
 }
