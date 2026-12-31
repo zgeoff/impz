@@ -244,12 +244,12 @@ feature after another, in the order of the feature list. A create, a restart and
 `beforeStart` when they get to their boot, so a restore that is refused there keeps the disk it
 swapped in.
 
-| Hook             | Asked                                                      | After a kill                                                                              | Silence means                                                                       |
-| ---------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `beforeStart`    | with memory granted, before the boot or the wake is stored | asked again before the guest can send                                                     | the start is refused                                                                |
-| `afterStart`     | after the row says `running`                               | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                                                         |
-| `beforeStop`     | before the work is stored                                  | asked again when its rows have not committed                                              | see below                                                                           |
-| `afterSlotFreed` | after the network device is gone                           | asked again                                                                               | the slot stays taken, and the hook is asked every 30 s once its last call has ended |
+| Hook             | Asked                                                      | After a kill                                                                              | Silence means                                                                                   |
+| ---------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `beforeStart`    | with memory granted, before the boot or the wake is stored | asked again before the guest can send                                                     | the start is refused                                                                            |
+| `afterStart`     | after the row says `running`                               | asked by the next start of the guest, so a feature that must finish checks in `afterImps` | logged; the imp stays awake                                                                     |
+| `beforeStop`     | before the work is stored                                  | asked again when its rows have not committed                                              | see below                                                                                       |
+| `afterSlotFreed` | after the network device is gone                           | asked again                                                                               | the slot stays taken, and the hook is asked again within 5 minutes once its last call has ended |
 
 | `StopNotice.how`      | An open use | `beforeStop` refuses | `beforeStop` is silent    |
 | --------------------- | ----------- | -------------------- | ------------------------- |
