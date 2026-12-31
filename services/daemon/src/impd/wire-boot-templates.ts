@@ -4,7 +4,7 @@ import { createBootTemplates } from '../core/life/templates/boot-templates';
 import type { BootTemplateDeps, BootTemplates } from '../core/life/templates/boot-templates';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTemplateKey } from '../vm/backends/firecracker/build-template-key';
-import { TEMPLATE_WORK } from '../vm/backends/firecracker/list-template-work';
+import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import { createMemoryLock } from '../vm/host/create-memory-lock';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';

@@ -13,10 +13,7 @@ import { probeRecordedProcessGone } from '../platform/process/probe-recorded-pro
 import type { GroupIndex } from '../vm/backends/firecracker/create-group-index';
 import type { HugePages } from '../vm/backends/firecracker/firecracker-client';
 import type { GroupProcess, GroupRecord } from '../vm/backends/firecracker/group-record';
-import {
-  listTemplateWork,
-  readTemplateLaunch,
-} from '../vm/backends/firecracker/list-template-work';
+import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import type { HostResources } from '../vm/host/host-resources';
 import type { AdmissionRequest } from '../vm/imps-contract/memory-admission';
 import type { VmHandle } from '../vm/imps-contract/vm-handle';
@@ -53,7 +50,7 @@ export function createMemoryReadings(sources: ReadingSources) {
     apiSocket: string,
     processes: readonly GroupProcess[] = [],
   ) => {
-    const launch = readTemplateLaunch(dirname(dirname(apiSocket)));
+    const launch = TEMPLATE_WORK.readLaunch(dirname(dirname(apiSocket)));
 
     return (
       !launch.launchUnreadable &&
@@ -101,7 +98,7 @@ export function createMemoryReadings(sources: ReadingSources) {
 
     const templates = [];
 
-    for (const entry of listTemplateWork(dataDir)) {
+    for (const entry of TEMPLATE_WORK.list(dataDir)) {
       const intent = entry.intent;
 
       if (intent === null) {

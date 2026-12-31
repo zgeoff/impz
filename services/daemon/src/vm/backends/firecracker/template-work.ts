@@ -10,7 +10,14 @@ import { readGroupRecord } from './group-record';
 import type { GroupProcess } from './group-record';
 import { readPidFile } from './start-firecracker';
 
-export function listTemplateWork(dataDir: string) {
+export const TEMPLATE_WORK = {
+  list: listTemplateWork,
+  readIntent: readTemplateBuildIntent,
+  writeIntent: writeTemplateBuildIntent,
+  readLaunch: readTemplateLaunch,
+} as const;
+
+function listTemplateWork(dataDir: string) {
   const root = buildTemplatesDir(dataDir);
 
   try {
@@ -73,7 +80,7 @@ function readTemplateBuildIntent(work: string): BuildIntent | null {
   }
 }
 
-export function readTemplateLaunch(work: string) {
+function readTemplateLaunch(work: string) {
   const paths = buildVmPaths(work);
   let launchUnreadable = false;
 
@@ -105,12 +112,6 @@ export function readTemplateLaunch(work: string) {
 
   return { group, launchUnreadable, processes: [...processes.values()] };
 }
-
-export const TEMPLATE_WORK = {
-  list: listTemplateWork,
-  readIntent: readTemplateBuildIntent,
-  writeIntent: writeTemplateBuildIntent,
-} as const;
 
 function writeTemplateBuildIntent(work: string, intent: BuildIntent): void {
   const path = join(work, FILE_NAME);

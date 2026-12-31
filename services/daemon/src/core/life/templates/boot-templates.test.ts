@@ -10,7 +10,7 @@ import { buildStubTemplateVm } from '../../../test-utils/vm/build-stub-template-
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
 import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
-import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/list-template-work';
+import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
 import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
 import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { readBootTemplates } from '../../../vm/storage/artifacts/read-boot-templates';
