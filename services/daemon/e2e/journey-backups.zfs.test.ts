@@ -21,6 +21,7 @@ import {
   runShellInImp,
   tryImp,
 } from '@impz/e2e-harness/run-imp';
+import { runSettled } from '@impz/e2e-harness/run-settled';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import {
@@ -251,23 +252,28 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   // A short scheduler interval would let it seed the repository and prune before the manual run.
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '2' }, { lastRunAt: new Date(Date.now() + 60_000) });
 
-  await runImp(
-    'create',
-    idle,
-    '--image',
-    resolveImageName('e2e-tiny'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
-  await waitForExec(idle);
-  await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle, '--human');
+  // Run one after the other, these steps took about 58 s of the 60 s limit in one CI run and passed
+  // it on a slower runner. They share nothing, so the S3 start (about 4.5 s) overlaps the imp's.
+  await runSettled([
+    async () => {
+      await runImp(
+        'create',
+        idle,
+        '--image',
+        resolveImageName('e2e-tiny'),
+        '--memory',
+        '256',
+        '--human',
+      );
 
-  await drill.startS3Server(ctx.secrets, { isObserved: true });
+      await waitForExec(idle);
+      await writeGuestFile(idle, '/root/f', 'idle');
+      await runImp('stop', idle, '--human');
+    },
+    () => drill.startS3Server(ctx.secrets, { isObserved: true }),
+  ]);
 
   await runBackupProxyControl('deny-retention');
 
@@ -369,27 +375,24 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
-  const survivorState = await readState(survivor);
+  const earlyRestoreName = `${ctx.prefix}prune-early`;
 
-  const log = await runCommand([
-    'docker',
-    'logs',
-    '--since',
-    kept.time.toISOString(),
-    instance.container,
-  ]);
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, earlyRestoreName));
 
-  const early = firstPoint.time.toISOString();
-
-  const gone = await tryImp([
-    'backups',
-    'restore',
-    idle,
-    '--as',
-    `${ctx.prefix}prune-early`,
-    '--at',
-    early,
-    '--human',
+  const [survivorState, log, gone] = await runSettled([
+    () => readState(survivor),
+    () => runCommand(['docker', 'logs', '--since', kept.time.toISOString(), instance.container]),
+    () =>
+      tryImp([
+        'backups',
+        'restore',
+        idle,
+        '--as',
+        earlyRestoreName,
+        '--at',
+        firstPoint.time.toISOString(),
+        '--human',
+      ]),
   ]);
 
   // The drill keeps the newest hourly point.
