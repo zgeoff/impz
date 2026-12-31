@@ -1,5 +1,4 @@
 import { expect, mock, test } from 'bun:test';
-import { setImmediate } from 'node:timers/promises';
 import {
   TUNNEL_CLOSE_LOST,
   TUNNEL_CLOSE_NORMAL,
@@ -21,8 +20,54 @@ import type { ImpID } from '../../core/tables/types';
 import { createReverseForwards } from './reverse-forwards';
 import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
 import { createTunnelLimits, createTunnelSession } from './tunnel-session';
-import type { TunnelSession } from './tunnel-session';
 import type { TunnelBackend, TunnelListener, TunnelStream } from './types';
+
+function setupTest() {
+  const impID = toTagged<ImpID>('imp-1');
+  const owner = 'token:me:1';
+  const limits = createTunnelLimits(guestChannels, 1);
+  const forwards = createReverseForwards(guestChannels, 1);
+  const answer = Promise.withResolvers<TunnelStream | Refused>();
+  const openGuest = mock(() => answer.promise);
+  const tunnel = buildStubTunnelPeer();
+
+  forwards.register('fwd1', impID, owner);
+
+  const session = createTunnelSession(
+    guestChannels,
+    tunnel.peer,
+    {
+      readImpID: () => Promise.resolve(impID),
+      openDial: openGuest,
+      openListener: mock(),
+      openAccept: openGuest,
+      recordRefusal: mock<() => void>(),
+      owner,
+    },
+    { limits, forwards },
+  );
+
+  return {
+    session,
+    answer,
+    dial: buildStubDialStream(),
+    sent: tunnel.sent,
+    sendOpen: async (message: unknown) => {
+      session.handleMessage(message);
+
+      await waitFor(() => {
+        expect(openGuest).toHaveBeenCalledOnce();
+      });
+    },
+    probePlaces: () => {
+      const release = limits.tryOpen(impID);
+
+      release?.();
+
+      return { isTunnelFree: release !== null, isRelayFree: !forwards.isFull('fwd1') };
+    },
+  };
+}
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();
@@ -837,88 +882,126 @@ test('it frees the place of a tunnel once its socket closes', async () => {
   });
 });
 
-test.each<{
-  readonly ending: string;
-  readonly answer: (stream: TunnelStream) => Promise<TunnelStream | Refused>;
-  readonly end: (session: TunnelSession, dial: ReturnType<typeof buildStubDialStream>) => void;
-}>([
-  {
-    ending: 'refused by the guest',
-    answer: () => Promise.resolve(buildRefused('DIAL_FAILED', 'connection refused')),
-    end: () => {},
-  },
-  {
-    ending: 'failed',
-    answer: () => Promise.reject(new Error('the agent went away')),
-    end: () => {},
-  },
-  {
-    ending: 'left by its client while it opens',
-    answer: () => new Promise(() => {}),
-    end: (session) => {
-      session.handleClose();
-    },
-  },
-  {
-    ending: 'closed by its client',
-    answer: (stream) => Promise.resolve(stream),
-    end: (session) => {
-      session.handleClose();
-    },
-  },
-  {
-    ending: 'closed for a bad message',
-    answer: (stream) => Promise.resolve(stream),
-    end: (session) => {
-      session.handleMessage({ type: 'unknown' });
-    },
-  },
-  {
-    ending: 'ended by the guest',
-    answer: (stream) => Promise.resolve(stream),
-    end: (_session, dial) => {
-      dial.end();
-    },
-  },
-  {
-    ending: 'broken off',
-    answer: (stream) => Promise.resolve(stream),
-    end: (_session, dial) => {
-      dial.fail(new Error('connection reset'));
-    },
-  },
-])('it gives a place back however an open ends: $ending', async (row) => {
-  const limits = createTunnelLimits(guestChannels, 1);
-  const dial = buildStubDialStream();
-  const openDial = mock(() => row.answer(dial.stream));
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type that the guest refuses', async (message) => {
+  const ctx = setupTest();
 
-  const session = createTunnelSession(
-    guestChannels,
-    buildStubTunnelPeer().peer,
-    {
-      readImpID: () => Promise.resolve(toTagged<ImpID>('imp-1')),
-      openDial,
-      openListener: mock(),
-      openAccept: mock(),
-      recordRefusal: mock<() => void>(),
-      owner: 'token:me:1',
-    },
-    { limits, forwards: createReverseForwards(guestChannels) },
-  );
+  await ctx.sendOpen(message);
 
-  session.handleMessage({ type: 'open', name: 'box', port: 80 });
+  ctx.answer.resolve(buildRefused('DIAL_FAILED', 'connection refused'));
 
   await waitFor(() => {
-    expect(openDial).toHaveBeenCalledOnce();
+    expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+  });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type that fails', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.answer.reject(new Error('the agent went away'));
+
+  await waitFor(() => {
+    expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+  });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type whose client leaves while it opens', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.session.handleClose();
+
+  expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type that its client closes', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.answer.resolve(ctx.dial.stream);
+
+  await waitFor(() => {
+    expect(ctx.sent).toStrictEqual([{ type: 'opened' }]);
   });
 
-  // lets the session take the answer
-  await setImmediate();
+  ctx.session.handleClose();
 
-  row.end(session, dial);
+  expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type whose client sends a bad message', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.answer.resolve(ctx.dial.stream);
 
   await waitFor(() => {
-    expect(limits.tryOpen(toTagged<ImpID>('imp-1'))).not.toBeNull();
+    expect(ctx.sent).toStrictEqual([{ type: 'opened' }]);
+  });
+
+  ctx.session.handleMessage({ type: 'unknown' });
+
+  expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type that the guest ends', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.answer.resolve(ctx.dial.stream);
+
+  await waitFor(() => {
+    expect(ctx.sent).toStrictEqual([{ type: 'opened' }]);
+  });
+
+  ctx.dial.end();
+
+  await waitFor(() => {
+    expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
+  });
+});
+
+test.each([
+  { type: 'open', name: 'box', port: 80 },
+  { type: 'accept', name: 'box', listener: 'fwd1', connection: 1 },
+])('it gives back every place of an $type whose guest connection breaks', async (message) => {
+  const ctx = setupTest();
+
+  await ctx.sendOpen(message);
+
+  ctx.answer.resolve(ctx.dial.stream);
+
+  await waitFor(() => {
+    expect(ctx.sent).toStrictEqual([{ type: 'opened' }]);
+  });
+
+  ctx.dial.fail(new Error('connection reset'));
+
+  await waitFor(() => {
+    expect(ctx.probePlaces()).toStrictEqual({ isTunnelFree: true, isRelayFree: true });
   });
 });
 

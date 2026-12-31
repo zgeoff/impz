@@ -106,8 +106,11 @@ interface.
       `it keeps an imp awake while a tunnel to it is open, and sleeps it after` and
       `it keeps an imp awake while a relay of a reverse forward is open, and not for its listener`
       in `impd/create-activity-loop.test.ts`
-- [x] A place comes back however an open ends: `it gives a place back however an open ends: $ending`
-      in `features/tunnels/tunnel-session.test.ts`
+- [x] A place comes back however an open ends:
+      `it gives back every place of an $type that the guest refuses`, `… that fails`,
+      `… whose client leaves while it opens`, `… that its client closes`,
+      `… whose client sends a bad message`, `… that the guest ends` and
+      `… whose guest connection breaks` in `features/tunnels/tunnel-session.test.ts`
 - [x] An accept is refused after the imp woke again: `it refuses an accept after the imp woke again`
       and `it refuses an accept when a restore replaces the VM ahead of it` in
       `features/tunnels/create-tunnels.test.ts`
@@ -125,8 +128,8 @@ interface.
       `it refuses the 257th tunnel to an imp under the default limit` in
       `features/tunnels/tunnel-session.test.ts`
 - [x] The sockets of a credential that goes close with 1008:
-      `it closes every tunnel socket for a removed credential with 1008` in
-      `features/tunnels/create-tunnels.test.ts`
+      `it closes every tunnel socket for a removed credential with 1008, and its guest connection`
+      in `features/tunnels/create-tunnels.test.ts`
 - [x] Each open and listen writes an audit row, a refused one too, and an accept writes none:
       `it audits a tunnel open as the token, with the imp and the port` and
       `it audits refused opens and listens once each and skips accepts` in

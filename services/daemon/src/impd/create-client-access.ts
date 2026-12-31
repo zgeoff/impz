@@ -39,7 +39,8 @@ export function createClientAccess(core: ClientCore, parts: ClientParts) {
     readImp: async (ref: Parameters<typeof readImpByRef>[1]) => {
       const imp = await readImpByRef(core.db, ref);
 
-      return imp === undefined
+      // The audit row names the imp that this finds, so a hidden one stays the caller's reference.
+      return imp === undefined || imp.claim?.isHidden === true
         ? null
         : { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project };
     },

@@ -203,19 +203,94 @@ test('it audits a tunnel open as the token, with the imp and the port', async ()
   expect(tunnels).toStrictEqual([['tunnel:5432', 'token']]);
 });
 
-test('it closes every tunnel socket for a removed credential with 1008', async () => {
+test('it audits an open of a hidden imp by its ID without the name', async () => {
   const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'marsh' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  const peer = await ctx.openSocket();
+  const reply = await peer.send({ type: 'open', name: imp.id, port: 5432 });
+
+  expect(JSON.parse(reply)).toStrictEqual({
+    type: 'error',
+    code: 'NOT_FOUND',
+    message: `imp ${imp.id} not found`,
+  });
+
+  await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({});
+
+    const opens = calls.filter((call) => call.procedure === 'tunnel:5432');
+
+    expect(opens).toStrictEqual([
+      {
+        at: expect.any(Date),
+        procedure: 'tunnel:5432',
+        actor: 'token',
+        actorName: 'root',
+        outcome: 'NOT_FOUND',
+        durationMs: expect.any(Number),
+      },
+    ]);
+  });
+});
+
+test('it closes every tunnel socket for a removed credential with 1008, and its guest connection', async () => {
+  const connections: PassThrough[] = [];
+
+  const ctx = await setupTest({
+    guest: {
+      dial: () => {
+        const connection = new PassThrough();
+
+        connections.push(connection);
+
+        return connection;
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
   const issued = await ctx.client.tokens.create({ name: 'map', scope: 'exec' });
-  const first = await ctx.openSocket(issued.secret);
-  const second = await ctx.openSocket(issued.secret);
+  const live = await ctx.openSocket(issued.secret);
+  const idle = await ctx.openSocket(issued.secret);
   const other = await ctx.openSocket();
+  const opened = await live.send({ type: 'open', name: 'dev', port: 5432 });
 
   await ctx.client.tokens.remove({ name: 'map' });
 
-  const closed = await Promise.all([first.closed, second.closed]);
+  const closed = await Promise.all([live.closed, idle.closed]);
 
+  expect(opened).toBe('{"type":"opened"}');
   expect(closed.map((event) => event.code)).toStrictEqual([1008, 1008]);
   expect(other.socket.readyState).toBe(WebSocket.OPEN);
+  expect(ctx.imps.tracker.count(imp.id, 'tunnel')).toBe(0);
+
+  await waitFor(() => {
+    expect(connections.map((connection) => connection.destroyed)).toStrictEqual([true]);
+  });
 });
 
 test('it opens no guest and says nothing for a credential removed during the lookup', async () => {
