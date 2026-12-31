@@ -1560,10 +1560,12 @@ test('it sends a request without a body again with the new credential after a 40
 
   const credentials = buildStubAnswerQueue([
     buildMockCredential({
+      secret: 'codex',
       headers: { authorization: 'Bearer old' },
       origin: 'https://chatgpt.com',
     }),
     buildMockCredential({
+      secret: 'codex',
       headers: { authorization: 'Bearer new' },
       origin: 'https://chatgpt.com',
     }),
@@ -1836,6 +1838,51 @@ test('it answers the 401 when the new grant filter does not cover the request', 
   expect(received).toHaveBeenCalledExactlyOnceWith('Bearer old');
 });
 
+test.each([
+  ['the same credential', { secret: 'codex', headers: { authorization: 'Bearer old' } }],
+  ['a credential of another secret', { secret: 'other', headers: { authorization: 'Bearer new' } }],
+])('it answers the 401 when the second read finds %s', async (_case, second) => {
+  const received = mock<(authorization: string | null) => void>();
+
+  const credentials = buildStubAnswerQueue([
+    buildMockCredential({
+      secret: 'codex',
+      headers: { authorization: 'Bearer old' },
+      origin: 'https://chatgpt.com',
+    }),
+    buildMockCredential({ ...second, origin: 'https://chatgpt.com' }),
+  ]);
+
+  network.use(
+    http.get('https://chatgpt.com/backend-api/codex/models', (info) => {
+      received(info.request.headers.get('authorization'));
+
+      return HttpResponse.text('expired', { status: 401 });
+    }),
+  );
+
+  const forward = createForwarder({
+    fetch: createSendWithCA(fetch),
+    now: Date.now,
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'chatgpt.com',
+    findCredential: () => Promise.resolve(credentials.next()),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit: () => {},
+    rejectCredential: () => Promise.resolve(true),
+  });
+
+  const response = await forward(
+    new Request('https://chatgpt.com/backend-api/codex/models', {
+      headers: { host: 'chatgpt.com' },
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(received).toHaveBeenCalledExactlyOnceWith('Bearer old');
+});
+
 test('it answers 502 when no new token can be made after a 401', async () => {
   const audits: NewAuditEntry[] = [];
 
@@ -1882,11 +1929,13 @@ test('it hands back the new credential too when the far side refuses it, and sen
   const rejectCredential = mock<ForwardDeps['rejectCredential']>(() => Promise.resolve(true));
 
   const first = buildMockCredential({
+    secret: 'codex',
     headers: { authorization: 'Bearer old' },
     origin: 'https://chatgpt.com',
   });
 
   const second = buildMockCredential({
+    secret: 'codex',
     headers: { authorization: 'Bearer new' },
     origin: 'https://chatgpt.com',
   });
@@ -2288,8 +2337,16 @@ test('it signs the send again after a 401 with a new token that verifies', async
   const statuses = buildStubAnswerQueue([401, 200]);
 
   const credentials = buildStubAnswerQueue([
-    buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
-    buildMockCredential({ wantsIdentity: true, origin: 'https://tasks.imp.internal' }),
+    buildMockCredential({
+      secret: 'tasks',
+      wantsIdentity: true,
+      origin: 'https://tasks.imp.internal',
+    }),
+    buildMockCredential({
+      secret: 'tasks',
+      wantsIdentity: true,
+      origin: 'https://tasks.imp.internal',
+    }),
   ]);
 
   network.use(

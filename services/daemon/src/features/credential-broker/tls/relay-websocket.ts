@@ -53,6 +53,14 @@ export async function relayWebSocket(
     return plan.response;
   }
 
+  if (state.isGrantGone) {
+    untrack();
+
+    plan.audit.recordAnswer(403);
+
+    return refuseGoneGrant(deps.host);
+  }
+
   let upstream: UpstreamSocket;
 
   try {
@@ -79,7 +87,7 @@ export async function relayWebSocket(
     upstream.close();
     plan.audit.recordClose();
 
-    return new Response(`no credential is granted for ${deps.host}\n`, { status: 403 });
+    return refuseGoneGrant(deps.host);
   }
 
   const pending: (string | ArrayBuffer)[] = [];
@@ -113,4 +121,8 @@ export async function relayWebSocket(
   }
 
   return undefined;
+}
+
+function refuseGoneGrant(host: string): Response {
+  return new Response(`no credential is granted for ${host}\n`, { status: 403 });
 }

@@ -64,10 +64,12 @@ export function createCredentials(deps: CredentialDeps): Credentials {
       rejections.set(completed, async () => {
         const isReplaced = await found.reject();
 
-        // last, because the grant may have changed since the request went out or during the refresh
-        const isCurrent = await probeCurrent(deps, granted, request);
+        if (!isReplaced) {
+          return false;
+        }
 
-        return isReplaced && isCurrent;
+        // last, because the grant may have changed since the request went out or during the refresh
+        return probeCurrent(deps, granted, request);
       });
 
       return completed;

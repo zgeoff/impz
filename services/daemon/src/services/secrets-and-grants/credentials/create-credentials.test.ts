@@ -90,6 +90,8 @@ test('it answers with the origin and the identity that the rule asks for', async
       buildMockBrokerRule({
         host: 'tasks.imp.internal',
         upstream: 'http://172.17.0.1:18081',
+        header: 'authorization',
+        scheme: 'bearer',
         identity: true,
       }),
     ],
@@ -98,13 +100,15 @@ test('it answers with the origin and the identity that the rule asks for', async
 
   await seedGrant(ctx, 'dev', 'api');
 
-  const found = await ctx.credentials.readCredential(ctx.imp.id, {
+  const found: unknown = await ctx.credentials.readCredential(ctx.imp.id, {
     host: 'tasks.imp.internal',
     method: 'GET',
     path: '/',
   });
 
-  expect(found).toMatchObject({
+  expect(found).toStrictEqual({
+    secret: 'api',
+    headers: { authorization: 'Bearer sk-synthetic-origin' },
     origin: 'http://172.17.0.1:18081',
     wantsIdentity: true,
     isFiltered: false,
@@ -184,13 +188,18 @@ test('it mints no token for a request outside the filter of a github-app grant',
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
-  const found = await ctx.credentials.readCredential(ctx.imp.id, {
+  const found: unknown = await ctx.credentials.readCredential(ctx.imp.id, {
     host: 'api.github.com',
     method: 'POST',
     path: '/repos/octo-org/widgets/issues',
   });
 
-  expect(found).toMatchObject({ kind: 'refused', code: 'FORBIDDEN' });
+  expect(found).toStrictEqual({
+    kind: 'refused',
+    code: 'FORBIDDEN',
+    message: 'the grant for api.github.com does not cover POST /repos/octo-org/widgets/issues',
+  });
+
   expect(ctx.tokens.reads).toStrictEqual([]);
 });
 

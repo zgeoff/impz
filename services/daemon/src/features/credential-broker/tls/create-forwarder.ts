@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
@@ -171,7 +172,10 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       path: url.pathname,
     });
 
-    if (renewed === null || (isRefused(renewed) && !isTokenRefusal(renewed))) {
+    if (
+      renewed === null ||
+      (isRefused(renewed) ? !isTokenRefusal(renewed) : !isRenewal(credential, renewed))
+    ) {
       return response;
     }
 
@@ -210,4 +214,10 @@ function countBytes(
       onEnd(state.bytes, end);
     },
   });
+}
+
+// Whether a second credential is a new one of the same secret. A refresh that could not be saved
+// leaves the refused one in place, and a grant of another secret serves only new requests.
+function isRenewal(refused: Completed, second: Completed): boolean {
+  return second.secret === refused.secret && !isDeepStrictEqual(second.headers, refused.headers);
 }

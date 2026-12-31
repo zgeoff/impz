@@ -6,7 +6,8 @@ interface PickUpstreamDeps {
   readonly resolveUpstream: ResolveUpstream;
 }
 
-// A rule can send its host's requests to an origin of its own, which no test upstream replaces.
+// A test upstream stands in for the host itself, whether or not the rule spells the host's own
+// origin out. It replaces no other origin that a rule names.
 export function pickUpstream(
   deps: PickUpstreamDeps,
   credential: Pick<Completed, 'origin'>,
