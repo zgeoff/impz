@@ -16,6 +16,7 @@ export { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 export { FitInputSchema, FitSchema } from '../schemas/fit-schema';
 export { DockerfilePathSchema } from '../protocols/build-context-query-schema';
 export { IdentitySchema } from '../schemas/identity-schema';
+export { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 export { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 export { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 export { ImageSchema } from '../schemas/image-schema';

@@ -1,4 +1,3 @@
-import { BUILD_KEEPALIVE_MS } from '../api/run-image-op';
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import type { ClaimToken } from '../core/write-imp/claim';
@@ -38,7 +37,6 @@ export interface ImpdAppParts {
   readonly publicRecords: Pick<PublicRecordsLink, 'update'>;
   readonly isReady: () => boolean;
   readonly hostId: string;
-  readonly keepaliveMs?: number;
 }
 
 export function createImpdApp(
@@ -47,7 +45,6 @@ export function createImpdApp(
   parts: Readonly<ImpdAppParts>,
 ) {
   const now = deps.clock.now;
-  const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
 
   const access = createAccess({
     db: deps.db,
@@ -103,7 +100,6 @@ export function createImpdApp(
     operations: parts.governed.operations,
     images: parts.storage.images,
     forkImp: parts.services.forkImp,
-    templates: parts.services.templates,
     broker: parts.broker,
     grantCopies: parts.grantCopies,
     egress: parts.egress,
@@ -114,8 +110,6 @@ export function createImpdApp(
     trust: parts.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
-    imageKeepaliveMs: keepaliveMs,
-    ...(deps.keepaliveRepeat !== undefined && { imageKeepaliveRepeat: deps.keepaliveRepeat }),
     moves: parts.moves,
   });
 }

@@ -1,5 +1,4 @@
 import { ERROR_STATUS_MAP } from '@impz/api';
-import { BUILD_KEEPALIVE_MS, runImageOp } from '../api/run-image-op';
 import type { Config } from '../config';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -16,6 +15,7 @@ import type { DiskBudget } from '../vm/storage/disk-budget';
 import { buildImageRules } from './build-image-rules';
 import { createImageHelpers } from './create-image-helpers';
 import type { ImageHelperDeps } from './create-image-helpers';
+import { createImageOpStreamer } from './create-image-op-streamer';
 import type { ImageBuildDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { tryBuildWork } from './try-build-work';
@@ -35,7 +35,6 @@ export function createImageBuildDeps(
   host: Readonly<BuildHost>,
 ): ImageBuildDeps {
   const now = boundaries.clock.now;
-  const repeat = boundaries.keepaliveRepeat;
 
   const requireHostManager = async (by: Principal, queries: ImpQueries): Promise<void> => {
     const live = await requireLiveCredential(queries, by, now());
@@ -51,13 +50,7 @@ export function createImageBuildDeps(
       uploadFolder: buildUploadsDir(config.dataDir),
       maxContextBytes: config.buildContextMaxBytes,
     },
-    streamBuild: (build, options) =>
-      runImageOp(build, {
-        ...options,
-        now,
-        keepaliveMs: boundaries.keepaliveMs ?? BUILD_KEEPALIVE_MS,
-        ...(repeat !== undefined && { repeat }),
-      }),
+    streamBuild: createImageOpStreamer(boundaries),
     checkHost: (caller) =>
       tryBuildWork(async () => {
         await requireHostManager(caller.principal, host.db);

@@ -1,9 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImage } from '../platform/db/create-image';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { createImage } from '../../platform/db/create-image';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
+import { createImagesPart } from './create-images-part';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -149,6 +154,36 @@ test('#images.add of a template again returns the aliases of the image it replac
     pinned: false,
     aliases: ['agent'],
   });
+});
+
+test('#images.add tells a caller whose credential ends during the pull that it is gone', async () => {
+  const credential = new AbortController();
+
+  const calls = buildStubImageCalls();
+  const call = buildStubHostCall(buildMockPrincipal(), credential.signal);
+
+  const part = createImagesPart({
+    ...calls,
+    images: {
+      ...calls.images,
+      addImage: (_reference, _name, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => {
+            reject(new Error('the pull was stopped'));
+          });
+        }),
+    },
+    requireLive: () => Promise.reject(buildCredentialGoneError()),
+  });
+
+  const adding = part.procedures.images.add(
+    { ref: 'busybox:1.37' },
+    { ...call, source: null, recordDetail: () => {} },
+  );
+
+  credential.abort();
+
+  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 });
 
 test('#images.unalias removes the alias from the list', async () => {

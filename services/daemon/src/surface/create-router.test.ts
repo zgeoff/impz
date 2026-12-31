@@ -104,7 +104,14 @@ async function setupTest() {
       'services.logs': { name: 'plot-7', service: 'db' },
     };
 
-    const imageBuildInputs = {
+    const imageInputs = {
+      'images.add': { imp: 'plot-7', name: 'made' },
+      'images.addStream': { imp: 'plot-7', name: 'made' },
+      'images.remove': { name: 'spare' },
+      'images.pin': { name: 'spare' },
+      'images.unpin': { name: 'spare' },
+      'images.alias': { alias: 'agent', image: 'spare' },
+      'images.unalias': { alias: 'agent' },
       'images.build': { contextDir: '/srv/shop', name: 'shop' },
       'images.buildStream': { contextDir: '/srv/shop', name: 'shop' },
     };
@@ -121,7 +128,7 @@ async function setupTest() {
         !Object.hasOwn(backupInputs, path) &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
-        !Object.hasOwn(imageBuildInputs, path) &&
+        !Object.hasOwn(imageInputs, path) &&
         !path.startsWith('auth.') &&
         !path.startsWith('secrets.'),
     );
@@ -159,11 +166,6 @@ async function setupTest() {
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
       'moves.abort': { name: 'plot-7' },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
-      'images.remove': { name: 'spare' },
-      'images.pin': { name: 'spare' },
-      'images.unpin': { name: 'spare' },
-      'images.alias': { alias: 'agent', image: 'spare' },
-      'images.unalias': { alias: 'agent' },
       'sessions.kill': { name: 'plot-7', session: 'main' },
       'sessions.readLog': {
         name: 'plot-7',
@@ -174,7 +176,7 @@ async function setupTest() {
       'sessions.removeLog': { name: 'plot-7' },
       ...serviceInputs,
       ...backupInputs,
-      ...imageBuildInputs,
+      ...imageInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.refresh': { name: 'gh' },
       'secrets.remove': { name: 'gh' },

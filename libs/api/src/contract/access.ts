@@ -13,6 +13,4 @@ export const ACCESS = {
     access: { scope: 'manage', on: 'imp', fields: IMP, noGrantable: true },
   }),
   manageHost: accessMeta({ access: { scope: 'manage', on: 'host' } }),
-  manageImage: accessMeta({ access: { scope: 'manage', on: 'image' } }),
-  manageHeldImage: accessMeta({ access: { scope: 'manage', on: 'image', held: true } }),
 };

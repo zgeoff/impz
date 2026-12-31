@@ -198,6 +198,12 @@ export interface ImageCall extends AnyCall {
     ask: ImageAsk,
     held: { readonly ref: string } | null,
   ) => Promise<Refused | null>;
+
+  // the imp that the input's `imp` field names; null when the input has none
+  readonly source: Call['imp'] | null;
+
+  // says in the call's audit row what the call reached
+  readonly recordDetail: (detail: string) => void;
 }
 
 type CallFor<Access extends ProcedureAccess> = Access['on'] extends 'none'
