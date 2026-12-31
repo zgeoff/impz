@@ -28,25 +28,27 @@ test('it returns each task result in input order when the tasks finish out of or
   expect(results).toStrictEqual([1, 'two']);
 });
 
-test('it rejects with the failure that came first in time, not first in the list', async () => {
-  setupTest();
-
+test('it prints and rejects with every failure when several tasks fail, in whatever order', async () => {
+  const ctx = setupTest();
   const listedFirst = Promise.withResolvers<void>();
-  const listedSecond = Promise.withResolvers<void>();
 
-  const running = toSettledResult(
-    runSettled([() => listedFirst.promise, () => listedSecond.promise]),
-  );
+  const running = runSettled([
+    () => listedFirst.promise,
+    () => {
+      listedFirst.reject(new Error('the first task failed'));
+      throw new Error('the second task failed');
+    },
+  ]);
 
-  listedSecond.reject(new Error('the second task failed first'));
-  listedFirst.reject(new Error('the first task failed later'));
-
-  const result = await running;
-
-  expect(result).toStrictEqual({
-    status: 'rejected',
-    reason: new Error('the second task failed first'),
+  await expect(running).rejects.toMatchObject({
+    message: '2 parallel steps failed',
+    errors: [new Error('the first task failed'), new Error('the second task failed')],
   });
+
+  expect(ctx.printed.mock.calls).toIncludeSameMembers([
+    ['    a parallel step failed, waiting for the others: Error: the first task failed'],
+    ['    a parallel step failed, waiting for the others: Error: the second task failed'],
+  ]);
 });
 
 test('it prints the first failure at once, and rejects only once every task has settled', async () => {
