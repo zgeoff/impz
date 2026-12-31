@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, writeFileSync } from 'node:fs';
 import { UnknownProcedureError } from '@impz/client';
 import { readOperation, waitForChange } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -13,7 +14,9 @@ import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
+import { readArtifact } from '../vm/storage/artifacts/read-artifact';
 import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
+import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { openHostDatabase } from './open-host-database';
 
 async function setupTest(
@@ -116,6 +119,72 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
     parts: [],
     sleeping: { id: imp.id, state: 'sleeping' },
     awake: { id: imp.id, state: 'running' },
+  });
+});
+
+test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with an empty part list', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.createReadyImp('orchard');
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const asleep = await ctx.client.imps.get({ name: imp.name });
+
+  await ctx.client.imps.wake({ name: imp.name });
+
+  const awake = await ctx.client.imps.get({ name: imp.name });
+
+  await ctx.client.imps.stop({ name: imp.name });
+
+  const stopped = await ctx.client.imps.get({ name: imp.name });
+
+  writeFileSync(disk, 'saved');
+
+  await ctx.client.imps.start({ name: imp.name });
+
+  const started = await ctx.client.imps.get({ name: imp.name });
+
+  // no feature serves a checkpoint here, so the test asks the core for the copy and the restore
+  await ctx.imps.withImp({ kind: 'name', name: imp.name }, async (held) => {
+    await ctx.impd.backupWork.captureDisk(held, {
+      id: 'orchard-disk',
+      kind: 'template',
+      holds: [{ holder: 'garden', label: null }],
+      principal: 'impd',
+    });
+
+    writeFileSync(disk, 'changed');
+
+    const copy = await readArtifact(ctx.db, 'orchard-disk');
+
+    invariant(copy, 'the core kept no copy of the disk');
+
+    await ctx.impd.governed.creates.startRestore(held, copy, undefined);
+  });
+
+  const restored = await ctx.client.imps.get({ name: imp.name });
+  const restoredDisk = await Bun.file(disk).text();
+
+  await ctx.client.imps.remove({ name: imp.name });
+
+  const left = await ctx.client.imps.list();
+
+  expect({
+    parts: ctx.impd.parts,
+    states: [asleep, awake, stopped, started, restored].map((view) => view.state),
+    restoredDisk,
+    left,
+    liveVMs: ctx.fake.alive.size,
+    isDiskLeft: existsSync(disk),
+  }).toStrictEqual({
+    parts: [],
+    states: ['sleeping', 'running', 'stopped', 'running', 'running'],
+    restoredDisk: 'saved',
+    left: [],
+    liveVMs: 0,
+    isDiskLeft: false,
   });
 });
 
