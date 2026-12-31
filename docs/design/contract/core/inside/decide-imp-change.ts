@@ -40,7 +40,8 @@ interface Running {
   readonly isDiskFitted: boolean;
 
   // booted: a cold boot, which the writer adds to "coldBoots". woke: from saved memory.
-  readonly how: 'booted' | 'woke';
+  // adopted: the guest that an earlier impd left goes on.
+  readonly how: 'booted' | 'woke' | 'adopted';
   readonly bootID: string;
   readonly madeWith: HostFacts;
 }
@@ -98,6 +99,11 @@ interface DiskFitted {
   readonly vmID: string | null;
 }
 
+// a VM that the row never named may have written to the disk; the writer dates the change
+interface DiskWritten {
+  readonly kind: 'disk-written';
+}
+
 // the VM is known to be gone, or it stays named because it won't die
 interface Failed {
   readonly kind: 'failed';
@@ -139,6 +145,7 @@ export type ImpFact =
   | DiskGrown
   | DiskMeasured
   | DiskFitted
+  | DiskWritten
   | Failed
   | Claimed
   | Rebooted
@@ -210,6 +217,7 @@ const FACT_RULES: FactRules = {
       ? write(imp, { needsDiskGrow: false })
       : buildRefused('NOT_RUNNING', 'the imp cannot fit its file system in this state');
   },
+  'disk-written': (imp) => (imp.vmID === null ? write(imp, {}) : refuseOtherVm()),
   rebooted: (imp, fact) =>
     imp.hasHostFaultHold && imp === fact.observed
       ? write(imp, { hasHostFaultHold: false, hostFaultBootID: null })

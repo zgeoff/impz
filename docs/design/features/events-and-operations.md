@@ -114,8 +114,8 @@ The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind
 | `updated`                     | the core, for settings, and for a claim that is set or changed    |
 | `held`, `released`, `exposed` | [leases](./leases.md) and [public exposure](./public-exposure.md) |
 
-`disk-made`, `memory-spent`, `disk-measured` and `disk-fitted` give no event, and no client hears of
-them.
+`disk-made`, `memory-spent`, `disk-measured`, `disk-fitted` and `disk-written` give no event, and no
+client hears of them.
 
 An event has none of the fields that features add to the view of an imp, because those can't be read
 as they were then. A client that shows one asks `imps.get` when an event names the imp.
@@ -353,7 +353,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The position moves past hidden events, and nothing of them is shown:
       `it sends a limited token the position past the events it may not see` in
       `features/events-and-operations/create-event-routes.test.ts`
-- [ ] "it gives one reason for each fact" walks the table of words
+- [x] "it gives one reason for each fact" walks the table of words, in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream ends when the caller's token goes:
       `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`
