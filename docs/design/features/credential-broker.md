@@ -307,9 +307,9 @@ the newest first. Any caller who may read may ask, for one imp or for all.
 - A refused imp gets at most 20 rows a second.
 - Nobody waits for a row. A failed one is logged, and a kill loses those not yet written.
 - A live imp's rows are judged by what the imp is now, with `canSee`, and a removed one's by the
-  name, project, labels and owner on the row, with `canSeeRow`. Today `broker_audit` has no labels
-  and no owner, so a caller whose grant matches an imp by one of those loses its rows when the imp
-  is removed.
+  name, project, labels and owner on the row, with `canSeeRow`. Today `broker_audit` has only the
+  name and project, so a caller who reaches an imp only by its labels or owner loses its rows when
+  the imp is removed.
 
 ## What it adds to the API
 
@@ -386,8 +386,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
       and `it keeps the newest refused rows of each imp` in `network/broker/broker-service.test.ts`
 - [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
-- [x] `audit.list` shows a removed imp's rows to a caller whose grant names the imp's project, or
-      the name of an imp in no project:
+- [x] `audit.list` for all imps shows a removed imp's rows to a caller whose grant selects only the
+      imp's project, or only the name of an imp in no project:
       `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`
       and
       `#audit.list keeps showing the broker entries of a destroyed plain imp to a names grant matching its name`
