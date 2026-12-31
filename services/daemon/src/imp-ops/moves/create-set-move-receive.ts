@@ -23,7 +23,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
-import { commitReceivedImp, readReceivingImp } from './commit-received-imp';
+import { commitReceivedImp, requireOwnStagedImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
@@ -492,7 +492,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           // only a bug stages another ticket's copy under this ticket's imp ID, so the step fails
           // here instead of retrying a commit or a drop that can never succeed
-          await readReceivingImp(deps.db, row);
+          await requireOwnStagedImp(deps.db, row);
 
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 

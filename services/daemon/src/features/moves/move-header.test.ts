@@ -194,6 +194,44 @@ test.each<[string, Record<string, unknown>, GrantScope | null]>([
   ]);
 });
 
+test('it reads a filter with a limit it does not know as null, and keeps the filter beside it', () => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      filteredGrants: [
+        { secret: 'gh', filter: { methods: ['GET'], hours: ['09-17'] } },
+        { secret: 'npm', filter: { methods: ['GET'] } },
+      ],
+      isIdentityResetPending: false,
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.data?.imp.filteredGrants).toStrictEqual([
+    { secret: 'gh', filter: null },
+    { secret: 'npm', filter: { methods: ['GET'] } },
+  ]);
+});
+
 test('it reads the dates of a ZFS warm header with boots and checkpoints', () => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,

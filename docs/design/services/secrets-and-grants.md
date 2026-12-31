@@ -234,7 +234,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `imp-ops/backup/backup-service.test.ts`
 - [x] `it takes a grant from an imp that a move has claimed` in
       `services/secrets-and-grants/grants/create-grants.test.ts`
-- [x] The target has no grant that was taken from the imp while it moved:
+- [x] The target has no grant that was taken from the imp while it moved. Until a move in the new
+      form can `narrow` a copy, the source ends the move and keeps the imp:
       `it drops a staged copy after losing the reply to an accept that found a revoked grant` in
       `imp-ops/moves/create-set-move-receive.test.ts`
 - [x] `it drops every grant of a rebound secret in one commit` in

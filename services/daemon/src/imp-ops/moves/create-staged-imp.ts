@@ -13,7 +13,6 @@ import { readStagedImp } from '../../platform/db/read-staged-imp';
 import { resolveImportedPolicy } from '../../platform/db/resolve-imported-policy';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { SkippedGrant } from '../../services/secrets-and-grants/grants/types';
 import type { RoomHolds } from './create-room-holds';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { requireSetHeader } from './require-set-header';
@@ -61,8 +60,6 @@ export async function createStagedImp(
 
   await options.writeUndo();
 
-  const staged: { unkept: readonly SkippedGrant[] } = { unkept: [] };
-
   const input = {
     ...buildCopyInput({ path: 'same', copy }),
     id: header.imp.id,
@@ -91,12 +88,15 @@ export async function createStagedImp(
     onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
       await updateMoveTicket(trx, row.id, { imp_id: created.id });
 
-      staged.unkept = await writeStagedGrants(
+      const unkept = await writeStagedGrants(
         { grants: parts.grants, token: deps.claims.buildToken(`arriving/${row.id}`) },
         trx,
         header.imp,
         row,
       );
+
+      // before the commit, because a run after a kill keeps the staged imp and never comes here
+      logUnkeptGrants(header.imp.name, unkept);
     },
     ...(header.warm !== null && { slot: header.warm.move.slot, slotReservationId: row.id }),
   };
@@ -117,8 +117,6 @@ export async function createStagedImp(
   } finally {
     deps.holds.release(row.id);
   }
-
-  logUnkeptGrants(header.imp.name, staged.unkept);
 }
 
 // Whether the ticket has its staged imp. After a restart, impd finishes the create that the restart

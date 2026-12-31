@@ -1637,8 +1637,8 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   );
 });
 
-test('it leaves each grant once when impd restarts after the commit that made the staged imp', async () => {
-  const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'grants' });
+test('it makes the staged imp with its grants in one commit, and leaves each once when impd restarts after it', async () => {
+  const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'imps' });
 
   const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
@@ -1657,17 +1657,23 @@ test('it leaves each grant once when impd restarts after the commit that made th
 
   await killer.stopped;
 
+  const staged = await listGrants(ctx.target, 'dev');
+
   await ctx.target.restartImpd();
 
   const sent = await sending;
-  const grants = await listGrants(ctx.target, 'dev');
+  const kept = await listGrants(ctx.target, 'dev');
 
-  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
-
-  expect(grants).toStrictEqual([
+  const grants = [
     { secret: 'gh', filter: null, scope: null },
     { secret: 'npm', filter: null, scope: null },
-  ]);
+  ];
+
+  expect({ sent, staged, kept }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    staged: grants,
+    kept: grants,
+  });
 });
 
 test('it leaves no grant when impd restarts with the imp staged and the target then stops trusting the sender with --grants', async () => {
@@ -1708,7 +1714,8 @@ test('it leaves no grant when impd restarts with the imp staged and the target t
   expect(grants).toStrictEqual([]);
 });
 
-test('it drops the grants of a sender that lost its trust in the commit that makes the imp live here', async () => {
+test('it drops and names the grants of a sender that lost its trust in the commit that makes the imp live here', async () => {
+  const logs = captureImpdLogs();
   const killer = buildOperationKiller({ stopAt: 2, moment: 'after-commit', table: 'grants' });
 
   const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
@@ -1748,7 +1755,15 @@ test('it drops the grants of a sender that lost its trust in the commit that mak
 
   await sending;
 
-  expect({ moveState: imp?.moveState, grants }).toStrictEqual({ moveState: null, grants: [] });
+  expect({
+    moveState: imp?.moveState,
+    grants,
+    notKept: logs.filter((line) => line.includes('not kept')),
+  }).toStrictEqual({
+    moveState: null,
+    grants: [],
+    notKept: [expect.toInclude('grant npm not kept: host source is trusted without --grants')],
+  });
 });
 
 test('it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created', async () => {
