@@ -5,27 +5,29 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import type { StartHooks } from '../../core/life/hooks/types';
-import { buildRefused } from '../../core/tables/refused';
-import type { TapDevices } from '../../host-net/net/tap-devices';
-import { readImpByName } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
-import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
-import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
-import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
-import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
-import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import { WAKE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
-import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
+import type { TapDevices } from '../../../host-net/net/tap-devices';
+import { readImpByName } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { seedImpTrustPending } from '../../../test-utils/platform/seed-imp-trust-pending';
+import { seedOperation } from '../../../test-utils/platform/seed-operation';
+import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
+import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
+import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
+import { WAKE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../../vm/storage/artifacts/read-tagged-artifact';
+import { buildRefused } from '../../tables/refused';
+import type { StartHooks } from '../hooks/types';
 
 interface TestOptions {
   readonly taps?: TapDevices;
@@ -768,3 +770,147 @@ test('it points the first wake of a received imp at its own agent socket, and no
 
   expect(flags).toIncludeSameMembers([false, true]);
 });
+
+// A wake makes 9 operation writes. One falls between each two driver calls of its steps, so a cut on
+// each side of every write is a cut on each side of every call.
+test.each([
+  { moment: 'before-commit', stop: 1, state: 'sleeping', vms: 0 },
+  { moment: 'after-commit', stop: 1, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 2, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 2, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 3, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 3, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 4, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 4, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 5, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 5, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 6, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 6, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 7, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 7, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 8, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 8, state: 'running', vms: 1 },
+  { moment: 'before-commit', stop: 9, state: 'running', vms: 1 },
+  { moment: 'after-commit', stop: 9, state: 'running', vms: 1 },
+] as const)(
+  'it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const counted = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await createReadyImp(counted.client, { name: 'dev' });
+
+    await counted.client.imps.sleep({ name: 'dev' });
+
+    const killer = buildOperationKiller({
+      stopAt: baseline.countWrites() + row.stop,
+      moment: row.moment,
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const bootsBeforeWake = ctx.fake.boots.length;
+
+    ignoreRejection(
+      ctx.client.imps.wake({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const settled = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: settled?.state,
+      error: settled?.error,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: row.state, error: null, vms: row.vms, broken: [] });
+
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    const woken = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: woken?.state,
+      wakes: woken?.wakeCount,
+      boots: ctx.fake.boots.length - bootsBeforeWake,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'running', wakes: 1, boots: 0, vms: 1, broken: [] });
+  },
+);
+
+// The guest may write its disk once its resume begins, so from there on its memory is never loaded
+// again.
+test.each([
+  { stop: 1, boots: 0 },
+  { stop: 2, boots: 0 },
+  { stop: 3, boots: 0 },
+  { stop: 4, boots: 0 },
+  { stop: 5, boots: 0 },
+  { stop: 6, boots: 1 },
+  { stop: 7, boots: 1 },
+  { stop: 8, boots: 1 },
+  { stop: 9, boots: 1 },
+] as const)(
+  'it boots an imp cold $boots times when the host dies after write $stop of its wake',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const counted = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await createReadyImp(counted.client, { name: 'dev' });
+
+    await counted.client.imps.sleep({ name: 'dev' });
+
+    const killer = buildOperationKiller({
+      stopAt: baseline.countWrites() + row.stop,
+      moment: 'after-commit',
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const bootsBeforeWake = ctx.fake.boots.length;
+
+    ignoreRejection(
+      ctx.client.imps.wake({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
+
+    await killer.stopped;
+
+    ctx.fake.alive.clear();
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    const woken = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: woken?.state,
+      boots: ctx.fake.boots.length - bootsBeforeWake,
+      vms: ctx.fake.alive.size,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ state: 'running', boots: row.boots, vms: 1, broken: [] });
+  },
+);

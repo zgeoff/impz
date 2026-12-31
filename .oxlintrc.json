@@ -362,6 +362,11 @@
             "services/daemon/src/vm/storage/build-imp-paths.ts",
             "services/daemon/src/vm/templates/boot-templates.ts"
           ],
+          "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
+          "daemon-wake-dependencies": [
+            "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts",
+            "services/daemon/src/vm/sleep/{to-memory-identity,types}.ts"
+          ],
           "daemon-restore-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types,vm-runtime}.ts",
             "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts",
@@ -1184,6 +1189,22 @@
             "reason": "Pass the VM calls and the measurements to a start under its imp turn."
           },
           {
+            "name": "daemon-layer-core-wake",
+            "from": ["daemon-core-wake"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-boot",
+              "daemon-core-start",
+              "daemon-core-wake",
+              "daemon-start-dependencies",
+              "daemon-wake-dependencies",
+              "daemon-platform",
+              "daemon-state-input",
+              "daemon-held-record"
+            ],
+            "reason": "Pass the VM calls and the sleep memory to a wake under its imp turn. A wake that can't use its memory ends in a start."
+          },
+          {
             "name": "daemon-layer-core-restore",
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
@@ -1226,6 +1247,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-start",
+              "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
@@ -2277,6 +2299,7 @@
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-core-start",
+              "daemon-core-wake",
               "daemon-core-grow",
               "daemon-core-restart",
               "daemon-core-restore",
