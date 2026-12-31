@@ -58,11 +58,18 @@ export async function listApiCalls(
 ): Promise<ApiCall[]> {
   const storage = await resolveAccessTables(source);
 
+  // a row records neither the owner nor the labels of its imp
   const isRowVisible =
     isVisible === null
       ? null
       : (row: AuditRow) =>
-          isVisible({ id: row.impID, name: row.imp_name, project: row.imp_project });
+          isVisible({
+            id: row.impID,
+            name: row.imp_name,
+            project: row.imp_project,
+            owner: null,
+            labels: {},
+          });
 
   const rows = await listVisibleRows(
     async (beforeId, size) => {

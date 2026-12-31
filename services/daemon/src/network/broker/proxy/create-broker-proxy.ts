@@ -137,10 +137,10 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
   const writeAudit = async (
     entry: Readonly<NewAuditEntry>,
-    impProject: string | null,
+    imp: AuditedLease['imp'],
   ): Promise<void> => {
     try {
-      await writeAuditEntry(db, entry, impProject);
+      await writeAuditEntry(db, entry, imp);
     } catch (error) {
       getImpdLogger('broker').warning('audit write failed: {error}', {
         error: getErrorMessage(error),
@@ -157,7 +157,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       entry.reason === null ||
       (deps.findLease({ leaseId: lease.leaseId }) !== null && refusals.tryClaim(lease.leaseId))
     ) {
-      ignoreRejection(writeAudit(entry, lease.impProject), 'writeAudit logs the failure');
+      ignoreRejection(writeAudit(entry, lease.imp), 'writeAudit logs the failure');
     }
   };
 
@@ -176,11 +176,9 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       ): Promise<FoundCredential> => readCredential(key.leaseId, { ...request, host });
 
       return async (request, server) => {
-        // read for each request, because the imp can change project while its server stays open; an
-        // imp that is gone gets no project, so its last requests reach no other project's grant
+        // read for each request, because the imp can change project or labels while its server stays
+        // open; an imp that is gone gets none, so its last requests reach no other project's grant
         const peer = await readBrokerPeer(db, key.impId);
-
-        const impProject = peer?.project ?? null;
 
         const requestDeps = {
           mintIdentityToken,
@@ -190,7 +188,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
           findCredential: readLeaseCredential,
           resolveUpstream: deps.resolveUpstream,
           recordAudit: (entry: NewAuditEntry) => {
-            writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject });
+            writeBudgetedAudit(entry, { leaseId: key.leaseId, imp: peer ?? null });
           },
           now,
         };

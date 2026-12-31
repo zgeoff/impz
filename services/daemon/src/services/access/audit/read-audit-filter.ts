@@ -11,8 +11,7 @@ interface AuditFilterDeps {
 }
 
 // An unnamed audit list shows the rows of the imps the principal's grants reach, and no filter when
-// a grant is on every imp. A destroyed imp keeps the name and project its rows recorded, which
-// reaches a grant on names or projects but not one on owners or labels.
+// a grant is on every imp. A removed imp is judged by what its rows recorded.
 export async function readAuditFilter(
   deps: AuditFilterDeps,
   sight: Readonly<{ principal: Principal; nowMs: number }>,
@@ -37,5 +36,11 @@ export async function readAuditFilter(
 function toRecordedAttributes(imp: Readonly<AuditedImpRef>): ImpAttributes | null {
   return imp.name === null
     ? null
-    : { id: imp.id ?? '', name: imp.name, project: imp.project, owner: null, labels: {} };
+    : {
+        id: imp.id ?? '',
+        name: imp.name,
+        project: imp.project,
+        owner: imp.owner,
+        labels: imp.labels,
+      };
 }

@@ -7,6 +7,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
+import type { AuditedImpFields } from '../../../platform/db/list-visible-rows';
 import type { BrokerPeer } from '../../../platform/db/read-broker-peer';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { createCountedLimit } from '../../../platform/process/counted-limit';
@@ -19,10 +20,11 @@ import { createAcceptFence } from './create-accept-fence';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;
 
-// the lease an audit row is for, with the project its imp had when the connection began
+// the lease an audit row is for, with its imp as it was when the connection began; null for an imp
+// that was gone by then
 export interface AuditedLease {
   readonly leaseId: string;
-  readonly impProject: string | null;
+  readonly imp: AuditedImpFields | null;
 }
 
 export interface BrokerFrontDeps {
@@ -288,7 +290,7 @@ async function runConnection(
         durationMs: Math.round(performance.now() - started),
         reason: refusal.reason,
       },
-      { leaseId: lease.leaseId, impProject: peer.project },
+      { leaseId: lease.leaseId, imp: peer },
     );
   };
 

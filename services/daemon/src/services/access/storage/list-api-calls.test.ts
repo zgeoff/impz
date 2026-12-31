@@ -189,5 +189,7 @@ test('#listApiCalls hands the filter the project and ID that a call recorded', a
     return true;
   });
 
-  expect(seen).toStrictEqual([{ id: 'id-1', name: 'web', project: 'acme' }]);
+  expect(seen).toStrictEqual([
+    { id: 'id-1', name: 'web', project: 'acme', owner: null, labels: {} },
+  ]);
 });

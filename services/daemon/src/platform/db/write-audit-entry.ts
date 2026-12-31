@@ -1,9 +1,11 @@
+import { LabelsSchema } from '@impz/api';
 import type { AuditEntry, AuditRefusal, RefusedRequest } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { BrokerAudit } from './db';
 import { listVisibleRows } from './list-visible-rows';
-import type { AuditedImpRef } from './list-visible-rows';
+import type { AuditedImpFields, AuditedImpRef } from './list-visible-rows';
 import type { ImpDatabase } from './open-database';
+import { toImpOwner } from './to-imp-owner';
 
 /* @internal */
 export const AUDIT_ROWS_PER_IMP = 1000;
@@ -30,10 +32,11 @@ export interface NewAuditEntry {
   readonly detail?: string | null;
 }
 
+// `imp` is null for an imp that was gone before the request began.
 export async function writeAuditEntry(
   db: ImpDatabase,
   entry: NewAuditEntry,
-  impProject: string | null,
+  imp: AuditedImpFields | null,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await trx
@@ -41,7 +44,10 @@ export async function writeAuditEntry(
       .values({
         imp_id: entry.impId,
         imp_name: entry.impName,
-        imp_project: impProject,
+        imp_project: imp?.project ?? null,
+        imp_owner_iss: imp?.owner?.iss ?? null,
+        imp_owner_sub: imp?.owner?.sub ?? null,
+        imp_labels: imp === null ? null : JSON.stringify(imp.labels),
         secret_name: entry.secretName,
         at: entry.at.getTime(),
         method: entry.method,
@@ -161,7 +167,13 @@ function listAuditRows(db: ImpDatabase, filter: Readonly<AuditRowFilter>) {
     isVisible === null
       ? null
       : (row: Readonly<Selectable<BrokerAudit>>) =>
-          isVisible({ id: row.imp_id, name: row.imp_name, project: row.imp_project });
+          isVisible({
+            id: row.imp_id,
+            name: row.imp_name,
+            project: row.imp_project,
+            owner: toImpOwner(row.imp_owner_iss, row.imp_owner_sub),
+            labels: row.imp_labels === null ? {} : LabelsSchema.parse(JSON.parse(row.imp_labels)),
+          });
 
   return listVisibleRows(
     (beforeId, size) => {
