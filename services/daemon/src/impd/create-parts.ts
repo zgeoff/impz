@@ -66,6 +66,8 @@ import { requireAllowed } from '../services/access/principal/require-allowed';
 import { toCallerError } from '../services/access/to-caller-error';
 import type { ImpLists } from '../services/access/types';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
+import { createImagesPart } from '../services/images/create-images-part';
+import type { ImagesPartDeps } from '../services/images/create-images-part';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createPrograms } from '../services/programs/create-programs';
@@ -120,6 +122,8 @@ export type GuestServiceDeps = Parameters<typeof createGuestServices>[0];
 export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 
 export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
+
+export type ImageCalls = Omit<ImagesPartDeps, 'requireLive'>;
 
 export type LeaseDeps = Parameters<typeof createLeases>[0];
 
@@ -180,6 +184,7 @@ interface RuntimeWiring {
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
   readonly images: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
+  readonly imageCalls: ImageCalls;
   readonly imageBuilds: ImageBuildDeps;
   readonly checkpoints: CheckpointDeps;
   readonly backups: Parameters<typeof createBackups>[0]['service'];
@@ -214,6 +219,9 @@ export function createParts(
 
   const revocations = createRevocations();
   const now = core.now ?? core.db.log.now;
+
+  const requireLive: ImagesPartDeps['requireLive'] = (principal, queries = core.db) =>
+    requireLiveCredential(queries, principal, now());
 
   const audit =
     core.createAudit?.(access) ??
@@ -355,7 +363,7 @@ export function createParts(
       },
       tokens: { readByID: (_id, principal) => readLivePrincipal(core.db, principal, now()) },
       requireLive: async (principal) => {
-        await requireLiveCredential(core.db, principal, now());
+        await requireLive(principal);
       },
       revocations,
       audit,
@@ -415,7 +423,11 @@ export function createParts(
   const createRuntimeParts: RuntimeParts = (config, host, wiring, grants) => {
     const others: readonly RegisteredPart<typeof publicParts, Part>[] = [
       ...assembleRights(wiring, grants),
-      { ...wiring.images, name: 'images', checkFit: wiring.fitChecks.images },
+      {
+        ...wiring.images,
+        ...createImagesPart({ ...wiring.imageCalls, requireLive }),
+        checkFit: wiring.fitChecks.images,
+      },
       createImageBuilds(wiring.imageBuilds),
       createSignIn({
         ...wiring.access,
@@ -424,10 +436,7 @@ export function createParts(
         transact: core.transact,
       }),
       createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
-      createBackups({
-        service: wiring.backups,
-        requireLive: (principal) => requireLiveCredential(core.db, principal, now()),
-      }),
+      createBackups({ service: wiring.backups, requireLive }),
       ...services,
       assembleSsh(config, host, wiring),
       ...features,

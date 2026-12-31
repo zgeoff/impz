@@ -5,6 +5,9 @@ the eviction of images nobody uses. It also makes the builders, pulls an image i
 writes the image's disk. Builds and templates start elsewhere, then name their files here. An imp
 has a disk of its own, so it still starts after its image has lost its name.
 
+The service answers the image calls of the API, except the builds. The templates feature makes the
+image when an add names an imp, because a feature's code can't be imported here.
+
 ## What keeps the files
 
 Each reason to keep an image is a hold on its files, and the core removes files that nothing holds.

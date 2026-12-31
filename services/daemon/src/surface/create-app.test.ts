@@ -2245,17 +2245,21 @@ test('it lets a silent call answer late for every hour limit', async () => {
   const router = ctx.impd.api.router;
   const system: unknown = Reflect.get(router, 'system');
   const backups: unknown = Reflect.get(router, 'backups');
+  const images: unknown = Reflect.get(router, 'images');
 
   invariant(isRecord(system));
   invariant(isRecord(backups));
+  invariant(isRecord(images));
 
   const cleanUp = system['gc'];
-  const build: unknown = Reflect.get(router.images, 'build');
+  const addImage = images['add'];
+  const build = images['build'];
   const runBackup = backups['run'];
   const restoreBackup = backups['restore'];
   const checkBackups = backups['check'];
 
   invariant(cleanUp instanceof Procedure);
+  invariant(addImage instanceof Procedure);
   invariant(build instanceof Procedure);
   invariant(runBackup instanceof Procedure);
   invariant(restoreBackup instanceof Procedure);
@@ -2266,7 +2270,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
     ['backups.run', runBackup, {}],
     ['backups.restore', restoreBackup, { name: 'field' }],
     ['backups.check', checkBackups, {}],
-    ['images.add', router.images.add, { ref: 'alpine:3.20' }],
+    ['images.add', addImage, { ref: 'alpine:3.20' }],
     ['images.build', build, { contextDir: '/tmp/field', name: 'test-build' }],
     ['system.gc', cleanUp, {}],
     ['moves.send', router.moves.send, { name: 'field', to: 'orchard' }],

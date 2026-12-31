@@ -3,7 +3,6 @@ import type { PartAccess } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import { findImpName, toAuditedImp } from './audit/api-audit';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditFilter } from './audit/read-audit-filter';
 import { requireAuditImp } from './audit/require-audit-imp';
@@ -91,18 +90,6 @@ export function createAccess(deps: AccessDeps): Access {
         common,
       ),
     buildCaller: (caller) => ({ ...caller, access: buildCallerAccess(caller.principal) }),
-    recordCall: (call, failure) => {
-      deps.audit.record(
-        {
-          procedure: call.procedure,
-          actor: call.principal,
-          imp: toAuditedImp(findImpName(call.procedure, call.input), call.imps['imp']),
-          startedAt: call.startedAt,
-          detail: call.detail,
-        },
-        failure,
-      );
-    },
     toCallerError,
     isHostManager,
     isImpVisible,

@@ -26,7 +26,9 @@ function setupTest() {
     access: { on: 'imp', scope: 'manage', fields: ['source', 'name'], isCopied: true },
   });
 
-  return { host, guest, filtered, fork };
+  const image = procedure({ ...rules, access: { on: 'image', scope: 'manage' } });
+
+  return { host, guest, filtered, fork, image };
 }
 
 test('it accepts a new imp name without widening the target to an existing reference', () => {
@@ -85,6 +87,24 @@ test('it accepts an optional reference as a list filter', () => {
   expect(() => {
     checkProcedureTargets('parcels.list', read, { ImpRefSchema, NameSchema });
   }).not.toThrow();
+});
+
+test('it lets an image call name the imp that a template is made from', () => {
+  const ctx = setupTest();
+  const add = ctx.image.input(z.strictObject({ imp: ImpRefSchema })).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('images.add', add, { ImpRefSchema, NameSchema });
+  }).not.toThrow();
+});
+
+test('it detects a reference that an image call hides in another field', () => {
+  const ctx = setupTest();
+  const add = ctx.image.input(z.strictObject({ from: ImpRefSchema })).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('images.add', add, { ImpRefSchema, NameSchema });
+  }).toThrow('Hidden imp');
 });
 
 test('it detects a reference hidden in a record value', () => {

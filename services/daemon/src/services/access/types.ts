@@ -69,13 +69,7 @@ interface CheckedCallRequest extends DeclaredCall {
   readonly resolved: ResolvedImps;
   readonly requireLive: LiveGuard;
   readonly recordImp: HostCall['recordImp'];
-}
-
-interface RecordedCall extends Pick<CallAccessRequest, 'procedure' | 'input'> {
-  readonly principal: Readonly<Principal>;
-  readonly imps: ResolvedImps;
-  readonly startedAt: number;
-  readonly detail: string | null;
+  readonly recordDetail: ImageCall['recordDetail'];
 }
 
 interface AuditView {
@@ -113,7 +107,6 @@ export interface Access {
     common: AnyCall,
   ) => HostCall | ImpCall | GrantCall | ImageCall;
   readonly buildCaller: (caller: Caller) => PartCaller;
-  readonly recordCall: (call: RecordedCall, failure: unknown) => void;
   readonly toCallerError: (error: unknown, viewer: LiveCredential) => unknown;
 
   readonly isHostManager: typeof isHostManager;

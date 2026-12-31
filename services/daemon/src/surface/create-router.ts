@@ -4,7 +4,6 @@ import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { Repeat } from '../api/run-image-op';
 import type { PartAccess, SecretRef } from '../api/types';
 import type { ForkRequest, ForkedImp } from '../features/forks/types';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -14,11 +13,8 @@ import type { ImageService } from '../impd/create-image-service';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
-import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
-import type { LiveGuard } from '../platform/db/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { Access } from '../services/access/types';
@@ -30,7 +26,6 @@ import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
-import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
@@ -48,13 +43,6 @@ export interface RouterDeps {
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
   readonly forkImp: (request: Readonly<ForkRequest>) => Promise<ForkedImp>;
-  readonly templates: {
-    readonly createTemplate: (
-      source: ImpTarget,
-      name: string,
-      guard: LiveGuard,
-    ) => Promise<ImageRecord>;
-  };
   readonly broker: Pick<
     BrokerService,
     'listAudit' | 'listRefused' | 'readIdentityDocument' | 'stageIdentityKey'
@@ -72,8 +60,6 @@ export interface RouterDeps {
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly storage: Pick<StorageBackend, 'readWarnings'>;
   readonly now: () => number;
-  readonly imageKeepaliveMs: number;
-  readonly imageKeepaliveRepeat?: Repeat;
   readonly hostId: string;
   readonly trust: TrustBundle;
 }
@@ -96,7 +82,6 @@ export function createRouter(deps: RouterDeps) {
     .router({
       imps: createImpRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
-      images: createImageRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),

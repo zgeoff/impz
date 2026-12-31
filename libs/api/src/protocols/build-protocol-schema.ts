@@ -124,11 +124,24 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   // The API comparison reads the serialized schema by line. Keep the published group positions.
   const order = new Map([
     ['moves', ['operations']],
-    ['images', ['checkpoints', 'backups']],
-    ['networks', ['services', 'files', 'secrets']],
+    [
+      'networks',
+      ['checkpoints', 'backups', 'images', 'exec', 'sessions', 'services', 'files', 'secrets'],
+    ],
     ['identity', ['events', 'system']],
     ['hosts', ['auth', 'tokens']],
   ]);
+
+  const images = registered.get('images');
+
+  // a render without the image parts has no such group
+  if (typeof images === 'object' && images !== null) {
+    const calls = Object.entries(images).toSorted(
+      ([one], [other]) => Number(one.startsWith('build')) - Number(other.startsWith('build')),
+    );
+
+    registered.set('images', Object.fromEntries(calls));
+  }
 
   const groups = new Map<string, unknown>();
 
@@ -142,16 +155,6 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
     }
 
     groups.set(name, group);
-
-    if (name === 'images') {
-      for (const later of ['exec', 'sessions']) {
-        const selected = registered.get(later);
-
-        if (selected !== undefined) {
-          groups.set(later, selected);
-        }
-      }
-    }
   }
 
   return collectProcedures(Object.fromEntries(groups), []);

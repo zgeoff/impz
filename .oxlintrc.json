@@ -469,6 +469,7 @@
             "services/daemon/src/services/images/builders/create-builders.ts"
           ],
           "daemon-image-inputs": [
+            "services/daemon/src/api/to-api-image.ts",
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
             "services/daemon/src/platform/db/{create-image,image-record,list-imps,open-database,probe-image-alias,remove-image-name,to-imp-claim,types,with-imp-transaction,write-image-name}.ts",

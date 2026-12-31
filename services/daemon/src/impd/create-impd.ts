@@ -30,6 +30,7 @@ import { createFitChecks } from './create-fit-checks';
 import { createGrantCopies } from './create-grant-copies';
 import { createHostUpkeepLink } from './create-host-upkeep-link';
 import { createImageBuildDeps } from './create-image-build-deps';
+import { createImageCalls } from './create-image-calls';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
@@ -422,6 +423,11 @@ async function startImpdParts(
     audit: services.audit,
     fitChecks,
     images: stored.imagesPart,
+    imageCalls: createImageCalls(deps, {
+      images: stored.images,
+      templates: services.templates,
+      audit: services.audit,
+    }),
     checkpoints: services.checkpointDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
     backups:
@@ -470,7 +476,6 @@ async function startImpdParts(
     publicRecords,
     isReady: () => lifecycle.isReady(state.ready),
     hostId: self.id,
-    ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
   mcp.connect(api.routes);

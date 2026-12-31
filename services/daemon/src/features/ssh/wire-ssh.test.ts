@@ -27,6 +27,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubCheckpointDeps } from '../../test-utils/imps/build-stub-checkpoint-deps';
 import { buildStubHostUpkeep } from '../../test-utils/imps/build-stub-host-upkeep';
 import { buildStubImageBuildDeps } from '../../test-utils/imps/build-stub-image-build-deps';
+import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
@@ -125,6 +126,7 @@ async function setupTest() {
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},
+    imageCalls: buildStubImageCalls(),
     checkpoints: buildStubCheckpointDeps(database.db),
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,

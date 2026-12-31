@@ -1,9 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImage } from '../platform/db/create-image';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { createImage } from '../../platform/db/create-image';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

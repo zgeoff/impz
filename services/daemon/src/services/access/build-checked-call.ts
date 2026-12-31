@@ -30,6 +30,7 @@ interface AuthorizedCall extends CallAccessRequest {
   readonly readCredential: PartAccess['readCredential'];
   readonly readLive: LiveGuard;
   readonly recordImp: HostCall['recordImp'];
+  readonly recordDetail: ImageCall['recordDetail'];
   readonly now: () => number;
 }
 
@@ -84,7 +85,17 @@ export function buildCheckedCall(
         sourceImp: null,
       });
 
-    return { ...common, by };
+    const source = resolved['imp'];
+
+    return {
+      ...common,
+      by,
+      source:
+        source === undefined
+          ? null
+          : { id: toTagged<ImpID>(source.id), name: source.name, project: source.project },
+      recordDetail: options.recordDetail,
+    };
   }
 
   const [field] = access.fields;

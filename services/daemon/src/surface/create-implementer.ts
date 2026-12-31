@@ -185,6 +185,9 @@ function createProcedureCall(
       recordImp: (imp) => {
         context.auditDetail.imp = imp;
       },
+      recordDetail: (detail) => {
+        context.auditDetail.value = detail;
+      },
     },
     common,
   );
