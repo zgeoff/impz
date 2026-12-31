@@ -354,7 +354,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it sends a limited token the position past the events it may not see` in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] "it gives one reason for each fact" walks the table of words, in
-      `features/events-and-operations/create-event-routes.test.ts`
+      `features/events-and-operations/create-event-routes.test.ts`, and
+      `it gives one reason for a hold, and one for the leases that a forced stop ends` walks the
+      words of a hold and a lease, in `features/leases/create-leases.test.ts`
 - [x] A stream ends when the caller's token goes:
       `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`

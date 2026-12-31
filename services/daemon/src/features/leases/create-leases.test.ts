@@ -822,6 +822,32 @@ test('it emits released with the count of leases a forced sleep ended', async ()
   expect(lines).toContain('INFO impd.imps imp=dev a forced sleep or stop ended 2 lease(s)');
 });
 
+test('it gives one reason for a hold, and one for the leases that a forced stop ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const after = await ctx.db.log.readHead();
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
+  await ctx.client.imps.stop({ name: 'dev', force: true });
+  await ctx.client.imps.start({ name: 'dev' });
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+  await ctx.client.imps.stop({ name: 'dev', force: true });
+
+  const logged = await ctx.db.log.readAfter(after, 1000);
+
+  invariant(logged.kind === 'events');
+
+  const reasons = logged.events.flatMap((event) =>
+    event.ev === 'ImpChanged' ? [event.reason] : [],
+  );
+
+  expect(reasons).toStrictEqual(['held', 'stopped', 'booted', 'held', 'stopped', 'released']);
+});
+
 test('it refuses a renew of a lease a forced sleep ended', async () => {
   const ctx = await setupTest();
 

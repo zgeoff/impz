@@ -166,13 +166,6 @@ test('it gives one reason for each fact', async () => {
     ctx.client.imps.expose({ name: 'dev', auth: 'none' }),
   );
 
-  await ctx.client.imps.start({ name: 'dev' });
-
-  await recordWords('a hold', () => ctx.client.imps.hold({ name: 'dev', seconds: 60 }));
-
-  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
-
-  await recordWords('a forced stop', () => ctx.client.imps.stop({ name: 'dev', force: true }));
   await recordWords('a removal', () => ctx.client.imps.remove({ name: 'dev' }));
 
   expect(words).toStrictEqual({
@@ -188,8 +181,6 @@ test('it gives one reason for each fact', async () => {
     'a restore': ['restored'],
     'a setting': ['updated'],
     'a public address': ['exposed'],
-    'a hold': ['held'],
-    'a forced stop': ['stopped', 'released'],
     'a removal': ['removed'],
   });
 });
