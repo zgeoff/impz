@@ -1134,7 +1134,8 @@ test('#runBackup leaves out a deleted checkpoint that only a fork holds', async 
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [recorded] = parseBackupManifest(JSON.parse(manifestText)).imps;
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const [recorded] = manifest.imps;
 
   expect(recorded?.checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['kept']);
 });
