@@ -53,6 +53,9 @@ export interface ArrivalTrial {
   // the point of each death, and null when the move ended first
   readonly deaths: readonly [string | null, string | null];
 
+  // how many points the impd that started after the first death passed
+  readonly pointsAfterDeath: number;
+
   // each way that the hosts didn't match one whole, usable imp
   readonly wrong: readonly string[];
 }
@@ -139,7 +142,11 @@ export function runArrivalTrial(input: Readonly<ArrivalTrialInput>): Promise<Arr
     first.unwind();
     second.unwind();
 
-    return { deaths: [readDeath(first), readDeath(second)], wrong };
+    return {
+      deaths: [readDeath(first), readDeath(second)],
+      pointsAfterDeath: second.trace.length,
+      wrong,
+    };
   });
 }
 
