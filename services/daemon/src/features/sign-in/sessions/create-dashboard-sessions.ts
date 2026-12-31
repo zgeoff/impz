@@ -17,8 +17,6 @@ interface SessionDeps {
 export interface DashboardSessions {
   readonly wayIn: WayIn;
   readonly buildSession: (tokenId: string) => string;
-
-  // the sessions among these cookie values that impd signed and that have not expired
   readonly readSessions: (values: readonly string[]) => readonly DashboardSession[];
 }
 

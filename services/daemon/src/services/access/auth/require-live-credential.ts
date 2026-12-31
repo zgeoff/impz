@@ -9,7 +9,8 @@ import { readTokenRecord } from '../storage/list-token-records';
 import type { TokenRecord } from '../storage/list-token-records';
 import { buildCredentialExpiredError } from './build-credential-expired-error';
 
-// Fails with UNAUTHORIZED when the credential was removed or ended, FORBIDDEN when it expired. Returns the principal as its token's row holds it now, for a write that decides again.
+// Fails with UNAUTHORIZED when the credential was removed or ended, FORBIDDEN when it expired.
+// Returns the principal as its token's row holds it now, for a write that decides again.
 export async function requireLiveCredential(
   queries: ImpQueries,
   principal: Readonly<Principal>,
