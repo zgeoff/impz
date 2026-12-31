@@ -115,7 +115,7 @@ export interface VmStepsDeps {
 }
 
 // The driver's calls by VM ID alone.
-export interface VmOperations {
+interface VmOperations {
   readonly listVMs: () => Promise<readonly ListedVm[]>;
   readonly listMemoryVMs: () => Promise<readonly FoundMemoryVm[]>;
   readonly inspect: (vmID: string) => Promise<VmPhase>;
