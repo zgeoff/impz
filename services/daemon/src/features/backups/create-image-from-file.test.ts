@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -26,7 +27,7 @@ async function setupTest() {
     ref: 'imp/web:latest',
     digest: `sha256:${'a'.repeat(64)}`,
     source: 'oci',
-    sourceImp: null,
+    sourceImpID: null,
     arch: readHostGuestArch(),
     rootfsPath,
     configPath,
@@ -69,6 +70,32 @@ test('it keeps the config beside the disk of the artifact', async () => {
   const rootfs = await ctx.harness.storage.openPart(row.storageKey, 'disk');
 
   expect(readFileSync(join(rootfs, '..', 'config.json'), 'utf8')).toBe('{"Env":["A=1"]}');
+});
+
+test('it makes an artifact of an image that came without a config', async () => {
+  const ctx = await setupTest();
+
+  await rm(ctx.imported.configPath);
+
+  await ctx.importImage();
+
+  const row = await readImageByName(ctx.harness.db, 'web');
+
+  invariant(row);
+
+  const rootfs = await ctx.harness.storage.openPart(row.storageKey, 'disk');
+
+  expect(readdirSync(dirname(rootfs))).not.toContain('config.json');
+});
+
+test('it keeps the ID of the imp that a template was made from', async () => {
+  const ctx = await setupTest();
+
+  await ctx.importImage({ source: 'imp', sourceImpID: 'imp-9' });
+
+  const row = await readImageByName(ctx.harness.db, 'web');
+
+  expect(row).toMatchObject({ source: 'imp', sourceImpID: 'imp-9' });
 });
 
 test('it adds the name to the artifact the host has under the digest', async () => {

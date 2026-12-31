@@ -3494,7 +3494,7 @@ test.each([
 
     await createImage(
       ctx.db,
-      buildMockNewImage({ name: 'tools', source: 'imp', sourceImp: 'dev' }),
+      buildMockNewImage({ name: 'tools', source: 'imp', sourceImpID: 'imp-1' }),
     );
 
     await images.updateImageAlias('agent', 'base-1');
@@ -3523,7 +3523,7 @@ test.each([
 
     await createImage(
       ctx.db,
-      buildMockNewImage({ name: 'tools', source: 'imp', sourceImp: 'dev' }),
+      buildMockNewImage({ name: 'tools', source: 'imp', sourceImpID: 'imp-1' }),
     );
 
     await images.updateImageAlias('agent', 'base-1');

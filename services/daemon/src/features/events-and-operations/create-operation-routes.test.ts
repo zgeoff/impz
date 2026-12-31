@@ -376,6 +376,25 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
   expect(ended?.state).toBe('cancelled');
 });
 
+test('#operations.list shows the template that a caller asked for to its readers, and not the copy inside it', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  await ctx.client.images.add({ imp: 'ash', name: 'tools' });
+
+  const reader = await ctx.createCaller('reader', 'read', ['ash']);
+  const stranger = await ctx.createCaller('stranger', 'manage', ['web']);
+  const listed = await reader.operations.list();
+  const hidden = await stranger.operations.list();
+
+  expect(listed.map((entry) => [entry.kind, entry.impId, entry.state]).toSorted()).toStrictEqual([
+    ['imp.create', imp.id, 'succeeded'],
+    ['template.make', imp.id, 'succeeded'],
+  ]);
+
+  expect(hidden).toStrictEqual([]);
+});
+
 test('#operations.cancel hides an existing backup capture whose target names the source imp', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'ash' });

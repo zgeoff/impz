@@ -3,7 +3,6 @@ import type { Transactions } from '../core/tables/create-transactions';
 import { createFork } from '../features/forks/create-fork';
 import type { ForkDeps } from '../features/forks/create-fork';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
-import { createTemplateService } from '../imps/images/template-service';
 import type { Imps } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import type { EgressService } from '../network/egress/egress-service';
@@ -18,6 +17,8 @@ import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdStorage } from './create-impd-storage';
+import { createImpdTemplates } from './create-impd-templates';
+import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 
 export { captureHooks } from '../imp-ops/checkpoints/checkpoint-service';
@@ -27,6 +28,7 @@ export function createImpdServices(
   deps: Readonly<ImpdDeps>,
   work: Readonly<{
     capture: ReturnType<ImpdStorage['createCapture']>;
+    templateOperation: ReturnType<typeof createTemplateOperation>;
     creates: Pick<
       ReturnType<Imps['connectCreates']>,
       'startRestore' | 'runCreate' | 'requireCreatable'
@@ -35,7 +37,10 @@ export function createImpdServices(
     transactions: Transactions;
   }>,
   parts: Readonly<{
-    storage: Pick<ImpdStorage, 'publishingKeys' | 'diskBudget' | 'images' | 'readRetention'>;
+    storage: Pick<
+      ImpdStorage,
+      'publishingKeys' | 'diskBudget' | 'images' | 'readRetention' | 'templateImages'
+    >;
     imps: Imps;
     artifacts: ArtifactService;
     egress: EgressService;
@@ -80,19 +85,15 @@ export function createImpdServices(
     diskBudget: parts.storage.diskBudget,
   });
 
-  const templates = createTemplateService({
+  const templates = createImpdTemplates({
     config,
     db,
     imps: parts.imps,
-    storage,
     captureDisk: capture.captureDisk,
-    files: saved.files,
-    transactions,
-    hold: saved.templateHold,
-    diskBudget: parts.storage.diskBudget,
+    runOperation: work.templateOperation.run,
+    templateImages: parts.storage.templateImages,
     requireNewName: parts.storage.images.requireNewName,
-    runImageEviction: parts.storage.images.runImageEviction,
-    clock: { now: deps.clock.now },
+    now: deps.clock.now,
   });
 
   const networks = createNetworkService({

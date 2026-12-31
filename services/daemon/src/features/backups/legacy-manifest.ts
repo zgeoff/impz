@@ -101,7 +101,6 @@ const ManifestImageSchema = z
     ref: z.string(),
     digest: z.string(),
     source: ImageSourceSchema.default('oci'),
-    sourceImp: z.string().nullable().default(null),
 
     // a manifest from before guest architectures holds x86_64 images only
     arch: GuestArchSchema.default('x86_64'),

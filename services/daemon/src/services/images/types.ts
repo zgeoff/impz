@@ -13,6 +13,9 @@ interface ImageHold<Holder extends string> {
 export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
   readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
   readonly isBuilder?: boolean;
+
+  // the imp whose disk the files are, for a template
+  readonly sourceImpID?: string;
 }
 
 export interface ImageHoldsDeps<Holder extends string> {
@@ -28,7 +31,7 @@ export interface ImageHoldsDeps<Holder extends string> {
       Pick<NewImage, 'ref' | 'arch' | 'digest'> & {
         files_id: FilesID;
         received_digest: null;
-        source_imp_id: null;
+        source_imp_id: string | null;
         last_used_at: number;
       }
     >,
@@ -38,6 +41,9 @@ export interface ImageHoldsDeps<Holder extends string> {
 export interface ImageHolds<Holder extends string> {
   readonly newHold: ImageHold<Holder>;
   readonly publishImage: (id: FilesID, image: NewImage) => Promise<ImageRecord>;
+
+  // Lets go of files that get no name. A release that fails is logged and tried again later.
+  readonly tryReleaseUnpublished: (id: FilesID) => Promise<boolean>;
   readonly afterImps: () => Promise<boolean>;
   readonly retryUnpublished: () => Promise<boolean>;
 }

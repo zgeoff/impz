@@ -72,9 +72,9 @@ Require a grant on `all` for an unnamed create because impd chooses the name.
 
 Check what else the caller would gain access to by creating an imp. If the caller specifies
 networks, require `manage` on `all` because the imp can reach others on those networks. To create
-from a template with a recorded source name, require `manage` on the imp that matches its source, or
-host-wide authority if impd finds no match. Use the same resolved image for the check and for
-creation, so changing an alias cannot swap in another template.
+from a template, require `manage` on the imp whose ID the template records as its source, or
+host-wide authority when that imp is gone or the source is unknown. Use the same resolved image for
+the check and for creation, so changing an alias cannot swap in another template.
 
 A caller with a scoped token and an image reference prefix can add an image by reference if the
 token's grants cover the image name and the registry reference matches the prefix. Require a digest

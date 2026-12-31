@@ -27,7 +27,6 @@ test('it tags the name with the digest when an image holds the name already', as
     digest: `sha256:${'b2'.repeat(32)}`,
     sizeBytes: 1,
     source: 'oci',
-    sourceImp: null,
   });
 
   const name = await resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`);
@@ -44,7 +43,6 @@ test('it cuts a long name before it adds the digest tag', async () => {
     digest: `sha256:${'b2'.repeat(32)}`,
     sizeBytes: 1,
     source: 'oci',
-    sourceImp: null,
   });
 
   const name = await resolveImportedImageName(
@@ -65,7 +63,6 @@ test('it refuses an image whose name and tagged name are both taken', async () =
     digest: `sha256:${'b2'.repeat(32)}`,
     sizeBytes: 1,
     source: 'oci',
-    sourceImp: null,
   });
 
   await createImage(ctx.db, {
@@ -74,7 +71,6 @@ test('it refuses an image whose name and tagged name are both taken', async () =
     digest: `sha256:${'d4'.repeat(32)}`,
     sizeBytes: 1,
     source: 'oci',
-    sourceImp: null,
   });
 
   await expect(

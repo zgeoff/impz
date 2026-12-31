@@ -71,10 +71,12 @@ export function createXfsBackups(ctx: XfsBackupContext): Pick<StorageBackend, 'o
           const directory = BACKUP_TREE.buildImageDir(image.digest);
 
           if (!imageDigests.has(image.digest) && link(image.key, join(directory, 'rootfs.ext4'))) {
-            copyFileSync(
-              join(ctx.resolveKeyDirectory(image.key), 'config.json'),
-              join(backup.tree, directory, 'config.json'),
-            );
+            const config = join(ctx.resolveKeyDirectory(image.key), 'config.json');
+
+            // a template has none
+            if (existsSync(config)) {
+              copyFileSync(config, join(backup.tree, directory, 'config.json'));
+            }
 
             imageDigests.add(image.digest);
           }

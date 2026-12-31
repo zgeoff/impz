@@ -8,6 +8,7 @@ import type { Config } from '../config';
 import type { createSavedFiles } from '../core/files/create-saved-files';
 import type { Files, Holder } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
+import type { FilesID } from '../core/tables/types';
 import { createImageService } from '../imps/images/image-service';
 import type { ImageHolds, ImageService, ImageServiceDeps } from '../imps/images/image-service';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -15,7 +16,7 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
-import type { Builders } from '../services/images/types';
+import type { Builders, NewImage } from '../services/images/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createDiskBudget } from '../vm/storage/disk-budget';
 import type { DiskBudget } from '../vm/storage/disk-budget';
@@ -47,6 +48,11 @@ export interface ImpdStorage {
   readonly imagesPart: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
   readonly retryImagePublicationCleanup: () => Promise<void>;
   readonly imagePublishing: ImagePublishing;
+
+  // the same for the copy of an imp's disk; files that get no name go at once
+  readonly templateImages: ImagePublishing & {
+    readonly dropFiles: (id: FilesID) => Promise<void>;
+  };
   readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
   readonly images: ImageService;
   readonly diskUsage: DiskUsageCache;
@@ -105,6 +111,16 @@ export function createImpdStorage(
     }
   };
 
+  const publishImage: ImagePublishing['publishImage'] = async (id, image) => {
+    try {
+      return await requireImageFiles().holds.publishImage(id, image);
+    } catch (error) {
+      await trySweepImages(image.name);
+
+      throw error;
+    }
+  };
+
   const writeImageArtifact: ImageServiceDeps['writeArtifact'] = async (write) => {
     const opened = requireImageFiles();
     const ociConfig = z.json().parse(write.config ?? {});
@@ -128,13 +144,7 @@ export function createImpdStorage(
       throw new ImpdError(staged.code, { message: staged.message, data: staged.data });
     }
 
-    try {
-      return await opened.holds.publishImage(staged.id, write);
-    } catch (error) {
-      await trySweepImages(write.name);
-
-      throw error;
-    }
+    return publishImage(staged.id, write);
   };
 
   const images = createImageService({
@@ -202,6 +212,25 @@ export function createImpdStorage(
       const holds = requireImageFiles().holds;
 
       return { newHold: holds.newHold, publishImage: holds.publishImage };
+    },
+    get templateImages() {
+      const holds = requireImageFiles().holds;
+
+      return {
+        newHold: holds.newHold,
+        publishImage: async (id: FilesID, image: NewImage) => {
+          const published = await publishImage(id, image);
+
+          await images.runImageEviction();
+
+          return published;
+        },
+        dropFiles: async (id: FilesID) => {
+          await holds.tryReleaseUnpublished(id);
+
+          await trySweepImages(id);
+        },
+      };
     },
     imagesPart: {
       afterImps: async () => {

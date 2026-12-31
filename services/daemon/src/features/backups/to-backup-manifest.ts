@@ -25,7 +25,7 @@ export function toBackupManifest(legacy: LegacyManifest) {
           ref: image.ref,
           digest: image.digest,
           source: image.source,
-          sourceImp: image.sourceImp,
+          sourceImp: null,
           arch: image.arch,
           sizeBytes: image.sizeBytes,
         })),

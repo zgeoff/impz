@@ -17,7 +17,7 @@ test('it applies overrides on top of the defaults', () => {
     digest: 'sha256:0000',
     sizeBytes: 1024,
     source: 'imp',
-    sourceImp: 'dev',
+    sourceImpID: 'imp-1',
   });
 
   expect(image).toStrictEqual({
@@ -26,6 +26,6 @@ test('it applies overrides on top of the defaults', () => {
     digest: 'sha256:0000',
     sizeBytes: 1024,
     source: 'imp',
-    sourceImp: 'dev',
+    sourceImpID: 'imp-1',
   });
 });

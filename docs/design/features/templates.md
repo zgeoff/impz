@@ -153,9 +153,11 @@ with an `imp` field, clients call this one, and the field goes.
 
 ## Stored source names
 
-Until this feature lands, templates store their source by name. The migration looks for an imp of
-that name, in no project, that was made before the template, and stores its ID. When there is none,
-it stores no source, so only one who manages the host may use the template.
+A template made on an older host can name its source in place of an ID. The migration that gives
+images their rows looks for an imp of that name, in no project, that was made before the template,
+and stores its ID. When there is none, it stores no source, so only one who manages the host may use
+the template. The same holds for a template from a backup of the first format, which has the name
+alone.
 
 ## When something arrives in the middle
 
@@ -174,16 +176,16 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 
 ## What stays and what changes
 
-| Behaviour                                        |                                              | Held by the test           |
-| ------------------------------------------------ | -------------------------------------------- | -------------------------- |
-| A sleeping source is woken, then frozen          | kept                                         | `template-service.test.ts` |
-| An imp left out of backups is refused            | kept                                         | `template-service.test.ts` |
-| A template and an image never replace each other | kept                                         | `template-service.test.ts` |
-| Making a template may evict images               | kept, by the images service after a publish  | `template-service.test.ts` |
-| The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                       |
-| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | new                        |
-| The call answers when the image is there         | changed: with an operation                   | new                        |
-| The template stores its source by name           | changed: by ID, so it works in a project too | new                        |
+| Behaviour                                        |                                              | Held by the test                  |
+| ------------------------------------------------ | -------------------------------------------- | --------------------------------- |
+| A sleeping source is woken, then frozen          | kept                                         | `create-impd-templates.test.ts`   |
+| An imp left out of backups is refused            | kept                                         | `create-impd-templates.test.ts`   |
+| A template and an image never replace each other | kept                                         | `create-impd-templates.test.ts`   |
+| Making a template may evict images               | kept, by the images service after a publish  | `create-impd-templates.test.ts`   |
+| The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                              |
+| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | `create-impd-templates.test.ts`   |
+| The call answers when the image is there         | changed: with an operation                   | `create-impd-templates.test.ts`   |
+| The template stores its source by name           | changed: by ID, so it works in a project too | `require-template-source.test.ts` |
 
 ## Builder decides
 
@@ -194,18 +196,23 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
-- [ ] "it makes a template of a sleeping imp, and leaves the imp awake"
-- [ ] "it refuses a name that an image has, before it freezes the guest"
-- [ ] "it says succeeded only once the image has its name"
+- [x] "it makes a template of a sleeping imp, and leaves the imp awake", in
+      `impd/create-impd-templates.test.ts`
+- [x] "it refuses a name that an image has, before it freezes the guest", in
+      `impd/create-impd-templates.test.ts`
+- [x] "it says succeeded only once the image has its name", in `impd/create-impd-templates.test.ts`
 - [x] A template that was captured and never named leaves no files after a restart:
       `it removes an unpublished template capture after restart` in
-      `imps/images/template-service.test.ts`
-- [ ] "it leaves no files after a cancel", with the files read again after the refusal
+      `impd/create-impd-templates.test.ts`
+- [x] "it leaves no files after a cancel", with the files read again after the refusal, in
+      `impd/create-impd-templates.test.ts`
 - [x] An imp made from a template gets an identity of its own:
       `it boots an imp from a template with an identity reset` in
-      `imps/images/template-service.test.ts` and
+      `impd/create-impd-templates.test.ts` and
       `it copies a running imp into a template whose copies each get their own identity, and keep it across a restart`
       in `services/daemon/e2e/journey-templates.test.ts`
-- [ ] "it lets a caller limited to a project use a template of an imp in that project"
-- [ ] "it gives a stored template with an unknown source to host managers only"
-- [ ] "it holds no turn while the image is published"
+- [x] "it lets a caller limited to a project use a template of an imp in that project", in
+      `services/access/require-template-source.test.ts`
+- [x] "it gives a stored template with an unknown source to host managers only", in
+      `services/access/require-template-source.test.ts`
+- [x] "it holds no turn while the image is published", in `impd/create-impd-templates.test.ts`

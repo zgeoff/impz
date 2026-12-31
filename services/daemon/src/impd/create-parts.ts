@@ -93,6 +93,9 @@ export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
+export { createTemplateOperation } from '../features/templates/create-template-operation';
+export { createTemplates } from '../features/templates/create-templates';
+export type { TemplateDeps } from '../features/templates/create-templates';
 export type { TunnelImps } from '../features/tunnels/types';
 export { createAccess } from '../services/access/create-access';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
@@ -137,7 +140,9 @@ type WriteImageMetadata = (trx: Trx, row: ImageRows['own']['image_file_metadata'
 
 interface RuntimeWiring {
   readonly buildUpkeepDeps: (others: readonly Part[]) => HostUpkeepDeps;
-  readonly governed: Pick<EventAndOperationDeps, 'operations'>;
+  readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
+    readonly templateOperation: { readonly definition: { readonly kind: string } };
+  };
   readonly access: {
     readonly authorizedKeys: AuthorizedKeys;
     readonly tokens: TokenStore;
@@ -509,6 +514,7 @@ function assembleEventsAndOperations(
     },
     imps: wiring.imps,
     operations: wiring.governed.operations,
+    askedKinds: [wiring.governed.templateOperation.definition.kind],
     clock,
     db,
     now,

@@ -42,6 +42,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           ? await deps.templates.createTemplate(
               readTemplateTarget(context.context, input.imp),
               input.name,
+              context.context.requireLive,
             )
           : await deps.images.addImage(input.ref, input.name, {
               signal,
@@ -66,6 +67,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
               ? await deps.templates.createTemplate(
                   readTemplateTarget(context.context, input.imp),
                   input.name,
+                  context.context.requireLive,
                 )
               : await deps.images.addImage(input.ref, input.name, {
                   signal,

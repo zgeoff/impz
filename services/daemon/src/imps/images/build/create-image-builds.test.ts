@@ -160,7 +160,6 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     digest: expect.stringMatching(/^imp-build-[a-f0-9]{64}$/v),
     receivedDigest: null,
     source: 'oci',
-    sourceImp: null,
     sourceImpID: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
@@ -1335,7 +1334,11 @@ test('it leaves no new row and no rootfs when a template takes the name during t
   );
 
   await exporting.promise;
-  await createImage(ctx.db, buildMockNewImage({ name: 'web', source: 'imp', sourceImp: 'dev' }));
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'web', source: 'imp', sourceImpID: 'imp-1' }),
+  );
 
   templated.resolve(null);
 
@@ -1396,7 +1399,11 @@ test('it refuses a build whose name a template took during the build', async () 
   );
 
   await exporting.promise;
-  await createImage(ctx.db, buildMockNewImage({ name: 'web', source: 'imp', sourceImp: 'dev' }));
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'web', source: 'imp', sourceImpID: 'imp-1' }),
+  );
 
   templated.resolve(null);
 
@@ -1468,7 +1475,10 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
     );
   });
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'web', source: 'imp', sourceImp: 'dev' }));
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'web', source: 'imp', sourceImpID: 'imp-1' }),
+  );
 
   mkfs.release();
 
@@ -1640,7 +1650,7 @@ test('it leaves a template that takes the name during a build as it is, and rete
 
   await images.removeImage('web');
 
-  const template = buildMockNewImage({ name: 'web2', source: 'imp', sourceImp: 'dev' });
+  const template = buildMockNewImage({ name: 'web2', source: 'imp', sourceImpID: 'imp-1' });
 
   await createImage(ctx.db, template);
 

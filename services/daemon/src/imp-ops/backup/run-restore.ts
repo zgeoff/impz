@@ -513,7 +513,7 @@ function buildImageCalls(deps: RestoreDeps): RestoredImagesDeps {
           ref: image.ref,
           digest: image.digest,
           source: image.source,
-          sourceImp: image.sourceImp,
+          sourceImpID: image.sourceImp,
           arch: image.arch,
           rootfsPath: join(directory, 'rootfs.ext4'),
           configPath: join(directory, 'config.json'),

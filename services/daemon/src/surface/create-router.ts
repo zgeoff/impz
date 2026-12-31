@@ -13,13 +13,15 @@ import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Repeat } from '../imps/images/build/run-image-op';
 import type { ImageService } from '../imps/images/image-service';
-import type { TemplateService } from '../imps/images/template-service';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { NetworkService } from '../network/networks/network-service';
+import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import type { LiveGuard } from '../platform/db/types';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { TokenStore } from '../services/access/auth/token-store';
@@ -54,7 +56,13 @@ export interface RouterDeps {
   readonly images: ImageService;
   readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
   readonly checkpoints: CheckpointService;
-  readonly templates: TemplateService;
+  readonly templates: {
+    readonly createTemplate: (
+      source: ImpTarget,
+      name: string,
+      guard: LiveGuard,
+    ) => Promise<ImageRecord>;
+  };
   readonly broker: BrokerService;
   readonly egress: Pick<EgressService, 'readPolicy' | 'setPolicy'>;
   readonly networks: NetworkService;

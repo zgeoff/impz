@@ -47,89 +47,81 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
-test('#requireTemplateSource lets a scoped caller copy a template with no source ID that was made after its imp', async () => {
+test('#requireTemplateSource it lets a caller limited to a project use a template of an imp in that project', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
 
-  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+  await createReadyImp(ctx.client, { name: 'src', project: 'shop', image: 'base-1' });
 
-  await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
+  await ctx.client.images.add({ imp: 'shop/src', name: 'tpl' });
 
-  await createImage(
-    ctx.db,
-    {
-      name: 'tpl',
-      ref: 'imp:dev-src',
-      digest: 'sha256:tpl',
-      sizeBytes: 6,
-      source: 'imp',
-      sourceImp: 'dev-src',
-    },
-    source.createdAt.getTime() + 1,
-  );
+  const made = await ctx.client.tokens.create({
+    name: 'dev',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
 
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+  const creating = createReadyImp(ctx.buildClient(made.secret), {
+    name: 'copy',
+    project: 'shop',
+    image: 'tpl',
+  });
 
-  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
-
-  await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
+  await expect(creating).resolves.toMatchObject({ name: 'copy', project: 'shop' });
 });
 
-test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made at the same moment as its imp', async () => {
+test('#requireTemplateSource refuses a caller limited to another project a template, and names no imp the caller cannot see', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
 
-  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+  await createReadyImp(ctx.client, { name: 'src', project: 'shop', image: 'base-1' });
 
-  await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
+  await ctx.client.images.add({ imp: 'shop/src', name: 'tpl' });
 
-  await createImage(
-    ctx.db,
-    {
-      name: 'tpl',
-      ref: 'imp:dev-src',
-      digest: 'sha256:tpl',
-      sizeBytes: 6,
-      source: 'imp',
-      sourceImp: 'dev-src',
-    },
-    source.createdAt.getTime(),
-  );
+  const made = await ctx.client.tokens.create({
+    name: 'dev',
+    grants: [{ scope: 'manage', on: { projects: ['blog'] } }],
+  });
 
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+  const creating = createReadyImp(ctx.buildClient(made.secret), {
+    name: 'copy',
+    project: 'blog',
+    image: 'tpl',
+  });
 
-  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
-
-  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    message: 'token dev may not use template tpl: that needs manage on the imp it was made from',
+  });
 });
 
-test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made before its imp', async () => {
+test('#requireTemplateSource it gives a stored template with an unknown source to host managers only', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
 
-  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+  // an imp with the name that the template still shows
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
 
-  await createImage(
-    ctx.db,
-    {
-      name: 'tpl',
-      ref: 'imp:dev-src',
-      digest: 'sha256:tpl',
-      sizeBytes: 6,
-      source: 'imp',
-      sourceImp: 'dev-src',
-    },
-    source.createdAt.getTime() - 1,
-  );
+  await createImage(ctx.db, {
+    name: 'tpl',
+    ref: 'imp:dev-src',
+    digest: 'sha256:tpl',
+    sizeBytes: 6,
+    source: 'imp',
+    sourceImpID: null,
+  });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
+  const refused = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
-  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(refused).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const created = createReadyImp(ctx.client, { name: 'dev-b', image: 'tpl' });
+
+  await expect(created).resolves.toMatchObject({ name: 'dev-b' });
 });

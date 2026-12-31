@@ -41,6 +41,7 @@ export function createImageHolds<Holder extends string>(
 
   return {
     newHold,
+    tryReleaseUnpublished,
     publishImage: async (id, image) => {
       try {
         const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {

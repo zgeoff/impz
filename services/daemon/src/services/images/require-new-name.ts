@@ -4,6 +4,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { probeImageAlias } from '../../platform/db/probe-image-alias';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { requireClientName } from './require-client-name';
+import { requireSameSource } from './require-same-source';
 
 export async function requireNewName(
   db: ImpDatabase,
@@ -24,14 +25,7 @@ export async function requireNewName(
 
   const existing = await readImageByName(db, newName);
 
-  if (existing !== undefined && existing.source !== source) {
-    const reason =
-      existing.source === 'imp'
-        ? 'a template; make it again from an imp, or pick another name'
-        : 'a docker image; give the template a name of its own';
-
-    throw buildConflictError('image', newName, `image ${newName} is ${reason}`);
-  }
+  requireSameSource(newName, existing, source);
 
   return newName;
 }
