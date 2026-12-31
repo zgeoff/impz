@@ -24,6 +24,7 @@ import { wireSsh } from '../features/ssh/wire-ssh';
 import { createTunnelAccess } from '../features/tunnels/create-tunnel-access';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import type { TunnelImps } from '../features/tunnels/types';
+import { createWatchdog } from '../features/watchdog/create-watchdog';
 import { readServePorts } from '../host-net/net/read-serve-ports';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -85,7 +86,7 @@ import { pickLegacyStartKind } from './programs/pick-legacy-start-kind';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { CommandDrivers, HttpsAssembly, IdleSleepAssembly, Part } from './types';
+import type { CommandDrivers, GuestAssemblies, HttpsAssembly, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -117,15 +118,13 @@ export type GuestServiceDrivers = Pick<
 interface PartCore
   extends
     CommandDrivers,
+    GuestAssemblies,
     GuestServiceCore,
     Pick<Tables, 'openClaims' | 'appendChange' | 'requireOwners'> {
   readonly checkList: () => void;
   readonly turns: PartTurns;
   readonly guestServices: GuestServiceDrivers;
   readonly tunnelImps: TunnelImps;
-
-  // undefined where nothing runs a guest, so nothing is put to sleep
-  readonly idleSleep: IdleSleepAssembly | undefined;
 }
 
 interface ProgramBindings {
@@ -229,6 +228,7 @@ export function createParts(
       https: null,
       activity: null,
       idleSleep: null,
+      watchdog: null,
       sessions: null,
       access,
       writeImageMetadata,
@@ -243,6 +243,7 @@ export function createParts(
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
   const sessions = assembleSessions(core, now, sessionOptions);
   const guestServices = createGuestServices(wireGuestServiceDeps(core, core.guestServices));
+  const watchdog = core.watchdog === undefined ? null : createWatchdog(core.watchdog);
 
   const idleSleep =
     core.idleSleep === undefined
@@ -259,6 +260,7 @@ export function createParts(
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
+    watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     sessions,
     createCommands({
@@ -353,6 +355,7 @@ export function createParts(
     https,
     activity,
     idleSleep,
+    watchdog,
     sessions,
     access,
     writeImageMetadata,

@@ -14,6 +14,8 @@ import {
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
 import { ArtifactRegistrySchema } from './features/moves/sets/artifact-registry-schema';
 import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
+import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
+import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
 import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
@@ -122,8 +124,7 @@ const EnvSchema = z.object({
   IMP_SLEEP_MIN_GUEST_UPTIME_MS: z.coerce.number().pipe(z.int().nonnegative()).default(1500),
   IMP_BOOT_TEMPLATES: z.enum(['true', 'false']).default('true'),
   IMP_MEMORY_FORKS: z.enum(['true', 'false']).default('true'),
-  IMP_WATCHDOG_TIMEOUT_S: CountSchema.default(60),
-  IMP_WATCHDOG_ACTION: z.enum(['report', 'restart', 'snapshot']).default('report'),
+  ...WatchdogEnvSchema.shape,
   IMP_DEFAULT_VCPUS: CountSchema.default(2),
   IMP_DEFAULT_MEMORY_MIB: CountSchema.default(2048),
   IMP_DEFAULT_DISK_GIB: CountSchema.default(32),
@@ -220,7 +221,8 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
-export interface Config extends SurfaceConfig, IdleSleepSettings, ReturnType<typeof readSshConfig> {
+export interface Config
+  extends SurfaceConfig, IdleSleepSettings, WatchdogSettings, ReturnType<typeof readSshConfig> {
   readonly brokerTestUpstreams: string | null;
   readonly warnings: readonly string[];
 }
@@ -383,8 +385,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     sleepMinGuestUptimeMs: parsed.IMP_SLEEP_MIN_GUEST_UPTIME_MS,
     bootTemplates: parsed.IMP_BOOT_TEMPLATES === 'true',
     memoryForks: parsed.IMP_MEMORY_FORKS === 'true',
-    watchdogTimeoutS: parsed.IMP_WATCHDOG_TIMEOUT_S,
-    watchdogAction: parsed.IMP_WATCHDOG_ACTION,
+    ...readWatchdogConfig(parsed),
     defaultVcpus: parsed.IMP_DEFAULT_VCPUS,
     defaultMemoryMib: parsed.IMP_DEFAULT_MEMORY_MIB,
     defaultDiskBytes: parsed.IMP_DEFAULT_DISK_GIB * 1024 ** 3,

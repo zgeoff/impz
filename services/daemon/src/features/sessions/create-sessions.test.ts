@@ -2108,18 +2108,21 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
   const imp = await createReadyImp(ctx.client, { name: 'reed' });
   const record = await readImpByName(ctx.db, imp.name);
 
-  invariant(record);
+  const watchdog = ctx.impd.watchdog;
 
-  ctx.imps.watchdog.observe(record, false);
+  invariant(record && watchdog);
+
+  watchdog.follow(record, { kind: 'silent' });
   ctx.advance(ctx.config.watchdogTimeoutS * 1000 + 1);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.imps.watchdog.observe(record, false);
+  watchdog.follow(record, { kind: 'silent' });
 
-  await ctx.imps.watchdog.settle();
+  await watchdog.settle();
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const first = { available: true };
-  const silenceAtSleep: (Date | null)[] = [];
+  const running = { id: imp.id, state: 'running', vmID: record.vmId } as const;
+  const silenceAtSleep: object[] = [];
 
   await startStubAgent(
     paths.vsockSocket,
@@ -2143,7 +2146,7 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
         );
       } else {
         if (decodeMessageFrame(RequestSchema, request).op === 'activity') {
-          silenceAtSleep.push(ctx.imps.watchdog.readSilentSince(record));
+          silenceAtSleep.push(watchdog.impFields.present(running));
         }
 
         socket.end();
@@ -2154,14 +2157,14 @@ test('it clears watchdog silence and saves newly seen sessions before idle sleep
 
   ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
 
-  const reported = ctx.imps.watchdog.readSilentSince(record);
+  const reported = watchdog.impFields.present(running);
 
   await ctx.impd.idle.runCheck();
 
   const meta = await readSleepMeta(ctx.db, paths.impId);
 
-  expect(reported).toBeInstanceOf(Date);
-  expect(silenceAtSleep).toStrictEqual([null]);
+  expect(reported).toStrictEqual({ agentSilentSince: expect.any(Date) });
+  expect(silenceAtSleep).toStrictEqual([{}]);
 
   expect(meta?.sessions?.map((session) => [session.name, session.attached])).toStrictEqual([
     ['job', false],

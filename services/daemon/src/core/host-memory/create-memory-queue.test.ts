@@ -437,14 +437,14 @@ test('it leaves the watchdog replacement stopped when recovery would need to sle
   const imp = await createReadyImp(ctx.client, { name: 'sequoia', memoryMib: 512 });
   const original = await readImpById(ctx.db, imp.id);
 
-  invariant(original);
+  const watchdog = ctx.impd.watchdog;
 
-  const watchdog = ctx.imps.watchdog;
+  invariant(original && watchdog);
 
-  watchdog.observe(original, false);
+  watchdog.follow(original, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  watchdog.observe(original, false);
+  watchdog.follow(original, { kind: 'silent' });
 
   await Promise.race([cut.stopped, watchdog.settle()]);
 

@@ -13,5 +13,6 @@
   "sessions": "features",
   "ssh": "features",
   "tunnels": "features",
-  "wake-proxy": "services"
+  "wake-proxy": "services",
+  "watchdog": "features"
 }

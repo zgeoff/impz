@@ -1,0 +1,81 @@
+# What does impd do when a guest hangs?
+
+Read this before you change how impd finds or restarts a guest that hangs, or to find out why it
+restarted one.
+
+A guest can hang while its VM runs on. The imp's row says `running`, which is true, so nothing else
+notices. The watchdog reports such an imp, and restarts it when the operator chose that.
+
+## What the operator chooses
+
+| `IMP_WATCHDOG_ACTION` | What happens once a guest has been silent for too long                              |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `report`              | The log gets one warning, and the imp shows `agentSilentSince`. This is the default |
+| `restart`             | The same, and the imp boots cold                                                    |
+| `snapshot`            | The same, and impd first keeps the guest's memory for the operator to look into     |
+
+`IMP_WATCHDOG_TIMEOUT_S` sets how long a guest may stay silent. The default is 60 seconds.
+
+The watchdog restarts one imp at most three times in an hour. The second restart waits until 60
+seconds after the first, and the third until 120 seconds after the second. After the third, the
+watchdog only reports, and logs that once. A restart of impd resets the count.
+
+## When a silence counts
+
+The watchdog follows [guest activity](../../services/guest-activity/DESIGN.md), before idle sleep. A
+silence belongs to one VM. It ends, and the next one counts from zero, when:
+
+- the guest answers, or answers the longer ping below;
+- a look finds that an operation or a claim has the imp, which guest activity calls `skipped`;
+- another VM replaces the silent one, or the VM has gone;
+- the watchdog has restarted the imp.
+
+A dead VM isn't silence. Guest activity repairs its row, and the watchdog says nothing.
+
+When the silence has lasted long enough, the watchdog checks twice before it restarts an imp:
+
+1. It sends a ping with 5 seconds to answer. When that fails, it reports the silence.
+2. It takes the imp's turn, if the imp is free, and sends a ping with 1 second to answer. It leaves
+   the imp alone when the guest answers or the imp has another VM.
+
+Somebody can take the imp between the look and the restart. The watchdog then leaves the imp alone,
+and the silence goes on. The same holds for a restart that must wait for its 60 or 120 seconds. In
+both cases a later look tries again.
+
+A guest that hangs serves neither its connections nor its leases, so neither stops a restart. The
+imp keeps its leases. Its cold boot has the cause `watchdog`, and `coldBootReason` on the imp says
+why. The core stores the restart as an `imp.restart` operation, and goes on with it after a restart
+of impd.
+
+## Keeping the memory
+
+With `snapshot`, impd writes the guest's memory to the folder `watchdog` beside the imp's disk,
+before it stops the VM. The log names the folder.
+
+- Each imp keeps only its newest memory, and impd removes the folder with the imp.
+- The restart goes on when the memory can't be kept, such as on a full disk. The log says why.
+- No imp wakes from these files.
+- No procedure sends these files, and only impd's own user can read them, because memory holds the
+  guest's secrets.
+
+## Done when
+
+A ticked line names the test that proves it, with a path that starts in `services/daemon/`. An open
+line in quotes is the title of a test to write, from the
+[planned design](../../../../../docs/design/features/watchdog.md).
+
+- [x] A silent guest is reported once, after a longer ping:
+      `it reports a silent guest once, after a longer ping` in
+      `src/features/watchdog/create-watchdog.test.ts`
+- [ ] "it starts to count again for an imp that somebody held"
+- [x] A guest restarts as soon as its wait is over:
+      `it restarts a guest as soon as its wait is over` in
+      `src/features/watchdog/create-watchdog.test.ts`
+- [ ] "it restarts a guest cold and records why", with an open use and a lease on the imp
+- [x] The imp restarts though its memory could not be kept:
+      `it boots the imp cold with no slot under snapshot when the disk has no room` in
+      `src/impd/build-watchdog-drivers.test.ts`
+- [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
+      right after the removal
+- [ ] "it warns while a kernel fault holds an imp back, and not after a reboot", with the gauge
+- [ ] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`.

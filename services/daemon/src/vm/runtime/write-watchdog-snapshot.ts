@@ -2,36 +2,47 @@ import { chmodSync, lchownSync, mkdirSync, rmSync } from 'node:fs';
 import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import type { HeldRecord } from '../../core/turns/types';
-import { buildPlacement } from '../../imps/imps/build-placement';
-import { findImpHandle } from '../../imps/imps/find-imp-handle';
-import type { ImpClock, ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
-import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { DiskRoom } from '../../platform/process/disk-room';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { IMPD_USER } from '../../platform/process/impd-user';
-import { BootChildSchema } from '../../vm/runtime/boot-params';
-import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
-import { buildSnapshotIdentity, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
-import { isDiskFullError } from '../../vm/storage/disk-full-error';
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { buildSnapshotIdentity, writeSnapshotMeta } from '../sleep/snapshot-meta';
+import { readVmIdentity } from '../sleep/vm-identity';
+import type { HostIdentity } from '../sleep/vm-identity';
+import { buildWatchdogSlot } from '../storage/build-imp-paths';
+import type { ImpPaths } from '../storage/build-imp-paths';
+import { isDiskFullError } from '../storage/disk-full-error';
+import { BootChildSchema } from './boot-params';
+import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
+import type { VmRuntime } from './vm-runtime';
+
+interface WatchdogSnapshotDeps {
+  readonly db: ImpDatabase;
+  readonly now: () => number;
+  readonly identity: HostIdentity;
+  readonly vms: Pick<VmRuntime, 'sleepVm'>;
+  readonly diskBudget: DiskRoom;
+  readonly findPaths: (impId: string) => ImpPaths;
+  readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
+}
 
 export async function writeWatchdogSnapshot(
-  context: ImpHost & Pick<ImpClock, 'now'> & ImpVms & ImpDisk,
-  ops: Pick<ImpVmOps, 'withSleepSlot'>,
-  imp: HeldRecord,
+  deps: WatchdogSnapshotDeps,
+  imp: Pick<ImpRecord, 'id' | 'name' | 'vmId' | 'slot' | 'cpu' | 'memoryMib' | 'jailUid'>,
   operationId: string,
 ): Promise<void> {
-  const paths = context.findPaths(imp.id);
-  const slot = buildWatchdogSlot(paths.directory);
-  const handle = findImpHandle(imp);
-
-  if (handle === null) {
+  if (imp.vmId === null) {
     return;
   }
 
+  const paths = deps.findPaths(imp.id);
+  const slot = buildWatchdogSlot(paths.directory);
+  const handle = buildFirecrackerHandle(imp.vmId);
+
   const readCapture = async () => {
-    const work = await readOperation(context.db, operationId);
+    const work = await readOperation(deps.db, operationId);
 
     const stop = work?.steps.find((step) => step.name === 'stop');
 
@@ -45,7 +56,7 @@ export async function writeWatchdogSnapshot(
 
     invariant(saved.record.vmId === imp.vmId);
 
-    const child = await readOperation(context.db, saved.childId);
+    const child = await readOperation(deps.db, saved.childId);
 
     if (!child) {
       return { state: 'missing' as const, endedAt: null };
@@ -71,9 +82,13 @@ export async function writeWatchdogSnapshot(
     // A jailed VM opens the files impd makes here, so it must pass through.
     mkdirSync(slot.snapshotDir, { recursive: true, mode: 0o711 });
 
-    await ops.withSleepSlot(() =>
-      context.vms.sleepVm(handle, {
-        ...buildPlacement(imp),
+    await deps.withSleepSlot(() =>
+      deps.vms.sleepVm(handle, {
+        impId: imp.id,
+        slot: imp.slot,
+        cpu: imp.cpu,
+        memoryMib: imp.memoryMib,
+        jailUid: imp.jailUid,
         target: slot,
         parent: { operationId, step: 'stop' },
       }),
@@ -89,7 +104,7 @@ export async function writeWatchdogSnapshot(
       // A linked capture owns the slot. Only a new one may free the old diagnostic first.
       rmSync(slot.snapshotDir, { recursive: true, force: true });
 
-      await context.diskBudget.withRoom(imp.memoryMib * 1024 * 1024, writeSlot);
+      await deps.diskBudget.withRoom(imp.memoryMib * 1024 * 1024, writeSlot);
     } catch (error) {
       failure = error instanceof Error ? error : new Error(getErrorMessage(error));
     }
@@ -108,8 +123,8 @@ export async function writeWatchdogSnapshot(
     }
 
     writeSnapshotMeta(slot, {
-      ...buildSnapshotIdentity(readVmIdentity(paths), context.identity),
-      createdAt: capture.endedAt ?? context.now(),
+      ...buildSnapshotIdentity(readVmIdentity(paths), deps.identity),
+      createdAt: capture.endedAt ?? deps.now(),
       memoryMib: imp.memoryMib,
       ramMib: 0,
     });

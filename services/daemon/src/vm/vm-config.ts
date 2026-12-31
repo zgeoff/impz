@@ -3,8 +3,6 @@ import type { HostNetConfig } from '../host-net/host-net-config';
 
 export type StorageBackendKind = 'xfs' | 'zfs';
 
-export type WatchdogAction = 'report' | 'restart' | 'snapshot';
-
 export interface KsmConfig {
   readonly execBin: string;
   readonly headroomPercent: number;
@@ -40,8 +38,6 @@ export interface VmConfig extends HostNetConfig {
 
   // the swap-in rate, in MiB a second, above which an elastic guest grows a step; 0 turns it off
   readonly memorySwapInMibPerS: number;
-  readonly watchdogTimeoutS: number;
-  readonly watchdogAction: WatchdogAction;
   readonly firecrackerBin: string;
   readonly jailerBin: string | null;
   readonly jailDir: string;

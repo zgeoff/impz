@@ -5,13 +5,13 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../platform/db/list-cold-boots';
-import { readImpByName } from '../../platform/db/list-imps';
-import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
-import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import { buildImpPaths, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
+import { listColdBoots } from '../platform/db/list-cold-boots';
+import { readImpByName } from '../platform/db/list-imps';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
+import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import { buildImpPaths, buildWatchdogSlot } from '../vm/storage/build-imp-paths';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -23,7 +23,11 @@ async function setupTest() {
     frozenClockMs: Date.UTC(2026, 0, 1),
   });
 
-  return harness;
+  const watchdog = harness.impd.watchdog;
+
+  invariant(watchdog);
+
+  return Object.assign(harness, { watchdog });
 }
 
 test('it marks since when the agent is silent and keeps the imp running under report', async () => {
@@ -40,12 +44,12 @@ test('it marks since when the agent is silent and keeps the imp running under re
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
@@ -68,15 +72,15 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
@@ -106,12 +110,12 @@ test('it keeps the awake deadline across the watchdog’s cold restart', async (
 
   invariant(created);
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const boots = await listColdBoots(ctx.db, created.id);
   const restarted = await ctx.client.imps.get({ name: created.id });
@@ -135,16 +139,16 @@ test('it logs why a restart failed under restart when the cold boot fails', asyn
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
   ctx.fake.queue('boot', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   expect(lines).toStrictEqual([
     'WARNING impd.imps imp=dev the agent has not answered for 11s; its VM still runs (watchdog: restart)',
@@ -166,12 +170,12 @@ test('it records a watchdog restart as the cause of a cold boot', async () => {
 
   invariant(created);
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const boots = await listColdBoots(ctx.db, created.id);
 
@@ -191,15 +195,15 @@ test('it writes the memory to the owner-only watchdog slot under snapshot, then 
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
 
@@ -231,12 +235,12 @@ test('it stamps the watchdog snapshot with the time on impd’s clock', async ()
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
 
@@ -256,12 +260,12 @@ test('it removes the watchdog slot with a destroyed imp', async () => {
 
   invariant(created);
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
@@ -284,15 +288,15 @@ test('it boots the imp cold with no slot under snapshot when the disk has no roo
 
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
   const lines = captureImpdLogs();
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -320,15 +324,15 @@ test('it keeps the VM under restart when the agent answers again under the lock'
 
   invariant(typeof created?.vmId === 'string');
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'ok');
 
   const lines = captureImpdLogs();
 
-  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.watchdog.follow(created, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const boots = await listColdBoots(ctx.db, created.id);
 
@@ -356,12 +360,12 @@ test('it leaves alone under restart a VM that a sleep and a wake replaced during
 
   const seen = { ...created, vmId: 'v_replaced' };
 
-  ctx.impd.imps.watchdog.observe(seen, false);
+  ctx.watchdog.follow(seen, { kind: 'silent' });
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
-  ctx.impd.imps.watchdog.observe(seen, false);
+  ctx.watchdog.follow(seen, { kind: 'silent' });
 
-  await ctx.impd.imps.watchdog.settle();
+  await ctx.watchdog.settle();
 
   const boots = await listColdBoots(ctx.db, created.id);
 

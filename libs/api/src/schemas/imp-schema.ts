@@ -106,8 +106,6 @@ const ImpFieldsAfterSessions = {
 
   fallback: FallbackSchema.optional(),
 
-  agentSilentSince: z.date().optional(),
-
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),

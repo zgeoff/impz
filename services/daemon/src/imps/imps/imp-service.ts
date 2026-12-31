@@ -9,7 +9,6 @@ import type {
   StopNotice,
   StopPart,
 } from '../../core/life/stop/types';
-import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
@@ -22,7 +21,7 @@ import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { WakeDependencies } from '../../vm/runtime/types';
-import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
+import { writeWatchdogSnapshot } from '../../vm/runtime/write-watchdog-snapshot';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
@@ -38,19 +37,12 @@ import {
   wireImpTurns,
 } from './imp-commands';
 import { createImpContext } from './imp-context';
-import type {
-  ImpClock,
-  ImpDisk,
-  ImpHost,
-  ImpVms,
-  ImpServiceDeps as ServiceDeps,
-} from './imp-context';
+import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
 import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
-import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
 import { readRunningImpUsage } from './read-running-imp-usage';
 
 export interface ImpServiceDeps extends ServiceDeps {
@@ -59,7 +51,7 @@ export interface ImpServiceDeps extends ServiceDeps {
   readonly createPrograms: CreateProgramBackend;
   readonly impParts: {
     readonly stop: readonly StopPart[];
-    readonly fieldPresenters: Parameters<typeof createImpPresenter>[2];
+    readonly fieldPresenters: Parameters<typeof createImpPresenter>[1];
   };
   readonly storedStops: StoredStops;
 }
@@ -143,22 +135,15 @@ export type ImpService = ImpCommands &
 export type Imps = ImpService &
   ImpRuntime &
   ImpCheckpointHooks & {
-    readonly watchdog: AgentWatchdog;
+    readonly probeAgent: ImpVms['vms']['probeAgent'];
+    readonly startRestart: ImpCreates['startRestart'];
     readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
     readonly readSleptServices: (imp: Pick<ImpRecord, 'id'>) => Promise<ServicesList | undefined>;
     readonly observeStop: ImpVmOps['observeStop'];
   };
 
-export type CreateImpWatchdog = (
-  context: ImpHost & ImpClock & ImpVms & ImpDisk,
-  turns: ImpTurns,
-  ops: ImpVmOps,
-  startRestart: ImpCreates['startRestart'],
-) => { watchdog: AgentWatchdog; snapshot: (imp: HeldRecord, operationId: string) => Promise<void> };
-
 export function createImpService(
   deps: ImpServiceDeps,
-  createWatchdog: CreateImpWatchdog,
   connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
     readonly remove: (imp: HeldRecord, caller?: ImpTarget['caller']) => Promise<void>;
     readonly resume: (imp: HeldRecord, id: string) => Promise<void>;
@@ -190,22 +175,8 @@ export function createImpService(
 
   const ops = createImpVmOps(context, deps.storedStops, readSnapshotMetadata);
   let creates: ImpCreates | undefined;
-
-  const recovery = createWatchdog(context, turns, ops, (imp, action) => {
-    invariant(creates);
-
-    return creates.startRestart(imp, action);
-  });
-
-  const watchdog = recovery.watchdog;
   const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
-
-  const presenter = createImpPresenter(
-    context,
-    watchdog.readSilentSince,
-    deps.impParts.fieldPresenters,
-  );
-
+  const presenter = createImpPresenter(context, deps.impParts.fieldPresenters);
   const events = context.db.log;
 
   const resourceListeners = new Set<ResourceListener>();
@@ -299,7 +270,8 @@ export function createImpService(
         readClaimToken: deps.readClaimToken,
         createCalls: buildCreateCalls(context),
         fitHost: (imp) => fitHostDisk(context, imp),
-        snapshot: recovery.snapshot,
+        snapshot: (imp, operationId) =>
+          writeWatchdogSnapshot({ ...context, withSleepSlot: ops.withSleepSlot }, imp, operationId),
         registered: parts,
         context,
         turns,
@@ -322,7 +294,7 @@ export function createImpService(
       hostCpus: context.host.hostCpus,
       limitsEnforced: context.host.cgroups?.isEnforced ?? false,
     }),
-    readRebootReason: () => (context.kernelOops.isOopsed() ? KERNEL_OOPS_REASON : null),
+    readRebootReason: () => (context.kernelOops.isOopsed() ? 'a kernel oops' : null),
     wakeDependencies: createWakeDependencies(context),
     subscribeResources: (listener) => {
       resourceListeners.add(listener);
@@ -331,6 +303,11 @@ export function createImpService(
         resourceListeners.delete(listener);
       };
     },
-    watchdog,
+    probeAgent: context.vms.probeAgent,
+    startRestart: (imp, action) => {
+      invariant(creates);
+
+      return creates.startRestart(imp, action);
+    },
   };
 }

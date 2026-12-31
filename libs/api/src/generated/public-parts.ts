@@ -13,6 +13,7 @@ import { PUBLIC as part11 } from './sessions/public';
 import { PUBLIC as part12 } from './ssh/public';
 import { PUBLIC as part13 } from './tunnels/public';
 import { PUBLIC as part14 } from './wake-proxy/public';
+import { PUBLIC as part15 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -30,6 +31,7 @@ export const publicParts = {
   ssh: part12,
   tunnels: part13,
   'wake-proxy': part14,
+  watchdog: part15,
 } as const;
 
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;

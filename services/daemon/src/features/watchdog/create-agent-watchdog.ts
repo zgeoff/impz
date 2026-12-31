@@ -1,10 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { createBackgroundWork } from '@zgeoff/std';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSingleFlight } from '../../platform/process/single-flight';
-import type { WatchdogAction } from '../vm-config';
+import type { WatchdogSettings } from './read-watchdog-config';
+import type { LogForImp, Recovery, WatchedImp } from './types';
 
 const HOUR_MS = 3_600_000;
 const FIRST_BACKOFF_MS = 60_000;
@@ -12,16 +9,17 @@ const MAX_RECOVERIES_PER_HOUR = 3;
 
 interface AgentWatchdogDeps {
   readonly timeoutMs: number;
-  readonly action: WatchdogAction;
+  readonly action: WatchdogSettings['watchdogAction'];
   readonly now: () => number;
-  readonly confirmSilent: (imp: ImpRecord) => Promise<boolean>;
-  readonly recover: (imp: ImpRecord, action: 'restart' | 'snapshot') => Promise<boolean>;
+  readonly log: LogForImp;
+  readonly confirmSilent: (imp: WatchedImp) => Promise<boolean>;
+  readonly recover: (imp: WatchedImp, action: Recovery) => Promise<boolean>;
 }
 
-export interface AgentWatchdog {
-  readonly observe: (imp: ImpRecord, answered: boolean) => void;
+interface AgentWatchdog {
+  readonly observe: (imp: WatchedImp, answered: boolean) => void;
   readonly forget: (id: string) => void;
-  readonly readSilentSince: (imp: ImpRecord) => Date | null;
+  readonly readSilentSince: (imp: Pick<WatchedImp, 'id' | 'vmId'>) => Date | null;
   readonly settle: () => Promise<void>;
 }
 
@@ -36,13 +34,14 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
   const capped = new Set<string>();
   const recoveries = new Map<string, number[]>();
 
-  const running = createSingleFlight<void>();
+  // the check under way for each imp, never two at once
+  const checks = new Map<string, Promise<void>>();
 
   const background = createBackgroundWork({
     onError: (error, impName) => {
-      getImpdLogger('imps')
-        .with({ imp: impName })
-        .warning('the watchdog check failed: {error}', { error: getErrorMessage(error) });
+      deps.log(impName).warn('the watchdog check failed: {error}', {
+        error: getErrorMessage(error),
+      });
     },
   });
 
@@ -61,10 +60,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
       return null;
     }
 
-    return (
-      last +
-      buildBackoffMs(recent.length, { baseMs: FIRST_BACKOFF_MS, capMs: Number.POSITIVE_INFINITY })
-    );
+    return last + FIRST_BACKOFF_MS * 2 ** (recent.length - 1);
   };
 
   const removeSilence = (id: string): void => {
@@ -73,7 +69,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     capped.delete(id);
   };
 
-  const checkSilence = async (imp: ImpRecord, silence: Silence): Promise<void> => {
+  const checkSilence = async (imp: WatchedImp, silence: Silence): Promise<void> => {
     const silent = await deps.confirmSilent(imp);
 
     if (silences.get(imp.id) !== silence) {
@@ -91,15 +87,12 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
       const silentS = Math.round((deps.now() - silence.sinceMs) / 1000);
 
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .warning(
-          'the agent has not answered for {silentS}s; its VM still runs (watchdog: {action})',
-          {
-            silentS: String(silentS),
-            action: deps.action,
-          },
-        );
+      deps
+        .log(imp.name)
+        .warn('the agent has not answered for {silentS}s; its VM still runs (watchdog: {action})', {
+          silentS: String(silentS),
+          action: deps.action,
+        });
     }
 
     if (deps.action === 'report') {
@@ -112,8 +105,8 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
       if (!capped.has(imp.id)) {
         capped.add(imp.id);
 
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
+        deps
+          .log(imp.name)
           .info('the watchdog recovered it {recoveries} times this hour; it only reports now', {
             recoveries: String(MAX_RECOVERIES_PER_HOUR),
           });
@@ -139,11 +132,19 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     }
   };
 
+  const runCheck = async (imp: WatchedImp, silence: Silence): Promise<void> => {
+    try {
+      await checkSilence(imp, silence);
+    } finally {
+      checks.delete(imp.id);
+    }
+  };
+
   return {
     observe: (imp, answered) => {
       if (answered) {
         if (reported.has(imp.id)) {
-          getImpdLogger('imps').with({ imp: imp.name }).info('the agent answers again');
+          deps.log(imp.name).info('the agent answers again');
         }
 
         removeSilence(imp.id);
@@ -161,11 +162,14 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
       silences.set(imp.id, silence);
 
-      if (deps.now() - silence.sinceMs < deps.timeoutMs || running.findRun(imp.id) !== undefined) {
+      if (deps.now() - silence.sinceMs < deps.timeoutMs || checks.has(imp.id)) {
         return;
       }
 
-      background.run(imp.name, () => running.run(imp.id, () => checkSilence(imp, silence)));
+      const check = runCheck(imp, silence);
+
+      checks.set(imp.id, check);
+      background.run(imp.name, () => check);
     },
 
     forget: removeSilence,
@@ -176,6 +180,8 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
       return silence?.vmId === imp.vmId && reported.has(imp.id) ? new Date(silence.sinceMs) : null;
     },
 
-    settle: () => running.waitForAll(),
+    settle: async () => {
+      await Promise.allSettled(checks.values());
+    },
   };
 }

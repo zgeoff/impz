@@ -64,12 +64,14 @@ async function setupTest(
   const slot = buildWatchdogSlot(harness.storage.resolveImpPaths(imp.id).directory);
 
   const trigger = async () => {
-    const watchdog = harness.impd.imps.watchdog;
+    const watchdog = harness.impd.watchdog;
 
-    watchdog.observe(original, false);
+    invariant(watchdog);
+
+    watchdog.follow(original, { kind: 'silent' });
     harness.advance(11_000);
     harness.fake.queue('agentReady', 'fail', 'fail');
-    watchdog.observe(original, false);
+    watchdog.follow(original, { kind: 'silent' });
 
     await watchdog.settle();
   };
