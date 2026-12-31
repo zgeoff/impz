@@ -57,7 +57,6 @@ exit 0`,
           PUSH_TAG: '2.0.1',
           DIGESTS_DIR: join(directory, 'digests'),
           GITHUB_OUTPUT: join(directory, 'outputs'),
-          INSPECT_RETRY_SECONDS: '0',
         })
         .nothrow()
         .quiet(),
@@ -132,44 +131,7 @@ test.each([
   },
 );
 
-test.each([
-  {
-    label: 'outputs the digest after it reads the digest again',
-    flag: '--format',
-    error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
-    exitCode: 0,
-    outputs: `digest=sha256:${'c'.repeat(64)}\n`,
-    stdout: '::warning::try 1 of 6 to read ghcr.io/zgeoff/imp-base:2.0.1 found no tag yet\n',
-    inspects: ['--format {{.Manifest.Digest}}', '--format {{.Manifest.Digest}}', '--raw'],
-  },
-  {
-    label: 'outputs the digest after it reads the index again',
-    flag: '--raw',
-    error: 'ERROR: ghcr.io/zgeoff/imp-base:2.0.1: not found\n',
-    exitCode: 0,
-    outputs: `digest=sha256:${'c'.repeat(64)}\n`,
-    stdout: '::warning::try 1 of 6 to read ghcr.io/zgeoff/imp-base:2.0.1 found no tag yet\n',
-    inspects: ['--format {{.Manifest.Digest}}', '--raw', '--raw'],
-  },
-  {
-    label: 'fails without reading again when the registry refuses the read',
-    flag: '--format',
-    error: 'ERROR: unexpected status: 401 Unauthorized\n',
-    exitCode: 1,
-    outputs: '',
-    stdout: '',
-    inspects: ['--format {{.Manifest.Digest}}'],
-  },
-  {
-    label: 'fails without reading again when another error mentions "not found"',
-    flag: '--format',
-    error: 'ERROR: 503 Service Unavailable: ghcr.io/zgeoff/imp-base:2.0.1: not found in cache\n',
-    exitCode: 1,
-    outputs: '',
-    stdout: '',
-    inspects: ['--format {{.Manifest.Digest}}'],
-  },
-] as const)('it $label just after the join', async (row) => {
+test('it fails without reading again when the registry refuses the read just after the join', async () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
@@ -186,9 +148,12 @@ test.each([
     answers: [
       { args: ['buildx', 'imagetools', 'create', '--dry-run'], stdout: raw },
       { args: ['buildx', 'imagetools', 'create', '--tag'] },
-      { args: [...inspect, row.flag], exitCode: 1, stderr: row.error },
+      {
+        args: [...inspect, '--format'],
+        exitCode: 1,
+        stderr: 'ERROR: unexpected status: 401 Unauthorized\n',
+      },
       { args: [...inspect, '--format'], stdout: `${ctx.indexDigest}\n` },
-      { args: [...inspect, '--raw'], stdout: raw },
     ],
   });
 
@@ -202,13 +167,13 @@ test.each([
     stdout: result.stdout.toString(),
     calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
   }).toStrictEqual({
-    exitCode: row.exitCode,
-    outputs: row.outputs,
-    stdout: row.stdout,
+    exitCode: 1,
+    outputs: '',
+    stdout: '',
     calls: [
       `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
       `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
-      ...row.inspects.map((flags) => `docker ${inspect.join(' ')} ${flags}`),
+      `docker ${inspect.join(' ')} --format {{.Manifest.Digest}}`,
       '',
     ].join('\n'),
   });

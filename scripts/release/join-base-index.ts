@@ -4,8 +4,28 @@ import { $ } from 'bun';
 import { formatStepValues } from '../lib/format-step-values.ts';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { findBaseIndexProblem } from './find-base-index-problem.ts';
+import { readJoinedTag } from './read-joined-tag.ts';
+import type { ReadJoinedTagDeps } from './read-joined-tag.ts';
 
 const digestPattern = /^sha256:[0-9a-f]{64}$/u;
+
+const readDeps: ReadJoinedTagDeps = {
+  inspect: async (taggedImage, args) => {
+    const result = await $`docker buildx imagetools inspect ${taggedImage} ${args}`
+      .nothrow()
+      .quiet();
+
+    return {
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    };
+  },
+  sleep: (delayMs) => Bun.sleep(delayMs),
+  log: (line) => {
+    console.log(line);
+  },
+};
 
 // Joins the images that the runners checked into one index under the tag, by digest, after it has
 // checked the index the registry would hold.
@@ -14,7 +34,6 @@ async function main(): Promise<void> {
   const pushTag = getStepEnv(process.env, 'PUSH_TAG');
   const digestsDir = getStepEnv(process.env, 'DIGESTS_DIR');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
-  const retrySeconds = Number(process.env['INSPECT_RETRY_SECONDS'] ?? '5');
   const ref = `${image}:${pushTag}`;
   const x86_64 = readDigest(join(digestsDir, 'x86_64'));
   const arm64 = readDigest(join(digestsDir, 'arm64'));
@@ -44,7 +63,7 @@ async function main(): Promise<void> {
 
   await $`docker buildx imagetools create --tag ${ref} ${sources}`;
 
-  const inspected = await readJoinedTag(ref, ['--format', '{{.Manifest.Digest}}'], retrySeconds);
+  const inspected = await readJoinedTag(readDeps, ref, ['--format', '{{.Manifest.Digest}}']);
 
   const digest = inspected.trim();
 
@@ -56,7 +75,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const raw = await readJoinedTag(ref, ['--raw'], retrySeconds);
+  const raw = await readJoinedTag(readDeps, ref, ['--raw']);
 
   const problem = findBaseIndexProblem(raw, checked);
 
@@ -69,37 +88,6 @@ async function main(): Promise<void> {
   }
 
   appendFileSync(outputs, formatStepValues({ digest }));
-}
-
-const INSPECT_TRIES = 6;
-
-// GHCR can answer "not found" for a tag for a few seconds after the push that wrote it.
-async function readJoinedTag(
-  taggedImage: string,
-  args: readonly string[],
-  retrySeconds: number,
-): Promise<string> {
-  for (let attempt = 1; ; attempt += 1) {
-    const result = await $`docker buildx imagetools inspect ${taggedImage} ${args}`
-      .nothrow()
-      .quiet();
-
-    if (result.exitCode === 0) {
-      return result.stdout.toString();
-    }
-
-    const stderr = result.stderr.toString();
-
-    if (stderr.trim() !== `ERROR: ${taggedImage}: not found` || attempt === INSPECT_TRIES) {
-      throw new Error(`cannot read ${taggedImage} after the join:\n${stderr}`);
-    }
-
-    console.log(
-      `::warning::try ${attempt} of ${INSPECT_TRIES} to read ${taggedImage} found no tag yet`,
-    );
-
-    await Bun.sleep(retrySeconds * 1000);
-  }
 }
 
 function readDigest(path: string): string | null {
