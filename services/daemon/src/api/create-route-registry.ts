@@ -1,5 +1,3 @@
-import { MCP_PATH } from '@impz/api';
-import { DEFAULT_PATHS } from '@zgeoff/mcp-auth';
 import invariant from 'tiny-invariant';
 import type { ApiPart, RequestFacts, Route } from './types';
 
@@ -14,16 +12,10 @@ interface Entry {
 const API_PATHS = [
   '/health',
   '/rpc*',
-  MCP_PATH,
   '/move/:step',
   '/move/send/:call',
   '/move/set/index',
   '/move/set/blob/:hex',
-];
-
-const PUBLIC_PATHS = [
-  ...Object.values(DEFAULT_PATHS.browser),
-  ...Object.values(DEFAULT_PATHS.machine),
 ];
 
 export function createRouteRegistry(parts: readonly ApiPart[]) {
@@ -31,10 +23,6 @@ export function createRouteRegistry(parts: readonly ApiPart[]) {
 
   for (const path of API_PATHS) {
     entries.api.push({ path, owner: 'legacy API', route: null });
-  }
-
-  for (const path of PUBLIC_PATHS) {
-    entries.public.push({ path, owner: 'public OAuth', route: null });
   }
 
   for (const part of parts) {

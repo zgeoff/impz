@@ -21,10 +21,6 @@ import type { LegacySession, SessionOwner } from './create-legacy-sessions';
 export type McpPrincipal = SessionOwner;
 
 export interface HttpTransportOptions extends ImpServerOptions {
-  readonly authenticate: (request: Request) => Promise<McpPrincipal | null>;
-  readonly isCrossOrigin: (request: Request) => boolean;
-  readonly challenge?: string;
-
   // An SSE comment at this interval keeps an idle timeout from ending a long
   // call's stream.
   readonly keepaliveMs?: number;
@@ -32,7 +28,8 @@ export interface HttpTransportOptions extends ImpServerOptions {
 }
 
 export interface HttpTransport {
-  readonly respond: (request: Request) => Promise<Response>;
+  // The caller of this checks the request's origin and who sent it.
+  readonly respond: (request: Request, principal: Readonly<McpPrincipal>) => Promise<Response>;
   readonly close: () => Promise<void>;
 
   // Settles when the tool call ends, which neither a dropped stream nor an
@@ -53,7 +50,6 @@ const DEFAULT_LIMITS = { perCaller: 16, total: 256, idleMs: 3_600_000 };
 export function createHttpTransport(options: Readonly<HttpTransportOptions>): HttpTransport {
   const commands = createCommandStore(options.after ?? buildClockAfter(options.clock));
   const keepaliveMs = options.keepaliveMs ?? KEEPALIVE_MS;
-  const challenge = options.challenge ?? 'Bearer';
 
   const callEnds = new WeakMap<Response, Promise<void>>();
   const running = new Set<Promise<void>>();
@@ -289,22 +285,16 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
   };
 
   return {
-    respond: async (request) => {
-      if (options.isCrossOrigin(request)) {
-        return buildText(403, 'a page on another origin may not call MCP');
-      }
-
+    respond: (request, principal) => {
       if (request.method !== 'POST' && request.method !== 'DELETE') {
-        return buildText(405, 'POST a message, or DELETE a session', { allow: 'POST, DELETE' });
+        const refused = buildText(405, 'POST a message, or DELETE a session', {
+          allow: 'POST, DELETE',
+        });
+
+        return Promise.resolve(refused);
       }
 
       sessions.sweep();
-
-      const principal = await options.authenticate(request);
-
-      if (principal === null) {
-        return buildText(401, 'unauthorized', { 'www-authenticate': challenge });
-      }
 
       return request.method === 'POST'
         ? handlePost(request, principal)

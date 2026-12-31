@@ -43,7 +43,7 @@ test('#authenticate takes the root token as root, from any origin', async () => 
       headers: { host: 'imp:7070', authorization: 'Bearer root-secret', origin: 'http://evil' },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(caller).toStrictEqual({
@@ -79,7 +79,7 @@ test('#authenticate takes a made token as itself, with its scope and imps', asyn
       headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(caller).toStrictEqual({
@@ -117,7 +117,7 @@ test('#authenticate makes a token and its bound key one principal', async () => 
       headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
@@ -180,7 +180,7 @@ test('#authenticate makes a new token under a removed token’s name another pri
       headers: { host: 'imp:7070', authorization: `Bearer ${again.secret}` },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   invariant(caller);
@@ -200,11 +200,17 @@ test('#authenticate gives an added way in the request, and whether its cookies c
   const caller = await ctx.readCaller(
     request,
     { tokens, waysIn: [buildWayIn], now: Date.now, tailnet: null },
-    { peer: null, cookie: false },
+    { listener: 'api', peer: null, cookie: false },
   );
 
   expect(caller).toBeNull();
-  expect(buildWayIn).toHaveBeenCalledExactlyOnceWith({ peer: null, cookie: false });
+
+  expect(buildWayIn).toHaveBeenCalledExactlyOnceWith({
+    listener: 'api',
+    peer: null,
+    cookie: false,
+  });
+
   expect(answer).toHaveBeenCalledExactlyOnceWith(request);
 });
 
@@ -243,7 +249,7 @@ test('#authenticate takes the caller that an added way in finds, before the tail
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '100.101.102.103', cookie: true },
+    { listener: 'api', peer: '100.101.102.103', cookie: true },
   );
 
   expect(caller).toStrictEqual(principal);
@@ -270,7 +276,7 @@ test('#authenticate refuses a wrong bearer token, though an added way in would t
       now: Date.now,
       tailnet: null,
     },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(caller).toBeNull();
@@ -304,7 +310,7 @@ test('#authenticate gives a tailnet peer that a rule matches the rule’s scope 
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '100.101.102.103', cookie: false },
+    { listener: 'api', peer: '100.101.102.103', cookie: false },
   );
 
   expect(caller).toStrictEqual({
@@ -351,7 +357,7 @@ test('#authenticate refuses another user’s tailnet peer that no rule matches',
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '100.101.102.104', cookie: false },
+    { listener: 'api', peer: '100.101.102.104', cookie: false },
   );
 
   expect(caller).toBeNull();
@@ -367,7 +373,7 @@ test('#authenticate refuses a tailnet peer when no rule gives the tailnet access
       headers: { host: 'localhost:7070' },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: '100.101.102.103', cookie: false },
+    { listener: 'api', peer: '100.101.102.103', cookie: false },
   );
 
   expect(caller).toBeNull();
@@ -401,7 +407,7 @@ test('#authenticate refuses a peer on the docker bridge, whatever whois says', a
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '172.17.0.1', cookie: false },
+    { listener: 'api', peer: '172.17.0.1', cookie: false },
   );
 
   expect(caller).toBeNull();
@@ -433,7 +439,7 @@ test('#authenticate refuses a request whose peer is unknown, with tailnet rules'
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: null, cookie: false },
+    { listener: 'api', peer: null, cookie: false },
   );
 
   expect(caller).toBeNull();
@@ -467,7 +473,7 @@ test.each([
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '100.101.102.103', cookie: false },
+    { listener: 'api', peer: '100.101.102.103', cookie: false },
   );
 
   expect(caller).toBeNull();
@@ -510,7 +516,7 @@ test.each([['imp:7070'], ['imp.tail1234.ts.net:7070'], ['100.64.0.1:7070'], ['im
           }),
         },
       },
-      { peer: '100.101.102.103', cookie: false },
+      { listener: 'api', peer: '100.101.102.103', cookie: false },
     );
 
     expect(caller?.display).toBe('alice@example.com');
@@ -550,7 +556,7 @@ test.each([
           knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
         },
       },
-      { peer: '100.101.102.103', cookie: false },
+      { listener: 'api', peer: '100.101.102.103', cookie: false },
     );
 
     expect(caller).toBeNull();
@@ -589,7 +595,7 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
         knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
       },
     },
-    { peer: '100.101.102.103', cookie: false },
+    { listener: 'api', peer: '100.101.102.103', cookie: false },
   );
 
   expect(caller?.kind).toBe('tailnet');
@@ -619,7 +625,7 @@ test('#authenticate refuses a removed token’s bearer and does not fall through
       now: Date.now,
       tailnet: null,
     },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(answer).toStrictEqual({ kind: 'refused', message: expect.toBeString() });
@@ -632,7 +638,7 @@ test('#authenticate answers absent when no way in is tried', async () => {
   const answer = await authenticate(
     new Request('http://imp:7070/rpc/imps/list', { method: 'POST', headers: { host: 'imp:7070' } }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   expect(answer).toStrictEqual({ kind: 'absent' });
@@ -655,7 +661,7 @@ test('#authenticate gives a bearer token a principal with its ID, grants and rev
       headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
     }),
     { tokens, waysIn: [], now: Date.now, tailnet: null },
-    { peer: null, cookie: true },
+    { listener: 'api', peer: null, cookie: true },
   );
 
   invariant(answer.kind === 'principal');

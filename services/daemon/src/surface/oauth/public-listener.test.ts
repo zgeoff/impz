@@ -18,7 +18,7 @@ import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../../test-utils/platform/seed-deleted-user';
-import { buildStubMcpTransport } from '../../test-utils/surface/build-stub-mcp-transport';
+import { buildStubPublicRoutes } from '../../test-utils/surface/build-stub-public-routes';
 import { createPublicHandler, startPublicListener } from './public-listener';
 
 async function setupTest() {
@@ -82,8 +82,7 @@ async function setupTest() {
 
   const handle = createPublicHandler({
     config: publicMcp,
-    oauth: harness.impd.oauth,
-    mcp: harness.impd.api.publicMcp,
+    routes: harness.impd.api.routes,
   });
 
   const send = (bearer: string, body: unknown, session: string | null) =>
@@ -121,18 +120,24 @@ async function setupTest() {
   const holdOrdinarySlots = async () => {
     const serve = createPublicHandler({
       config: publicMcp,
-      oauth: harness.impd.oauth,
-      mcp: buildStubMcpTransport(),
       routes: {
         ...harness.impd.api.routes,
         publicHttp: (request) =>
-          Promise.resolve(new Response(request.body ?? new ReadableStream<Uint8Array>())),
+          Promise.resolve({
+            response: new Response(request.body ?? new ReadableStream<Uint8Array>()),
+            workEnd: null,
+            probeCaller: null,
+          }),
       },
     });
 
     const post = (body?: RequestInit['body']) =>
       serve(
-        new Request('http://127.0.0.1:7171/echo', { method: 'POST', body: body ?? null }),
+        new Request('http://127.0.0.1:7171/echo', {
+          method: 'POST',
+          headers: { host: '127.0.0.1:7171' },
+          body: body ?? null,
+        }),
         null,
       );
 
@@ -575,8 +580,7 @@ test.each([['Bearer'], ['bearer']])(
 
     const handle = createPublicHandler({
       config: ctx.publicMcp,
-      oauth: ctx.impd.oauth,
-      mcp: ctx.impd.api.publicMcp,
+      routes: ctx.impd.api.routes,
       reverifyMs: 20,
     });
 
@@ -1219,8 +1223,7 @@ test('it serves the route on its own port, for its own host only', async () => {
 
   const listener = startPublicListener({
     config: { ...ctx.publicMcp, port: 0 },
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
+    routes: ctx.impd.api.routes,
   });
 
   ctx.stack.defer(() => listener.stop());
@@ -1236,24 +1239,6 @@ test('it serves the route on its own port, for its own host only', async () => {
   expect(elsewhere.status).toBe(403);
 });
 
-test('it closes the MCP transport when the listener stops', async () => {
-  const ctx = await setupTest();
-
-  const transport = buildStubMcpTransport();
-
-  const listener = startPublicListener({
-    config: { ...ctx.publicMcp, port: 0 },
-    oauth: ctx.impd.oauth,
-    mcp: transport,
-  });
-
-  ctx.stack.defer(() => listener.stop());
-
-  await listener.stop();
-
-  expect(transport.closes).toBe(1);
-});
-
 test('it logs where the listener serves the route', async () => {
   const ctx = await setupTest();
 
@@ -1261,8 +1246,7 @@ test('it logs where the listener serves the route', async () => {
 
   const listener = startPublicListener({
     config: { ...ctx.publicMcp, port: 0 },
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
+    routes: buildStubPublicRoutes(),
   });
 
   ctx.stack.defer(() => listener.stop());
@@ -1272,93 +1256,73 @@ test('it logs where the listener serves the route', async () => {
 
 test('it answers a request that throws with a bare 500, and logs the reason', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
   const logs = captureImpdLogs();
 
   const listener = startPublicListener({
     config: { ...ctx.publicMcp, port: 0 },
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport({ failure: new Error('the transport broke') }),
+    routes: buildStubPublicRoutes({ failure: new Error('the route broke') }),
   });
 
   ctx.stack.defer(() => listener.stop());
 
   const response = await fetch(`http://127.0.0.1:${String(listener.port)}/mcp`, {
     method: 'POST',
-    headers: { host: '127.0.0.1:7171', authorization: bearer },
+    headers: { host: '127.0.0.1:7171' },
   });
 
   const body = await response.text();
 
   expect(response.status).toBe(500);
   expect(body).toBe('internal error');
-  expect(logs).toContain('WARNING impd.public public mcp: the transport broke');
+  expect(logs).toContain('WARNING impd.public public mcp: the route broke');
 });
 
 test('it lifts the idle timeout from a tool call on /mcp', async () => {
   const ctx = await setupTest();
   const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
   const timeout = mock((): void => {});
-
-  const handle = createPublicHandler({
-    config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
-  });
 
   const request = new Request('http://127.0.0.1:7171/mcp', {
     method: 'POST',
-    headers: { host: '127.0.0.1:7171', authorization: bearer },
+    headers: { host: '127.0.0.1:7171', authorization: `Bearer ${grant.accessToken}` },
   });
 
-  const response = await handle(request, { timeout, requestIP: () => null });
+  const response = await ctx.handle(request, { timeout, requestIP: () => null });
 
   await response.body?.cancel();
 
   expect(timeout).toHaveBeenCalledExactlyOnceWith(request, 0);
 });
 
-test('it keeps the idle timeout on a sign-in page', async () => {
-  const ctx = await setupTest();
+test.each(['/login', '/mcp', '/'])(
+  'it keeps the idle timeout of a request to %s that no client signed in for',
+  async (path) => {
+    const ctx = await setupTest();
 
-  const timeout = mock((): void => {});
+    const timeout = mock((): void => {});
 
-  const handle = createPublicHandler({
-    config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
-  });
+    await ctx.handle(
+      new Request(`http://127.0.0.1:7171${path}`, { headers: { host: '127.0.0.1:7171' } }),
+      { timeout, requestIP: () => null },
+    );
 
-  await handle(
-    new Request('http://127.0.0.1:7171/login', { headers: { host: '127.0.0.1:7171' } }),
-    { timeout, requestIP: () => null },
-  );
-
-  expect(timeout).not.toHaveBeenCalled();
-});
+    expect(timeout).not.toHaveBeenCalled();
+  },
+);
 
 test('it takes 64 open tool calls at once', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
-
-  const handle = createPublicHandler({
-    config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
-  });
+  const handle = createPublicHandler({ config: ctx.publicMcp, routes: buildStubPublicRoutes() });
 
   const statuses = await Promise.all(
     Array.from({ length: 64 }, async () => {
       const response = await handle(
         new Request(`http://127.0.0.1:7171/mcp`, {
           method: 'POST',
-          headers: { host: '127.0.0.1:7171', authorization: bearer },
+          headers: { host: '127.0.0.1:7171' },
         }),
         null,
       );
@@ -1374,15 +1338,12 @@ test('it takes 64 open tool calls at once', async () => {
 
 test('it keeps a tool call’s slot until the tool ends, though its client goes', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
-  const transport = buildStubMcpTransport();
+  const routes = buildStubPublicRoutes();
 
   const handle = createPublicHandler({
     config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: transport,
+    routes,
   });
 
   await Promise.all(
@@ -1390,7 +1351,7 @@ test('it keeps a tool call’s slot until the tool ends, though its client goes'
       const response = await handle(
         new Request(`http://127.0.0.1:7171/mcp`, {
           method: 'POST',
-          headers: { host: '127.0.0.1:7171', authorization: bearer },
+          headers: { host: '127.0.0.1:7171' },
         }),
         null,
       );
@@ -1402,7 +1363,7 @@ test('it keeps a tool call’s slot until the tool ends, though its client goes'
   const refused = await handle(
     new Request(`http://127.0.0.1:7171/mcp`, {
       method: 'POST',
-      headers: { host: '127.0.0.1:7171', authorization: bearer },
+      headers: { host: '127.0.0.1:7171' },
     }),
     null,
   );
@@ -1413,15 +1374,12 @@ test('it keeps a tool call’s slot until the tool ends, though its client goes'
 
 test('it frees a tool call’s slot once the tool ends', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
-  const transport = buildStubMcpTransport();
+  const routes = buildStubPublicRoutes();
 
   const handle = createPublicHandler({
     config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: transport,
+    routes,
   });
 
   await Promise.all(
@@ -1429,7 +1387,7 @@ test('it frees a tool call’s slot once the tool ends', async () => {
       const response = await handle(
         new Request(`http://127.0.0.1:7171/mcp`, {
           method: 'POST',
-          headers: { host: '127.0.0.1:7171', authorization: bearer },
+          headers: { host: '127.0.0.1:7171' },
         }),
         null,
       );
@@ -1441,12 +1399,12 @@ test('it frees a tool call’s slot once the tool ends', async () => {
   const refused = await handle(
     new Request(`http://127.0.0.1:7171/mcp`, {
       method: 'POST',
-      headers: { host: '127.0.0.1:7171', authorization: bearer },
+      headers: { host: '127.0.0.1:7171' },
     }),
     null,
   );
 
-  const [first] = transport.calls;
+  const [first] = routes.calls;
 
   invariant(first);
 
@@ -1456,7 +1414,7 @@ test('it frees a tool call’s slot once the tool ends', async () => {
     const response = await handle(
       new Request(`http://127.0.0.1:7171/mcp`, {
         method: 'POST',
-        headers: { host: '127.0.0.1:7171', authorization: bearer },
+        headers: { host: '127.0.0.1:7171' },
       }),
       null,
     );
@@ -1473,15 +1431,12 @@ test('it frees a tool call’s slot once the tool ends', async () => {
 
 test('it reads at most 16 bodies at once for requests past every slot', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
-  const transport = buildStubMcpTransport();
+  const routes = buildStubPublicRoutes();
 
   const handle = createPublicHandler({
     config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: transport,
+    routes,
   });
 
   await Promise.all(
@@ -1489,7 +1444,7 @@ test('it reads at most 16 bodies at once for requests past every slot', async ()
       const response = await handle(
         new Request(`http://127.0.0.1:7171/mcp`, {
           method: 'POST',
-          headers: { host: '127.0.0.1:7171', authorization: bearer },
+          headers: { host: '127.0.0.1:7171' },
         }),
         null,
       );
@@ -1517,7 +1472,6 @@ test('it reads at most 16 bodies at once for requests past every slot', async ()
       method: 'POST',
       headers: {
         host: '127.0.0.1:7171',
-        authorization: bearer,
         'content-type': 'application/json',
       },
       body,
@@ -1677,15 +1631,12 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
 
 test('it refuses a body of 4096 bytes with every ordinary slot held', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const bearer = `Bearer ${grant.accessToken}`;
-  const transport = buildStubMcpTransport();
+  const routes = buildStubPublicRoutes();
 
   const handle = createPublicHandler({
     config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: transport,
+    routes,
   });
 
   await Promise.all(
@@ -1693,7 +1644,7 @@ test('it refuses a body of 4096 bytes with every ordinary slot held', async () =
       const response = await handle(
         new Request(`http://127.0.0.1:7171/mcp`, {
           method: 'POST',
-          headers: { host: '127.0.0.1:7171', authorization: bearer },
+          headers: { host: '127.0.0.1:7171' },
         }),
         null,
       );
@@ -1707,7 +1658,6 @@ test('it refuses a body of 4096 bytes with every ordinary slot held', async () =
       method: 'POST',
       headers: {
         host: '127.0.0.1:7171',
-        authorization: bearer,
         'content-type': 'application/json',
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }).padEnd(4096),
@@ -1944,25 +1894,19 @@ test.each([
 
 test('it holds all 16 short calls after their client leaves, then releases one when its work ends', async () => {
   const ctx = await setupTest();
-  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
-  const transport = buildStubMcpTransport();
+  const routes = buildStubPublicRoutes();
 
   const serve = createPublicHandler({
     config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: transport,
+    routes,
   });
 
   const post = () =>
     serve(
       new Request('http://127.0.0.1:7171/mcp', {
         method: 'POST',
-        headers: {
-          host: '127.0.0.1:7171',
-          authorization: `Bearer ${grant.accessToken}`,
-          'content-type': 'application/json',
-        },
+        headers: { host: '127.0.0.1:7171', 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }).padEnd(4095),
       }),
       null,
@@ -1980,7 +1924,7 @@ test('it holds all 16 short calls after their client leaves, then releases one w
 
   const refused = await post();
 
-  const [pending] = transport.calls.slice(64);
+  const [pending] = routes.calls.slice(64);
 
   invariant(pending);
 
@@ -1999,7 +1943,7 @@ test('it holds all 16 short calls after their client leaves, then releases one w
   expect(occupied).toStrictEqual(Array.from({ length: 80 }, () => 200));
   expect(refused.status).toBe(503);
   expect(refused.headers.get('retry-after')).toBe('1');
-  expect(transport.calls).toHaveLength(81);
+  expect(routes.calls).toHaveLength(81);
 });
 
 test('it serves the declared WebSocket on the public listener with public request facts', async () => {
@@ -2031,8 +1975,6 @@ test('it serves the declared WebSocket on the public listener with public reques
 
   const listener = startPublicListener({
     config: { ...ctx.publicMcp, port: 0 },
-    oauth: ctx.impd.oauth,
-    mcp: buildStubMcpTransport(),
     routes,
   });
 
@@ -2040,7 +1982,9 @@ test('it serves the declared WebSocket on the public listener with public reques
 
   const reply = Promise.withResolvers<unknown>();
 
-  const socket = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/flight`);
+  const socket = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/flight`, {
+    headers: { host: ctx.publicMcp.host },
+  });
 
   ctx.stack.defer(() => {
     socket.close();
@@ -2067,50 +2011,41 @@ test('it serves the declared WebSocket on the public listener with public reques
   expect(seen[0]?.peerAddress).not.toBe('forwarded');
 });
 
-test('it leaves another part’s event stream out of MCP verification', async () => {
+test('it refuses a WebSocket for another host before it reaches its route', async () => {
   const ctx = await setupTest();
 
-  const stream = new ReadableStream<Uint8Array>({});
-
-  const respond = () =>
-    Promise.resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
+  const accept = mock(() => Promise.resolve());
 
   const routes = createPartRoutes(
     [
       {
-        name: 'departures',
-        routes: [
-          { path: '/schedule', on: ['public'], answersWithin: { hours: 1 }, handle: respond },
-        ],
+        name: 'flights',
+        routes: [{ path: '/flight', on: ['public'], answersWithin: { hours: 1 }, accept }],
       },
     ],
     {
       readCaller: () => Promise.resolve(null),
       sendRpc: () => Promise.resolve(new Response()),
-      readPeer: () => null,
+      readPeer: () => 'forwarded',
     },
   );
 
-  const readCallEnd = mock(() => null);
+  const listener = startPublicListener({ config: { ...ctx.publicMcp, port: 0 }, routes });
 
-  const serve = createPublicHandler({
-    config: ctx.publicMcp,
-    oauth: ctx.impd.oauth,
-    mcp: { ...buildStubMcpTransport(), readCallEnd },
-    routes,
+  ctx.stack.defer(() => listener.stop());
+
+  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/flight`, {
+    headers: {
+      host: 'rebound.example',
+      connection: 'upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': Buffer.alloc(16).toString('base64'),
+    },
   });
 
-  const response = await serve(
-    new Request('http://127.0.0.1:7171/schedule', {
-      headers: { authorization: 'Bearer schedule-reader' },
-    }),
-    null,
-  );
-
-  await response.body?.cancel();
-
-  expect(response.status).toBe(200);
-  expect(readCallEnd).not.toHaveBeenCalled();
+  expect(response.status).toBe(403);
+  expect(accept).not.toHaveBeenCalled();
 });
 
 test('it refuses a missing body when every ordinary slot is held', async () => {

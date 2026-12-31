@@ -62,8 +62,6 @@ export async function startImpdListeners(
       ? null
       : startPublicListener({
           config: config.publicMcp,
-          oauth: parts.access.oauth,
-          mcp: parts.api.publicMcp,
           routes: parts.api.routes,
         });
 

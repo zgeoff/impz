@@ -1,7 +1,8 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import type { ExecSocket } from '@impz/client';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
+import invariant from 'tiny-invariant';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { createPartRoutes } from './create-part-routes';
 import type { Caller, RequestFacts, RouteSocket } from './types';
@@ -48,8 +49,28 @@ function setupTest() {
     readPeer: () => 'forwarded',
   };
 
-  const routes = createPartRoutes(
+  const ledgerEnd = Promise.resolve();
+
+  const readLedger = async (request: Request, from: RequestFacts) => {
+    const found = await routes.findCaller(request, from);
+
+    return new Response(null, { status: found === null ? 401 : 200 });
+  };
+
+  const routes: ReturnType<typeof createPartRoutes> = createPartRoutes(
     [
+      {
+        name: 'books',
+        routes: [
+          {
+            path: '/ledger',
+            on: ['public'],
+            answersWithin: { hours: 1 },
+            readWorkEnd: () => ledgerEnd,
+            handle: readLedger,
+          },
+        ],
+      },
       {
         name: 'maps',
         routes: [
@@ -122,7 +143,18 @@ function setupTest() {
   const url = `http://127.0.0.1:${String(port)}`;
   const socketURL = `ws://127.0.0.1:${String(port)}/feed`;
 
-  return { caller, controller, calls, callers, routes, url, socketURL, readReply, legacy };
+  return {
+    caller,
+    controller,
+    calls,
+    callers,
+    ledgerEnd,
+    routes,
+    url,
+    socketURL,
+    readReply,
+    legacy,
+  };
 }
 
 test('it answers 401 on a route that needs a caller, and never runs its handler', async () => {
@@ -207,7 +239,7 @@ test('it answers a route on the listeners that it names', async () => {
   expect(ctx.calls).toBeEmpty();
 });
 
-test('it lifts a public upload limit only on the server that received the request', async () => {
+test('it keeps the idle timeout of a long public route that asks for no caller', async () => {
   const ctx = setupTest();
 
   const request = new Request(`${ctx.url}/batch/alpha`, {
@@ -218,17 +250,18 @@ test('it lifts a public upload limit only on the server that received the reques
 
   const observed: number[] = [];
 
-  const reply = await ctx.routes.publicHttp(request, {
+  const answer = await ctx.routes.publicHttp(request, {
     requestIP: () => ({ address: 'server' }),
     timeout: (_request, seconds) => {
       observed.push(seconds);
     },
   });
 
-  const body = await reply?.text();
+  const body = await answer?.response.text();
 
   expect(body).toBe('one');
-  expect(observed).toStrictEqual([0]);
+  expect(answer).toMatchObject({ workEnd: null, probeCaller: null });
+  expect(observed).toStrictEqual([]);
 
   expect(ctx.calls).toMatchObject([
     {
@@ -239,6 +272,63 @@ test('it lifts a public upload limit only on the server that received the reques
       inProcess: null,
     },
   ]);
+});
+
+test('it lifts the idle timeout of a long public route once its caller is found', async () => {
+  const ctx = setupTest();
+
+  const request = new Request(`${ctx.url}/ledger`, { headers: { authorization: 'Bearer known' } });
+
+  const timeout = mock(() => {});
+
+  const answer = await ctx.routes.publicHttp(request, { requestIP: () => null, timeout });
+
+  expect(answer?.response.status).toBe(200);
+  expect(timeout).toHaveBeenCalledExactlyOnceWith(request, 0);
+});
+
+test('it keeps the idle timeout of a long public route whose caller is unknown', async () => {
+  const ctx = setupTest();
+
+  const request = new Request(`${ctx.url}/ledger`, { headers: { authorization: 'Bearer other' } });
+
+  const timeout = mock(() => {});
+
+  const answer = await ctx.routes.publicHttp(request, { requestIP: () => null, timeout });
+
+  expect(answer?.response.status).toBe(401);
+  expect(answer?.probeCaller).toBeNull();
+  expect(timeout).not.toHaveBeenCalled();
+});
+
+test('it asks again for the caller that a public route found', async () => {
+  const ctx = setupTest();
+
+  const request = new Request(`${ctx.url}/ledger`, { headers: { authorization: 'Bearer known' } });
+
+  const answer = await ctx.routes.publicHttp(request, null);
+
+  const probe = answer?.probeCaller;
+
+  invariant(probe);
+
+  const before = await probe();
+
+  request.headers.delete('authorization');
+
+  const after = await probe();
+
+  expect({ before, after }).toStrictEqual({ before: true, after: false });
+});
+
+test('it gives the end of the work behind a public answer', async () => {
+  const ctx = setupTest();
+
+  const request = new Request(`${ctx.url}/ledger`, { headers: { authorization: 'Bearer known' } });
+
+  const answer = await ctx.routes.publicHttp(request, null);
+
+  expect(answer?.workEnd).toBe(ctx.ledgerEnd);
 });
 
 test('it keeps the in-process caller on requests without trusting cookie headers', async () => {

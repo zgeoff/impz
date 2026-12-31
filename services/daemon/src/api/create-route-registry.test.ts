@@ -72,11 +72,6 @@ test.each([
   ['api', '/rpcorphan'],
   ['api', '/move/send/status'],
   ['api', '/move/set/blob/654'],
-  ['api', '/mcp'],
-  ['public', '/mcp'],
-  ['public', '/oauth2/token'],
-  ['public', '/.well-known/oauth-authorization-server'],
-  ['public', '/login'],
 ] as const)(
   'it reserves %s %s for the existing server',
   (listener: RequestFacts['listener'], path: string) => {
@@ -94,14 +89,6 @@ test.each(['', 'x', '//x', '/../rpc', '/x?y', '/x/*/y'])('it refuses invalid rou
 
   expect(() => createRouteRegistry([{ name: 'pine', routes: [{ ...route, path }] }])).toThrow(
     /Invalid route/u,
-  );
-});
-
-test('it reserves the root of the public listener for the existing OAuth transport', () => {
-  const route: HttpRoute = { ...setupTest(), path: '/', on: ['public'] };
-
-  expect(() => createRouteRegistry([{ name: 'catalog', routes: [route] }])).toThrow(
-    /public: catalog .*public OAuth/u,
   );
 });
 

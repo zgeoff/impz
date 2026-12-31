@@ -58,7 +58,11 @@ export function createMcp(deps: McpDeps) {
 
   return {
     name: 'mcp',
-    routes: [{ path: '/mcp', on: ['api', 'public'], answersWithin: { hours: 1 }, handle }],
+    routes: [
+      { path: '/mcp', on: ['api', 'public'], answersWithin: { hours: 1 }, handle, readWorkEnd },
+      // a client that was given only the public address
+      { path: '/', on: ['public'], answersWithin: { hours: 1 }, handle, readWorkEnd },
+    ],
     open: async () => () => transport.close(), // each waiting tool answers, then each command ends
   } satisfies Feature & ApiPart;
 }
@@ -154,10 +158,10 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 
 | Behaviour                                        | Here                                         | Test                                                           |
 | ------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------- |
-| each tool is audited as the calls that it makes  | kept                                         | `create-mcp-endpoint.test.ts`                                  |
-| removing a token ends its running command        | kept                                         | `create-mcp-endpoint.test.ts`                                  |
+| each tool is audited as the calls that it makes  | kept                                         | `create-mcp.test.ts`                                           |
+| removing a token ends its running command        | kept                                         | `create-mcp.test.ts`                                           |
 | clients with sessions and without both work      | kept                                         | `create-http-transport.test.ts`                                |
-| the two ports share no commands                  | changed: one transport, kept apart by caller | the builder writes "it hides a command from another caller"    |
+| the two ports share no commands                  | changed: one transport, kept apart by caller | `it hides a command from another caller`                       |
 | only the public transport closes when impd stops | changed: it closes for both ports            | the builder writes "it answers a waiting create when it stops" |
 | only a create can be waited for                  | changed: every change                        | the builder writes "it waits for a restore"                    |
 
@@ -171,7 +175,9 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except those in `libs/` and `scripts/`.
 
-- [ ] "it answers 403 to a page of another origin, and asks for no caller" passes
+- [x] A page of another origin gets 403, and no caller is asked for:
+      `it answers 403 to a page of another origin, and asks for no caller: %s on the %s listener` in
+      `features/mcp/create-mcp.test.ts`
 - [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
 - [ ] "it refuses what the caller's token doesn't allow" passes for one tool of each scope
 - [x] A call answers with an operation after 50 s of the test's clock, and `operation_wait` finishes

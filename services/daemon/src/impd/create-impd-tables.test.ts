@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseImpRef } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
@@ -24,6 +25,7 @@ import { resolveTestGrants } from '../test-utils/secrets/resolve-test-grants';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { createTestVmOperations } from '../test-utils/vm/create-test-vm-operations';
 import { createImpdTables } from './create-impd-tables';
+import { createMcpLink } from './create-mcp-link';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import { TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -220,6 +222,7 @@ test('it opens SSH with its original settings after assembling another part list
     imageBuilds: buildStubImageBuildDeps(),
     backups: null,
     buildUpkeepDeps: buildStubHostUpkeep,
+    mcp: createMcpLink(createFakeClock(), null).deps,
   };
 
   const grants = await resolveTestGrants({ db: ctx.db });

@@ -40,7 +40,7 @@ test('it takes a same-origin session as its token, with the token’s scope and 
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -95,7 +95,7 @@ test('it takes the live session behind an ended one', async () => {
     ctx.revocations.revoke(session.id);
   }
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -141,7 +141,7 @@ test('it takes the session of a root login as root, from the page that logged in
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -168,7 +168,7 @@ test('it takes no session at its expiry', async () => {
     now: () => 1_800_000_060_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -201,7 +201,7 @@ test('it takes no session whose token was removed', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -225,7 +225,7 @@ test('it takes no v1 session from before named tokens', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -249,7 +249,7 @@ test('it finds the real session behind a bad one an imp planted first', async ()
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -273,7 +273,7 @@ test('it takes no session from another port of the same host', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: true }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -297,7 +297,7 @@ test('it takes no session on a route where cookies do not count', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ peer: null, cookie: false }).authenticate(
+  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: false }).authenticate(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {

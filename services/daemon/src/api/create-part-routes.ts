@@ -10,11 +10,25 @@ import { readBufferedAmount } from './read-buffered-amount';
 import { readRequestFacts } from './read-request-facts';
 import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
 
+type CallerFacts = Pick<RequestFacts, 'listener' | 'peerAddress' | 'takesCookies'>;
+
+// what the public listener needs to serve a part's answer
+export interface PublicAnswer {
+  readonly response: Response;
+
+  // null when the work ends with the answer
+  readonly workEnd: Promise<void> | null;
+
+  // Asks again whether the caller may still call; null when the handler found none.
+  readonly probeCaller: (() => Promise<boolean>) | null;
+}
+
+interface PublicCall {
+  readonly admit: () => void;
+}
+
 interface LegacyDispatch {
-  readonly readCaller: (
-    request: Request,
-    from: Pick<RequestFacts, 'peerAddress' | 'takesCookies'>,
-  ) => Promise<Caller | null>;
+  readonly readCaller: (request: Request, from: Readonly<CallerFacts>) => Promise<Caller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly readPeer: (request: Request, address: string | null) => string | null;
 }
@@ -28,6 +42,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   const registry = createRouteRegistry(parts);
   const sessions = createRouteSessions();
 
+  const publicCalls = new WeakMap<Request, PublicCall>();
   const api = new Elysia().use(websocket());
 
   const upgrades = registry.list('api').filter((route) => 'upgrade' in route);
@@ -46,7 +61,9 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   ) => {
     const socket = server?.requestIP(request)?.address ?? null;
 
-    if ('hours' in route.answersWithin || route.answersWithin.seconds > 25) {
+    // Bun keeps a lifted timeout for the rest of the connection, so a stranger on the public
+    // listener could hold one open for ever: there, a found caller lifts it.
+    if (listener === 'api' && isLongRoute(route)) {
       server?.timeout(request, 0);
     }
 
@@ -215,7 +232,21 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
       return openInnerSocket(sessions, route, request, facts);
     },
-    publicHttp: (request: Request, server: PeerServer | null): Promise<Response> | null => {
+
+    // for a handler that finds its own caller
+    findCaller: async (request: Request, from: Readonly<CallerFacts>): Promise<Caller | null> => {
+      const caller = await legacy.readCaller(request, from);
+
+      if (caller !== null && from.listener === 'public') {
+        publicCalls.get(request)?.admit();
+      }
+
+      return caller;
+    },
+    publicHttp: async (
+      request: Request,
+      server: PeerServer | null,
+    ): Promise<PublicAnswer | null> => {
       const route = registry.find('public', new URL(request.url).pathname);
 
       if (route === null) {
@@ -223,12 +254,39 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
       }
 
       if (!isHttpRoute(route)) {
-        return Promise.resolve(new Response('upgrade required', { status: 426 }));
+        const refused = new Response('upgrade required', { status: 426 });
+
+        return { response: refused, workEnd: null, probeCaller: null };
       }
 
       invariant(route.requiresCaller !== true, 'The public listener knows no caller.');
 
-      return route.handle(request, source(request, route, server, 'public'));
+      const facts = source(request, route, server, 'public');
+      const call = { isAdmitted: false };
+
+      publicCalls.set(request, {
+        admit: () => {
+          call.isAdmitted = true;
+
+          if (isLongRoute(route)) {
+            server?.timeout(request, 0);
+          }
+        },
+      });
+
+      const response = await route.handle(request, facts);
+
+      return {
+        response,
+        workEnd: route.readWorkEnd?.(response) ?? null,
+        probeCaller: call.isAdmitted
+          ? async () => {
+              const caller = await legacy.readCaller(request, facts);
+
+              return caller !== null;
+            }
+          : null,
+      };
     },
     publicSocket: (request: Request): SocketRoute | null => {
       const route = registry.find('public', new URL(request.url).pathname);
@@ -237,6 +295,15 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
     },
     open: sessions.open,
   };
+}
+
+export type PublicRoutes = Pick<
+  ReturnType<typeof createPartRoutes>,
+  'publicHttp' | 'publicSocket' | 'open'
+>;
+
+function isLongRoute(route: Readonly<Route>): boolean {
+  return 'hours' in route.answersWithin || route.answersWithin.seconds > 25;
 }
 
 function isHttpRoute(route: Route): route is HttpRoute {

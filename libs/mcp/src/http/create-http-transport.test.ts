@@ -10,7 +10,7 @@ import { buildMockMcpPrincipal } from '../test-utils/build-mock-mcp-principal';
 import { buildStubRepeat } from '../test-utils/build-stub-repeat';
 import { readMcpAnswer } from '../test-utils/read-mcp-answer';
 import { createHttpTransport } from './create-http-transport';
-import type { McpPrincipal } from './create-http-transport';
+import type { HttpTransportOptions, McpPrincipal } from './create-http-transport';
 
 async function setupTest() {
   const gate = buildQueryGate('imps');
@@ -38,16 +38,22 @@ async function setupTest() {
 
   const principals = new Map<string, McpPrincipal>();
 
-  const readPrincipal = (request: Request) =>
-    Promise.resolve(principals.get(request.headers.get('authorization') ?? '') ?? null);
+  const createTransport = (options: HttpTransportOptions) => {
+    const served = createHttpTransport(options);
 
-  const transport = createHttpTransport({
-    version: '0.0.0',
-    repeat: timer.repeat,
-    clock,
-    authenticate: readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
-  });
+    return {
+      ...served,
+      respond: (request: Request) => {
+        const principal = principals.get(request.headers.get('authorization') ?? '');
+
+        invariant(principal, 'the test registered no principal for the request');
+
+        return served.respond(request, principal);
+      },
+    };
+  };
+
+  const transport = createTransport({ version: '0.0.0', repeat: timer.repeat, clock });
 
   stack.defer(() => transport.close());
 
@@ -58,7 +64,7 @@ async function setupTest() {
     advance: harness.advance,
     principals,
     client,
-    readPrincipal,
+    createTransport,
     transport,
     stack,
   };
@@ -67,12 +73,10 @@ async function setupTest() {
 test('it opens a session at initialize and answers with its id', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     clock: ctx.clock,
     repeat: ctx.timer.repeat,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -473,13 +477,11 @@ test('it lists only the read tools to a read caller', async () => {
 test('it streams a tool call’s progress and response as server-sent events', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     clock: ctx.clock,
     progressIntervalMs: 20,
     repeat: ctx.timer.repeat,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -664,12 +666,7 @@ test('it ends a call only once impd answers, after its stream drops', async () =
 });
 
 test('it knows no call end for a response that carries no tool call', () => {
-  const transport = createHttpTransport({
-    version: '1.2.3',
-    clock: createFakeClock(),
-    authenticate: () => Promise.resolve(null),
-    isCrossOrigin: () => false,
-  });
+  const transport = createHttpTransport({ version: '1.2.3', clock: createFakeClock() });
 
   onTestFinished(() => transport.close());
 
@@ -681,12 +678,10 @@ test('it sends keepalive comments on the stream of a call still running', async 
 
   // The SDK runs the keepalive timer itself, so the test waits on a short real
   // interval.
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     clock: ctx.clock,
     keepaliveMs: 20,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -766,11 +761,9 @@ test.each([10_000, 14_999])(
     const ctx = await setupTest();
 
     // The SDK runs the keepalive timer itself, so only fake timers move it.
-    const transport = createHttpTransport({
+    const transport = ctx.createTransport({
       version: '1.2.3',
       clock: ctx.clock,
-      authenticate: ctx.readPrincipal,
-      isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
     });
 
     ctx.stack.defer(() => transport.close());
@@ -967,34 +960,6 @@ test('it ends a cancelled call’s stream with no answer', async () => {
   expect(body.split('\n').filter((line) => line.startsWith('data: '))).toStrictEqual([]);
 });
 
-test('it refuses an unknown caller with 401 and a bearer challenge', async () => {
-  const ctx = await setupTest();
-
-  const response = await ctx.transport.respond(
-    new Request('http://impd.test/mcp', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer mallory',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 0,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      }),
-    }),
-  );
-
-  expect(response.status).toBe(401);
-  expect(response.headers.get('www-authenticate')).toBe('Bearer');
-});
-
 test('it refuses a batch of messages with 400', async () => {
   const ctx = await setupTest();
 
@@ -1069,6 +1034,8 @@ test('it refuses a POST that is not application/json with 415', async () => {
 test('it refuses a GET with 405 and names the methods it allows', async () => {
   const ctx = await setupTest();
 
+  ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
+
   const response = await ctx.transport.respond(
     new Request('http://impd.test/mcp', {
       method: 'GET',
@@ -1078,34 +1045,6 @@ test('it refuses a GET with 405 and names the methods it allows', async () => {
 
   expect(response.status).toBe(405);
   expect(response.headers.get('allow')).toBe('POST, DELETE');
-});
-
-test('it refuses a page on another origin with 403 before it authenticates', async () => {
-  const ctx = await setupTest();
-
-  const response = await ctx.transport.respond(
-    new Request('http://impd.test/mcp', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer mallory',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'x-cross-origin': '1',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 0,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      }),
-    }),
-  );
-
-  expect(response.status).toBe(403);
 });
 
 test('it ends a session on DELETE', async () => {
@@ -1320,13 +1259,11 @@ test('it keeps another caller’s session when one caller’s credential ends', 
 test('it evicts the least recently used idle session of a caller at its limit', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 2, total: 3, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1438,13 +1375,11 @@ test('it evicts the least recently used idle session of a caller at its limit', 
 test('it evicts an idle session, never a busy one, when the store is full', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 2, total: 2, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1577,12 +1512,10 @@ test('it evicts an idle session, never a busy one, when the store is full', asyn
 test('it frees a session whose tool call the SDK refuses before the tool runs', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1657,12 +1590,10 @@ test('it frees a session whose tool call the SDK refuses before the tool runs', 
 test('it frees a session whose refused tool call’s stream the client drops unread', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1821,13 +1752,11 @@ test('it refuses a call in a session whose id a running call holds, and still an
 test('it refuses a new session with 429 to a caller whose sessions are all busy', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1914,13 +1843,11 @@ test('it refuses a new session with 429 to a caller whose sessions are all busy'
 test('it keeps a session used within the idle limit', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -1972,13 +1899,11 @@ test('it keeps a session used within the idle limit', async () => {
 test('it ends a session idle past the idle limit', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -2030,13 +1955,11 @@ test('it ends a session idle past the idle limit', async () => {
 test('it restarts the idle clock of a session each time it is used', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -2295,11 +2218,9 @@ test('it ends a 2026-07-28 call unanswered when what its caller authenticated wi
 test('it waits at close for a 2026-07-28 create whose request the client aborted', async () => {
   const ctx = await setupTest();
 
-  const transport = createHttpTransport({
+  const transport = ctx.createTransport({
     version: '1.2.3',
     clock: ctx.clock,
-    authenticate: ctx.readPrincipal,
-    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
 
   ctx.stack.defer(() => transport.close());
@@ -2419,19 +2340,16 @@ test('it reads the time from a clock whose now reads its own state', async () =>
     sleep: ctx.clock.sleep,
   };
 
-  const transport = createHttpTransport({
-    version: '1.2.3',
-    clock: shelfClock,
-    authenticate: () => Promise.resolve(null),
-    isCrossOrigin: () => false,
-  });
+  const transport = ctx.createTransport({ version: '1.2.3', clock: shelfClock });
 
   ctx.stack.defer(() => transport.close());
+  ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
 
   const response = await transport.respond(
     new Request('http://impd.test/mcp', {
       method: 'POST',
       headers: {
+        authorization: 'Bearer alice',
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
       },
@@ -2439,5 +2357,5 @@ test('it reads the time from a clock whose now reads its own state', async () =>
     }),
   );
 
-  expect(response.status).toBe(401);
+  expect(response.status).toBe(400);
 });
