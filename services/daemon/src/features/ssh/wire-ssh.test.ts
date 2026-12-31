@@ -28,6 +28,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildStubSecretStore } from '../../test-utils/secrets/build-stub-secret-store';
 import { resolveTestGrants } from '../../test-utils/secrets/resolve-test-grants';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
@@ -126,6 +127,8 @@ async function setupTest() {
 
   const grants = await resolveTestGrants({ db: database.db });
 
+  const secrets = { ...grants, ...buildStubSecretStore() };
+
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
   ) => {
@@ -133,7 +136,7 @@ async function setupTest() {
       { ...settings, dataDir },
       host,
       runtimeWiring,
-      grants,
+      secrets,
     );
 
     const sshPart = runtime.parts.find((part) => part.name === 'ssh');

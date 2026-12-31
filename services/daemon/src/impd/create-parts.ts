@@ -69,8 +69,8 @@ import { createProgramOpener } from '../services/programs/create-program-opener'
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
-import type { Grants } from '../services/secrets-and-grants/grants/types';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
+import type { SecretsAndGrantsCalls } from '../services/secrets-and-grants/types';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
@@ -167,7 +167,7 @@ interface RuntimeWiring {
 }
 
 type RuntimeParts = (
-  ...args: [...Parameters<typeof assembleSsh>, grants: Grants]
+  ...args: [...Parameters<typeof assembleSsh>, secrets: SecretsAndGrantsCalls]
 ) => readonly Part[];
 
 export function createParts(
@@ -196,14 +196,14 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
-  const assembleRights = (wiring: RuntimeWiring, grants: Grants) => [
+  const assembleRights = (wiring: RuntimeWiring, secrets: SecretsAndGrantsCalls) => [
     createAccessProcedures({
       tokens: wiring.access.tokens,
       imps: wiring.imps,
       audit,
-      applyGrants: grants.applyGrants,
+      applyGrants: secrets.applyGrants,
     }),
-    createSecretsAndGrantsPart(grants),
+    createSecretsAndGrantsPart(secrets),
   ];
 
   const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();

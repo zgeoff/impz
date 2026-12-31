@@ -492,7 +492,6 @@ async function startImpdParts(
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     broker,
-    secrets,
     grantCopies,
     secretTables: core.secretTables,
     egress,

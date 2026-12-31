@@ -28,7 +28,6 @@ import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { TokenStore } from '../services/access/auth/token-store';
 import type { Access } from '../services/access/types';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
-import type { SecretStore } from '../services/secrets-and-grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
@@ -43,7 +42,6 @@ import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
-import { createSecretRoutes } from './create-secret-routes';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
@@ -67,7 +65,6 @@ export interface RouterDeps {
     BrokerService,
     'listAudit' | 'listRefused' | 'readIdentityDocument' | 'stageIdentityKey'
   >;
-  readonly secrets: SecretStore;
   readonly grantCopies: {
     readonly copyForkGrants: (
       trx: ImpTransaction,
@@ -111,7 +108,6 @@ export function createRouter(deps: RouterDeps) {
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
-      secrets: createSecretRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),

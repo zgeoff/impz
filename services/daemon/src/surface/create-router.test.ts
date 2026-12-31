@@ -113,7 +113,8 @@ async function setupTest() {
         declared.get(path)?.scope !== 'read' &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
-        !Object.hasOwn(imageBuildInputs, path),
+        !Object.hasOwn(imageBuildInputs, path) &&
+        !path.startsWith('secrets.'),
     );
 
     const partInputs = Object.fromEntries(
@@ -169,6 +170,7 @@ async function setupTest() {
       ...serviceInputs,
       ...imageBuildInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
+      'secrets.refresh': { name: 'gh' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },
       'networks.remove': { name: 'lab' },

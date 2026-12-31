@@ -13,10 +13,12 @@ import { requireLiveCredential } from '../../access/auth/require-live-credential
 import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
+import { resolveSecretTables } from './resolve-secret-tables';
 import { removeSecret, upsertSecret } from './upsert-secret';
 
 test('#upsertSecret refuses a caller whose token row is gone, and writes no secret', async () => {
   const ctx = await createTestDatabase();
+  const storage = await resolveSecretTables(ctx.db);
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
@@ -30,7 +32,7 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
       oauth: null,
     },
     false,
-    (queries) => requireLiveCredential(queries, caller, Date.now()),
+    (trx) => requireLiveCredential(storage.readLegacyQueries(trx), caller, Date.now()),
   );
 
   await expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -42,6 +44,7 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
 
 test('#upsertSecret reads the caller first in the transaction that writes the secret', async () => {
   const ctx = await createTestDatabase();
+  const storage = await resolveSecretTables(ctx.db);
 
   const token = buildMockTokenRecord();
 
@@ -60,7 +63,7 @@ test('#upsertSecret reads the caller first in the transaction that writes the se
       oauth: null,
     },
     false,
-    (queries) => requireLiveCredential(queries, caller, Date.now()),
+    (trx) => requireLiveCredential(storage.readLegacyQueries(trx), caller, Date.now()),
   );
 
   expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
@@ -119,13 +122,14 @@ test('it drops every grant of a rebound secret in one commit', async () => {
 
 test('#removeSecret refuses a caller whose token row is gone, and removes nothing', async () => {
   const ctx = await createTestDatabase();
+  const storage = await resolveSecretTables(ctx.db);
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const removing = removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+  const removing = removeSecret(ctx.db, 'gh', (trx) =>
+    requireLiveCredential(storage.readLegacyQueries(trx), caller, Date.now()),
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -137,6 +141,7 @@ test('#removeSecret refuses a caller whose token row is gone, and removes nothin
 
 test('#removeSecret reads the caller first in the transaction that removes the secret', async () => {
   const ctx = await createTestDatabase();
+  const storage = await resolveSecretTables(ctx.db);
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
@@ -147,8 +152,8 @@ test('#removeSecret reads the caller first in the transaction that removes the s
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
+  await removeSecret(ctx.db, 'gh', (trx) =>
+    requireLiveCredential(storage.readLegacyQueries(trx), caller, Date.now()),
   );
 
   expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([

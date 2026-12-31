@@ -1,13 +1,31 @@
 import type { Handlers } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { Grants } from './grants/types';
+import type { SecretsAndGrantsCalls } from './types';
 
-export function createSecretsAndGrantsPart(grants: Grants) {
+export function createSecretsAndGrantsPart(service: SecretsAndGrantsCalls) {
   const procedures: Handlers<'secrets-and-grants'> = {
+    secrets: {
+      add: (input, call) => service.addSecret(input, call.by),
+      list: async (_input, call) => {
+        const current = await call.readCaller();
+
+        const listed = await service.listSecrets(
+          (imp) => current.caller.access.decideImp(imp, 'read', current.nowMs) === null,
+        );
+
+        return [...listed];
+      },
+      refresh: (input, call) => service.refreshSecret(input.name, call.by),
+      remove: async (input, call) => {
+        await service.removeSecret(input.name, call.by);
+
+        return {};
+      },
+    },
     grants: {
       add: async (input, call) => {
-        const refused = await grants.addGrant({
+        const refused = await service.addGrant({
           impID: call.impID,
           secret: input.secret,
           filter: input.filter,
@@ -19,7 +37,7 @@ export function createSecretsAndGrantsPart(grants: Grants) {
         return toGrantAnswer(refused);
       },
       remove: async (input, call) => {
-        const refused = await grants.removeGrant({
+        const refused = await service.removeGrant({
           impID: call.impID,
           secret: input.secret,
           by: call.byGrant,
@@ -27,15 +45,15 @@ export function createSecretsAndGrantsPart(grants: Grants) {
 
         return toGrantAnswer(refused);
       },
-      listNames: async (_input, call) => [...(await grants.listGrantNames(call.impID))],
-      list: async (_input, call) => [...(await grants.listGrants(call.impID))],
+      listNames: async (_input, call) => [...(await service.listGrantNames(call.impID))],
+      list: async (_input, call) => [...(await service.listGrants(call.impID))],
     },
   };
 
   return {
     name: 'secrets-and-grants',
     procedures,
-    loops: [{ name: 'grants', everyMs: 60_000, run: grants.applyGrants }],
+    loops: [{ name: 'grants', everyMs: 60_000, run: service.applyGrants }],
   } as const;
 }
 
