@@ -18,6 +18,7 @@ import { Procedure } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -1087,6 +1088,7 @@ test('it reports the API host in system.info and keeps imp URLs on the domain', 
   updateEnv('IMP_API_HOST', 'dash.imp.example.com');
   updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
   updateEnv('IMP_DNS_API_TOKEN', 'unused');
+  updateEnv('IMP_HTTP_PORT', String(claimFreePorts(1).take()));
 
   const ctx = await setupTest({
     cgroups: buildStubCpuCgroups().cgroups,
@@ -1123,6 +1125,7 @@ test('it names a missing DNS token file as an error in system.info, and still an
   updateEnv('IMP_DOMAIN', 'imp.example.com');
   updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
   updateEnv('IMP_DNS_API_TOKEN_FILE', join(directory, 'dns-api-token'));
+  updateEnv('IMP_HTTP_PORT', String(claimFreePorts(1).take()));
 
   const ctx = await setupTest({
     cgroups: buildStubCpuCgroups().cgroups,
@@ -1260,6 +1263,7 @@ test('it gives an exposed imp its public URL', async () => {
 });
 
 test('it counts exposed imps in system.info, with no token check for a token from the env', async () => {
+  updateEnv('IMP_HTTP_PORT', String(claimFreePorts(1).take()));
   updateEnv('IMP_DOMAIN', 'imp.example.com');
   updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
   updateEnv('IMP_DNS_API_TOKEN', 'unused');
