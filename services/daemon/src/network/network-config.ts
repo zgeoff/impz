@@ -1,6 +1,6 @@
+import type { TailnetNamesConfig } from '../features/tailnet-names/tailnet-names-config';
 import type { ImpsConfig } from '../imps/imps-config';
 import type { HttpsConfig } from '../platform/http/proxy/https-config';
-import type { TailnetNamesConfig } from './tailnet-names/tailnet-names-config';
 
 export interface NetworkConfig extends ImpsConfig {
   readonly apiPort: number;

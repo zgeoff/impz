@@ -1,4 +1,9 @@
-import type { ProxyIngress, ProxyLabels, ProxyListenOptions, ProxyServer } from './types';
+import type {
+  ProxyIngress,
+  ProxyLabels,
+  ProxyListenOptions,
+  ProxyServer,
+} from '../../platform/http/proxy/types';
 
 type LabelLookups = {
   readonly [Scope in keyof ProxyLabels]: (label: string) => Promise<ProxyLabels[Scope] | undefined>;

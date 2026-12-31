@@ -4,8 +4,6 @@ import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readPublicImp } from '../../platform/db/read-public-imp';
-import { createProxyForwarder } from '../../platform/http/proxy/create-proxy-forwarder';
-import { createProxyIngress } from '../../platform/http/proxy/create-proxy-ingress';
 import type {
   ProxyImpRoute,
   ProxyIngress,
@@ -18,21 +16,21 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { NetworkConfig } from '../network-config';
+import { createProxyForwarder } from './create-proxy-forwarder';
+import { createProxyIngress } from './create-proxy-ingress';
 import { createSocketHandler } from './create-socket-handler';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
 import { readRoutedImp } from './read-routed-imp';
-import { serveTailnetSockets } from './serve-tailnet-sockets';
-import type { TailnetSocketSettings } from './serve-tailnet-sockets';
+import type { ProxySockets, StartSocket } from './types';
 
 type ProxyListen =
   | { readonly kind: 'tcp'; readonly options: ProxyListenOptions }
   | { readonly kind: 'unix'; readonly path: string; readonly route: ProxyListenOptions['route'] };
 
 interface WakeProxyDeps {
-  readonly config: Pick<NetworkConfig, 'proxyPort' | 'subnet' | 'portBase'>;
+  readonly config: Parameters<typeof deriveSlotAddress>[1] & { readonly proxyPort: number };
   readonly db: ImpDatabase;
   readonly handleRequest: ProxyRequestHandler;
   readonly peers: ForwardedPeers;
@@ -42,7 +40,9 @@ interface WakeProxyDeps {
 
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
   readonly maxUpstreamQueueBytes?: number;
-  readonly tailnetSockets?: TailnetSocketSettings | null;
+
+  // listeners on Unix sockets that a feature keeps for the imps, synced and closed with the ports
+  readonly openSockets?: (startSocket: StartSocket) => ProxySockets;
 }
 
 export interface WakeProxy {
@@ -96,7 +96,7 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
     }),
   });
 
-  const readRoute = (route: ProxyImpRoute) => readRoutedImp(deps, route);
+  const readRoute = (route: ProxyImpRoute) => readRoutedImp(deps.db, route);
 
   const serve = (listen: ProxyListen): ProxyServer => {
     const route = listen.kind === 'tcp' ? listen.options.route : listen.route;
@@ -132,25 +132,13 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
   const startListener = (options: ProxyListenOptions): ProxyServer =>
     serve({ kind: 'tcp', options });
 
-  const tailnetSockets = serveTailnetSockets({
-    settings: deps.tailnetSockets ?? null,
-    startSocket: (socket) =>
-      serve({
-        kind: 'unix',
-        path: socket.path,
-        route: () => ({
-          kind: 'imp',
-          label: socket.label,
-          socket: { impId: socket.impId, path: socket.path },
-        }),
-      }),
-  });
+  const sockets = deps.openSockets?.((path, route) => serve({ kind: 'unix', path, route }));
 
   const runListenerSync = (): Promise<void> =>
     syncSlot.run(async () => {
       const imps = await listImps(deps.db);
 
-      await tailnetSockets.syncSockets(imps);
+      await sockets?.syncSockets(imps);
 
       const wanted = new Map(imps.map((imp) => [imp.id, imp]));
       const slots = new Set(imps.map((imp) => imp.slot));
@@ -226,7 +214,7 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
         listeners.delete(impId);
       }
 
-      await tailnetSockets.closeSocket(impId);
+      await sockets?.closeSocket(impId);
     });
 
   const ingress = createProxyIngress(startListener, {
@@ -257,13 +245,13 @@ export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
       closeImp,
       port: main.port ?? ports.proxy,
       readImpPort: (impId: string) => listeners.get(impId)?.server.port ?? null,
-      readSocketPath: tailnetSockets.readSocketPath,
+      readSocketPath: (impId: string) => sockets?.readSocketPath(impId) ?? null,
       startListener,
       stop: async () => {
         await Promise.all([
           main.stop(true),
           ...[...listeners.values()].map((listener) => listener.server.stop(true)),
-          tailnetSockets.stopSockets(),
+          sockets?.stopSockets(),
         ]);
 
         listeners.clear();

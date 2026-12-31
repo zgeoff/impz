@@ -1,12 +1,12 @@
 import type { Logger } from '@logtape/logtape';
 import { match } from 'ts-pattern';
 import { buildErrorPage } from '../platform/http/proxy/build-error-page';
-import { buildWakeErrorPage } from '../platform/http/proxy/build-wake-error-page';
 import type { ProxyRequestHandler } from '../platform/http/proxy/types';
-import { waitForPort } from '../platform/http/proxy/wait-for-port';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { StartTimer } from '../platform/process/start-timer';
+import { buildWakeErrorPage } from '../services/wake-proxy/build-wake-error-page';
+import { waitForPort } from '../services/wake-proxy/wait-for-port';
 import type { createWakeProxy } from './create-parts';
 
 type Service = ReturnType<typeof createWakeProxy>;
@@ -63,9 +63,9 @@ export function createProxyRequestHandler(
           {
             label: imp.label,
             public: imp.public ?? null,
-            forwardsHost: imp.socket !== undefined,
+            forwardsHost: imp.forwardsHost === true,
             ...(imp.until !== undefined && { until: imp.until }),
-            resolve: imp.findLabel ?? (() => readRoute(imp)),
+            resolve: imp.resolveRoute ?? (() => readRoute(imp)),
           },
           forward,
         ),

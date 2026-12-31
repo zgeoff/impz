@@ -1,11 +1,9 @@
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import type { CommandRunner } from '../../platform/process/command-runner';
+import type { TryResult } from '../../platform/process/keyed-mutex';
 import { runChecked } from '../../platform/process/run-checked';
-import type { NetworkConfig } from '../network-config';
-import type { WakeProxy } from '../proxy/wake-proxy';
 import { isSlotTarget } from './is-slot-target';
 import { readOAuthCredential } from './oauth-credential';
 import { createServiceServe } from './service-serve';
@@ -14,15 +12,25 @@ import { createTailnetNames } from './tailnet-names';
 import type { TailnetNames } from './tailnet-names';
 import type { TailnetNamesConfig } from './tailnet-names-config';
 
+interface ImpTurns {
+  readonly tryWithImp: <T>(
+    id: string,
+    work: (imp: object | undefined) => Promise<T>,
+  ) => Promise<TryResult<T>>;
+}
+
 interface BuildTailnetNamesOptions {
   readonly names: TailnetNamesConfig;
   readonly hostId: string;
-  readonly config: Pick<NetworkConfig, 'subnet' | 'portBase' | 'dataDir'>;
+  readonly config: Parameters<typeof isSlotTarget>[1] & { readonly dataDir: string };
   readonly proxyHolder: {
-    readonly proxy: Pick<WakeProxy, 'syncListeners' | 'readSocketPath'> | null;
+    readonly proxy: {
+      readonly syncListeners: () => Promise<void>;
+      readonly readSocketPath: (impId: string) => string | null;
+    } | null;
   };
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'tryWithImp'>;
+  readonly imps: ImpTurns;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   readonly now: () => number;
@@ -68,7 +76,7 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
 
 /* @internal */
 export function makePresenceCheck(
-  imps: Pick<Imps, 'tryWithImp'>,
+  imps: ImpTurns,
   db: ImpDatabase,
 ): (label: string) => Promise<boolean> {
   return async (label) => {

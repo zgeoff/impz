@@ -3,13 +3,13 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
+import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
-import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
-import { createForwardedPeers } from './forwarded-peers';
+import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

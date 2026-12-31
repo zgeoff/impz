@@ -18,6 +18,10 @@ import {
   parsePublicMcpConfig,
 } from './features/sign-in/oauth/public-mcp-config';
 import { SshEnvSchema, readSshConfig } from './features/ssh/read-ssh-config';
+import {
+  TailnetNamesEnvSchema,
+  parseTailnetNamesConfig,
+} from './features/tailnet-names/tailnet-names-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
@@ -39,10 +43,6 @@ import {
 } from './imps/docker-contract/default-build-image';
 import type { TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
-import {
-  TailnetNamesEnvSchema,
-  parseTailnetNamesConfig,
-} from './network/tailnet-names/tailnet-names-config';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';

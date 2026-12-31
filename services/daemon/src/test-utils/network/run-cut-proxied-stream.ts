@@ -6,9 +6,9 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
-import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
+import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { seedProjectImp } from '../platform/seed-project-imp';
 import { startStubCutStream } from './start-stub-cut-stream';
 

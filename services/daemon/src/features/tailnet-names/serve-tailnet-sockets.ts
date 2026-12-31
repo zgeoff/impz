@@ -1,14 +1,18 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { formatImpRef } from '@impz/api';
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { readImpById } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type {
+  ProxyListenOptions,
+  ResolvedRoute,
+  RoutedAddress,
+} from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import {
-  buildTailnetSocketPath,
-  buildTailnetSocketsDir,
-} from '../tailnet-names/build-tailnet-socket-path';
-import { collectTailnetServices } from '../tailnet-names/collect-tailnet-services';
+import { buildTailnetSocketPath, buildTailnetSocketsDir } from './build-tailnet-socket-path';
+import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
 
 export interface TailnetSocketSettings {
   readonly dataDir: string;
@@ -19,18 +23,13 @@ interface SocketServer {
   readonly stop: (closeActive: boolean) => Promise<void>;
 }
 
-interface TailnetSocket {
-  readonly impId: string;
-  readonly path: string;
-  readonly label: string;
-}
-
 export interface ServeTailnetSocketsDeps {
+  readonly db: ImpDatabase;
+
   // null when the host has no tailnet names: no socket is served
   readonly settings: TailnetSocketSettings | null;
 
-  // starts a listener on a Unix socket for one imp, with a route fixed to its ID and path
-  readonly startSocket: (socket: TailnetSocket) => SocketServer;
+  readonly startSocket: (path: string, route: ProxyListenOptions['route']) => SocketServer;
 }
 
 export interface TailnetSockets {
@@ -84,7 +83,15 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       // a socket file that a killed impd left would fail the bind
       await rm(path, { force: true });
 
-      sockets.set(id, { path, server: deps.startSocket({ impId: id, path, label }) });
+      // the imp comes from its ID, and only while its socket path is this one
+      const server = deps.startSocket(path, () => ({
+        kind: 'imp',
+        label,
+        forwardsHost: true,
+        resolveRoute: () => readSocketRoute(deps.db, settings, id, path),
+      }));
+
+      sockets.set(id, { path, server });
       failed.delete(id);
     } catch (error) {
       if (!failed.has(id)) {
@@ -154,4 +161,25 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
 // an optional feature never fails the sync, or the start of impd that runs it
 function warnSocketFailure(what: string, error: unknown): void {
   getImpdLogger('proxy').warning('{what}: {error}', { what, error: getErrorMessage(error) });
+}
+
+async function readSocketRoute(
+  db: ImpDatabase,
+  settings: TailnetSocketSettings,
+  id: string,
+  path: string,
+): Promise<ResolvedRoute | undefined> {
+  const imp = await readImpById(db, id);
+
+  return imp !== undefined && isSocketImp(settings, imp, path)
+    ? { imp, service: null, isStill: (running) => isSocketImp(settings, running, path) }
+    : undefined;
+}
+
+function isSocketImp(settings: TailnetSocketSettings, imp: RoutedAddress, path: string): boolean {
+  const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
+
+  return (
+    imp.claim === undefined && buildTailnetSocketPath(settings.dataDir, imp.id, service) === path
+  );
 }

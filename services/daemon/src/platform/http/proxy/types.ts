@@ -23,7 +23,7 @@ export type ProxyRoute =
       readonly kind: 'imp';
       readonly label: string;
       readonly until?: AbortSignal;
-      readonly findLabel?: () => Promise<ResolvedRoute | undefined>;
+      readonly resolveRoute?: () => Promise<ResolvedRoute | undefined>;
 
       // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
       readonly authorized?: Readonly<RoutedIdentity>;
@@ -32,9 +32,9 @@ export type ProxyRoute =
       // the imp that held the listener's slot when it started; a request gets 404 when the imp the label names has another ID
       readonly ownerId?: string;
 
-      // a tailnet service's socket: the imp comes from its ID, and only while its socket path is this one.
-      // The service's forwarded host becomes the Host the imp sees.
-      readonly socket?: { readonly impId: string; readonly path: string };
+      // The forwarded host becomes the Host the imp sees. Only a listener that tailscaled alone
+      // reaches sets it.
+      readonly forwardsHost?: boolean;
     }
   | { readonly kind: 'api' }
   | { readonly kind: 'none'; readonly hint: string }

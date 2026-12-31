@@ -1,3 +1,20 @@
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ProxyListenOptions } from '../../platform/http/proxy/types';
+
+export type StartSocket = (
+  path: string,
+  route: ProxyListenOptions['route'],
+) => { readonly stop: (closeActive: boolean) => Promise<void> };
+
+export interface ProxySockets {
+  readonly syncSockets: (imps: readonly ImpRecord[]) => Promise<void>;
+  readonly readSocketPath: (impId: string) => string | null;
+
+  // closes the imp's socket and its open connections; the next sync may serve a new one
+  readonly closeSocket: (impId: string) => Promise<void>;
+  readonly stopSockets: () => Promise<void>;
+}
+
 export interface ImpIdentity {
   readonly id: string;
   readonly name: string;
