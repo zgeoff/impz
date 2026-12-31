@@ -13835,267 +13835,6 @@
       },
       "stream": false
     },
-    "grants.add": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "secret": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          },
-          "filter": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "methods": {
-                    "readOnly": true,
-                    "minItems": 1,
-                    "maxItems": 16,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[A-Z]{1,16}$"
-                    }
-                  },
-                  "paths": {
-                    "readOnly": true,
-                    "minItems": 1,
-                    "maxItems": 64,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 512,
-                      "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
-                    }
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "generation": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "github-app"
-              },
-              "owner": {
-                "type": "string",
-                "maxLength": 39,
-                "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
-              },
-              "repositories": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "const": "all"
-                  },
-                  {
-                    "readOnly": true,
-                    "minItems": 1,
-                    "maxItems": 500,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 100,
-                      "pattern": "^[A-Za-z0-9._-]+$"
-                    }
-                  }
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "owner",
-              "repositories"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "name",
-          "secret"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "grants.remove": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "secret": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
-          }
-        },
-        "required": [
-          "name",
-          "secret"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "grants.listNames": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,30}$"
-        }
-      },
-      "stream": false
-    },
-    "grants.list": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "secret": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            },
-            "filter": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "methods": {
-                      "readOnly": true,
-                      "minItems": 1,
-                      "maxItems": 16,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^[A-Z]{1,16}$"
-                      }
-                    },
-                    "paths": {
-                      "readOnly": true,
-                      "minItems": 1,
-                      "maxItems": 64,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "maxLength": 512,
-                        "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
-                      }
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "scope": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "const": "github-app"
-                    },
-                    "owner": {
-                      "type": "string",
-                      "maxLength": 39,
-                      "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
-                    },
-                    "repositories": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "const": "all"
-                        },
-                        {
-                          "readOnly": true,
-                          "minItems": 1,
-                          "maxItems": 500,
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 100,
-                            "pattern": "^[A-Za-z0-9._-]+$"
-                          }
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "owner",
-                    "repositories"
-                  ],
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "secret",
-            "filter",
-            "scope"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "stream": false
-    },
     "audit.list": {
       "input": {
         "type": "object",
@@ -23406,6 +23145,267 @@
             "name",
             "owner",
             "until"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "grants.add": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "methods": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{1,16}$"
+                    }
+                  },
+                  "paths": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generation": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "github-app"
+              },
+              "owner": {
+                "type": "string",
+                "maxLength": 39,
+                "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
+              },
+              "repositories": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "all"
+                  },
+                  {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9._-]+$"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "owner",
+              "repositories"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "grants.remove": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        "required": [
+          "name",
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "grants.listNames": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,30}$"
+        }
+      },
+      "stream": false
+    },
+    "grants.list": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "filter": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "methods": {
+                      "readOnly": true,
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{1,16}$"
+                      }
+                    },
+                    "paths": {
+                      "readOnly": true,
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "github-app"
+                    },
+                    "owner": {
+                      "type": "string",
+                      "maxLength": 39,
+                      "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
+                    },
+                    "repositories": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "all"
+                        },
+                        {
+                          "readOnly": true,
+                          "minItems": 1,
+                          "maxItems": 500,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9._-]+$"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "owner",
+                    "repositories"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "secret",
+            "filter",
+            "scope"
           ],
           "additionalProperties": false
         }

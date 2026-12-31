@@ -32,7 +32,6 @@ import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { SET_READ_PATHS } from '../../features/moves/sets/set-read-paths';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { createImage } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -46,10 +45,10 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
-import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
-import { writeGrant } from '../../platform/db/write-grant';
+import { readCopiedGrants } from '../../services/secrets-and-grants/grants/read-copied-grants';
+import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -62,11 +61,14 @@ import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
+import { listGrants } from '../../test-utils/secrets/list-grants';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedUncheckedGrant } from '../../test-utils/secrets/seed-unchecked-grant';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { listUnheldFiles } from '../../test-utils/vm/list-unheld-files';
@@ -1219,15 +1221,15 @@ test('it drops a staged copy after losing the reply to an accept that found a re
     await side.broker.addSecret({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'registry');
+  await seedGrant(ctx.source, 'dev', 'registry');
 
-  const seen: { written: Grant[] } = { written: [] };
+  const seen: { written: readonly Grant[] } = { written: [] };
 
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept' && seen.written.length === 0) {
-      seen.written = await listGrants(ctx.target.db, created.id);
+      seen.written = await listGrants(ctx.target, 'dev');
 
-      await removeCheckedGrant(ctx.source.db, created.id, 'registry', { authority: null });
+      await revokeGrant(ctx.source, 'dev', 'registry');
       await forward();
 
       throw new Error('the reply was lost');
@@ -1247,7 +1249,7 @@ test('it drops a staged copy after losing the reply to an accept that found a re
   expect(ctx.readSenderCalls()).toContain('ask');
 
   const holds = await ctx.countFetchHolds();
-  const left = await listGrants(ctx.target.db, created.id);
+  const left = await listGrantedRules(ctx.target.db, created.id);
 
   expect(holds).toBe(0);
   expect(left).toStrictEqual([]);
@@ -1365,8 +1367,7 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
-
-  const created = await ctx.createStopped('dev');
+  await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
@@ -1380,18 +1381,18 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
     });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx.source, 'dev', 'npm');
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'claude', null, {
+  await seedGrant(ctx.source, 'dev', 'claude', {
     filter: { methods: ['POST'], paths: ['/v1/messages'] },
   });
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.source, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const rows = await listGrants(ctx.target.db, created.id);
+  const rows = await listGrants(ctx.target, 'dev');
 
   const notKept = logs.filter((line) => line.includes('not kept'));
 
@@ -1499,31 +1500,27 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
     });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx.source, 'dev', 'npm');
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'claude', null, {
+  await seedGrant(ctx.source, 'dev', 'claude', {
     filter: { methods: ['POST'], paths: ['/v1/messages'] },
   });
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.source, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
-  const secret = await readSecret(ctx.source.db, 'app');
+  await revokeGrant(ctx.source, 'dev', 'app');
 
-  invariant(secret);
-
-  await removeCheckedGrant(ctx.source.db, created.id, 'app', { authority: null });
-
-  await writeGrant(ctx.source.db, created.id, secret, {
+  await seedUncheckedGrant(ctx.source, 'dev', 'app', {
     filter: undefined,
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
     repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
-  const pins = await readRepoPins(ctx.target.db, created.id, 'app');
+  const grants = await listGrants(ctx.target, 'dev');
+  const copied = await readCopiedGrants(ctx.target.db, created.id);
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
@@ -1537,7 +1534,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
     { secret: 'npm', filter: null, scope: null },
   ]);
 
-  expect(pins).toStrictEqual([{ name: 'octo-org/widgets', id: 1000 }]);
+  expect(copied.scopedGrants[0]?.repoPins).toStrictEqual([{ name: 'octo-org/widgets', id: 1000 }]);
 });
 
 test('it moves no github-app grant that has no scope, so the target’s secret of the same name and another kind never takes it', async () => {
@@ -1546,8 +1543,7 @@ test('it moves no github-app grant that has no scope, so the target’s secret o
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
-
-  const created = await ctx.createStopped('dev');
+  await ctx.createStopped('dev');
 
   await ctx.source.broker.addSecret({
     name: 'app',
@@ -1558,15 +1554,11 @@ test('it moves no github-app grant that has no scope, so the target’s secret o
 
   await ctx.target.broker.addSecret({ name: 'app', kind: 'npm', value: 'npm_real' });
 
-  const secret = await readSecret(ctx.source.db, 'app');
-
-  invariant(secret);
-
   // the state the upgrade to owner-named scopes leaves: a github-app grant with no scope
-  await writeGrant(ctx.source.db, created.id, secret, { filter: undefined, scope: null });
+  await seedUncheckedGrant(ctx.source, 'dev', 'app', { filter: undefined, scope: null });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+  const grants = await listGrants(ctx.target, 'dev');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(grants).toStrictEqual([]);
@@ -1597,12 +1589,12 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
     githubApp: { clientId: 'Iv1.otherclient' },
   });
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.source, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const kept = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+  const kept = await listGrants(ctx.target, 'dev');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(kept).toStrictEqual([]);
@@ -1622,7 +1614,8 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   await ctx.stockImages();
   await ctx.createStopped('dev');
   await ctx.source.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_real' });
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await seedGrant(ctx.source, 'dev', 'deploy');
 
   await ctx.target.broker.addSecret({
     name: 'deploy',
@@ -1632,7 +1625,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const kept = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+  const kept = await listGrants(ctx.target, 'dev');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(kept).toStrictEqual([]);
@@ -1657,8 +1650,8 @@ test('it leaves each grant once when impd restarts after the create step wrote t
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await seedGrant(ctx.source, 'dev', 'npm');
+  await seedGrant(ctx.source, 'dev', 'gh');
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
@@ -1667,7 +1660,7 @@ test('it leaves each grant once when impd restarts after the create step wrote t
   await ctx.target.restartImpd();
 
   const sent = await sending;
-  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+  const grants = await listGrants(ctx.target, 'dev');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
@@ -1690,8 +1683,8 @@ test('it leaves no grant when impd restarts after the first grant and the target
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await seedGrant(ctx.source, 'dev', 'npm');
+  await seedGrant(ctx.source, 'dev', 'gh');
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
@@ -1709,7 +1702,7 @@ test('it leaves no grant when impd restarts after the first grant and the target
   await ctx.target.restartImpd();
 
   const sent = await sending;
-  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+  const grants = await listGrants(ctx.target, 'dev');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(grants).toStrictEqual([]);
@@ -1723,8 +1716,7 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
-
-  const created = await ctx.createStopped('dev');
+  await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
@@ -1737,9 +1729,9 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
     });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx.source, 'dev', 'npm');
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.source, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
@@ -1762,7 +1754,7 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const rows = await listGrants(ctx.target.db, created.id);
+  const rows = await listGrants(ctx.target, 'dev');
 
   const notKept = logs.filter((line) => line.includes('not kept'));
 
@@ -1790,14 +1782,14 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
   }
 
-  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await seedGrant(ctx.source, 'dev', 'npm');
 
-  const state: { written: Grant[] } = { written: [] };
+  const state: { written: readonly Grant[] } = { written: [] };
 
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept') {
       // the create step has restored the grant by the time the receiver accepts
-      state.written = await listGrants(ctx.target.db, created.id);
+      state.written = await listGrants(ctx.target, 'dev');
 
       await ctx.sourceApp.client.moves.abort({ name: 'dev' });
     }
@@ -1809,7 +1801,7 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
 
   await waitFor(async () => {
     const dropped = await readImpByName(ctx.target.db, 'dev');
-    const left = await listGrants(ctx.target.db, created.id);
+    const left = await listGrantedRules(ctx.target.db, created.id);
 
     expect({ dropped, left }).toStrictEqual({ dropped: undefined, left: [] });
   });

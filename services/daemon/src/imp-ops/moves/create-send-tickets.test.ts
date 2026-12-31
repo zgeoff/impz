@@ -4,20 +4,18 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { buildTicketHeader } from '../../features/moves/peers/build-ticket-header';
 import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
-import { createSecret } from '../../platform/db/create-checked-grant';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
+import { createSecret } from '../../services/secrets-and-grants/storage/upsert-secret';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
-import {
-  createCheckedGrant,
-  removeCheckedGrant,
-} from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { MoveRequestError } from './move-request-error';
@@ -77,36 +75,56 @@ async function setupTest() {
   };
 }
 
-test.each([
-  { name: 'removed', filter: undefined, outcome: 'aborted' },
-  { name: 'narrowed', filter: { methods: ['GET'] }, outcome: 'aborted' },
-  { name: 'equivalent', filter: { methods: ['HEAD', 'GET'] }, outcome: 'moved' },
-  { name: 'widened', filter: null, outcome: 'moved' },
-])('it rechecks a prior-format offer whose grant was $name before accept', async (row) => {
+test('it aborts a prior-format offer whose grant was removed before accept', async () => {
   const peer = await createSetPeer();
+
+  await createSecret(peer.source.db, {
+    name: 'registry',
+    kind: 'static',
+    rules: [],
+    valueFile: 'registry-value',
+  });
 
   const filter = { methods: ['GET', 'HEAD'] };
 
-  await peer.publishSleep({ filteredGrants: [{ secret: 'registry', filter }] });
-
-  await createSecret(
-    peer.source.db,
-    { name: 'registry', kind: 'static', rules: [], valueFile: 'registry-value' },
-    peer.source.clock.now(),
-  );
-
-  const grant = { impId: peer.impId, secretName: 'registry', authority: null };
-
-  await createCheckedGrant(peer.source.db, { ...grant, filter });
+  await peer.publishSleep({
+    filteredGrants: [{ secret: 'registry', filter }],
+    beforeClaim: () => seedGrant(peer.source, 'imp-a', 'registry', { filter }),
+  });
 
   await peer.readSet();
 
-  const change =
-    row.filter === undefined
-      ? removeCheckedGrant(peer.source.db, peer.impId, 'registry', { authority: null })
-      : createCheckedGrant(peer.source.db, { ...grant, filter: row.filter });
+  await revokeGrant(peer.source, 'imp-a', 'registry');
 
-  await change;
+  const answer = await peer.post('accept');
+  const ticket = await readSendTicket(peer.source.db, 't1');
+  const imp = await readImpById(peer.source.db, peer.impId);
+
+  expect(answer).toMatchObject({ status: 200, body: { outcome: 'aborted' } });
+  expect(ticket?.outcome).toBe('aborted');
+  expect(imp?.moveState).toBeNull();
+});
+
+test.each([
+  { name: 'narrower', filter: { methods: ['GET'] }, outcome: 'aborted' },
+  { name: 'equivalent', filter: { methods: ['HEAD', 'GET'] }, outcome: 'moved' },
+  { name: 'wider', filter: null, outcome: 'moved' },
+])('it checks a prior-format offer against a grant that is $name at accept', async (row) => {
+  const peer = await createSetPeer();
+
+  await createSecret(peer.source.db, {
+    name: 'registry',
+    kind: 'static',
+    rules: [],
+    valueFile: 'registry-value',
+  });
+
+  await peer.publishSleep({
+    filteredGrants: [{ secret: 'registry', filter: { methods: ['GET', 'HEAD'] } }],
+    beforeClaim: () => seedGrant(peer.source, 'imp-a', 'registry', { filter: row.filter }),
+  });
+
+  await peer.readSet();
 
   const answer = await peer.post('accept');
   const ticket = await readSendTicket(peer.source.db, 't1');
@@ -122,25 +140,21 @@ test.each([
 test('it repeats a signed abort on a second accept after revocation', async () => {
   const peer = await createSetPeer();
 
-  await peer.publishSleep({
-    filteredGrants: [{ secret: 'registry', filter: { methods: ['GET'] } }],
+  await createSecret(peer.source.db, {
+    name: 'registry',
+    kind: 'static',
+    rules: [],
+    valueFile: 'registry-value',
   });
 
-  await createSecret(
-    peer.source.db,
-    { name: 'registry', kind: 'static', rules: [], valueFile: 'registry-value' },
-    peer.source.clock.now(),
-  );
-
-  await createCheckedGrant(peer.source.db, {
-    impId: peer.impId,
-    secretName: 'registry',
-    authority: null,
+  await peer.publishSleep({
+    filteredGrants: [{ secret: 'registry', filter: { methods: ['GET'] } }],
+    beforeClaim: () => seedGrant(peer.source, 'imp-a', 'registry'),
   });
 
   await peer.readSet();
 
-  await removeCheckedGrant(peer.source.db, peer.impId, 'registry', { authority: null });
+  await revokeGrant(peer.source, 'imp-a', 'registry');
 
   const first = await peer.post('accept');
   const second = await peer.post('accept');

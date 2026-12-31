@@ -11,23 +11,24 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
-import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
-import { readRepoPins } from '../../../platform/db/read-repo-pins';
-import { writeGrant } from '../../../platform/db/write-grant';
+import { readImpByName } from '../../../platform/db/list-imps';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { collectMints } from '../../../test-utils/network/collect-mints';
 import { interceptMints } from '../../../test-utils/network/intercept-mints';
 import { updateMintAnswers } from '../../../test-utils/network/update-mint-answers';
-import {
-  createForkGrants,
-  removeCheckedGrant,
-} from '../../../test-utils/platform/create-checked-grant';
-import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { createTestGrantCopies } from '../../../test-utils/secrets/create-test-grant-copies';
+import { resolveTestGrants } from '../../../test-utils/secrets/resolve-test-grants';
+import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { readCopiedGrants } from '../grants/read-copied-grants';
 import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
+import { readSecret } from '../storage/read-secret';
+import { upsertSecret } from '../storage/upsert-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
 import type { InstallationSecret } from './installation-tokens';
@@ -57,10 +58,12 @@ async function setupTest() {
   // runs when a mint has answered and its outcome is about to be recorded
   const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
 
+  const grants = await resolveTestGrants({ db: harness.db });
+
   const startTokens = () =>
     createInstallationTokens({
       db: harness.db,
-      checkRepoPins: createTestImpRightsWriter(harness.db).checkRepoPins,
+      checkRepoPins: grants.checkRepoPins,
       files,
       target: {
         send: fetch,
@@ -148,13 +151,8 @@ async function setupTest() {
     };
   };
 
-  const grant = async (impId: string, name: string, scope: GrantScope = all): Promise<void> => {
-    const secret = await readSecret(harness.db, name);
-
-    invariant(secret);
-
-    await writeGrant(harness.db, impId, secret, { filter: undefined, scope });
-  };
+  const grant = (impId: string, name: string, scope: GrantScope = all): Promise<void> =>
+    seedGrant({ db: harness.db }, impId, name, { scope });
 
   return {
     all,
@@ -429,9 +427,12 @@ test('it refuses a first mint whose imp is marked for a move before the pins can
   });
 
   const result = await ctx.tokens.read(impId, secret, scope);
-  const pins = await readRepoPins(ctx.db, impId, 'app');
+  const copied = await readCopiedGrants(ctx.db, impId);
 
-  expect({ kind: result.kind, pins }).toStrictEqual({ kind: 'failed', pins: null });
+  expect({
+    kind: result.kind,
+    pins: copied.scopedGrants.map((granted) => granted.repoPins),
+  }).toStrictEqual({ kind: 'failed', pins: [null] });
 });
 
 test('it renews a pinned repo by ID and case while the imp is marked for a move', async () => {
@@ -568,7 +569,14 @@ test('it keeps the pins of a grant that a fork copies', async () => {
   await ctx.grant(impId, 'app', scope);
   await ctx.tokens.read(impId, secret, scope);
 
-  await createForkGrants(ctx.db, impId, forkId, null);
+  const dev = await readImpByName(ctx.db, 'dev');
+  const copy = await readImpByName(ctx.db, 'copy');
+  const copies = await createTestGrantCopies(ctx.db);
+
+  invariant(dev);
+  invariant(copy);
+
+  await withImpTransaction(ctx.db, (trx) => copies.copyForkGrants(trx, dev, copy, () => true));
 
   ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
@@ -1308,7 +1316,7 @@ test('it keeps no token from a mint that finished after the imp lost its grant',
   await ctx.grant(impId, 'app');
 
   const onGranted = mock(() => Promise.resolve()).mockImplementationOnce(async () => {
-    await removeCheckedGrant(ctx.db, impId, 'app', { authority: null });
+    await revokeGrant({ db: ctx.db }, impId, 'app');
   });
 
   interceptMints(ctx.github, async (granted) => {

@@ -58,10 +58,12 @@ function setupTest() {
       },
     },
     broker: {
-      applyGrants: () => {
-        calls.push('grants');
+      grants: {
+        applyGrants: () => {
+          calls.push('grants');
 
-        return Promise.resolve();
+          return Promise.resolve();
+        },
       },
     },
   });

@@ -71,8 +71,6 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
 }
 
 const UNREGISTERED_MOVE_FILES = new Set([
-  'can-keep-move-grants.test.ts',
-  'can-keep-move-grants.ts',
   'check-send-offer.ts',
   'claim-and-halt.ts',
   'move-claims.ts',
@@ -98,8 +96,6 @@ const UNREGISTERED_MOVE_FILES = new Set([
   'peers/sign-peer-request.ts',
   'peers/sign-peer-stream.test.ts',
   'peers/sign-peer-stream.ts',
-  'read-scoped-grants.test.ts',
-  'read-scoped-grants.ts',
   'read-send-index.ts',
   'remove-staged-imp.test.ts',
   'remove-staged-imp.ts',

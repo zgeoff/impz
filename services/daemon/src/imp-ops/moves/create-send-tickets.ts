@@ -29,6 +29,7 @@ import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
 import { MoveRequestError } from './move-request-error';
 import { NO_SUCH_TICKET_REASON } from './no-such-ticket-reason';
 import { readSendFetched } from './read-send-fetched';
@@ -43,6 +44,7 @@ export interface SendTicketsDeps {
   readonly fileHolds: Pick<MoveFileHolds, 'buildHolder' | 'dropUnlistedFiles'>;
   readonly db: ImpDatabase;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
+  readonly grants: Pick<ImpGrants, 'probeOffer'>;
   readonly imps: Pick<Imps, 'destroyImp'>;
   readonly releaseName: () => Promise<void>;
   readonly now: () => number;
@@ -176,7 +178,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       if (
         settled === null ||
         settled.annotations === null ||
-        !(await checkSendOffer(trx, ticket, settled.annotations))
+        !(await checkSendOffer(ticket, settled.annotations, (offered) =>
+          deps.grants.probeOffer(trx, imp.id, offered),
+        ))
       ) {
         getImpdLogger('move').warning(
           'cannot verify the offered grants of move {ticket} against the current imp: aborted',

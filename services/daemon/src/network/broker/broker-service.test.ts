@@ -18,9 +18,7 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { createReachPolicy } from '../../host-net/net/reach-policy';
-import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   AUDIT_ROWS_PER_IMP,
   listAuditEntries,
@@ -28,29 +26,26 @@ import {
   writeAuditEntry,
 } from '../../platform/db/write-audit-entry';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
 import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
+import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
-import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
-import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
+import { createTestSecretCore } from '../../test-utils/secrets/create-test-secret-core';
+import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import type { GrantHost } from '../../test-utils/secrets/types';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
@@ -426,137 +421,32 @@ test('it rejects a revoke of a grant that is not there', async () => {
   });
 });
 
-test('it refuses a revoke on an imp that is moving', async () => {
-  const ctx = await setupTest();
+test('it refuses a grant if a move marks the imp after target lookup', async () => {
+  const gate = buildQueryGate('imps');
+
+  const ctx = await setupTest(gate.wrap);
 
   await ctx.createTestImage('base');
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'fake-value' });
 
-  await updateImpMove(ctx.db, dev.id, 'receiving');
+  gate.arm();
 
-  await expect(
-    ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh'),
-  ).rejects.toMatchObject({
-    code: 'MOVING',
-  });
+  const adding = ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  await gate.reached;
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  gate.release();
+
+  await expect(adding).rejects.toMatchObject({ code: 'MOVING' });
+
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
+
+  expect(grants).toStrictEqual([]);
 });
-
-test.each(['add', 'remove'] as const)(
-  'it refuses a grant %s if a move marks the imp after target lookup',
-  async (action) => {
-    const gate = buildQueryGate('imps');
-
-    const ctx = await setupTest(gate.wrap);
-
-    await ctx.createTestImage('base');
-
-    const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'fake-value' });
-    await ctx.client.secrets.add({ name: 'other', kind: 'anthropic', value: 'fake-value' });
-    await ctx.client.grants.add({ name: 'dev', secret: 'other' });
-
-    gate.arm();
-
-    const target = { kind: 'name', name: 'dev' } as const;
-
-    const changed =
-      action === 'add'
-        ? ctx.impd.broker.addGrant(target, 'gh')
-        : ctx.impd.broker.removeGrant(target, 'other');
-
-    await gate.reached;
-    await updateImpMove(ctx.db, imp.id, 'sending');
-
-    gate.release();
-
-    await expect(changed).rejects.toMatchObject({ code: 'MOVING' });
-
-    const grants = await ctx.impd.broker.listGrants(target);
-
-    expect(grants).toStrictEqual(['other']);
-  },
-);
-
-test.each(['add', 'remove'] as const)(
-  'it rechecks the caller before seeking proof to %s a grant',
-  async (action) => {
-    const ctx = await setupTest();
-
-    await ctx.createTestImage('base');
-
-    await createReadyImp(ctx.client, { name: 'dev' });
-
-    await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fixture-value' });
-
-    const secret = await readSecret(ctx.db, 'registry');
-
-    invariant(secret);
-
-    const token = buildMockTokenRecord({
-      grantable: [{ name: secret.name, generation: secret.generation }],
-    });
-
-    await writeTokenRecord(ctx.db, token, []);
-
-    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-    const target = { kind: 'name', name: 'dev', caller } as const;
-
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'registry');
-
-    const statements = buildStatementLog(ctx.db);
-
-    await (action === 'add'
-      ? ctx.impd.broker.addGrant(target, 'registry')
-      : ctx.impd.broker.removeGrant(target, 'registry'));
-
-    expect(statements.readWriteTransaction('grants').slice(0, 2)).toStrictEqual([
-      'begin',
-      expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-    ]);
-  },
-);
-
-test.each(['add', 'remove'] as const)(
-  'it refuses grant %s for a revoked caller even when a move marks the imp',
-  async (action) => {
-    const gate = buildQueryGate('imps');
-
-    const ctx = await setupTest(gate.wrap);
-
-    await ctx.createTestImage('base');
-
-    const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-    await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fixture-value' });
-
-    const token = buildMockTokenRecord();
-
-    await writeTokenRecord(ctx.db, token, []);
-
-    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-    const target = { kind: 'name', name: 'dev', caller } as const;
-
-    gate.arm();
-
-    const changing =
-      action === 'add'
-        ? ctx.impd.broker.addGrant(target, 'registry')
-        : ctx.impd.broker.removeGrant(target, 'registry');
-
-    await gate.reached;
-    await updateImpMove(ctx.db, imp.id, 'sending');
-    await removeTokenRecord(ctx.db, token.id);
-
-    gate.release();
-
-    await expect(changing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-  },
-);
 
 test('it copies the grants of the source to a fork', async () => {
   const ctx = await setupTest();
@@ -1032,7 +922,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -1097,7 +987,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -1139,7 +1029,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -1941,123 +1831,6 @@ test('it keeps the audit rows of a destroyed imp under its name', async () => {
   expect(left.map((row) => [row.imp, row.path])).toStrictEqual([['dev', '/kept']]);
 });
 
-test('it reports a fork whose grants cannot be copied, and logs the cause', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-
-  const report = await withImpTransaction(ctx.db, (trx) =>
-    ctx.impd.broker.copyForkGrants(trx, dev, { id: 'gone', name: 'gone' }, null),
-  );
-
-  expect(report).toStrictEqual({
-    notCopied: [],
-    error:
-      "the source's grants could not be copied, so the fork has none; impd's log has the cause",
-  });
-
-  expect(ctx.logs).toContainEqual(
-    expect.toStartWith('WARNING impd.imps imp=gone forked without the grants of dev: '),
-  );
-});
-
-test('it copies no grant to a fork whose token was removed, and says so', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-  const copy = await createReadyImp(ctx.client, { name: 'copy' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-
-  const secret = await readSecret(ctx.db, 'gh');
-
-  invariant(secret);
-
-  const report = await withImpTransaction(ctx.db, (trx) =>
-    ctx.impd.broker.copyForkGrants(trx, dev, copy, {
-      tokenId: 'removed-token',
-      grantable: [{ name: 'gh', generation: secret.generation }],
-    }),
-  );
-
-  const grants = await ctx.client.grants.listNames({ name: 'copy' });
-
-  expect(report).toStrictEqual({
-    notCopied: [],
-    error: "the token behind this fork was removed, so it got none of the source's grants",
-  });
-
-  expect(grants).toStrictEqual([]);
-
-  expect(ctx.logs).toContain(
-    'INFO impd.imps imp=copy forked without the grants of dev: the token was removed',
-  );
-});
-
-test('it skips a grant the caller may not make on a fork, and logs why', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-  const copy = await createReadyImp(ctx.client, { name: 'copy' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-
-  const report = await withImpTransaction(ctx.db, (trx) =>
-    ctx.impd.broker.copyForkGrants(trx, dev, copy, { tokenId: null, grantable: [] }),
-  );
-
-  expect(report).toStrictEqual({
-    notCopied: [{ secret: 'gh', reason: 'not-grantable' }],
-    error: null,
-  });
-
-  expect(ctx.logs).toContain(
-    'INFO impd.imps imp=copy forked without grant gh of dev: the caller may not grant it',
-  );
-});
-
-test('it skips a grant that clashes on a fork, and logs why', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-  const copy = await createReadyImp(ctx.client, { name: 'copy' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
-
-  await ctx.client.secrets.add({
-    name: 'gh-api',
-    kind: 'custom',
-    value: 'ghp_SECRETVALUE0123456789',
-    rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-  });
-
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-  await ctx.client.grants.add({ name: 'copy', secret: 'gh-api' });
-
-  const report = await withImpTransaction(ctx.db, (trx) =>
-    ctx.impd.broker.copyForkGrants(trx, dev, copy, null),
-  );
-
-  expect(report).toStrictEqual({ notCopied: [{ secret: 'gh', reason: 'clash' }], error: null });
-
-  expect(ctx.logs).toContain(
-    'INFO impd.imps imp=copy forked without grant gh of dev: it has another credential for that host',
-  );
-});
-
 test('it keeps the old value and makes no new file when a replace clashes', async () => {
   const ctx = await setupTest();
 
@@ -2104,7 +1877,7 @@ test('it logs a grant change it could not apply rather than throw', async () => 
 
   await runSql(ctx.db, 'ALTER TABLE grants RENAME TO grants_gone');
 
-  await ctx.impd.broker.applyGrants();
+  await ctx.impd.broker.grants.applyGrants();
 
   expect(ctx.logs).toContainEqual(
     expect.toStartWith('WARNING impd.broker could not apply grants: '),
@@ -2202,7 +1975,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2259,7 +2032,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2318,7 +2091,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2370,7 +2143,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2450,7 +2223,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     now: () => nowMs,
     resolveUpstream: resolvePublicUpstream,
@@ -2529,7 +2302,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     resolveTunnelTarget: () => Promise.resolve('203.0.113.5'),
@@ -2590,7 +2363,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2658,7 +2431,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
 
   invariant(dev);
 
-  const gate = buildQueryGate('value_file');
+  const gate = buildQueryGate('secrets');
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, dev.id);
 
@@ -2669,7 +2442,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(gate.wrap(ctx.db))),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2761,7 +2534,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2832,7 +2605,7 @@ test('it counts no refusal for a lease that retired while its request was under 
 
   invariant(dev);
 
-  const gate = buildQueryGate('value_file');
+  const gate = buildQueryGate('secrets');
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, dev.id);
 
@@ -2843,7 +2616,7 @@ test('it counts no refusal for a lease that retired while its request was under 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(gate.wrap(ctx.db))),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2926,7 +2699,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2949,7 +2722,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 
   guests.retireLease(0);
 
-  await broker.applyGrants();
+  await broker.grants.applyGrants();
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
@@ -2957,16 +2730,12 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 test.each([
   [
     'a change of scope',
-    (broker: Awaited<ReturnType<typeof createBroker>>) =>
-      broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    (host: GrantHost) =>
+      seedGrant(host, 'dev', 'app', {
         scope: { kind: 'github-app', owner: 'octo-org', repositories: ['gadgets'] },
       }),
   ],
-  [
-    'a revoke',
-    (broker: Awaited<ReturnType<typeof createBroker>>) =>
-      broker.removeGrant({ kind: 'name', name: 'dev' }, 'app', null),
-  ],
+  ['a revoke', (host: GrantHost) => revokeGrant(host, 'dev', 'app')],
 ])(
   'it serves no token of a grant’s old scope after %s that overlaps a grant back to it',
   async (_change, leave) => {
@@ -3003,7 +2772,7 @@ test.each([
       ...guests.deps,
       config: ctx.config,
       db: ctx.db,
-      writeImpRights: createTestImpRightsWriter(ctx.db),
+      ...(await createTestSecretCore(ctx.db)),
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,
       reach: createReachPolicy({
@@ -3060,13 +2829,12 @@ test.each([
     };
 
     const widgets = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] } as const;
-    const target = { kind: 'name', name: 'dev' } as const;
+    const host = { db: ctx.db, broker };
 
-    await broker.addGrant(target, 'app', null, { scope: widgets });
-
+    await seedGrant(host, 'dev', 'app', { scope: widgets });
     await readAuthorization();
 
-    await Promise.all([leave(broker), broker.addGrant(target, 'app', null, { scope: widgets })]);
+    await Promise.all([leave(host), seedGrant(host, 'dev', 'app', { scope: widgets })]);
 
     const authorization = await readAuthorization();
 
@@ -3098,7 +2866,7 @@ test('it waits to schedule its first refresh until the daemon starts loops', asy
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
-    writeImpRights: createTestImpRightsWriter(ctx.db),
+    ...(await createTestSecretCore(ctx.db)),
     timer: timers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({

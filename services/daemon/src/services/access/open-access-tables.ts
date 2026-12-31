@@ -14,6 +14,7 @@ interface AccessTableCore {
     impIds: readonly string[],
     names: readonly string[],
   ) => Promise<number>;
+  readonly readSecretGeneration: (name: string, trx?: Trx) => Promise<string | undefined>;
 }
 
 export function openAccessTables(core: AccessTableCore) {
@@ -22,5 +23,6 @@ export function openAccessTables(core: AccessTableCore) {
     transact: core.transact,
     readLegacyQueries: core.readLegacyQueries,
     dropGrants: core.dropGrants,
+    readSecretGeneration: core.readSecretGeneration,
   };
 }

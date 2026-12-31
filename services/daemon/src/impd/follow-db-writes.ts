@@ -16,7 +16,7 @@ interface FollowDeps {
   readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'syncListeners' | 'closeImp'> | null };
   readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync'> | null };
   readonly egress: Pick<EgressService, 'refreshTable'>;
-  readonly broker: Pick<BrokerService, 'applyGrants'>;
+  readonly broker: { readonly grants: Pick<BrokerService['grants'], 'applyGrants'> };
 }
 
 // Brings each part of impd that follows the imps' rows up to date after a write, and returns the
@@ -40,7 +40,7 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
 
       // the grants keep a connection by its imp, host and lease, none of which a new label changes
       if (!isHostLabelChange(event)) {
-        deps.writeWork.run('apply the grants', () => deps.broker.applyGrants());
+        deps.writeWork.run('apply the grants', () => deps.broker.grants.applyGrants());
       }
 
       deps.writeWork.run('sync the tailnet names', () => deps.namesHolder.names?.trySync());

@@ -16,8 +16,7 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { AuditedImp } from './audit/api-audit';
-import type { findForkAuthority } from './principal/find-fork-authority';
-import type { findGrantAuthority } from './principal/find-grant-authority';
+import type { canGiveSecret } from './principal/can-give-secret';
 import type { isHostManager } from './principal/is-host-manager';
 import type { isImpVisible } from './principal/is-imp-visible';
 import type { isOperationVisible } from './principal/is-operation-visible';
@@ -127,6 +126,5 @@ export interface Access {
   readonly requireAllowed: typeof requireAllowed;
   readonly requireNetworkScope: typeof requireNetworkScope;
   readonly requireTemplateSource: typeof requireTemplateSource;
-  readonly findForkAuthority: typeof findForkAuthority;
-  readonly findGrantAuthority: typeof findGrantAuthority;
+  readonly canGiveSecret: typeof canGiveSecret;
 }

@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 import { SECRET_PRESETS } from '@impz/api';
-import type { GrantedRule } from '../../../platform/db/create-checked-grant';
+import type { GrantedRule } from '../../../services/secrets-and-grants/storage/types';
 import { isSameGrant } from './is-same-grant';
 
 function setupTest() {
   const rule: GrantedRule = {
+    impID: 'imp-1',
     secretName: 'app',
     kind: 'github-app',
     rule: SECRET_PRESETS.github.rules[0] ?? { host: 'api.github.com', header: 'authorization' },

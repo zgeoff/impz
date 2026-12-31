@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import invariant from 'tiny-invariant';
-import { listGrantNames } from '../../../platform/db/create-checked-grant';
 import { createImp, readImpByName } from '../../../platform/db/list-imps';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
-import { createCheckedGrant } from '../../../test-utils/platform/create-checked-grant';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { listGrants } from '../../../test-utils/secrets/list-grants';
+import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { loadTokenStore } from '../auth/token-store';
 import { listApiCalls } from './list-api-calls';
 import { writeTokenRecord } from './list-token-records';
@@ -28,8 +28,6 @@ test.each([
   const path = join(directory, 'imp.sqlite');
 
   const db = await openSharedDatabase(path);
-
-  let impId: string;
 
   try {
     const secret = await seedSecret(
@@ -53,11 +51,9 @@ test.each([
 
     const imp = await createImp(db, buildMockNewImp({ name: 'dev-one' }));
 
-    impId = imp.id;
-
     await writeTokenRecord(db, token, []);
-    await createCheckedGrant(db, { impId, secretName: 'registry', authority: null });
-    await updateImpMove(db, impId, 'sending');
+    await seedGrant({ db }, 'dev-one', 'registry');
+    await updateImpMove(db, imp.id, 'sending');
   } finally {
     await db.destroy();
   }
@@ -96,7 +92,7 @@ test.each([
 
     const token = tokens.findById('runner');
 
-    const grants = await listGrantNames(recovered, impId);
+    const grants = await listGrants({ db: recovered }, 'dev-one');
     const audits = await listApiCalls(recovered, null, 10, null);
     const imp = await readImpByName(recovered, 'dev-one');
 
@@ -105,7 +101,7 @@ test.each([
     expect({
       signal: child.signalCode,
       token: token?.grantable.map((secret) => secret.name),
-      grants,
+      grants: grants.map((grant) => grant.secret),
       audits: audits.length,
       move: imp?.moveState,
     }).toStrictEqual({

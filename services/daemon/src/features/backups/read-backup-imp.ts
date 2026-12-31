@@ -6,15 +6,12 @@ import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { CopyParts, Left } from '../../core/definition/types';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
-import { grantsCopyPart, listGrants } from '../../platform/db/create-checked-grant';
 import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImageArtifactRecord } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listScopedGrants } from '../../platform/db/list-scoped-grants';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy, readEgressPolicy } from '../../platform/db/read-egress-policy';
-import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
 
 const DiskBytesSchema = z.int().positive();
 
@@ -31,7 +28,13 @@ export interface BackupImp {
   readonly image: ImageArtifactRecord | undefined;
 }
 
-export async function readBackupImp(db: ImpQueries, imp: ImpRecord): Promise<BackupImp> {
+export async function readBackupImp(
+  db: ImpQueries,
+  imp: ImpRecord,
+  grants: BackupImp['parts']['grants'] | null,
+): Promise<BackupImp> {
+  invariant(grants, 'a backup keeps the grants of each imp');
+
   const listed = await listCheckpoints(db, imp.id);
 
   const checkpoints = checkpointsCopyPart.pick('kept', listed.toReversed()).value ?? [];
@@ -57,7 +60,7 @@ export async function readBackupImp(db: ImpQueries, imp: ImpRecord): Promise<Bac
       ...toImpDefinition(imp, []),
       servicePorts: await readSettledPorts(db, imp),
     },
-    parts: { grants: await readGrants(db, imp.id), 'network-policy': network },
+    parts: { grants, 'network-policy': network },
     left: exposure.left === null ? [] : [exposure.left],
     checkpoints,
     image:
@@ -90,34 +93,4 @@ async function readSettledPorts(db: ImpQueries, imp: ImpRecord): Promise<Record<
   return Object.fromEntries(
     Object.entries(imp.servicePorts).filter(([service]) => !unsettled.has(service)),
   );
-}
-
-async function readGrants(db: ImpQueries, id: string): Promise<BackupImp['parts']['grants']> {
-  const grants = await listGrants(db, id);
-
-  const apps = await db
-    .selectFrom('secrets')
-    .select('name')
-    .where('github_app', 'is not', null)
-    .execute();
-
-  const appNames = new Set(apps.map((secret) => secret.name));
-
-  const scoped = await listScopedGrants(db, id);
-
-  const part = grantsCopyPart.pick('kept', {
-    ...collectGrantLists(grants, appNames),
-    scopedGrants: scoped.map((row) => ({
-      secret: row.secretName,
-      filter: row.filter,
-      scope: row.scope,
-      clientId: row.githubApp.clientId,
-      permissions: row.githubApp.permissions ?? null,
-      repoPins: row.repoPins,
-    })),
-  }).value;
-
-  invariant(part);
-
-  return part;
 }

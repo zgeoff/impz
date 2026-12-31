@@ -1,5 +1,4 @@
 import { checkpointsCopyPart } from '../../platform/db/checkpoint-record';
-import { grantsCopyPart } from '../../platform/db/create-checked-grant';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
 import { pickCopyPolicy } from '../../platform/db/read-egress-policy';
 import { DefinitionSchema } from './definition-schema';
@@ -80,11 +79,11 @@ export function toLegacyCopy(source: LegacyCopy) {
         }),
   });
 
-  const grants = grantsCopyPart.pick(path, {
+  const grants = {
     grants: imp.grants,
     filteredGrants: imp.filteredGrants,
     scopedGrants: imp.scopedGrants,
-  }).value;
+  };
 
   const policy =
     'header' in source
@@ -122,7 +121,7 @@ export function toLegacyCopy(source: LegacyCopy) {
     path,
     definition: definition.data,
     parts: {
-      ...(grants !== null && { grants }),
+      grants,
       ...(policy !== null && { 'network-policy': policy }),
       ...(checkpoints !== null && { checkpoints }),
       leases: 0,

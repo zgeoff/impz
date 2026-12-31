@@ -5,15 +5,13 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { openHostDatabase } from '../../../impd/open-host-database';
-import {
-  createFileRemoval,
-  listFileRemovals,
-  readSecret,
-} from '../../../platform/db/create-checked-grant';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
+import { seedFileRemoval } from '../../../test-utils/platform/seed-file-removal';
 import { parseGithubAppFile } from '../github-app/github-app-file';
 import { formatOAuthState } from '../oauth/parse-oauth-state';
+import { listFileRemovals } from '../storage/list-file-removals';
+import { readSecret } from '../storage/read-secret';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -217,7 +215,7 @@ test('it never removes a recorded file that a row still names', async () => {
 
   await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
-  await createFileRemoval(ctx.db, saved.valueFile, Date.now());
+  await seedFileRemoval(ctx, saved.valueFile);
 
   await ctx.restartImpd();
 

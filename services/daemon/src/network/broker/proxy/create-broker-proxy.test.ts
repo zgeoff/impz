@@ -16,10 +16,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { listGrantNames, readSecret } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
-import { writeGrant } from '../../../platform/db/write-grant';
+import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -35,14 +34,17 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
-import { removeCheckedGrant } from '../../../test-utils/platform/create-checked-grant';
+import { listGrants } from '../../../test-utils/secrets/list-grants';
+import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
+import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { seedUncheckedGrant } from '../../../test-utils/secrets/seed-unchecked-grant';
 import { buildStubDial } from '../../../test-utils/vm/build-stub-dial';
 import { loadOrCreateBrokerCa } from '../tls/broker-ca';
 
 async function setupTest() {
   // first, so a held read lets go before impd stops
-  const frontGate = buildQueryGate('value_file');
-  const terminatorGate = buildQueryGate('value_file');
+  const frontGate = buildQueryGate('secrets');
+  const terminatorGate = buildQueryGate('secrets');
 
   const stack = new AsyncDisposableStack();
 
@@ -236,7 +238,8 @@ test('it sends the real credential in place of the placeholder to a granted host
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const result = await ctx.guest.curl('https://api.github.com/user?x=1', [
     '-H',
@@ -317,7 +320,8 @@ test.each([
     await createReadyImp(ctx.client, { name: 'dev' });
 
     await ctx.impd.broker.addSecret({ name: 'cred', value: 'ghp_real', ...binding });
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'cred');
+
+    await seedGrant(ctx.impd, 'dev', 'cred');
 
     const result = await ctx.guest.curl(`https://${host}/thing`);
 
@@ -341,7 +345,9 @@ test('it records an audit row for a forwarded request', async () => {
   const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+
   await ctx.guest.curl('https://api.github.com/user?x=1');
 
   const audit: unknown = await waitFor(async () => {
@@ -384,7 +390,9 @@ test('it records a request to a host the imp used before under the project the i
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+
   await ctx.guest.curl('https://api.github.com/earlier');
   await ctx.client.imps.update({ name: 'dev', project: 'garden' });
   await ctx.guest.curl('https://api.github.com/later');
@@ -423,7 +431,8 @@ test('it records a websocket to a host the imp used before under the project the
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
+
   await ctx.guest.curl('https://realtime.example.com/earlier');
   await ctx.client.imps.update({ name: 'dev', project: 'garden' });
 
@@ -467,7 +476,8 @@ test('it records the audit row of a request that ends after its imp was destroye
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const held = buildStubHeldAnswer();
 
@@ -531,7 +541,8 @@ test('it streams a large upload through and counts its bytes', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const body = join(ctx.dataDir, 'pack');
 
@@ -570,7 +581,8 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -906,7 +918,8 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
   const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const result = await ctx.guest.curl('https://api.github.com/repos/x?token=query-secret', [
     '-X',
@@ -1086,7 +1099,8 @@ test('it closes the connection of a guest on another imp’s gateway without a r
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const other = await startStubBrokerGuestSocket(ctx.stack, {
     port: ctx.proxyPort,
@@ -1113,7 +1127,8 @@ test('it refuses a proxy request that is not a CONNECT', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const result = await ctx.guest.curl('http://api.github.com/user');
 
@@ -1136,9 +1151,12 @@ test('it stops sending the credential as soon as the grant is revoked', async ()
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+
   await ctx.guest.curl('https://api.github.com/a');
-  await ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await revokeGrant(ctx.impd, 'dev', 'gh');
 
   const result = await ctx.guest.curl('https://api.github.com/b');
 
@@ -1160,7 +1178,8 @@ test('it passes a 204 through without a body', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   ctx.answers.set('/none', () => new Response(null, { status: 204 }));
 
@@ -1185,7 +1204,8 @@ test('it passes a 304 through without a body', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   ctx.answers.set('/same', () => new Response(null, { status: 304 }));
 
@@ -1210,7 +1230,8 @@ test('it passes a redirect through without following it', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   ctx.answers.set(
     '/moved',
@@ -1242,13 +1263,15 @@ test('it gives no credential to the next request on a connection whose grant is 
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   ctx.answers.set('/a', async () => {
-    await removeCheckedGrant(ctx.db, dev.id, 'gh', { authority: null });
+    // from the database alone, so that no pass of the broker closes the connection first
+    await revokeGrant({ db: ctx.db }, 'dev', 'gh');
 
     return new Response('from upstream');
   });
@@ -1278,20 +1301,21 @@ test('it lets the request under way finish on a revoke, and the next gets no cre
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const revoke = { done: Promise.resolve() };
 
   ctx.answers.set('/a', async () => {
-    revoke.done = ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh');
+    revoke.done = revokeGrant(ctx.impd, 'dev', 'gh');
 
     await waitFor(async () => {
-      const names = await listGrantNames(ctx.db, dev.id);
+      const grants = await listGrants(ctx.impd, 'dev');
 
-      expect(names).toStrictEqual([]);
+      expect(grants).toStrictEqual([]);
     });
 
     return new Response('from upstream');
@@ -1335,7 +1359,7 @@ test('it never sends a rebound value to the host the secret had before', async (
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'api');
+  await seedGrant(ctx.impd, 'dev', 'api');
 
   ctx.frontGate.arm();
 
@@ -1397,7 +1421,7 @@ test('it sends no credential for a grant whose value file is gone', async () => 
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'api');
+  await seedGrant(ctx.impd, 'dev', 'api');
 
   const secret = await readSecret(ctx.db, 'api');
 
@@ -1432,7 +1456,9 @@ test('it sends the rotated value on the next request, with the grant kept', asyn
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
+
   await ctx.guest.curl('https://api.github.com/one');
 
   await ctx.impd.broker.addSecret({
@@ -1481,7 +1507,7 @@ test('it sends the request of a host with no public name to its rule’s upstrea
     ],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'op');
+  await seedGrant(ctx.impd, 'dev', 'op');
 
   const result = await ctx.guest.curl('https://svc.imp.internal/v1/ping', [
     '-H',
@@ -1519,7 +1545,8 @@ test('it gives a rule’s upstream its own authority as the Host', async () => {
     rules: [buildMockBrokerRule({ host: 'svc.imp.internal', upstream: upstream.origin })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'op');
+  await seedGrant(ctx.impd, 'dev', 'op');
+
   await ctx.guest.curl('https://svc.imp.internal/v1/ping');
 
   expect(hosts).toStrictEqual([`127.0.0.1:${String(upstream.port)}`]);
@@ -1547,7 +1574,8 @@ test('it audits a request sent to a rule’s upstream under the guest’s host',
     ],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'op');
+  await seedGrant(ctx.impd, 'dev', 'op');
+
   await ctx.guest.curl('https://svc.imp.internal/v1/ping');
 
   const audit = await waitFor(async () => {
@@ -1592,7 +1620,8 @@ test('it sends the next request to the host’s own origin once a rebind drops t
     ],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'op');
+  await seedGrant(ctx.impd, 'dev', 'op');
+
   await ctx.guest.curl('https://svc.imp.internal/v1/ping');
 
   await ctx.impd.broker.addSecret({
@@ -1604,7 +1633,7 @@ test('it sends the next request to the host’s own origin once a rebind drops t
     rebind: true,
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'op');
+  await seedGrant(ctx.impd, 'dev', 'op');
 
   const result = await ctx.guest.curl('https://svc.imp.internal/v1/ping');
 
@@ -1627,7 +1656,8 @@ test('it refuses a test upstream whose certificate the file’s CA did not sign'
   await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.impd, 'dev', 'gh');
 
   const result = await ctx.guest.curl('https://api.github.com/user');
 
@@ -1845,7 +1875,7 @@ test('it sends the current access token to the granted host', async () => {
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
+  await seedGrant(ctx.impd, 'dev', 'codex');
 
   const result = await ctx.guest.curl('https://api.example.com/v1', [
     '-H',
@@ -1897,7 +1927,7 @@ test('it sends the new access token after a refresh that used the rotated refres
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
+  await seedGrant(ctx.impd, 'dev', 'codex');
 
   const first = await ctx.guest.curl('https://api.example.com/v2');
 
@@ -1961,7 +1991,7 @@ test('it refreshes an access token the granted host revoked and sends the reques
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
+  await seedGrant(ctx.impd, 'dev', 'codex');
 
   ctx.clock.nowMs += 24 * 3_600_000;
 
@@ -1997,7 +2027,7 @@ test('it gives no credential for a secret with no access token', async () => {
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
+  await seedGrant(ctx.impd, 'dev', 'codex');
 
   const result = await ctx.guest.curl('https://api.example.com/v1', ['-w', '%{http_code}']);
 
@@ -2047,7 +2077,7 @@ test.each([
       githubApp: { clientId: 'Iv1.fakeclient' },
     });
 
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    await seedGrant(ctx.impd, 'dev', 'app', {
       scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     });
 
@@ -2097,7 +2127,7 @@ test.each([
       githubApp: { clientId: 'Iv1.fakeclient' },
     });
 
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    await seedGrant(ctx.impd, 'dev', 'app', {
       scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     });
 
@@ -2197,7 +2227,7 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
     ),
   );
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
@@ -2246,7 +2276,7 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2287,7 +2317,7 @@ test('it answers 502 with GitHub’s status and message when no token can be min
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2350,7 +2380,7 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2404,7 +2434,7 @@ test('it answers the guest 502, naming the owner, for a grant of an owner the Ap
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] },
   });
 
@@ -2432,7 +2462,7 @@ test('it answers the guest 502, saying to grant again, for a github-app grant th
 
   ctx.answers.set('/v1', () => new Response('from the api'));
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2441,12 +2471,8 @@ test('it answers the guest 502, saying to grant again, for a github-app grant th
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  const secret = await readSecret(ctx.db, 'app');
-
-  invariant(secret);
-
   // the upgrade that gave scopes an owner leaves a grant from before it with no scope
-  await writeGrant(ctx.db, dev.id, secret, { filter: undefined, scope: null });
+  await seedUncheckedGrant(ctx, 'dev', 'app', { filter: undefined, scope: null });
 
   const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
 
@@ -2510,7 +2536,7 @@ test('it sends a request again with a new token after a 401 when it has no body,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2542,7 +2568,7 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2551,19 +2577,19 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const revoke = { done: Promise.resolve() };
 
   ctx.answers.set('/v1', async () => {
-    revoke.done = ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+    revoke.done = revokeGrant(ctx.impd, 'dev', 'app');
 
     await waitFor(async () => {
-      const names = await listGrantNames(ctx.db, dev.id);
+      const grants = await listGrants(ctx.impd, 'dev');
 
-      expect(names).toStrictEqual([]);
+      expect(grants).toStrictEqual([]);
     });
 
     return new Response('refused', { status: 401 });
@@ -2601,7 +2627,7 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2651,7 +2677,7 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2688,7 +2714,7 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2736,7 +2762,7 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2789,7 +2815,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const key = buildMockGithubAppKey().privateKeyPem;
 
@@ -2800,7 +2826,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2836,9 +2862,9 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
   });
 
   await waitFor(async () => {
-    const names = await listGrantNames(ctx.db, dev.id);
+    const grants = await listGrants(ctx.impd, 'dev');
 
-    expect(names).toStrictEqual([]);
+    expect(grants).toStrictEqual([]);
   });
 
   held.release(
@@ -2882,7 +2908,7 @@ test('it names GitHub’s 5xx status in the 502 of a request whose token could n
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+  await seedGrant(ctx.impd, 'dev', 'app', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -2939,7 +2965,7 @@ test('it sends a read and refuses a push with the token minted for a read-only r
     },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'reader', null, {
+  await seedGrant(ctx.impd, 'dev', 'reader', {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
@@ -3000,7 +3026,7 @@ test('it keeps sending the valid access token of a secret that needs a new sign-
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
+  await seedGrant(ctx.impd, 'dev', 'codex');
 
   const refreshed = await ctx.impd.broker.refreshSecret('codex');
 
@@ -3036,7 +3062,7 @@ test('it opens a websocket to a granted host with the real credential in place o
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3087,7 +3113,7 @@ test('it passes messages both ways unchanged until the guest closes', async () =
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3164,7 +3190,7 @@ test('it closes the guest’s websocket with the code the upstream closed with',
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3225,7 +3251,7 @@ test('it gives the guest the subprotocol the upstream picked and none of its coo
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   // curl prints the 101 head, then waits on the open socket until --max-time
   const result = await ctx.guest.curl('https://realtime.example.com/v1/stream', [
@@ -3283,7 +3309,7 @@ test('it records an audit row when a websocket opens and another with its bytes 
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3383,7 +3409,7 @@ test('it answers 502 and records the failure when the upstream refuses the webso
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const result = await ctx.guest.curl('https://realtime.example.com/v1/stream', [
     '-H',
@@ -3445,7 +3471,7 @@ test('it ends the websocket when its grant is revoked while the service answers 
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3454,7 +3480,7 @@ test('it ends the websocket when its grant is revoked while the service answers 
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3477,12 +3503,12 @@ test('it ends the websocket when its grant is revoked while the service answers 
   });
 
   // the revoke's pass waits for the upgrade under way, as for any request
-  const revoking = ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'rt');
+  const revoking = revokeGrant(ctx.impd, 'dev', 'rt');
 
   await waitFor(async () => {
-    const names = await listGrantNames(ctx.db, dev.id);
+    const grants = await listGrants(ctx.impd, 'dev');
 
-    expect(names).toStrictEqual([]);
+    expect(grants).toStrictEqual([]);
   });
 
   hold.resolve();
@@ -3525,8 +3551,8 @@ test('it renews the leaf of a pair with an open websocket and leaves the websock
     rules: [buildMockBrokerRule({ host: 'other.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'other');
+  await seedGrant(ctx.impd, 'dev', 'rt');
+  await seedGrant(ctx.impd, 'dev', 'other');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3557,7 +3583,7 @@ test('it renews the leaf of a pair with an open websocket and leaves the websock
   ctx.clock.nowMs += 340 * 86_400_000;
 
   // the revoke runs the pass that renews the open pair's leaf
-  await ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'other');
+  await revokeGrant(ctx.impd, 'dev', 'other');
 
   socket.send('still here');
 
@@ -3589,7 +3615,7 @@ test('it closes the open websockets of a revoked grant', async () => {
     rules: [buildMockBrokerRule({ host: 'realtime.example.com' })],
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await seedGrant(ctx.impd, 'dev', 'rt');
 
   const bridge = await startStubBrokerGuestBridge(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -3617,7 +3643,7 @@ test('it closes the open websockets of a revoked grant', async () => {
     expect(socket.readyState).toBe(WebSocket.OPEN);
   });
 
-  await ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'rt');
+  await revokeGrant(ctx.impd, 'dev', 'rt');
 
   await waitFor(() => {
     expect(closes).toHaveLength(1);

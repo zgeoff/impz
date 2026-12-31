@@ -2700,7 +2700,9 @@ test.each([
       ranges: { isAllowed: () => false },
       requirePeerUrl: (url) => url,
       record: () => Promise.reject(new Error('the step records no ticket')),
-      grants: { listGrantDetails: () => Promise.resolve([]) },
+      grants: {
+        readCopied: () => Promise.resolve({ grants: [], filteredGrants: [], scopedGrants: [] }),
+      },
       egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
       config: ctx.source.config,
       dataDir: '/data',

@@ -14,6 +14,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
@@ -253,7 +254,8 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
@@ -280,7 +282,8 @@ test('it logs one CA warning and keeps the requested environment for an optional
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  await seedGrant(ctx, imp.name, 'gh');
 
   const logs = captureImpdLogs();
 
@@ -317,7 +320,8 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
@@ -369,7 +373,8 @@ test('it runs the CA bundle step before the first exec of a boot, with the broke
   agentRef.readExecs = agent.readExecs;
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -399,7 +404,8 @@ test('it runs the CA bundle step again after a reboot', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
 
@@ -447,7 +453,8 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const order: string[] = [];
 
@@ -496,7 +503,8 @@ test('it gives the turn back while a program that needed the set-up still runs',
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -704,7 +712,8 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx, 'dev', 'gh');
 
   const stopGate = Promise.withResolvers<void>();
 
@@ -769,7 +778,8 @@ test('#openExec never sends the start frame when the caller leaves during broker
   });
 
   await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  await seedGrant(ctx, imp.name, 'repository');
 
   const controller = new AbortController();
 
@@ -833,7 +843,8 @@ test('it releases the imp turn at the required setup deadline even if the instal
   });
 
   await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  await seedGrant(ctx, imp.name, 'repository');
 
   const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
 
@@ -887,7 +898,8 @@ test('it shares one required open deadline between the guest dial and STARTED', 
   });
 
   await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  await seedGrant(ctx, imp.name, 'repository');
 
   const opening = ctx.imps.openExec(
     imp.name,
@@ -964,7 +976,8 @@ test('it refuses a required program when the VM changes during set-up', async ()
   invariant(original);
 
   await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  await seedGrant(ctx, imp.name, 'repository');
 
   const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
 

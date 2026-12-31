@@ -165,15 +165,15 @@ only in impd's memory.
 
 ## Today's behaviour
 
-| Behaviour                                           | Here                                        | Held by                                                                               |
-| --------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
-| the caller is read first in the grant's transaction | kept                                        | `#createCheckedGrant reads the caller first in the transaction that writes the grant` |
-| one of two clashing grants wins                     | kept                                        | `it makes exactly one of two clashing grants made at once, and refuses the other`     |
-| pinned repository IDs survive a restart and a fork  | kept                                        | `it keeps the pins of a grant that a fork copies`                                     |
-| an unnamed file is set aside                        | kept                                        | `it keeps aside a value no row of an older database names`                            |
-| a failed write of a new token is tried again        | kept                                        | `it keeps a result it could not write and sends its rotated token on the next call`   |
-| a timer calls the followers, every 60 s             | kept, as a plain loop                       | the builder writes one                                                                |
-| a fork's grants come after the fork                 | changed: in the transaction that creates it | the builder writes one                                                                |
+| Behaviour                                                        | Here                                        | Held by                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| the caller is read before the secret, in the grant's transaction | kept                                        | `#addGrant reads the caller before the secret, in the transaction that writes the grant` |
+| one of two clashing grants wins                                  | kept                                        | `it makes exactly one of two clashing grants made at once, and refuses the other`        |
+| pinned repository IDs survive a restart and a fork               | kept                                        | `it keeps the pins of a grant that a fork copies`                                        |
+| an unnamed file is set aside                                     | kept                                        | `it keeps aside a value no row of an older database names`                               |
+| a failed write of a new token is tried again                     | kept                                        | `it keeps a result it could not write and sends its rotated token on the next call`      |
+| a timer calls the followers, every 60 s                          | kept, as a plain loop                       | the builder writes one                                                                   |
+| a fork's grants come after the fork                              | changed: in the transaction that creates it | the builder writes one                                                                   |
 
 ## What holds each boundary
 
@@ -215,16 +215,24 @@ only in impd's memory.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] `it refuses a grant that names an older binding of the secret`
-- [ ] `it refuses to take off a secret that the caller may not give`
+- [x] `it refuses a grant that names an older binding of the secret` in
+      `services/secrets-and-grants/grants/create-grants.test.ts`
+- [x] `it refuses to take off a secret that the caller may not give` in
+      `services/secrets-and-grants/grants/create-grants.test.ts`
 - [ ] `it gives a fork its grants before its first process runs`
-- [ ] `it leaves no fork without its grants when impd is killed at any write`
+- [x] No fork is left without its grants when impd is killed at any write: the rows of
+      `it leaves the $source source as it was, and a whole fork with its grants or none, when impd is killed at point $point`,
+      and the two tests of a sleeping source and a memory fork after it, in
+      `features/forks/create-fork.test.ts`
 - [x] A grant that this host has no secret for is reported, and the imp is still created:
       `#restoreBackup regrants a restored imp by name and skips a secret that is gone` in
       `imp-ops/backup/backup-service.test.ts`
 - [ ] `it leaves out a grant whose limit it can't read`
-- [ ] `it takes a grant from an imp that a move has claimed`, and the target has none after the move
-- [ ] `it drops every grant of a rebound secret in one commit`
+- [x] `it takes a grant from an imp that a move has claimed` in
+      `services/secrets-and-grants/grants/create-grants.test.ts`
+- [ ] The target has no grant that was taken from the imp while it moved
+- [x] `it drops every grant of a rebound secret in one commit` in
+      `services/secrets-and-grants/storage/upsert-secret.test.ts`
 - [x] A rotated refresh token is stored before a stop closes the database:
       `it answers stop only once a refresh that checks its caller has stored the rotated token` in
       `services/secrets-and-grants/oauth/oauth-refresher.test.ts` and
@@ -233,4 +241,4 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] `it throws when grants are applied inside a secret's queue`
 - [x] No secret value is in an answer, an error, a log line or an audit row:
       `it puts no secret value in an answer, error, log line or audit row` in
-      `surface/create-grant-routes.test.ts`
+      `services/secrets-and-grants/create-grant-procedures.test.ts`

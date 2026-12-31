@@ -15,6 +15,7 @@ import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
 import { trimImpLogs } from '../vm/storage/trim-imp-logs';
+import type { createGrantCopies } from './create-grant-copies';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdTemplates } from './create-impd-templates';
@@ -45,6 +46,7 @@ export function createImpdServices(
     artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
+    grantCopies: ReturnType<typeof createGrantCopies>;
     audit: ApiAudit;
     holdServicePorts: ForkDeps['holdServicePorts'];
   }>,
@@ -114,6 +116,7 @@ export function createImpdServices(
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
   const backupWork = {
+    grants: parts.grantCopies,
     captureDisk: capture.captureDisk,
     files: saved.files,
     transactions,

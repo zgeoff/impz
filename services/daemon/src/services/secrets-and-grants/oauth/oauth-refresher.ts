@@ -1,8 +1,5 @@
 import type { OAuthConfig } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { listSecrets, readSecret } from '../../../platform/db/create-checked-grant';
-import type { SecretRecord } from '../../../platform/db/create-checked-grant';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -12,6 +9,9 @@ import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
 import { readAnswer } from '../read-answer';
 import type { AnswerTarget, OAuthFetch } from '../read-answer';
 import type { SecretFiles } from '../secrets/secret-files';
+import { listSecrets } from '../storage/list-secrets';
+import { readSecret } from '../storage/read-secret';
+import type { SecretRecord, SecretTableSource } from '../storage/types';
 import { isDue } from './is-due';
 import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-state';
 import type { OAuthStateFile } from './parse-oauth-state';
@@ -48,7 +48,7 @@ export interface OAuthRefresher {
 }
 
 interface OAuthRefresherDeps {
-  readonly db: ImpDatabase;
+  readonly db: SecretTableSource;
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly resolveUpstream: AnswerTarget['resolveUpstream'];
   readonly fetch: OAuthFetch;
@@ -479,11 +479,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   // A secret whose lock is held finishes in the background, so it does not stall the pass.
   const runDueRefreshes = async (): Promise<void> => {
     try {
-      const listed = await listSecrets(deps.db);
-
-      for (const entry of listed) {
-        const secret = entry.secret;
-
+      for (const secret of await listSecrets(deps.db)) {
         if (lifecycle.stopping) {
           break;
         }

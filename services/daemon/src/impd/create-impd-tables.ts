@@ -55,7 +55,7 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    requiredOwners: new Set(['access', 'images']),
+    requiredOwners: new Set(['access', 'images', 'secrets-and-grants']),
     extraTablePart: options?.extraTablePart,
     reservedLabels,
     existing: EXISTING_TABLES,
@@ -116,7 +116,11 @@ export async function createImpdTables(
   );
 
   return {
-    tableCore: { ...tableCore, writeImageMetadata: registered.writeImageMetadata },
+    tableCore: {
+      ...tableCore,
+      writeImageMetadata: registered.writeImageMetadata,
+      secretTables: registered.secretTables,
+    },
     access: registered.access,
     activity: registered.activity,
     idleSleep: registered.idleSleep,

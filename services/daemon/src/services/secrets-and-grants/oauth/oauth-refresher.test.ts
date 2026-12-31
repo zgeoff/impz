@@ -11,7 +11,6 @@ import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { removeSecret } from '../../../platform/db/create-checked-grant';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildMockOAuthStateFile } from '../../../test-utils/identity/build-mock-oauth-state-file';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
@@ -21,7 +20,9 @@ import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { createTestSecretCore } from '../../../test-utils/secrets/create-test-secret-core';
 import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
+import { removeSecret } from '../storage/upsert-secret';
 import { isDue } from './is-due';
 import { createOAuthRefresher } from './oauth-refresher';
 import { buildPendingState, formatOAuthState, parseOAuthState } from './parse-oauth-state';
@@ -948,13 +949,14 @@ test('it refreshes a secret that is due on a tick and leaves one that is not', a
 
 test('it logs a tick that cannot list the secrets', async () => {
   const ctx = await setupTest();
+  const core = await createTestSecretCore(ctx.db);
 
   await ctx.db.schema.dropTable('secrets').execute();
 
   const refresher = createOAuthRefresher({
     fetch: createSendWithCA(fetch),
     now: Date.now,
-    db: ctx.db,
+    db: core.secretTables,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
   });

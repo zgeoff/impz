@@ -11,8 +11,6 @@ import {
   requireUplinkRoute,
   resolveTunnelTarget,
 } from '../../../host-net/net/resolve-tunnel-target';
-import { listGrantedRules } from '../../../platform/db/create-checked-grant';
-import type { GrantedRule } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokerPeer } from '../../../platform/db/read-broker-peer';
 import { writeAuditEntry } from '../../../platform/db/write-audit-entry';
@@ -23,6 +21,7 @@ import type { InstallationTokenCache } from '../../../services/secrets-and-grant
 import { renderCredential } from '../../../services/secrets-and-grants/secrets/render-credential';
 import type { SecretFiles } from '../../../services/secrets-and-grants/secrets/secret-files';
 import { SECRET_KINDS } from '../../../services/secrets-and-grants/secrets/secret-kinds';
+import type { GrantedRule } from '../../../services/secrets-and-grants/storage/types';
 import type { NetworkConfig } from '../../network-config';
 import type { Identity } from '../identity/load-or-create-identity';
 import type { Credential, CredentialRequest, MintRefusal } from '../tls/admit-request';
@@ -62,6 +61,7 @@ interface BrokerProxy {
 interface BrokerProxyDeps {
   readonly config: NetworkConfig;
   readonly db: ImpDatabase;
+  readonly listGrantedRules: (impID: string) => Promise<readonly GrantedRule[]>;
   readonly files: Pick<SecretFiles, 'read'>;
   readonly now: () => number;
   readonly ca: BrokerCa;
@@ -118,7 +118,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       return undefined;
     }
 
-    const rules = await listGrantedRules(db, lease.impId);
+    const rules = await deps.listGrantedRules(lease.impId);
 
     return rules.find((granted) => granted.rule.host === host);
   };
@@ -336,7 +336,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     (await readRule(leaseId, host)) !== undefined;
 
   const probeGranted = async (impId: string, host: string): Promise<boolean> => {
-    const rules = await listGrantedRules(db, impId);
+    const rules = await deps.listGrantedRules(impId);
 
     return rules.some((granted) => granted.rule.host === host);
   };

@@ -30,6 +30,7 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {
@@ -290,8 +291,9 @@ test.each([
     await imps.createImp({ name: 'shut', policy: { mode: 'none', allow: [] } });
     await imps.createImp({ name: 'pub', policy: { mode: 'public', allow: [] } });
     await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'shut' }, 'gh');
+
+    await seedGrant(ctx, 'dev', 'gh');
+    await seedGrant(ctx, 'shut', 'gh');
 
     const given = await ctx.impd.egress.checkName(slot, name);
 

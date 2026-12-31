@@ -5,7 +5,7 @@ import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Repeat } from '../api/run-image-op';
-import type { PartAccess } from '../api/types';
+import type { PartAccess, SecretRef } from '../api/types';
 import type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import type { BackupService } from '../imp-ops/backup/backup-service';
@@ -19,6 +19,7 @@ import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { NetworkService } from '../network/networks/network-service';
 import type { ImageRecord } from '../platform/db/image-record';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../platform/db/types';
@@ -26,13 +27,13 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ExposureService } from '../platform/http/proxy/exposure-service';
 import type { TokenStore } from '../services/access/auth/token-store';
 import type { Access } from '../services/access/types';
+import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
 import { createAuthRoutes } from './create-auth-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
-import { createGrantRoutes } from './create-grant-routes';
 import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
@@ -64,6 +65,14 @@ export interface RouterDeps {
     ) => Promise<ImageRecord>;
   };
   readonly broker: BrokerService;
+  readonly grantCopies: {
+    readonly copyForkGrants: (
+      trx: ImpTransaction,
+      source: Readonly<ImpRecord>,
+      fork: Readonly<ImpRecord>,
+      mayGrant: (secret: SecretRef) => boolean,
+    ) => Promise<ForkGrantsReport>;
+  };
   readonly egress: Pick<EgressService, 'readPolicy' | 'setPolicy'>;
   readonly networks: NetworkService;
   readonly backups: BackupService | null;
@@ -101,7 +110,6 @@ export function createRouter(deps: RouterDeps) {
       images: createImageRoutes(os, deps),
       secrets: createSecretRoutes(os, deps),
       networks: createNetworkRoutes(os, deps),
-      grants: createGrantRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
       auth: createAuthRoutes(os, deps),

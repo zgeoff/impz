@@ -12,7 +12,13 @@ export { NameInputSchema } from '../schemas/name-input-schema';
 export { NameSchema } from '../schemas/name-schema';
 export { NewTokenSchema } from '../schemas/new-token-schema';
 export { NoInputSchema } from '../schemas/no-input-schema';
-export { SecretNameSchema } from '../schemas/secret-schema';
+
+export {
+  GrantFilterInputSchema,
+  GrantSchema,
+  GrantScopeInputSchema,
+  SecretNameSchema,
+} from '../schemas/secret-schema';
 
 export {
   SessionLogDeleteInputSchema,

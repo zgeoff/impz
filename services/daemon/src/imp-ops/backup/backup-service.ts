@@ -25,7 +25,7 @@ import { readBackupManifest } from '../../features/backups/read-backup-manifest'
 import type { ArchivedImp, CapturedDisk } from '../../features/backups/read-backup-manifest';
 import { createRestic, isResticLocked } from '../../features/backups/restic';
 import type { Restic } from '../../features/backups/restic';
-import type { RestoredImpDeps } from '../../features/backups/types';
+import type { BackupGrants, RestoredImpDeps } from '../../features/backups/types';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import { listImages } from '../../platform/db/create-image';
@@ -96,6 +96,7 @@ export interface BackupServiceDeps {
   readonly imps: Pick<Imps, 'tryWithImp' | 'toApi' | 'requireFreeName' | 'readCpuHost'>;
   readonly requireCreatable: RestoredImpDeps['requireCreatable'];
   readonly runCreate: RestoredImpDeps['runCreate'];
+  readonly grants: BackupGrants;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
   readonly storage: StorageBackend;
@@ -293,7 +294,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const createHeldImp = async (imp: HeldRecord): Promise<HeldImp> => {
     const known = await deps.transactions.transact(async (trx) => {
-      const saved = await readBackupImp(deps.transactions.read(trx), imp);
+      const grants = await deps.grants.readCopied('kept', toTagged<ImpID>(imp.id), trx);
+      const saved = await readBackupImp(deps.transactions.read(trx), imp, grants);
 
       const ids = saved.checkpoints.map((checkpoint) => checkpoint.id);
 

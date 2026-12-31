@@ -33,6 +33,7 @@ import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createFitChecks } from './create-fit-checks';
+import { createGrantCopies } from './create-grant-copies';
 import { createHostUpkeepLink } from './create-host-upkeep-link';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
@@ -212,6 +213,7 @@ async function startImpdParts(
 
   const egress = firewall.egress;
   const broker = firewall.broker;
+  const grantCopies = createGrantCopies(core, broker.grants);
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
@@ -371,6 +373,7 @@ async function startImpdParts(
     artifacts: governed.artifacts,
     egress,
     secretFiles,
+    grantCopies,
     audit: parts.audit,
     holdServicePorts: parts.holdServicePorts,
   });
@@ -426,7 +429,7 @@ async function startImpdParts(
     {
       storage: stored,
       imps,
-      broker,
+      grants: grantCopies,
       egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
@@ -467,7 +470,7 @@ async function startImpdParts(
     buildUpkeepDeps,
   };
 
-  const runtime = parts.createRuntimeParts(config, deps, wiring, broker.applyGrants);
+  const runtime = parts.createRuntimeParts(config, deps, wiring, broker.grants);
 
   // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', runtime.parts);
@@ -486,6 +489,8 @@ async function startImpdParts(
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
     broker,
+    grantCopies,
+    secretTables: core.secretTables,
     egress,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),

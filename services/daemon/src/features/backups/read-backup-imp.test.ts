@@ -7,13 +7,11 @@ import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { createCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
-import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { readBackupImp } from './read-backup-imp';
 
 test('it reads the settings of an imp, and its networks by name', async () => {
@@ -51,7 +49,11 @@ test('it reads the settings of an imp, and its networks by name', async () => {
   await writeMember(ctx.db, web.id, imp.id);
   await writeMember(ctx.db, db.id, imp.id);
 
-  const saved = await readBackupImp(ctx.db, imp);
+  const saved = await readBackupImp(ctx.db, imp, {
+    grants: ['npm'],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 
   expect(saved).toStrictEqual({
     definition: {
@@ -75,7 +77,7 @@ test('it reads the settings of an imp, and its networks by name', async () => {
       coldBoots: [],
     },
     parts: {
-      grants: { grants: [], filteredGrants: [], scopedGrants: [] },
+      grants: { grants: ['npm'], filteredGrants: [], scopedGrants: [] },
       'network-policy': { mode: 'box', allow: ['github.com'], networks: ['db', 'web'] },
     },
     left: [],
@@ -94,7 +96,11 @@ test('it keeps settled ports and omits ports that another host cannot reconcile'
     [imp.id],
   );
 
-  const saved = await readBackupImp(ctx.db, imp);
+  const saved = await readBackupImp(ctx.db, imp, {
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 
   expect(saved.definition.servicePorts).toStrictEqual({ api: 3000 });
 });
@@ -105,7 +111,9 @@ test.each([4096.5, 0, -1])('it rejects a checkpoint size of %p bytes', async (di
 
   await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, diskBytes }));
 
-  await expect(readBackupImp(ctx.db, imp)).rejects.toThrow();
+  await expect(
+    readBackupImp(ctx.db, imp, { grants: [], filteredGrants: [], scopedGrants: [] }),
+  ).rejects.toThrow();
 });
 
 test('it reads the checkpoints oldest first', async () => {
@@ -132,7 +140,11 @@ test('it reads the checkpoints oldest first', async () => {
     }),
   );
 
-  const saved = await readBackupImp(ctx.db, imp);
+  const saved = await readBackupImp(ctx.db, imp, {
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 
   expect(saved.checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual([
     'cp-older',
@@ -151,7 +163,11 @@ test('it leaves out a deleted checkpoint that only a fork holds', async () => {
     forkId: 'fork',
   });
 
-  const saved = await readBackupImp(ctx.db, imp);
+  const saved = await readBackupImp(ctx.db, imp, {
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 
   expect(saved.checkpoints).toStrictEqual([]);
 });
@@ -168,30 +184,16 @@ test('it reads the original ref and arch of an image that lost its last name', a
   await seedImageUnnamed(ctx, { artifactId: image.id });
   await seedImageContent(ctx, image.id, { ref: 'registry.example/web:v2', arch: 'arm64' });
 
-  const saved = await readBackupImp(ctx.db, imp);
+  const saved = await readBackupImp(ctx.db, imp, {
+    grants: [],
+    filteredGrants: [],
+    scopedGrants: [],
+  });
 
   expect(saved.image).toMatchObject({
     id: image.id,
     ref: 'registry.example/web:v2',
     arch: 'arm64',
     digest: image.digest,
-  });
-});
-
-test('it reads the grants by secret name', async () => {
-  const ctx = await createTestDatabase();
-  const imp = await createImp(ctx.db, buildMockNewImp());
-
-  await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
-  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-  await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
-  await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'gh', authority: null });
-
-  const saved = await readBackupImp(ctx.db, imp);
-
-  expect(saved.parts.grants).toStrictEqual({
-    grants: ['gh', 'npm'],
-    filteredGrants: [],
-    scopedGrants: [],
   });
 });

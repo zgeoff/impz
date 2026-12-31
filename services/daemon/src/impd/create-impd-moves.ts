@@ -11,12 +11,12 @@ import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
-import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import type { ImpGrants } from '../services/secrets-and-grants/grants/types';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
@@ -83,7 +83,7 @@ export function createImpdMoves(
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'diskBudget'>;
     imps: Imps;
-    broker: SetMoveStartParts['grants'] & SetMoveReceiveParts['grants'];
+    grants: ImpGrants;
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
@@ -122,6 +122,7 @@ export function createImpdMoves(
     dataDir: config.dataDir,
     storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
+    grants: parts.grants,
     imps: parts.imps,
     signer,
     readIdentity: parts.readIdentity,
@@ -156,7 +157,7 @@ export function createImpdMoves(
     peer: peerDeps,
     ranges: buildPeerRanges(config.moves.testCidr),
     requirePeerUrl: service.requirePeerUrl,
-    grants: parts.broker,
+    grants: parts.grants,
     egress: parts.egress,
     record: service.recordSendTicketHash,
     config,
@@ -172,7 +173,7 @@ export function createImpdMoves(
   parts.governed.moveReceive.attach({
     imps: parts.imps,
     creates: parts.governed.creates,
-    grants: parts.broker,
+    grants: parts.grants,
     storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
     peer: peerDeps,

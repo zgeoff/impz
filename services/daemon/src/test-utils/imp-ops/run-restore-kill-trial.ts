@@ -6,12 +6,12 @@ import { readOpenOperations } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import type { Restic } from '../../features/backups/restic';
-import { listGrantNames } from '../../platform/db/create-checked-grant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { TrialImpd } from '../platform/run-kill-trial';
 import { runWithStack } from '../platform/run-with-stack';
+import { listGrants } from '../secrets/list-grants';
 import { buildStubRestic } from './build-stub-restic';
 import { createSampleRepository } from './create-sample-repository';
 
@@ -85,6 +85,9 @@ export function runRestoreKillTrial(trial: RestoreKillTrial) {
             });
 
             const imp = await readImpByName(ctx.db, 'rowan');
+
+            const grants = imp === undefined ? [] : await listGrants(ctx, 'rowan');
+
             const files = await ctx.db.selectFrom('artifacts').select('kind').execute();
 
             return {
@@ -93,7 +96,7 @@ export function runRestoreKillTrial(trial: RestoreKillTrial) {
                   ? null
                   : {
                       state: imp.state,
-                      grants: await listGrantNames(ctx.db, imp.id),
+                      grants: grants.map((grant) => grant.secret),
                       disk: readFileSync(ctx.storage.resolveImpPaths(imp.id).disk, 'utf8'),
                     },
               files: files

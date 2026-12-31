@@ -20,7 +20,7 @@ export interface ImpdTickerParts {
   readonly memory: Pick<MemoryController, 'runTick'>;
   readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
-  readonly broker: Pick<BrokerService, 'applyGrants'>;
+  readonly broker: { readonly grants: Pick<BrokerService['grants'], 'applyGrants'> };
   readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
   readonly storage: {
     readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
@@ -57,7 +57,7 @@ export function startImpdTickers(
     start('tailnet-names', 600_000, parts.tailnetNames.runSync);
   }
 
-  start('broker', 60_000, parts.broker.applyGrants);
+  start('broker', 60_000, parts.broker.grants.applyGrants);
   start('vm-logs', 10_000, parts.services.vmLogs.trim);
   start('gc', 3_600_000, parts.services.gc.runScheduled);
 

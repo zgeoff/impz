@@ -1,6 +1,5 @@
 import type { EgressPolicy } from '@impz/api';
 import { checkpointsCopyPart, listCheckpoints } from '../../platform/db/checkpoint-record';
-import { grantsCopyPart, listGrantNames } from '../../platform/db/create-checked-grant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { pickCopyExposure } from '../../platform/db/pick-copy-exposure';
@@ -20,12 +19,9 @@ export async function exportTwin(
   const exposure = pickCopyExposure('twin', imp.publicAuth !== null);
   const parts = carried === null ? {} : { 'network-policy': carried };
 
-  const omissions = await Promise.all([
-    readTwinOmission(checkpointsCopyPart, () => listCheckpoints(db, imp.id)),
-    readTwinOmission(grantsCopyPart, () => listGrantNames(db, imp.id)),
-  ]);
+  const omission = await readTwinOmission(checkpointsCopyPart, () => listCheckpoints(db, imp.id));
 
-  const left = [exposure.left, ...omissions].filter((entry) => entry !== null);
+  const left = [exposure.left, omission].filter((entry) => entry !== null);
 
   return exportImp('twin', toImpDefinition(imp, []), parts, left);
 }

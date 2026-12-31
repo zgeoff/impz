@@ -27,6 +27,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { resolveTestGrants } from '../../test-utils/secrets/resolve-test-grants';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
@@ -121,11 +122,16 @@ async function setupTest() {
     buildUpkeepDeps: buildStubHostUpkeep,
   };
 
+  const grants = await resolveTestGrants({ db: database.db });
+
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
   ) => {
-    const runtime = assembly.createRuntimeParts({ ...settings, dataDir }, host, runtimeWiring, () =>
-      Promise.resolve(),
+    const runtime = assembly.createRuntimeParts(
+      { ...settings, dataDir },
+      host,
+      runtimeWiring,
+      grants,
     );
 
     const sshPart = runtime.parts.find((part) => part.name === 'ssh');

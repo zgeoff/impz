@@ -12,6 +12,7 @@ import { buildMockAgentSession } from '../../test-utils/imps/build-mock-agent-se
 import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
@@ -275,7 +276,8 @@ test('it keeps the broker CA install pending when the guest fails the push in th
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.target.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.target, 'dev', 'gh');
 
   await startStubAgent(
     buildVmPaths(ctx.target.storage.resolveImpPaths(created.id).directory).vsockSocket,
@@ -311,7 +313,8 @@ test('it pushes the broker CA in the next wake after the guest failed the push i
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.target.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  await seedGrant(ctx.target, 'dev', 'gh');
 
   const failing = await startStubAgent(
     vsockPath,

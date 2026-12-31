@@ -1,61 +1,33 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
-import { formatImpRef } from '@impz/api';
 import type {
   AuditEntry,
   EgressMode,
-  Grant,
-  GrantNotCopied,
   IdentityTrustDocument,
   RefusedRequest,
   Secret,
   SecretAdd,
   SecretAdded,
 } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
-import {
-  buildAddGrantError,
-  buildNotGrantableError,
-} from '../../platform/db/build-add-grant-error';
-import {
-  listGrantNames,
-  listGrantedRules,
-  listGrants,
-  readSecret,
-} from '../../platform/db/create-checked-grant';
-import type { GrantAuthority, GrantOptions } from '../../platform/db/create-checked-grant';
-import { createForkGrants } from '../../platform/db/create-fork-grants';
-import type { ForkAuthority } from '../../platform/db/create-fork-grants';
-import type {
-  ImpRightsTarget,
-  ImpRightsWriter,
-  RemoveClaimedGrants,
-} from '../../platform/db/imp-rights-writer';
-import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
-import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
 import { listImps } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../../platform/db/types';
-import { withImpSavepoint } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
-import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
 import { createInstallationTokens } from '../../services/secrets-and-grants/github-app/create-installation-tokens';
 import { rewriteGithubAppFiles } from '../../services/secrets-and-grants/github-app/rewrite-github-app-files';
+import { createGrants } from '../../services/secrets-and-grants/grants/create-grants';
+import type { GrantDeps } from '../../services/secrets-and-grants/grants/create-grants';
+import { isSameGrantScope } from '../../services/secrets-and-grants/grants/is-same-grant-scope';
+import type { Grants } from '../../services/secrets-and-grants/grants/types';
 import { createOAuthRefresher } from '../../services/secrets-and-grants/oauth/oauth-refresher';
 import type { OAuthFetch } from '../../services/secrets-and-grants/read-answer';
 import { createSecretStore } from '../../services/secrets-and-grants/secrets/create-secret-store';
@@ -66,9 +38,10 @@ import {
 } from '../../services/secrets-and-grants/secrets/render-credential';
 import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import type { SecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
+import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
+import type { SecretTables } from '../../services/secrets-and-grants/storage/types';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { NetworkConfig } from '../network-config';
-import { FORK_COPY_FAILED, FORK_SKIP_CAUSES, FORK_TOKEN_GONE } from './constants';
 import {
   buildBrokerEnv,
   buildInstallInput,
@@ -82,34 +55,14 @@ import { createBrokerProxy } from './proxy/create-broker-proxy';
 import { loadOrCreateBrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 
-interface ForkGrantsReport {
-  readonly notCopied: readonly GrantNotCopied[];
-  readonly error: string | null;
-}
-
 export interface BrokerService {
   readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
   readonly refreshSecret: (name: string, guard?: LiveGuard) => Promise<Secret>;
   readonly deleteSecret: (name: string, guard?: LiveGuard) => Promise<void>;
-  readonly readSecretGeneration: (name: string) => Promise<string | null>;
 
-  readonly addGrant: (
-    target: ImpTarget,
-    secretName: string,
-    authority?: Readonly<GrantAuthority> | null,
-    options?: Readonly<GrantOptions>,
-  ) => Promise<void>;
-  readonly removeGrant: (
-    target: ImpTarget,
-    secretName: string,
-    authority?: Readonly<GrantAuthority> | null,
-  ) => Promise<void>;
-  readonly removeClaimedGrants: RemoveClaimedGrants;
-  readonly listGrants: (target: ImpTarget) => Promise<string[]>;
-
-  readonly listGrantDetails: (target: ImpTarget) => Promise<Grant[]>;
+  readonly grants: Grants;
 
   readonly listAudit: (
     impId: string | null,
@@ -123,18 +76,7 @@ export interface BrokerService {
     isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<RefusedRequest[]>;
 
-  // Runs in the transaction that makes the fork. A copy that fails leaves the fork without grants
-  // and never fails the transaction.
-  readonly copyForkGrants: (
-    trx: ImpTransaction,
-    source: Readonly<ImpRightsTarget>,
-    fork: Readonly<ImpRightsTarget>,
-    authority: Readonly<ForkAuthority> | null,
-  ) => Promise<ForkGrantsReport>;
-
   readonly readExecEnv: ReadBrokerExecEnv;
-
-  readonly applyGrants: () => Promise<void>;
 
   // Forgets the imp's trust and drops the proxy state of the lease, whatever its grants say, so a
   // slot's next lease starts with none of it; idempotent.
@@ -167,7 +109,8 @@ export interface BrokerService {
 export interface BrokerDeps {
   readonly config: NetworkConfig;
   readonly db: ImpDatabase;
-  readonly writeImpRights: ImpRightsWriter;
+  readonly secretTables: SecretTables;
+  readonly imps: GrantDeps['imps'];
 
   readonly installBundle?: InstallBundle;
   readonly sendWithCA: SendWithCA;
@@ -197,7 +140,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
   const db = deps.db;
   const now = deps.now;
-  const grants = deps.writeImpRights;
+  const tables = deps.secretTables;
 
   const ca = await loadOrCreateBrokerCa(join(config.dataDir, 'broker', 'ca'), now);
 
@@ -213,8 +156,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           timer: deps.timer,
         });
 
-  await removeStaleSecretFiles(db, files, new Date(now()));
-  await rewriteGithubAppFiles(db, files);
+  await removeStaleSecretFiles(tables, files, new Date(now()));
+  await rewriteGithubAppFiles(tables, files);
 
   const trust = createGuestTrust(
     buildInstallInput(ca.certPem),
@@ -228,7 +171,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   });
 
   const refresher = createOAuthRefresher({
-    db,
+    db: tables,
     files,
     resolveUpstream: deps.resolveUpstream,
     fetch: deps.oauthFetch ?? deps.sendWithCA,
@@ -236,8 +179,16 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     timer: deps.timer,
   });
 
+  const grants = createGrants({
+    storage: tables,
+    imps: deps.imps,
+    onWritten: (impID, secretName, written) => {
+      tokens.dropSuperseded(impID, secretName, written);
+    },
+  });
+
   const tokens = createInstallationTokens({
-    db,
+    db: tables,
     checkRepoPins: grants.checkRepoPins,
     files,
     target: {
@@ -252,6 +203,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const proxy = createBrokerProxy({
     config,
     db,
+    listGrantedRules: (impID) => listGrantedRules(tables, impID),
     files,
     now,
     ca,
@@ -268,16 +220,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     findLease: deps.findLease,
   });
 
-  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
-    const imp = await readImpByTarget(db, target);
-
-    if (imp === undefined) {
-      throw buildNotFoundError('imp', formatImpTarget(target));
-    }
-
-    return imp;
-  };
-
   let draining: Promise<void> | undefined;
 
   const stopRefreshes = (): Promise<void> => {
@@ -288,35 +230,28 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     return draining;
   };
 
-  const applyGrants = async (): Promise<void> => {
-    try {
-      const [granted, imps] = await Promise.all([listAllGrantedRules(db), listImps(db)]);
+  grants.followGrants(async () => {
+    const [granted, imps] = await Promise.all([listGrantedRules(tables, null), listImps(db)]);
 
-      const live = new Set(granted.map((entry) => `${entry.impId}\n${entry.rule.host}`));
+    const live = new Set(granted.map((entry) => `${entry.impID}\n${entry.rule.host}`));
 
-      await proxy.prune(
-        (key) =>
-          live.has(`${key.impId}\n${key.host}`) &&
-          deps.findLease({ leaseId: key.leaseId }) !== null,
-      );
+    await proxy.prune(
+      (key) =>
+        live.has(`${key.impId}\n${key.host}`) && deps.findLease({ leaseId: key.leaseId }) !== null,
+    );
 
-      tokens.prune((impId, secretName, generation, scope) =>
-        granted.some(
-          (grant) =>
-            grant.impId === impId &&
-            grant.secretName === secretName &&
-            grant.generation === generation &&
-            isSameGrantScope(grant.scope, scope),
-        ),
-      );
+    tokens.prune((impID, secretName, generation, scope) =>
+      granted.some(
+        (grant) =>
+          grant.impID === impID &&
+          grant.secretName === secretName &&
+          grant.generation === generation &&
+          isSameGrantScope(grant.scope, scope),
+      ),
+    );
 
-      trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
-    } catch (error) {
-      getImpdLogger('broker').warning('could not apply grants: {error}', {
-        error: getErrorMessage(error),
-      });
-    }
-  };
+    trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
+  });
 
   // Resolves once the proxy has closed the lease's connections and its servers take no more, so a
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
@@ -327,11 +262,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   };
 
   const secrets = createSecretStore({
-    db,
+    db: tables,
+    listImps: () => listImps(db),
     files,
     refresher,
     tokens,
-    applyGrants,
+    applyGrants: grants.applyGrants,
     isIdentityOn: identity !== null,
     now,
   });
@@ -342,83 +278,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     refreshSecret: secrets.refreshSecret,
     deleteSecret: secrets.removeSecret,
 
-    // Never cached: a secret's name can come to mean another secret than the
-    // one a token was given.
-    readSecretGeneration: async (name) => {
-      const secret = await readSecret(db, name);
-
-      return secret?.generation ?? null;
-    },
-
-    addGrant: async (target, secretName, authority, options) => {
-      const imp = await requireImp(target);
-
-      const impName = formatImpRef(imp);
-
-      const outcome = await grants.addGrant(
-        imp,
-        {
-          ...options,
-          secretName,
-          authority: authority ?? null,
-          onGranted: (written) => {
-            tokens.dropSuperseded(imp.id, secretName, written);
-          },
-        },
-        { caller: target.caller, now },
-        options?.claimToken,
-      );
-
-      if (outcome.kind === 'granted') {
-        await applyGrants();
-
-        return;
-      }
-
-      throw buildAddGrantError(impName, secretName, outcome);
-    },
-
-    removeGrant: async (target, secretName, authority) => {
-      const imp = await requireImp(target);
-
-      const impName = formatImpRef(imp);
-
-      const outcome = await grants.removeGrant(
-        imp,
-        secretName,
-        {
-          authority: authority ?? null,
-          onRevoked: () => {
-            tokens.dropSuperseded(imp.id, secretName, null);
-          },
-        },
-        { caller: target.caller, now },
-      );
-
-      if (outcome.kind !== 'revoked') {
-        throw match(outcome)
-          .with({ kind: 'no-token' }, () => buildCredentialGoneError())
-          .with({ kind: 'not-grantable' }, () => buildNotGrantableError(secretName))
-          .with({ kind: 'no-grant' }, () => buildNotFoundError('grant', `${impName}/${secretName}`))
-          .exhaustive();
-      }
-
-      await applyGrants();
-    },
-
-    removeClaimedGrants: grants.removeClaimedGrants,
-
-    listGrants: async (target) => {
-      const imp = await requireImp(target);
-
-      return listGrantNames(db, imp.id);
-    },
-
-    listGrantDetails: async (target) => {
-      const imp = await requireImp(target);
-
-      return listGrants(db, imp.id);
-    },
+    grants,
 
     listAudit: (impId, limit, isVisible) =>
       listAuditEntries(db, impId, Math.min(limit, 1000), isVisible),
@@ -426,43 +286,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     listRefused: (impId, limit, isVisible) =>
       listRefusedRequests(db, impId, Math.min(limit, 1000), isVisible),
 
-    copyForkGrants: async (trx, source, fork, authority) => {
-      const log = getImpdLogger('imps').with({ imp: fork.name });
-
-      try {
-        const outcome = await withImpSavepoint(trx, () =>
-          createForkGrants(trx, source.id, fork.id, authority),
-        );
-
-        if (outcome.kind === 'no-token') {
-          log.info('forked without the grants of {name}: the token was removed', {
-            name: source.name,
-          });
-
-          return { notCopied: [], error: FORK_TOKEN_GONE };
-        }
-
-        for (const skipped of outcome.notCopied) {
-          log.info('forked without grant {secret} of {name}: {cause}', {
-            secret: skipped.secret,
-            name: source.name,
-            cause: FORK_SKIP_CAUSES[skipped.reason],
-          });
-        }
-
-        return { notCopied: outcome.notCopied, error: null };
-      } catch (error) {
-        log.warning('forked without the grants of {name}: {error}', {
-          name: source.name,
-          error: getErrorMessage(error),
-        });
-
-        return { notCopied: [], error: FORK_COPY_FAILED };
-      }
-    },
-
     readExecEnv: async (imp, dial, signal) => {
-      const granted = await listGrantedRules(db, imp.id);
+      const granted = await listGrantedRules(tables, imp.id);
 
       signal?.throwIfAborted();
 
@@ -489,7 +314,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return { kind: 'ready', env };
     },
 
-    applyGrants,
     forgetLease,
     hasRefusalCount: proxy.hasRefusalCount,
     drainSource: proxy.drainSource,

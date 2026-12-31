@@ -85,7 +85,6 @@ async function setupTest() {
     db: harness.db,
     imps,
     readImp: imps.readImpRecordByRef,
-    readSecretGeneration: harness.impd.broker.readSecretGeneration,
     readImage: harness.impd.images.readImage,
     audit: harness.impd.audit,
   });
@@ -100,6 +99,7 @@ async function setupTest() {
     {
       ...harness.impd,
       access,
+      grantCopies: harness.impd.backupWork.grants,
       creates: harness.impd.governed.creates,
       operations: harness.impd.governed.operations,
       db: harness.db,

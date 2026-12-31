@@ -1,12 +1,13 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { listGrantedRules, readSecret } from '../../../platform/db/create-checked-grant';
-import type { ImpRightsWriter } from '../../../platform/db/imp-rights-writer';
-import { isSameGrantScope } from '../../../platform/db/is-same-grant-scope';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { isSameGrantScope } from '../grants/is-same-grant-scope';
+import type { Grants } from '../grants/types';
 import type { AnswerTarget } from '../read-answer';
 import type { SecretFiles } from '../secrets/secret-files';
+import { listGrantedRules } from '../storage/list-granted-rules';
+import { readSecret } from '../storage/read-secret';
+import type { SecretTableSource } from '../storage/types';
 import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
 import type {
   AppReady,
@@ -79,8 +80,8 @@ export interface InstallationTokenCache extends InstallationTokens {
 }
 
 interface InstallationTokenDeps {
-  readonly db: ImpDatabase;
-  readonly checkRepoPins: ImpRightsWriter['checkRepoPins'];
+  readonly db: SecretTableSource;
+  readonly checkRepoPins: Grants['checkRepoPins'];
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly target: AnswerTarget;
   readonly now: () => number;

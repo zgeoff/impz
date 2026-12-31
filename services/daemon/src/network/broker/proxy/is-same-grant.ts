@@ -1,5 +1,5 @@
-import type { GrantedRule } from '../../../platform/db/create-checked-grant';
-import { isSameGrantScope } from '../../../platform/db/is-same-grant-scope';
+import { isSameGrantScope } from '../../../services/secrets-and-grants/grants/is-same-grant-scope';
+import type { GrantedRule } from '../../../services/secrets-and-grants/storage/types';
 
 // A replaced secret with the same binding keeps its generation, and gets a new value file.
 export function isSameGrant(before: Readonly<GrantedRule>, after: Readonly<GrantedRule>): boolean {

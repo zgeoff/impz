@@ -50,6 +50,7 @@ export interface MoveServiceDeps {
   readonly dataDir: string;
   readonly storage: MoveReceiverDeps['storage'] & Pick<StorageBackend, 'kind'>;
   readonly diskBudget: MoveReceiverDeps['diskBudget'];
+  readonly grants: SendTicketsDeps['grants'];
   readonly imps: MoveReceiverDeps['imps'] & SendTicketsDeps['imps'];
   readonly signer: PeerSigner;
   readonly readIdentity: () => HostIdentity;
@@ -95,6 +96,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     fileHolds: deps.fileHolds,
     db: deps.db,
     signer: deps.signer,
+    grants: deps.grants,
     imps: deps.imps,
     releaseName: deps.releaseName,
     now: deps.now,

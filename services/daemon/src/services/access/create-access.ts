@@ -15,8 +15,7 @@ import type { CallerSources } from './auth/types';
 import { buildCallerAccess } from './build-caller-access';
 import { buildCheckedCall } from './build-checked-call';
 import { findDeclaredAccess } from './find-declared-access';
-import { findForkAuthority } from './principal/find-fork-authority';
-import { findGrantAuthority } from './principal/find-grant-authority';
+import { canGiveSecret } from './principal/can-give-secret';
 import { isHostManager } from './principal/is-host-manager';
 import { isImpVisible } from './principal/is-imp-visible';
 import { isOperationVisible } from './principal/is-operation-visible';
@@ -118,7 +117,6 @@ export function createAccess(deps: AccessDeps): Access {
     requireAllowed,
     requireNetworkScope,
     requireTemplateSource,
-    findForkAuthority,
-    findGrantAuthority,
+    canGiveSecret,
   };
 }

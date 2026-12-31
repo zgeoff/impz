@@ -63,7 +63,7 @@ contract:
 | `checkImp`, `checkGrant`, `checkHost`, `checkAny` | the same decision as a `Check`, for the write; `checkAny` is for a call that touches no imp, such as a list | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
 | `checkCreate`                                     | "manage" on an imp with the new imp's name, project and labels                                              | [a decision in the write](../../../services/daemon/src/imps/imps/create-imp-record.ts), with no `Check`                                                                                                                                                                                    |
 | `checkImage`                                      | the decision for an image that is added or pinned, on the name and the ref that the caller asked for        | [`call.by`](../../../services/daemon/src/services/access/build-checked-call.ts), for a procedure                                                                                                                                                                                           |
-| `readGrantable`                                   | which secrets a copy may bring: all for a caller with full rights, none for anyone else                     | [`findForkAuthority`](../../../services/daemon/src/services/access/principal/find-fork-authority.ts)                                                                                                                                                                                       |
+| `readGrantable`                                   | which secrets a copy may bring: all for a caller with full rights, none for anyone else                     | [`canGiveSecret`](../../../services/daemon/src/services/access/principal/can-give-secret.ts)                                                                                                                                                                                               |
 | `canSee`, `canSeeRow`, `couldReach`               | lists, events, and errors that name other imps                                                              | [`isImpVisible`](../../../services/daemon/src/services/access/principal/is-imp-visible.ts), [`readAuditFilter`](../../../services/daemon/src/services/access/audit/read-audit-filter.ts), [`buildNamedAttributes`](../../../services/daemon/src/services/access/build-named-attributes.ts) |
 | `addWayIn`                                        | the features that own other credentials                                                                     | [the caller lookup](../../../services/daemon/src/services/access/create-caller-lookup.ts), one for each listener                                                                                                                                                                           |
 | `endCredential`                                   | the end of what a credential opened                                                                         | [revocations](../../../services/daemon/src/services/access/auth/revocations.ts)                                                                                                                                                                                                            |
@@ -225,9 +225,6 @@ commit that stored it.
 
 ## Remaining work
 
-- Step 15.2 supplies `readSecretRef`, `dropGrants` and `applyGrants`. Until then the token store
-  [deletes the grants itself](../../../services/daemon/src/platform/db/remove-token-grants.ts),
-  without `revokeFor`.
 - Step 17.19 adds the [OAuth way in](../features/sign-in.md) through `addWayIn`. Then each way in
   reads the `RequestFacts` and has its own `readLive`: `tokens.readLive` here for tokens and SSH
   keys, and sign-in's own for OAuth users. Now a way in reads the raw request, and
@@ -304,10 +301,9 @@ A ticked line names the test that proves it. The others say what is missing. Eac
       `#isGrantMatching $title` in `libs/api/src/schemas/is-grant-matching.test.ts`
 - [x] A caller limited to some imps gets an answer to a list:
       `it lists a token limited to dev-* only its imps` in `surface/create-router.test.ts`
-- [ ] A lost secret is taken from an imp that a move has claimed:
+- [x] A lost secret is taken from an imp that a move has claimed, through `revokeFor`:
       `it drops a withdrawn secret from an imp marked for a move` in
-      `services/access/create-access-procedures.test.ts` covers a move's claim. It needs the same
-      test through `revokeFor`, once step 15.2 supplies it
+      `services/access/create-access-procedures.test.ts`
 - [x] Every procedure of the contract has an access rule:
       `it finds an access rule on every procedure of the contract` in
       `libs/api/src/contract/collect-procedure-access.test.ts`

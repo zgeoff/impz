@@ -9,10 +9,10 @@ import { openMCPAuthAdmin } from '@zgeoff/mcp-auth';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
+import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
 import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
@@ -1237,6 +1237,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
 
   expect(granted).toStrictEqual([
     {
+      impID: 'imp',
       secretName: 'gh',
       kind: 'static',
       rule: {
@@ -1253,6 +1254,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       scope: null,
     },
     {
+      impID: 'imp',
       secretName: 'gh',
       kind: 'static',
       rule: { host: 'api.github.com', header: 'authorization', scheme: 'bearer' },
@@ -1264,6 +1266,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       scope: null,
     },
     {
+      impID: 'imp',
       secretName: 'gh',
       kind: 'static',
       rule: { host: 'uploads.github.com', header: 'authorization', scheme: 'bearer' },

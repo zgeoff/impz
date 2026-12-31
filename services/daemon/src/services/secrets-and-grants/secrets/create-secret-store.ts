@@ -1,15 +1,5 @@
 import type { Secret, SecretAdd, SecretAdded } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import {
-  createSecret,
-  listSecrets,
-  readSecret,
-  removeFileRemoval,
-  removeSecret,
-  upsertSecret,
-} from '../../../platform/db/create-checked-grant';
-import type { NewSecret, SecretRecord } from '../../../platform/db/create-checked-grant';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { LiveCheck, LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
@@ -23,6 +13,12 @@ import { formatGithubAppFile, parseGithubAppFile } from '../github-app/github-ap
 import type { MintFailure } from '../github-app/installation-tokens';
 import type { OAuthRefresher } from '../oauth/oauth-refresher';
 import { findIdClaims, parseOAuthState } from '../oauth/parse-oauth-state';
+import { removeFileRemoval } from '../storage/list-file-removals';
+import { listLiveGrants } from '../storage/list-live-grants';
+import { listSecrets } from '../storage/list-secrets';
+import { readSecret } from '../storage/read-secret';
+import type { NewSecret, SecretRecord, SecretTableSource } from '../storage/types';
+import { createSecret, removeSecret, upsertSecret } from '../storage/upsert-secret';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
 import { buildValueFile } from './secret-files';
@@ -39,8 +35,16 @@ interface SecretStore {
   readonly removeSecret: (name: string, guard?: LiveGuard) => Promise<void>;
 }
 
+interface NamedImp {
+  readonly id: string;
+  readonly name: string;
+}
+
 interface SecretStoreDeps {
-  readonly db: ImpDatabase;
+  readonly db: SecretTableSource;
+
+  // by name, the order in which a secret names its imps
+  readonly listImps: () => Promise<readonly NamedImp[]>;
   readonly files: SecretFiles;
   readonly refresher: OAuthRefresher;
   readonly tokens: InstallationTokenCache;
@@ -56,14 +60,23 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const refresher = deps.refresher;
   const now = deps.now;
 
-  const readApiSecret = async (secret: SecretRecord): Promise<Secret> => {
-    const listed = await listSecrets(db);
+  const listHolders = async (): Promise<{ readonly secret: string; readonly imp: NamedImp }[]> => {
+    const live = await listLiveGrants(db, null);
+    const imps = await deps.listImps();
 
-    const imps = listed.find((entry) => entry.secret.name === secret.name)?.imps ?? [];
+    return imps.flatMap((imp) =>
+      live
+        .filter((entry) => entry.grant.impID === imp.id)
+        .map((entry) => ({ secret: entry.secret.name, imp })),
+    );
+  };
+
+  const readApiSecret = async (secret: SecretRecord): Promise<Secret> => {
+    const holders = await listHolders();
 
     return buildSecretView(
       secret,
-      imps.map((imp) => imp.name),
+      holders.filter((entry) => entry.secret === secret.name).map((entry) => entry.imp.name),
     );
   };
 
@@ -124,11 +137,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   }> => {
     try {
       if (input.replace !== true) {
-        const made = await db.transaction().execute(async (trx) => {
-          await check(trx);
-
-          return createSecret(trx, secret, db.log.now());
-        });
+        const made = await createSecret(db, secret, check);
 
         if (made === null) {
           throw buildConflictError('secret', secret.name);
@@ -242,12 +251,15 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     },
 
     listSecrets: async (canSee) => {
-      const listed = await listSecrets(db);
+      const secrets = await listSecrets(db);
+      const holders = await listHolders();
 
-      return listed.map((entry) =>
+      return secrets.map((secret) =>
         buildSecretView(
-          entry.secret,
-          entry.imps.filter((imp) => canSee(imp.id)).map((imp) => imp.name),
+          secret,
+          holders
+            .filter((entry) => entry.secret === secret.name && canSee(entry.imp.id))
+            .map((entry) => entry.imp.name),
         ),
       );
     },

@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { readSecret } from '../../platform/db/create-checked-grant';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import {
   listTokenSshKeyRecords,
   writeTokenRecord,
 } from '../../services/access/storage/list-token-records';
+import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';

@@ -90,9 +90,7 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
         !isResolution &&
         (call.onClaimedImp === 'refused' ||
           (call.procedure === 'exec.ticket' && builder) ||
-          (call.onClaimedImp === undefined &&
-            access.scope !== 'read' &&
-            call.procedure !== 'grants.remove'))
+          (call.onClaimedImp === undefined && access.scope !== 'read'))
       ) {
         if (
           move !== null &&

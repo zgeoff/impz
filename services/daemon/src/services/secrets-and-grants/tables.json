@@ -1,0 +1,34 @@
+[
+  {
+    "name": "secrets",
+    "rule": true,
+    "columns": {
+      "name": "name",
+      "kind": "kind",
+      "rules": "rules",
+      "created_at": "created_at",
+      "generation": "generation",
+      "value_file": "value_file",
+      "env": "env",
+      "oauth": "oauth",
+      "github_app": "github_app"
+    }
+  },
+  {
+    "name": "secret_file_removals",
+    "rule": true,
+    "columns": { "value_file": "value_file", "created_at": "created_at" }
+  },
+  {
+    "name": "grants",
+    "rule": "right",
+    "columns": {
+      "impID": "imp_id",
+      "secret_name": "secret_name",
+      "secret_generation": "secret_generation",
+      "filter": "filter",
+      "scope": "scope",
+      "repo_pins": "repo_pins"
+    }
+  }
+]

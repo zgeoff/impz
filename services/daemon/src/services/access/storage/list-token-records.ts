@@ -2,6 +2,7 @@ import { AccessGrantSchema } from '@impz/api';
 import type { AccessGrant, Scope } from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
+import type { Trx } from '../../../core/tables/types';
 import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { GrantableSecret } from '../../../platform/caller/types';
 import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
@@ -32,11 +33,11 @@ export interface TokenRecord {
 }
 
 export interface TokenChange {
-  readonly readGrantable?: (trx: ImpQueries) => Promise<GrantableSecret[]>;
+  readonly readGrantable?: (trx: Trx) => Promise<GrantableSecret[]>;
   readonly imageRefPrefix?: string | null;
 
   // runs in the update's transaction before any write; a throw rolls the update back
-  readonly check?: (trx: ImpQueries) => Promise<void>;
+  readonly check?: (trx: Trx) => Promise<void>;
 
   // runs first in the update's transaction
   readonly guard?: TokenWriteCheck;
@@ -115,8 +116,6 @@ export function updateTokenRecord(
   reduced: boolean;
 } | null> {
   return withAccessWrite(source, async (storage, trx) => {
-    const queries = storage.readLegacyQueries(trx);
-
     await requireTokenWrite(storage, trx, change.guard);
 
     const [row] = await storage.tables.select(trx).from('tokens').where('id', '=', id).list();
@@ -127,12 +126,10 @@ export function updateTokenRecord(
       return null;
     }
 
-    await change.check?.(queries);
+    await change.check?.(trx);
 
     const old = GrantableSchema.parse(JSON.parse(row.grantable));
-
-    const grantable =
-      change.readGrantable === undefined ? old : await change.readGrantable(queries);
+    const grantable = change.readGrantable === undefined ? old : await change.readGrantable(trx);
 
     const imageRefPrefix =
       change.imageRefPrefix === undefined ? row.image_ref_prefix : change.imageRefPrefix;
@@ -161,7 +158,7 @@ export function updateTokenRecord(
       return { grantable, imageRefPrefix, dropped: 0, reduced };
     }
 
-    const imps = await listImps(queries);
+    const imps = await listImps(storage.readLegacyQueries(trx));
 
     const impIds = pickReachedImpIds(
       reach,

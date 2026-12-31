@@ -3,7 +3,7 @@ import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
-import { createCheckedGrant } from './create-checked-grant';
+import { seedGrant } from '../secrets/seed-grant';
 import { createTestDatabase } from './create-test-database';
 import { seedGrantGeneration } from './seed-grant-generation';
 import { seedSecret } from './seed-secret';
@@ -18,7 +18,7 @@ test('it gives every grant the generation', async () => {
   );
 
   await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
-  await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
+  await seedGrant(ctx, imp.name, 'npm');
   await seedGrantGeneration(ctx, 'other');
 
   const rows = await ctx.db.selectFrom('grants').select('secret_generation').execute();

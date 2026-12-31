@@ -4,8 +4,7 @@ import type { AccessGrant, SshKey, Token } from '@impz/api';
 import { ROOT_TOKEN_ID } from '../../../platform/caller/constants';
 import { toLegacyGrants } from '../../../platform/caller/to-legacy-grants';
 import type { GrantableSecret, Principal } from '../../../platform/caller/types';
-import { readSecret, readSecretGeneration } from '../../../platform/db/create-checked-grant';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
+import type { ImpDatabase } from '../../../platform/db/open-database';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -200,7 +199,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
   const readToken = async (record: Readonly<TokenRecord>): Promise<Token> => ({
     ...toFullToken(record),
-    staleGrantable: await readStaleGrantable(deps.db, record.grantable),
+    staleGrantable: await readStaleGrantable(storage.readSecretGeneration, record.grantable),
   });
 
   const buildKeyEntry = (tokenId: string, line: string): KeyEntry => {
@@ -280,7 +279,11 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       const id = minted.id;
       const entries = buildKeyEntries(token.sshKeys ?? [], (line) => buildKeyEntry(id, line));
 
-      const grantable = await readGrantable(deps.db, token.grantable ?? [], access.grants);
+      const grantable = await readGrantable(
+        storage.readSecretGeneration,
+        token.grantable ?? [],
+        access.grants,
+      );
 
       const imageRefPrefix = token.imageRefPrefix ?? null;
 
@@ -337,10 +340,16 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       const written = await updateTokenRecord(storage, record.id, {
         ...(guard !== undefined && { guard }),
         ...(generations !== undefined && {
-          check: (trx) => checkGenerations(trx, generations),
+          check: (trx) =>
+            checkGenerations((each) => storage.readSecretGeneration(each, trx), generations),
         }),
         ...(names !== undefined && {
-          readGrantable: (trx) => readGrantable(trx, names, pickRecordGrants(record)),
+          readGrantable: (trx) =>
+            readGrantable(
+              (each) => storage.readSecretGeneration(each, trx),
+              names,
+              pickRecordGrants(record),
+            ),
         }),
         ...(change.imageRefPrefix !== undefined && { imageRefPrefix: change.imageRefPrefix }),
       });
@@ -491,8 +500,10 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
   };
 }
 
+type ReadGeneration = (secret: string) => Promise<string | undefined>;
+
 async function readGrantable(
-  db: ImpQueries,
+  readGeneration: ReadGeneration,
   names: readonly string[],
   grants: readonly AccessGrant[],
 ): Promise<GrantableSecret[]> {
@@ -509,26 +520,26 @@ async function readGrantable(
   const grantable: GrantableSecret[] = [];
 
   for (const name of names) {
-    const secret = await readSecret(db, name);
+    const generation = await readGeneration(name);
 
-    if (secret === undefined) {
+    if (generation === undefined) {
       throw buildNotFoundError('secret', name);
     }
 
-    grantable.push({ name, generation: secret.generation });
+    grantable.push({ name, generation });
   }
 
   return grantable;
 }
 
 async function readStaleGrantable(
-  db: ImpQueries,
+  readGeneration: ReadGeneration,
   grantable: readonly GrantableSecret[],
 ): Promise<string[]> {
   const stale: string[] = [];
 
   for (const entry of grantable) {
-    if ((await readSecretGeneration(db, entry.name)) !== entry.generation) {
+    if ((await readGeneration(entry.name)) !== entry.generation) {
       stale.push(entry.name);
     }
   }
@@ -537,11 +548,11 @@ async function readStaleGrantable(
 }
 
 async function checkGenerations(
-  db: ImpQueries,
+  readGeneration: ReadGeneration,
   generations: Readonly<Record<string, string>>,
 ): Promise<void> {
   for (const [name, generation] of Object.entries(generations)) {
-    if ((await readSecretGeneration(db, name)) !== generation) {
+    if ((await readGeneration(name)) !== generation) {
       throw buildConflictError(
         'secret',
         name,

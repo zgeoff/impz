@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listSecretRows } from '../../platform/db/create-checked-grant';
+import { listSecretRows } from '../../services/secrets-and-grants/storage/list-secrets';
 import { createTestDatabase } from './create-test-database';
 import { seedSecret } from './seed-secret';
 import { seedUnparsableSecretRules } from './seed-unparsable-secret-rules';

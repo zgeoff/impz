@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
-import { listSecrets } from '../../../platform/db/create-checked-grant';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { SecretFiles } from '../secrets/secret-files';
+import { listSecrets } from '../storage/list-secrets';
+import type { SecretTableSource } from '../storage/types';
 import {
   formatGithubAppFile,
   parseGithubAppFile,
@@ -12,16 +12,14 @@ import {
 // An impd that kept the installation token in the value file leaves files that hold one. Each
 // is written again as the key and the outcome of the last mint.
 export async function rewriteGithubAppFiles(
-  db: ImpDatabase,
+  db: SecretTableSource,
   files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>,
 ): Promise<void> {
-  const listed = await listSecrets(db);
+  const secrets = await listSecrets(db);
 
-  rewriteUnnamedFiles(files, new Set(listed.map((entry) => entry.secret.valueFile)));
+  rewriteUnnamedFiles(files, new Set(secrets.map((secret) => secret.valueFile)));
 
-  for (const entry of listed) {
-    const secret = entry.secret;
-
+  for (const secret of secrets) {
     if (secret.kind !== 'github-app') {
       continue;
     }
