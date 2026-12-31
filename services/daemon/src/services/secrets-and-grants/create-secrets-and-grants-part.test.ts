@@ -7,7 +7,10 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { seedUnparsableGrantFilters } from '../../test-utils/platform/seed-unparsable-grant-filters';
+import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { listApiCalls } from '../access/storage/list-api-calls';
 import { removeTokenRecord } from '../access/storage/list-token-records';
 
@@ -215,6 +218,78 @@ test('it puts no secret value in an answer, error, log line or audit row', async
   // booleans, so that a failure prints no value
   expect(everything.includes('gh-api')).toBeTrue();
   expect(everything.includes('sk-synthetic-201')).toBeFalse();
+});
+
+test('#secrets.list names to a caller whose grant covers dev-* only the imps that match, and none of a project imp that shares a name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'dev-b', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'prod-a', image: 'base' });
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+  await seedProjectImp(ctx, { name: 'dev-c', project: 'shop' });
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
+  await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
+  await ctx.client.grants.add({ name: 'dev-b', secret: 'gh' });
+  await ctx.client.grants.add({ name: 'prod-a', secret: 'gh' });
+
+  await seedGrant(ctx, 'shop/dev-c', 'gh');
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const listed = await ctx.buildBearer(made.secret).secrets.list();
+
+  expect(listed).toStrictEqual([
+    {
+      name: 'gh',
+      kind: 'static',
+      rules: expect.toBeArray(),
+      env: expect.toBeArray(),
+      imps: ['dev-a', 'dev-b'],
+      createdAt: expect.toBeDate(),
+      generation: expect.toBeString(),
+    },
+  ]);
+});
+
+test.each(['receiving', 'moved'] as const)(
+  '#secrets.list names no imp that is %s',
+  async (state) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    const hidden = await createReadyImp(ctx.client, { name: 'dev-a' });
+
+    await createReadyImp(ctx.client, { name: 'dev-b' });
+
+    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
+    await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
+    await ctx.client.grants.add({ name: 'dev-b', secret: 'gh' });
+
+    await updateImpMove(ctx.db, hidden.id, state);
+
+    const listed = await ctx.client.secrets.list();
+
+    expect(listed.map((secret) => secret.imps)).toStrictEqual([['dev-b']]);
+  },
+);
+
+test('#secrets.add refuses a token limited to some imps', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  await expect(
+    ctx
+      .buildBearer(made.secret)
+      .secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const left = await ctx.client.secrets.list();
+
+  expect(left).toStrictEqual([]);
 });
 
 test('#grants.listNames names a grant whose filter cannot be read', async () => {

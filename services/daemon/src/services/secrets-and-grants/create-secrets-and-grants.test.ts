@@ -1,7 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -14,7 +13,6 @@ function setupTest() {
 test("it throws when grants are applied inside a secret's queue", async () => {
   const ctx = await setupTest();
 
-  const live = buildStubLiveGuard();
   const follow = mock(() => Promise.resolve());
 
   ctx.secrets.followGrants(follow);
@@ -22,10 +20,10 @@ test("it throws when grants are applied inside a secret's queue", async () => {
   // the service runs the caller's check while it holds the secret's queue
   const adding = ctx.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-queue' },
-    async (queries) => {
+    async () => {
       await ctx.secrets.applyGrants();
 
-      return live.guard(queries);
+      return null;
     },
   );
 
@@ -37,7 +35,6 @@ test("it throws when grants are applied inside a secret's queue", async () => {
 test("it applies grants for work that a secret's queue started and has ended", async () => {
   const ctx = await setupTest();
 
-  const live = buildStubLiveGuard();
   const follow = mock(() => Promise.resolve());
   const ended = Promise.withResolvers<void>();
   const late: Promise<void>[] = [];
@@ -50,14 +47,11 @@ test("it applies grants for work that a secret's queue started and has ended", a
     await ctx.secrets.applyGrants();
   };
 
-  await ctx.secrets.addSecret(
-    { name: 'gh', kind: 'github', value: 'sk-synthetic-queue' },
-    (queries) => {
-      late.push(applyLater());
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-queue' }, () => {
+    late.push(applyLater());
 
-      return live.guard(queries);
-    },
-  );
+    return Promise.resolve(null);
+  });
 
   ended.resolve();
 

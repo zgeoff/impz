@@ -1,24 +1,19 @@
 import { expect, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { createImp } from '../../../platform/db/list-imps';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
-import { requireLiveCredential } from '../../access/auth/require-live-credential';
-import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
 import { removeSecret, upsertSecret } from './upsert-secret';
 
-test('#upsertSecret refuses a caller whose token row is gone, and writes no secret', async () => {
+test('#upsertSecret writes no secret when its check fails', async () => {
   const ctx = await createTestDatabase();
-
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const upserting = upsertSecret(
     ctx.db,
@@ -30,7 +25,7 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
       oauth: null,
     },
     false,
-    (queries) => requireLiveCredential(queries, caller, Date.now()),
+    () => Promise.reject(buildCredentialGoneError()),
   );
 
   await expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -40,15 +35,11 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
   expect(stored).toBeUndefined();
 });
 
-test('#upsertSecret reads the caller first in the transaction that writes the secret', async () => {
+test('#upsertSecret runs its check first in the transaction', async () => {
   const ctx = await createTestDatabase();
 
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
+  const before: (string | undefined)[] = [];
 
   await upsertSecret(
     ctx.db,
@@ -60,13 +51,14 @@ test('#upsertSecret reads the caller first in the transaction that writes the se
       oauth: null,
     },
     false,
-    (queries) => requireLiveCredential(queries, caller, Date.now()),
+    () => {
+      before.push(log.statements.at(-1));
+
+      return Promise.resolve();
+    },
   );
 
-  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
-    'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-  ]);
+  expect(before).toStrictEqual(['begin']);
 });
 
 test('it drops every grant of a rebound secret in one commit', async () => {
@@ -117,16 +109,12 @@ test('it drops every grant of a rebound secret in one commit', async () => {
   expect(written.at(-1)).toBe('commit');
 });
 
-test('#removeSecret refuses a caller whose token row is gone, and removes nothing', async () => {
+test('#removeSecret removes nothing when its check fails', async () => {
   const ctx = await createTestDatabase();
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-
-  const removing = removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  const removing = removeSecret(ctx.db, 'gh', () => Promise.reject(buildCredentialGoneError()));
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -135,24 +123,19 @@ test('#removeSecret refuses a caller whose token row is gone, and removes nothin
   expect(stored).toMatchObject({ name: 'gh' });
 });
 
-test('#removeSecret reads the caller first in the transaction that removes the secret', async () => {
+test('#removeSecret runs its check first in the transaction', async () => {
   const ctx = await createTestDatabase();
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
+  const before: (string | undefined)[] = [];
 
-  await removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
-    requireLiveCredential(queries, caller, Date.now()),
-  );
+  await removeSecret(ctx.db, 'gh', () => {
+    before.push(log.statements.at(-1));
 
-  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
-    'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-  ]);
+    return Promise.resolve();
+  });
+
+  expect(before).toStrictEqual(['begin']);
 });

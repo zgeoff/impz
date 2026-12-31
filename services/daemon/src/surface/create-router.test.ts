@@ -113,7 +113,8 @@ async function setupTest() {
         declared.get(path)?.scope !== 'read' &&
         !Object.hasOwn(serviceInputs, path) &&
         !Object.hasOwn(tokenInputs, path) &&
-        !Object.hasOwn(imageBuildInputs, path),
+        !Object.hasOwn(imageBuildInputs, path) &&
+        !path.startsWith('secrets.'),
     );
 
     const partInputs = Object.fromEntries(
@@ -169,6 +170,7 @@ async function setupTest() {
       ...serviceInputs,
       ...imageBuildInputs,
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
+      'secrets.refresh': { name: 'gh' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },
       'networks.remove': { name: 'lab' },
@@ -1466,7 +1468,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     // a test impd seeds no oauth secret, and a refresh refuses any other kind before its check
     'secrets.refresh':
-      'create-secret-store.test.ts, #refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh',
+      'create-secret-store.test.ts, #refreshSecret checks its caller twice, and sends no refresh when the second check refuses',
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
@@ -1566,9 +1568,9 @@ test('it refuses every procedure above read scope for a token removed after the 
 
     const before = snapshot(callerRow.id);
 
-    // Registered token writes copy the principal after the refresh reads its row.
+    // Registered token and secret writes copy the principal after the refresh reads its row.
     // Let the initial grant check pass so removal starts during that copy.
-    const afterReads = procedure.startsWith('tokens.') && procedure !== 'tokens.list' ? 1 : 0;
+    const afterReads = /^(?:tokens|secrets)\.(?!list)/u.test(procedure) ? 1 : 0;
 
     const [settled] = await Promise.allSettled([
       (async () => {

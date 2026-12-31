@@ -112,7 +112,11 @@ export async function createImpdFirewall(
   const secrets = await createSecretsAndGrants({
     secretTables: core.secretTables,
     imps: core.imps,
-    listImps: () => listImps(deps.db),
+    listImps: async () => {
+      const imps = await listImps(deps.db);
+
+      return imps.filter((imp) => imp.claim?.isHidden !== true);
+    },
     files: parts.secretFiles,
     isIdentityOn: config.identityIssuer !== null,
     oauthFetch: deps.broker?.oauthFetch ?? sendWithCA,

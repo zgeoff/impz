@@ -35,7 +35,6 @@ export async function createTestSecretCore(db: ImpDatabase) {
   const secretTables = openSecretTables({
     openTables: createOpenTables(catalog, transactions),
     transact: transactions.transact,
-    readLegacyQueries: (trx: Trx) => transactions.read(trx),
   });
 
   const grants = createGrants({

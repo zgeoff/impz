@@ -464,7 +464,6 @@
             "services/daemon/src/platform/db/{open-database,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts",
-            "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/storage/kept-secret-files.ts"
           ],
           "daemon-program-adapters": [

@@ -40,14 +40,7 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
-import { SecretAddSchema } from '../schemas/secret-add-schema';
-import {
-  AuditEntrySchema,
-  RefusedRequestSchema,
-  SecretAddedSchema,
-  SecretNameSchema,
-  SecretSchema,
-} from '../schemas/secret-schema';
+import { AuditEntrySchema, RefusedRequestSchema } from '../schemas/secret-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
@@ -186,24 +179,6 @@ export const callerContract = {
     unalias: base
       .meta(ACCESS.manageHost)
       .input(z.strictObject({ alias: NameSchema }))
-      .output(EmptySchema),
-  },
-
-  // secrets belong to the host: a grant hands one to an imp, so a token
-  // limited to some imps could grant itself any secret
-  secrets: {
-    add: base.meta(ACCESS.manageHost).input(SecretAddSchema).output(SecretAddedSchema),
-
-    list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(SecretSchema)),
-
-    refresh: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ name: SecretNameSchema }))
-      .output(SecretSchema),
-
-    remove: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ name: SecretNameSchema }))
       .output(EmptySchema),
   },
 

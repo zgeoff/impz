@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
@@ -9,22 +9,17 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../../core/tables/refused';
+import type { HostCheck } from '../../../core/write-imp/ask';
 import { readImpByName } from '../../../platform/db/list-imps';
-import type { LiveGuard } from '../../../platform/db/types';
-import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildFakeInstallationTokens } from '../../../test-utils/network/build-fake-installation-tokens';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
-import { buildStubLiveGuard } from '../../../test-utils/platform/build-stub-live-guard';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
-import { requireLiveCredential } from '../../access/auth/require-live-credential';
-import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { createOAuthRefresher } from '../oauth/oauth-refresher';
 import { readSecret } from '../storage/read-secret';
 import type { SecretRecord } from '../storage/types';
@@ -1709,14 +1704,12 @@ test('it refuses a rule whose header is imp-identity', async () => {
   ).rejects.toThrow();
 });
 
-test('#addSecret refuses a caller whose token row is gone, and leaves no secret or value file', async () => {
+test('#addSecret leaves no secret or value file for a caller it refuses', async () => {
   const ctx = await setupTest();
-
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const adding = ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
-    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+    () => Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   );
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -1739,7 +1732,8 @@ test('#addSecret writes no value file until the caller check has passed', async 
       const listed = await readdir(join(ctx.dataDir, 'secrets'));
 
       seen.push(listed);
-      throw buildCredentialGoneError();
+
+      return buildRefused('UNAUTHORIZED', 'the token is gone');
     },
   );
 
@@ -1750,18 +1744,12 @@ test('#addSecret writes no value file until the caller check has passed', async 
 
 test('#addSecret reads the caller first in the transaction that writes the secret', async () => {
   const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
 
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const manager = ctx.buildClient(made.secret);
   const log = buildStatementLog(ctx.db);
 
-  await ctx.impd.secrets.addSecret(
-    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
-    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-  );
+  await manager.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
 
   expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
     'begin',
@@ -1780,7 +1768,7 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
 
   const replacing = ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-2', replace: true },
-    () => Promise.reject(buildCredentialGoneError()),
+    () => Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   );
 
   await expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -1792,7 +1780,7 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
   expect(files).toStrictEqual([before.valueFile]);
 });
 
-test('#refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh', async () => {
+test('#refreshSecret checks its caller twice, and sends no refresh when the second check refuses', async () => {
   const ctx = await setupTest();
 
   const tokens = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
@@ -1809,15 +1797,12 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
   });
 
   const sentBefore = tokens.requests.length;
-  const stub = buildStubLiveGuard();
 
-  // the first call is the check before the reads; the one under the secret's lock finds it gone
-  const guard: LiveGuard = (queries) =>
-    stub.inTransaction.length === 0
-      ? stub.guard(queries)
-      : Promise.reject(buildCredentialGoneError());
+  const check = mock<HostCheck>(() =>
+    Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
+  ).mockImplementationOnce(() => Promise.resolve(null));
 
-  const refreshing = ctx.impd.secrets.refreshSecret('codex', guard);
+  const refreshing = ctx.impd.secrets.refreshSecret('codex', check);
 
   await expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 

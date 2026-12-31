@@ -3,12 +3,12 @@ import type { BrokerRule } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../../core/tables/refused';
 import type { Trx } from '../../../core/tables/types';
-import type { LiveCheck, LiveGuard } from '../../../platform/db/types';
-import { requireAllowed } from '../../access/principal/require-allowed';
 import { formatBindingColumns } from './format-binding-columns';
 import { readSecret, toSecretRecord } from './read-secret';
 import { resolveSecretTables } from './resolve-secret-tables';
 import type { NewSecret, SecretRecord, SecretRow, SecretTableSource, SecretTables } from './types';
+
+type WriteCheck = (trx: Trx) => Promise<unknown>;
 
 export type ReplaceOutcome =
   | {
@@ -23,10 +23,10 @@ export type ReplaceOutcome =
 export function createSecret(
   source: SecretTableSource,
   secret: Readonly<NewSecret>,
-  check?: LiveCheck,
+  check?: WriteCheck,
 ): Promise<SecretRecord | null> {
   return withSecretWrite(source, async (storage, trx, atMs) => {
-    await check?.(storage.readLegacyQueries(trx));
+    await check?.(trx);
 
     const existing = await readSecret(storage, secret.name, trx);
 
@@ -38,10 +38,10 @@ export function upsertSecret(
   source: SecretTableSource,
   secret: Readonly<NewSecret>,
   rebind: boolean,
-  check?: LiveCheck,
+  check?: WriteCheck,
 ): Promise<ReplaceOutcome> {
   return withSecretWrite(source, async (storage, trx, atMs): Promise<ReplaceOutcome> => {
-    await check?.(storage.readLegacyQueries(trx));
+    await check?.(trx);
 
     const existing = await readSecret(storage, secret.name, trx);
 
@@ -84,12 +84,10 @@ export function upsertSecret(
 export function removeSecret(
   source: SecretTableSource,
   name: string,
-  guard?: LiveGuard,
+  check?: WriteCheck,
 ): Promise<string | null> {
   return withSecretWrite(source, async (storage, trx, atMs) => {
-    const live = await guard?.(storage.readLegacyQueries(trx));
-
-    requireAllowed(live, 'manage', { on: 'host' });
+    await check?.(trx);
 
     const secrets = storage.tables.select(trx).from('secrets');
 

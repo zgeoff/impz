@@ -1,13 +1,12 @@
-import type { Secret, SecretAdd } from '@impz/api';
+import type { ImpAttributes, Secret, SecretAdd } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { LiveCheck } from '../../../platform/db/types';
+import type { Trx } from '../../../core/tables/types';
 import {
   buildConflictError,
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { requireAllowed } from '../../access/principal/require-allowed';
 import type { InstallationTokenCache } from '../github-app/create-installation-tokens';
 import { formatGithubAppFile, parseGithubAppFile } from '../github-app/github-app-file';
 import type { MintFailure } from '../github-app/installation-tokens';
@@ -17,25 +16,22 @@ import { removeFileRemoval } from '../storage/list-file-removals';
 import { listLiveGrants } from '../storage/list-live-grants';
 import { listSecrets } from '../storage/list-secrets';
 import { readSecret } from '../storage/read-secret';
+import { resolveSecretTables } from '../storage/resolve-secret-tables';
 import type { NewSecret, SecretRecord, SecretTableSource } from '../storage/types';
 import { createSecret, removeSecret, upsertSecret } from '../storage/upsert-secret';
 import type { SecretStore } from '../types';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
+import { requireHostCaller } from './require-host-caller';
 import { buildValueFile } from './secret-files';
 import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
-
-interface NamedImp {
-  readonly id: string;
-  readonly name: string;
-}
 
 export interface SecretStoreDeps {
   readonly db: SecretTableSource;
 
   // by name, the order in which a secret names its imps
-  readonly listImps: () => Promise<readonly NamedImp[]>;
+  readonly listImps: () => Promise<readonly ImpAttributes[]>;
   readonly files: SecretFiles;
   readonly refresher: OAuthRefresher;
   readonly tokens: InstallationTokenCache;
@@ -51,7 +47,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const refresher = deps.refresher;
   const now = deps.now;
 
-  const listHolders = async (): Promise<{ readonly secret: string; readonly imp: NamedImp }[]> => {
+  const listHolders = async (): Promise<
+    { readonly secret: string; readonly imp: ImpAttributes }[]
+  > => {
     const live = await listLiveGrants(db, null);
     const imps = await deps.listImps();
 
@@ -120,7 +118,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const writeSecretRow = async (
     secret: Readonly<NewSecret>,
     input: Readonly<SecretAdd>,
-    check: LiveCheck,
+    check: (trx: Trx) => Promise<void>,
   ): Promise<{
     readonly secret: SecretRecord;
     readonly oldValueFile: string | null;
@@ -176,7 +174,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   };
 
   return {
-    addSecret: async (input, guard) => {
+    addSecret: async (input, by) => {
       const binding = buildStoredBinding(input);
 
       if (!deps.isIdentityOn && binding.rules.some((rule) => rule.identity === true)) {
@@ -203,10 +201,8 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         // decides the caller's grants again, on the row as the write's own transaction reads it,
         // then writes the value file, so nothing reaches the disk for a caller it refuses; a later
         // failure removes the file again
-        const check: LiveCheck = async (trx) => {
-          const live = await guard?.(trx);
-
-          requireAllowed(live, 'manage', { on: 'host' });
+        const check = async (trx: Trx): Promise<void> => {
+          await requireHostCaller(trx, by);
 
           files.write(valueFile, valueText);
         };
@@ -249,13 +245,13 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         buildSecretView(
           secret,
           holders
-            .filter((entry) => entry.secret === secret.name && canSee(entry.imp.id))
+            .filter((entry) => entry.secret === secret.name && canSee(entry.imp))
             .map((entry) => entry.imp.name),
         ),
       );
     },
 
-    refreshSecret: async (name, guard) => {
+    refreshSecret: async (name, by) => {
       const secret = await readSecret(db, name);
 
       if (secret === undefined) {
@@ -271,12 +267,12 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       }
 
       const checkLive =
-        guard === undefined
+        by === undefined
           ? undefined
           : async () => {
-              const fresh = await guard();
+              const storage = await resolveSecretTables(db);
 
-              requireAllowed(fresh, 'manage', { on: 'host' });
+              await storage.transact((trx) => requireHostCaller(trx, by));
             };
 
       if (app === null) {
@@ -311,9 +307,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       return readApiSecret(current);
     },
 
-    removeSecret: async (name, guard) => {
+    removeSecret: async (name, by) => {
       await refresher.withLock(name, async () => {
-        const valueFile = await removeSecret(db, name, guard);
+        const valueFile = await removeSecret(db, name, (trx) => requireHostCaller(trx, by));
 
         if (valueFile === null) {
           throw buildNotFoundError('secret', name);

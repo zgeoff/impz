@@ -16,12 +16,15 @@ export { NameInputSchema } from '../schemas/name-input-schema';
 export { NameSchema } from '../schemas/name-schema';
 export { NewTokenSchema } from '../schemas/new-token-schema';
 export { NoInputSchema } from '../schemas/no-input-schema';
+export { SecretAddSchema } from '../schemas/secret-add-schema';
 
 export {
   GrantFilterInputSchema,
   GrantSchema,
   GrantScopeInputSchema,
+  SecretAddedSchema,
   SecretNameSchema,
+  SecretSchema,
 } from '../schemas/secret-schema';
 
 export {
