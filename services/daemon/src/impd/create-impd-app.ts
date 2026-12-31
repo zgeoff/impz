@@ -75,7 +75,6 @@ export function createImpdApp(
   return createApp({
     access,
     apiParts: parts.apiParts,
-    config,
     db: deps.db,
     exposure: createExposureService({
       db: deps.db,

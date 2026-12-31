@@ -70,7 +70,6 @@ test.each([
   ['api', '/health'],
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
-  ['api', '/ui/help'],
   ['api', '/move/send/status'],
   ['api', '/move/set/blob/654'],
   ['api', '/mcp'],

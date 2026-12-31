@@ -159,7 +159,7 @@ test('it opens SSH with its original settings after assembling another part list
   const port = claimFreePorts(1).take();
   const background = createTestBackground();
   const host = { background, clock: { now: Date.now, schedule: () => () => {} } };
-  const config = { dataDir, sshPort: port, sshAuthorizedKeys: true };
+  const config = { dataDir, dashboardDir: null, sshPort: port, sshAuthorizedKeys: true };
 
   const wiring = {
     audit: createApiAudit({

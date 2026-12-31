@@ -134,7 +134,7 @@ async function setupTest() {
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
   ) => {
     const runtime = assembly.createRuntimeParts(
-      { ...settings, dataDir },
+      { ...settings, dataDir, dashboardDir: null },
       host,
       runtimeWiring,
       secrets,

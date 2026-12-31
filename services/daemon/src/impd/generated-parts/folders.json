@@ -1,6 +1,7 @@
 {
   "access": "services",
   "commands": "features",
+  "dashboard": "features",
   "events-and-operations": "features",
   "guest-activity": "services",
   "guest-services": "features",

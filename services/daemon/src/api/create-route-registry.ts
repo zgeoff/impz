@@ -12,10 +12,7 @@ interface Entry {
 }
 
 const API_PATHS = [
-  '/',
   '/health',
-  '/ui/',
-  '/ui/*',
   '/rpc*',
   MCP_PATH,
   '/move/:step',

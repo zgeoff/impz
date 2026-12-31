@@ -422,6 +422,12 @@ test.each([
     'daemon-access-decision-owner',
   ],
   [
+    'features/dashboard/use.ts',
+    'core/tables/types.ts',
+    "import type { Item } from '../../core/tables/types';\nexport type Used = Item;",
+    'daemon-dashboard-dependencies',
+  ],
+  [
     'surface/create-bin-routes.ts',
     'services/access/require-call-access.ts',
     "import '../services/access/require-call-access';",

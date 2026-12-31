@@ -750,6 +750,8 @@
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
             "services/daemon/src/core/events/events.ts"
           ],
+          "daemon-dashboard": ["services/daemon/src/features/dashboard/**"],
+          "daemon-route-contract": ["services/daemon/src/api/types.ts"],
           "daemon-definition-readers": [
             "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
@@ -1464,6 +1466,12 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
+          },
+          {
+            "name": "daemon-dashboard-dependencies",
+            "from": ["daemon-dashboard"],
+            "allow": ["daemon-dashboard", "daemon-route-contract"],
+            "reason": "The dashboard serves files alone, and asks nothing of the core or of a service. Read what a page shows through the public API, in apps/dashboard."
           },
           {
             "name": "daemon-lease-copy-part-dependencies",
