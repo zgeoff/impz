@@ -54,7 +54,7 @@ const PLATFORM_NAME =
 const WORD = /[A-Z]+s?(?![a-z])|[A-Z]?[a-z\d]+/gu;
 
 // the kind of a stored operation or an event, such as imp.restart or artifact-create
-const STORED_KIND = /^[a-z]\w*(?:[.-][a-z]\w*)+$/u;
+const STORED_KIND = /^[a-z]\w*(?:[.-]\w+)+$/u;
 
 // a hint of what to run, which only the part behind the command can give
 const CLI_COMMAND = /\bimpz [a-z]+/u;
@@ -174,8 +174,10 @@ const platformNames = {
         // the visitor of a property checks each word that is a key
         const isKey = node.parent.type === 'Property' && node.parent.key === node;
 
-        if (typeof node.value === 'string' && !isKey) {
-          checkText(node, node.value);
+        if (typeof node.value === 'string') {
+          if (!isKey) {
+            checkText(node, node.value);
+          }
 
           if (SQL_START.test(node.value)) {
             checkSQL(node, node.value);
