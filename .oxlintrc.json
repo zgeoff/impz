@@ -641,7 +641,6 @@
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
             "services/daemon/src/services/access/types.ts"
           ],
-          "daemon-forks": ["services/daemon/src/features/forks/**"],
           "daemon-checkpoints": ["services/daemon/src/features/checkpoints/**"],
           "daemon-checkpoint-record": [
             "services/daemon/src/features/checkpoints/{append-captured-checkpoint,build-imp-holder,checkpoint-record,create-checkpoint-pins}.ts",
@@ -659,11 +658,6 @@
             "services/daemon/src/core/definition/define-copy-part.ts",
             "services/daemon/src/platform/db/{append-imp-event,list-imps,open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts"
-          ],
-          "daemon-fork-inputs": [
-            "services/daemon/src/core/capture/create-paused-capture.ts",
-            "services/daemon/src/core/create/{to-create-params,types}.ts",
-            "services/daemon/src/core/files/types.ts"
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
           "daemon-sign-in-entries": [
@@ -1572,7 +1566,7 @@
               "services/daemon/src/features/backups/**",
               "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/events-and-operations/**",
-              "services/daemon/src/features/forks/**",
+              "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
@@ -1783,18 +1777,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-checkpoints", "daemon-access-entries", "daemon-image-record"],
             "reason": "The tests of checkpoints also test the credential of a caller, and seed the image of an imp."
-          },
-          {
-            "name": "daemon-forks-dependencies",
-            "from": ["daemon-forks"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-forks",
-              "daemon-part-contracts",
-              "daemon-definition-readers",
-              "daemon-fork-inputs"
-            ],
-            "reason": "A fork copies the definition that the core exports. The composition root supplies turns, captures, saved files and the create."
           },
           {
             "name": "daemon-access-dependencies",
