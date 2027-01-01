@@ -274,6 +274,7 @@
         "@zgeoff/format-codemod": "catalog:",
         "oxc-parser": "catalog:",
         "oxfmt": "catalog:",
+        "oxlint": "catalog:",
       },
     },
     "services/daemon": {

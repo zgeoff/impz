@@ -297,7 +297,7 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
+Look beside each tick for the check. Unticked items remain open. Each path starts in
 `services/daemon/src/`.
 
 - [x] `it removes files after the last hold is dropped, and keeps them while any hold stays` in
@@ -371,6 +371,6 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it refuses memory notes of an unreadable version before calling the writer` in
       `impd/create-impd-files.test.ts`
 - [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
-- [x] The import check refuses a disk driver or the store of saved files outside the core:
-      `it refuses an import of %s from every folder outside the core` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo
+- [x] If you import the disk driver or the store of saved files in a feature or service,
+      `bun run lint` fails. See `daemon-drivers-sealed`, `daemon-part-dependencies` and each part's
+      allowed imports in [the lint rules](../../../.oxlintrc.json).

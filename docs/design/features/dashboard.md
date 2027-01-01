@@ -105,8 +105,8 @@ An agent needs no page for any of this: each fault comes from a call that it can
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `apps/` and `scripts/`.
+Look beside each tick for the check. Unticked items remain open. Each test path starts in
+`services/daemon/src/`, except those in `apps/`.
 
 - [x] A page's path gets the shell, and a missing asset gets 404:
       `it serves the shell for an app route, uncached and unframeable` and
@@ -123,6 +123,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] `it finds a create again after impd restarts` in
       `apps/dashboard/src/routes/imps-page.test.tsx`
 - [ ] "it shows only the actions that the caller may take" passes
-- [x] import lint refuses a planted import of the core from this folder: the
-      `features/dashboard/use.ts` row of `it rejects an import from %s of %s` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`
+- [x] If you import the core in the dashboard feature, `bun run lint` fails under
+      `daemon-dashboard-dependencies` in [the lint rules](../../../.oxlintrc.json).

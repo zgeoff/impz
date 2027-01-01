@@ -37,6 +37,7 @@
     "@impz/e2e-harness": "workspace:*",
     "@zgeoff/format-codemod": "catalog:",
     "oxc-parser": "catalog:",
-    "oxfmt": "catalog:"
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:"
   }
 }
