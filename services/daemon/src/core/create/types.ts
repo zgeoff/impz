@@ -6,13 +6,13 @@ import type {
   StepContext,
   UndoContext,
 } from '@impz/durable';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { DiskOperations } from '../drivers/disk/types';
-import type { Subnet } from '../drivers/network/derive-slot-address';
 import type { GuestLink } from '../drivers/network/slot-lease';
 import type { ArtifactService } from '../files/artifacts/types';
 import type { HeldRecord } from '../turns/types';

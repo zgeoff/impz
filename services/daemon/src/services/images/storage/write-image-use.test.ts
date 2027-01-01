@@ -34,10 +34,16 @@ test('it returns false and records no use once the name of the image belongs to 
   await seedImageLastUsed(ctx, { atMs: 1000 });
 
   const isNamed = await withImpTransaction(ctx.db, (trx) => writeImageUse(trx, image, 5000));
-  const artifact = await readImageArtifact(ctx.db, newer.id);
+  const unnamed = await readImageArtifact(ctx.db, image.id);
+  const named = await readImageArtifact(ctx.db, newer.id);
 
-  expect({ isNamed, newerLastUsedAt: artifact?.lastUsedAt }).toStrictEqual({
+  expect({
+    isNamed,
+    unnamedUsedAt: unnamed?.lastUsedAt,
+    namedUsedAt: named?.lastUsedAt,
+  }).toStrictEqual({
     isNamed: false,
-    newerLastUsedAt: new Date(1000),
+    unnamedUsedAt: new Date(1000),
+    namedUsedAt: new Date(1000),
   });
 });
