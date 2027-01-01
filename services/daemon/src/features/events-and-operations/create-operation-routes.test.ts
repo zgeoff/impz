@@ -12,7 +12,7 @@ import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -349,6 +349,42 @@ test('#operations.get gives no detail of a start that failed unexpectedly, after
   const failure = { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' };
 
   expect([changed.error, before.error, after.error]).toStrictEqual([failure, failure, failure]);
+});
+
+test.each([
+  {
+    copy: 'a checkpoint',
+    start: (client: ReturnType<TestImpd['buildRawClient']>) =>
+      client.checkpoints.create({ name: 'dev', label: 'before', waitSeconds: 25 }),
+  },
+  {
+    copy: 'a template',
+    start: (client: ReturnType<TestImpd['buildRawClient']>) =>
+      client.templates.create({ imp: 'dev', name: 'tools', waitSeconds: 25 }),
+  },
+])('#operations.get gives no detail of $copy whose disk copy failed unexpectedly', async (row) => {
+  const disk = { isBroken: false };
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      if (disk.isBroken) {
+        throw Object.assign(new Error(`no such file, open '${source}'`), { code: 'ENOENT' });
+      }
+
+      await copyFile(source, target);
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  disk.isBroken = true;
+
+  const changed = await row.start(ctx.buildRawClient('test-token'));
+  const read = await ctx.client.operations.get({ id: changed.operationID ?? '' });
+
+  const failure = { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' };
+
+  expect([changed.error, read.state, read.error]).toStrictEqual([failure, 'failed', failure]);
 });
 
 test('#operations.list returns the newest operations first, and only those the caller may see', async () => {

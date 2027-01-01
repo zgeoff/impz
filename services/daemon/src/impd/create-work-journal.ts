@@ -127,7 +127,11 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       return toCreateAnswer({ operation, visible, parked });
     }
 
-    if (kind === 'restore' && parked !== null) {
+    if (kind === 'restore' && parked === null) {
+      return toApiOperation(operation, null, kind);
+    }
+
+    if (kind === 'restore') {
       const details = operations.listParked().find((entry) => entry.id === operation.id);
 
       return toApiOperation(
@@ -143,14 +147,11 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       return toApiOperation(operation, { why: recovery }, kind);
     }
 
-    if (sources.lifeKinds.includes(operation.kind)) {
-      // a later call can resume a parked removal, which then ends after the work that stored it
-      const work = operation.kind === REMOVE_KIND ? null : sources.readWork(operation.id);
+    // a later call can resume a parked removal, which then ends after the work that stored it
+    const hasOwnWork = sources.lifeKinds.includes(operation.kind) && operation.kind !== REMOVE_KIND;
+    const work = hasOwnWork ? sources.readWork(operation.id) : null;
 
-      return toApiOperation(toWorkedOperation(operation, work), parked, kind);
-    }
-
-    return toApiOperation(operation, parked, kind);
+    return toApiOperation(toWorkedOperation(operation, work), parked, kind);
   };
 
   const readStanding = (operation: Operation, target: ImpAttributes | null): Work => {
