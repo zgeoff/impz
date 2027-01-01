@@ -1,4 +1,4 @@
-import { copyFile } from 'node:fs/promises';
+import { copyFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -64,6 +64,9 @@ const harness = await startTestImpd(stack, {
 await harness.createTestImage('base');
 
 const imp = await createReadyImp(harness.client, { name: 'capture-cut', image: 'base' });
+
+await writeFile(harness.storage.resolveImpPaths(imp.id).disk, 'before capture');
+
 const checkpoint = await harness.client.checkpoints.create({ name: imp.name, label: 'clean' });
 
 if (cut === 'published') {
