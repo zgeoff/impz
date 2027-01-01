@@ -95,7 +95,7 @@ test.each([
       ctx.dataDir,
       row.cut,
     ],
-    { stdout: 'ignore', stderr: 'pipe' },
+    { env: { ...process.env, TMPDIR: ctx.dataDir }, stdout: 'ignore', stderr: 'pipe' },
   );
 
   ctx.stack.defer(() => {

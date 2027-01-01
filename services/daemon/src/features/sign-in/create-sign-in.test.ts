@@ -89,7 +89,7 @@ function setupTest() {
         cookie,
         moment,
       ],
-      { stdout: 'ignore', stderr: 'inherit' },
+      { env: { ...process.env, TMPDIR: dataDir }, stdout: 'ignore', stderr: 'inherit' },
     );
 
     stack.defer(() => {
