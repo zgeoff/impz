@@ -12,7 +12,7 @@ export function loadOmittedBuild(fixture: string, feature: string): void {
       build.onLoad(
         {
           filter: new RegExp(
-            `/(?:libs/api/src/generated/.*\\.ts|services/daemon/src/(?:features/${feature}/.*\\.ts|impd/(?:create-parts\\.ts|generated-parts/folders\\.json)))$`,
+            `/(?:libs/api/src/generated/.*\\.ts|services/daemon/src/(?:features/${feature}/.*\\.ts|impd/(?:create-(?:guest-)?parts\\.ts|generated-parts/folders\\.json)))$`,
             'u',
           ),
         },

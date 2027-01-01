@@ -11,10 +11,7 @@ import type { TemplateSteps, TemplateWork } from './types';
 
 const Params = z.object({ key: z.string() });
 
-interface TemplateOperationDeps {
-  readonly findRunner: () => Pick<OperationRunner<DurableTransaction>, 'start' | 'run'>;
-  readonly newID: () => string;
-
+interface TemplateRunner extends Pick<OperationRunner<DurableTransaction>, 'start' | 'run'> {
   // hears the ID of an operation once it is stored
   readonly noteStored: (operationID: string) => void;
 }
@@ -33,7 +30,7 @@ interface WorkUnderWay {
 // One stored operation covers the copy of the disk and the name, so it never says that it succeeded
 // before the image has its name. The name is the final step, and no cancel lands once that has begun.
 // What the caller may do lives in memory, so a cut operation fails.
-export function createTemplateOperation(deps: TemplateOperationDeps) {
+export function createTemplateOperation(newID: () => string) {
   const underWay = new Map<string, WorkUnderWay>();
 
   const definition = defineOperation<z.infer<typeof Params>, DurableTransaction>({
@@ -83,11 +80,13 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
     },
   });
 
+  // the runner is made from the definition of every operation, so it comes with each run
   const run = async <Copied, Image>(
+    runner: TemplateRunner,
     work: TemplateWork,
     steps: TemplateSteps<Copied, Image>,
   ): Promise<Image | Refused> => {
-    const key = deps.newID();
+    const key = newID();
     const state: { copied?: Copied; ended?: PromiseSettledResult<Image | Refused> } = {};
 
     underWay.set(key, {
@@ -125,8 +124,6 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
     });
 
     try {
-      const runner = deps.findRunner();
-
       const queued = await runner.start(definition, {
         params: { key },
         targetId: work.impID,
@@ -135,7 +132,7 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
         retryKey: null,
       });
 
-      deps.noteStored(queued.operationId);
+      runner.noteStored(queued.operationId);
 
       await runner.run(queued.operationId);
     } finally {

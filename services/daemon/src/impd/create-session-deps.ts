@@ -1,21 +1,21 @@
 import { callerContract } from '@impz/api';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
-import { toSettledResult } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
+import type { AgentDial } from '../core/drivers/vm/types';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { SnapshotMetaSchema, encodeSeenSession } from '../core/life/saved-memory/snapshot-meta';
 import { buildRefused } from '../core/tables/refused';
-import type { Trx } from '../core/tables/types';
+import type { ImpID, Trx } from '../core/tables/types';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
+import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
-import { startRealTimer } from '../platform/process/start-real-timer';
 import { toCallerError } from '../services/access/to-caller-error';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
 import type { SessionsDeps } from './create-parts';
-import type { SessionsAssembly } from './create-sessions-link';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { openSessionTap } from './open-session-tap';
 import type { Programs } from './programs/types';
@@ -23,13 +23,15 @@ import type { GuestRuntime } from './types';
 
 interface SessionCore extends Pick<SessionsDeps, 'openTables' | 'transact'> {
   readonly imps: Pick<SessionsDeps, 'writeImp' | 'readImp' | 'followImps'>;
-  readonly programRuntime: Pick<GuestRuntime, 'findPaths'>;
+  readonly programRuntime: GuestRuntime;
   readonly readLegacyQueries: (trx: Trx) => ImpQueries;
 }
 
-interface SessionParts {
+interface SessionParts extends Pick<SessionsDeps, 'limits' | 'startTimer' | 'withRoom' | 'now'> {
   readonly programs: Pick<Programs, 'onSessionOpened'>;
-  readonly now: () => number;
+  readonly dataDir: string;
+  readonly createLog: SessionsDeps['store']['createLog'] | undefined;
+  readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
 }
 
 const LIST_TIMEOUT_MS = 1000;
@@ -47,17 +49,39 @@ const SAVED_FORM: SessionsDeps['savedForm'] = {
 
 const toKillRefusal = makeDeclaredRefusal(callerContract.sessions.kill['~orpc'].errorMap);
 
-export function createSessionDeps(
-  core: SessionCore,
-  parts: SessionParts,
-  assembly: SessionsAssembly = createClosedAssembly(core),
-): SessionsDeps {
+export function createSessionDeps(core: SessionCore, parts: SessionParts): SessionsDeps {
   const queue = buildKeyedMutex();
   const logger = getImpdLogger('session');
+  const runtime = core.programRuntime;
+  const store = createSessionLogStore(parts.dataDir, runtime.findPaths);
 
   return {
     ...core.imps,
-    ...assembly,
+    store: { ...store, createLog: parts.createLog ?? store.createLog },
+    limits: parts.limits,
+    startTimer: parts.startTimer,
+    withRoom: parts.withRoom,
+    dialImp: (imp) => parts.dialImp({ name: imp.name, vmId: imp.vmID }),
+    lookAtGuest: async (imp) => {
+      const guest = await runtime.openGuest(
+        { kind: 'resolved', imp },
+        { countAs: null, mode: 'now' },
+      );
+
+      const seen = guest.imp;
+
+      return {
+        imp: {
+          id: toTagged<ImpID>(seen.id),
+          name: seen.name,
+          state: seen.state,
+          vmID: seen.vmId,
+        },
+        dial: guest.available ? guest.dial : null,
+        isGone: !guest.available && guest.isGone,
+        end: guest.end,
+      };
+    },
     openTables: core.openTables,
     transact: core.transact,
     readSleep: async (id, trx) => {
@@ -78,7 +102,7 @@ export function createSessionDeps(
     inOrder: queue.runExclusive,
     openGuest: async (call, reference) => {
       const opened = await toSettledResult(
-        assembly.openGuest(
+        runtime.openGuest(
           { kind: 'resolved', imp: call.imp, reference, by: call.by },
           { countAs: 'exec', mode: 'wake' },
         ),
@@ -127,28 +151,4 @@ export function createSessionDeps(
     getSignalName,
     followOpened: parts.programs.onSessionOpened,
   };
-}
-
-// for an impd that only opens its tables, and runs no guest
-function createClosedAssembly(core: Pick<SessionCore, 'programRuntime'>): SessionsAssembly {
-  return {
-    store: createSessionLogStore('.', core.programRuntime.findPaths),
-    limits: {
-      generationMaxBytes: 16 * 1024 * 1024,
-      impMaxBytes: 64 * 1024 * 1024,
-      impMaxLive: 8,
-      maxAgeMs: 604_800_000,
-    },
-    startTimer: startRealTimer,
-    withRoom: (_bytes, write) => write(),
-    dialImp: () => {
-      throw new Error('No guest runtime');
-    },
-    openGuest: rejectGuest,
-    lookAtGuest: rejectGuest,
-  };
-}
-
-function rejectGuest(): Promise<never> {
-  return Promise.reject(new Error('No guest runtime'));
 }

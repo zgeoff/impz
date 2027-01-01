@@ -16,7 +16,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
-import { createMcpLink } from '../../impd/create-mcp-link';
+import { wireMcpDeps } from '../../impd/wire-mcp-deps';
 import { readImpByName } from '../../platform/db/list-imps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
@@ -689,18 +689,17 @@ test.each([
   'it answers 403 to a page of another origin, and asks for no caller: %s on the %s listener',
   async (method, listener) => {
     const logs = captureImpdLogs();
-    const link = createMcpLink(createFakeClock(), 'https://imp.example');
     const findCaller = mock(() => Promise.resolve(null));
 
-    link.connect({
+    const deps = wireMcpDeps(createFakeClock(), 'https://imp.example', () => ({
       findCaller,
       send: () => Promise.reject(new Error('No caller was found.')),
       connect: () => {
         throw new Error('No caller was found.');
       },
-    });
+    }));
 
-    const [route] = createMcp(link.deps).routes;
+    const [route] = createMcp(deps).routes;
 
     const request = new Request('https://imp.example/mcp', {
       method,

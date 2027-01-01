@@ -1,16 +1,36 @@
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import { toTagged } from '@zgeoff/std';
+import type { HeldCaptureRequest } from '../core/capture/create-held-capture';
+import type { VmDriver } from '../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../core/drivers/vm/vm-handle';
 import { buildArtifactID } from '../core/files/artifacts/build-artifact-id';
 import type { Files } from '../core/files/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { FilesID, Log } from '../core/tables/types';
+import type { HeldRecord } from '../core/turns/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { HeldImp } from './create-parts';
-import type { WatchdogPorts } from './types';
+
+interface WatchdogPorts {
+  readonly now: () => number;
+  readonly runtime: {
+    readonly probeAgent: VmDriver['probeAgent'];
+    readonly isImpBusy: (id: string) => boolean;
+    readonly readRebootReason: () => string | null;
+    readonly tryWithImp: <T>(
+      id: string,
+      work: (imp: HeldRecord | undefined) => Promise<T>,
+    ) => Promise<TryResult<T>>;
+    readonly startRestart: (imp: HeldRecord) => Promise<void>;
+  };
+  readonly files: Pick<Files, 'listFiles'>;
+
+  // returns the ID of the saved memory
+  readonly captureDiagnosis: (imp: HeldRecord, request: HeldCaptureRequest) => Promise<string>;
+}
 
 export function buildWatchdogDrivers(ports: WatchdogPorts) {
-  const readRuntime = ports.readRuntime;
-  const listFiles: Files['listFiles'] = (filter, trx) => ports.readFiles().listFiles(filter, trx);
+  const runtime = ports.runtime;
 
   return {
     log: (name: string): Pick<Log, 'info' | 'warn'> => {
@@ -25,19 +45,17 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
         },
       };
     },
-    listFiles,
+    listFiles: ports.files.listFiles,
     probeAgent: (vmId: string | null, limitMs: number): Promise<boolean> =>
       vmId === null
         ? Promise.resolve(false)
-        : readRuntime().probeAgent(buildFirecrackerHandle(vmId), limitMs),
-    probeHeld: (id: string): boolean => readRuntime().isImpBusy(id),
-    probeKernelFault: (): boolean => readRuntime().readRebootReason() !== null,
+        : runtime.probeAgent(buildFirecrackerHandle(vmId), limitMs),
+    probeHeld: (id: string): boolean => runtime.isImpBusy(id),
+    probeKernelFault: (): boolean => runtime.readRebootReason() !== null,
     tryWithRunning: async (
       id: string,
       work: (held: HeldImp) => Promise<boolean>,
     ): Promise<boolean> => {
-      const runtime = readRuntime();
-
       const result = await runtime.tryWithImp(id, (imp) => {
         if (imp?.state !== 'running') {
           return Promise.resolve(false);
@@ -51,7 +69,7 @@ export function buildWatchdogDrivers(ports: WatchdogPorts) {
             withRefusal(async () => {
               const filesID = buildArtifactID('watchdog', ports.now());
 
-              const memoryID = await ports.readCapture()(imp, {
+              const memoryID = await ports.captureDiagnosis(imp, {
                 id: filesID,
                 kind: 'watchdog',
                 isHidden: true,

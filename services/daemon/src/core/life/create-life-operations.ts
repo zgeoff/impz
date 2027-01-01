@@ -42,7 +42,7 @@ interface LifeOperationDeps {
   readonly context: LifeContext;
   readonly admission: MemoryAdmission;
   readonly ids: OperationIdSource;
-  readonly stopParts: readonly StopPart[];
+  readonly readStopParts: () => readonly StopPart[];
   readonly abandonedCaptures: Parameters<typeof createParkedRemovals>[0]['abandonedCaptures'];
 
   // the runner is built from these definitions, and the steps of a create start VMs through it
@@ -93,7 +93,7 @@ export function createLifeOperations(deps: Readonly<LifeOperationDeps>): LifeOpe
     db,
     ids,
     findRunner,
-    parts: deps.stopParts,
+    readParts: deps.readStopParts,
     startTimer: context.clock.schedule,
     readGuest: (imp, signal) => readStopGuest(vms, imp, signal),
     observeStop: vmStops.observeStop,

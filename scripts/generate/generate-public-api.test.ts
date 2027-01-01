@@ -89,7 +89,7 @@ function setupTest() {
     Bun.spawnSync([process.execPath, 'scripts/generate/generate-parts.ts'], { cwd: root });
 
   // the contract and the generated part lists of a build without one feature's folder
-  const generateWithout = (feature: string) => {
+  const generateWithout = (feature: string, assembly: 'create-guest-parts' | 'create-parts') => {
     setupGenerator();
 
     const built = join(root, 'services/daemon/src');
@@ -115,10 +115,13 @@ function setupTest() {
 
     invariant(generated.exitCode === 0, generated.stderr.toString());
 
-    return {
-      original: readFileSync(join(daemon, 'impd/create-parts.ts'), 'utf8'),
-      edited: join(built, 'impd/create-parts.ts'),
-    };
+    for (const file of ['impd/create-guest-parts.ts', 'impd/create-parts.ts']) {
+      cpSync(join(daemon, file), join(built, file));
+    }
+
+    const edited = join(built, `impd/${assembly}.ts`);
+
+    return { original: readFileSync(edited, 'utf8'), edited };
   };
 
   const readLegacyDeclarations = (): Promise<unknown> =>
@@ -400,7 +403,7 @@ test('it publishes no exec socket protocol without the Commands declaration', ()
 
 test('it removes Commands RPCs and the upgrade after deleting its registration and regenerating', async () => {
   const ctx = setupTest();
-  const build = ctx.generateWithout('commands');
+  const build = ctx.generateWithout('commands', 'create-guest-parts');
   const hasCommands = Object.hasOwn(publicParts, 'commands');
   const omitted = omitCommandsRegistration(build.original, hasCommands);
 
@@ -451,7 +454,7 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
 
 test('it creates, sleeps and wakes an imp in a build without Events and operations', async () => {
   const ctx = setupTest();
-  const build = ctx.generateWithout('events-and-operations');
+  const build = ctx.generateWithout('events-and-operations', 'create-parts');
 
   await Bun.write(build.edited, omitEventsRegistration(build.original));
 

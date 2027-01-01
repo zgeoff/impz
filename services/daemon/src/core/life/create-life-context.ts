@@ -29,7 +29,6 @@ import type { MemoryAdmission } from '../host-memory/memory-admission';
 import { createKernelFaultReader } from '../state/create-kernel-fault-reader';
 import { createVMUsage } from '../usage/create-vm-usage';
 import type { VMUsageReader } from '../usage/create-vm-usage';
-import { createUseTracker } from '../uses/create-use-tracker';
 import type { UseTracker } from '../uses/create-use-tracker';
 import type { RequireCheck } from '../write-imp/ask';
 import type { StartHookCalls } from './hooks/types';
@@ -98,11 +97,11 @@ export interface LifeContextDeps extends LifeDrivers {
   readonly egress: NewImpEgress;
   readonly pluggedSizes: PluggedSizes;
   readonly swapActivity: SwapActivity;
+  readonly tracker: UseTracker;
 }
 
 export interface LifeContext extends LifeContextDeps {
   readonly now: () => number;
-  readonly tracker: UseTracker;
   readonly findPaths: (impId: string) => ImpPaths;
 
   // the VMs that the startup adoption found, by imp ID
@@ -143,7 +142,6 @@ export function createLifeContext(deps: Readonly<LifeContextDeps>): LifeContext 
   return {
     ...deps,
     now,
-    tracker: createUseTracker(),
     findPaths,
     adoptedHandles: new Map(),
     faults: createKernelFaultReader({

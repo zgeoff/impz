@@ -440,7 +440,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `features/checkpoints/create-checkpoints.test.ts`
 - [x] The same two pass for a template: `it answers with its operation before the work ends` and
       `it answers with the image when the work ends within the wait` in
-      `impd/create-impd-templates.test.ts`
+      `impd/wire-template-deps.test.ts`
 - [x] The same two pass for a create and a resize:
       `#imps.create answers with its operation before the imp is made`,
       `#imps.create answers with the imp when it is made within the wait`,

@@ -9,8 +9,10 @@ type Site = NonNullable<PublicExposureDeps['site']>;
 
 interface ExposureCore extends Pick<PublicExposureDeps, 'transact' | 'appendChange' | 'stopping'> {
   readonly exposures: ExposureStore;
-  readonly wakeProxy: { readonly imps: Pick<PublicExposureDeps['imps'], 'readImp'> };
   readonly imps: Omit<PublicExposureDeps['imps'], 'readImp'>;
+
+  // an imp as a caller sees it, so no claimed one
+  readonly readViewImp: PublicExposureDeps['imps']['readImp'];
 }
 
 export function assemblePublicExposure(
@@ -25,7 +27,7 @@ export function assemblePublicExposure(
   return createPublicExposure(core.exposures, {
     transact: core.transact,
     appendChange: core.appendChange,
-    imps: { ...core.imps, readImp: core.wakeProxy.imps.readImp },
+    imps: { ...core.imps, readImp: core.readViewImp },
     findKnownLabel: proxy.findKnownLabel,
     site: site === null ? null : buildSite(site.config, site.https),
     nowMs,

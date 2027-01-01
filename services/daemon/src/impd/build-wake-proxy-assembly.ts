@@ -10,8 +10,14 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { OpenedGuest } from '../services/wake-proxy/types';
 import { buildImpdLog } from './build-impd-log';
+import type { createWakeProxy } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
-import type { WakeProxyAssembly } from './types';
+
+type WakeProxyDeps = Parameters<typeof createWakeProxy>[0];
+
+interface WakeProxyAssembly extends Omit<WakeProxyDeps, 'imps'> {
+  readonly openGuest: WakeProxyDeps['imps']['openGuest'];
+}
 
 interface ProxyDrivers
   extends Pick<ImpdDeps, 'proxyPorts'>, Pick<WakeProxyAssembly, 'readTailnetHost'> {

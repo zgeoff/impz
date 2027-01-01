@@ -3,7 +3,7 @@ import { defineOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
-import { createImpdTables } from '../../impd/create-impd-tables';
+import { openImpdTables } from '../../impd/open-impd-tables';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { seedMoveClaim } from '../../test-utils/platform/seed-move-claim';
@@ -14,20 +14,10 @@ async function setupTest() {
 
   onTestFinished(() => db.destroy());
 
-  const assembly = await createImpdTables(
-    db,
-    {
-      withImp: () => {
-        throw new Error('Unexpected turn.');
-      },
-      requireRunningImp: () => {
-        throw new Error('Unexpected start.');
-      },
-      countTurnQueue: () => 0,
-      tracker: { count: () => 0 },
-    },
-    null,
-  );
+  const core = await openImpdTables(db, {
+    activity: { isBusy: () => false, uses: () => ({}) },
+    reservedLabel: null,
+  });
 
   const transfer = defineOperation<{ readonly id: string }, ImpTransaction>({
     kind: 'imp.transfer',
@@ -67,7 +57,7 @@ async function setupTest() {
     db,
     transfer,
     startRunner,
-    core: assembly.tableCore,
+    core,
     seed: buildSeeder({ db }),
   };
 }

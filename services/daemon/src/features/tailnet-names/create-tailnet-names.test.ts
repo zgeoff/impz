@@ -91,7 +91,7 @@ async function setupTest() {
     hostID: 'host-a',
     imps: {
       listImps: (which) => listCoreImps(harness.db, which, activity),
-      followImps: createImpFollowers(harness.db, activity),
+      followImps: createImpFollowers(harness.db, activity).followImps,
     },
     api: createServicesApi({
       fetch,

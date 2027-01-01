@@ -47,7 +47,7 @@ const StopParams = z
 interface StopDeps {
   readonly db: ImpDatabase;
   readonly ids: OperationIdSource;
-  readonly parts: readonly StopPart[];
+  readonly readParts: () => readonly StopPart[];
   readonly startTimer: StartTimer;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly observeStop: (imp: ImpRecord, recovering: boolean) => Promise<ObservedImpFact>;
@@ -75,7 +75,10 @@ export function createStoredStops(deps: StopDeps) {
   const sleepRows = new Map<string, StopRows>();
 
   const required = () =>
-    deps.parts.filter((part) => part.hooks?.requiredStopRows === 'forced').map((part) => part.name);
+    deps
+      .readParts()
+      .filter((part) => part.hooks?.requiredStopRows === 'forced')
+      .map((part) => part.name);
 
   const prepareRowsWithGuest = async (
     imp: ImpRecord,
@@ -115,7 +118,7 @@ export function createStoredStops(deps: StopDeps) {
     names: readonly string[],
     recovery: boolean,
   ): Promise<StopRows | Refused> => {
-    const finish = await prepareStop(imp, deps.parts, notice, {
+    const finish = await prepareStop(imp, deps.readParts(), notice, {
       startTimer: deps.startTimer,
       stored: { required: names, recovery },
     });
@@ -290,7 +293,7 @@ export function createStoredStops(deps: StopDeps) {
       const names = how === 'forced' ? required() : [];
 
       const withGuest =
-        how === 'forced' || deps.parts.some((part) => part.hooks?.guestForSleep === true);
+        how === 'forced' || deps.readParts().some((part) => part.hooks?.guestForSleep === true);
 
       const rows = withGuest
         ? await prepareRowsWithGuest(imp, notice, names, false)
