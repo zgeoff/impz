@@ -5,9 +5,8 @@ import type { KeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpID } from '../../core/tables/types';
+import type { ImpID, Log } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildAllowRules, isNameAllowed } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
 import { buildGoneRefusal } from './build-gone-refusal';
@@ -33,6 +32,7 @@ interface SetPolicyDeps {
 
   readonly restrictAnswers: (slot: number, rules: AllowRules) => () => void;
   readonly resolveExactNames: (slot: number) => Promise<void>;
+  readonly log: Log;
 }
 
 export type SetPolicy = (
@@ -197,7 +197,10 @@ const NOTHING: EgressPolicy = { mode: 'none', allow: [] };
 
 // Puts back the row as it was, one that impd can't read too. Answers why the new policy stays, or
 // null when it doesn't.
-async function tryRestorePolicy(deps: WriteDeps, failed: FailedPolicy): Promise<Refused | null> {
+async function tryRestorePolicy(
+  deps: SetPolicyDeps,
+  failed: FailedPolicy,
+): Promise<Refused | null> {
   const before = failed.change.before ?? toStoredPolicy(NOTHING);
 
   const restored = await toSettledResult(
@@ -225,7 +228,7 @@ async function tryRestorePolicy(deps: WriteDeps, failed: FailedPolicy): Promise<
       : restored.value;
 
   if (kept !== null) {
-    getImpdLogger('egress').warning('could not restore the previous policy of {imp}: {error}', {
+    deps.log.warn('could not restore the previous policy of {imp}: {error}', {
       imp: failed.name,
       error: kept.message,
     });

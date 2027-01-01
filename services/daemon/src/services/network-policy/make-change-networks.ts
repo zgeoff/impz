@@ -3,7 +3,7 @@ import type { KeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { toSettledResult } from '@zgeoff/std';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 
 // null when everything is put back, else what stays changed
 type Undone = string | Refused | null;
@@ -20,6 +20,7 @@ interface ChangeNetworksDeps {
   // answers why the table isn't in force, or null when it is
   readonly tryApply: () => Promise<string | null>;
   readonly runOwed: () => Promise<unknown>;
+  readonly log: Log;
 }
 
 export function makeChangeNetworks(
@@ -41,7 +42,7 @@ export function makeChangeNetworks(
         return result;
       }
 
-      const kept = await tryUndo(() => change.undo(result));
+      const kept = await tryUndo(() => change.undo(result), deps.log);
       const again = await deps.tryApply();
 
       if (again !== null) {
@@ -59,7 +60,7 @@ export function makeChangeNetworks(
     });
 }
 
-async function tryUndo(undo: () => Promise<Undone>): Promise<string | null> {
+async function tryUndo(undo: () => Promise<Undone>, log: Log): Promise<string | null> {
   const settled = await toSettledResult(undo());
 
   const kept =
@@ -68,7 +69,7 @@ async function tryUndo(undo: () => Promise<Undone>): Promise<string | null> {
       : describeKept(settled.value);
 
   if (kept !== null) {
-    getImpdLogger('egress').warning('undoing a network change: {error}', { error: kept });
+    log.warn('undoing a network change: {error}', { error: kept });
   }
 
   return kept;

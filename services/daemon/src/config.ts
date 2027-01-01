@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
+import { formatCidr4 } from '@impz/shared/addresses/parse-ipv4';
+import { formatCidr6 } from '@impz/shared/addresses/parse-ipv6';
 import * as z from 'zod';
 import { checkNetnsSettings } from './check-netns-settings';
-import { formatCidr6 } from './core/drivers/network/derive-guest-ip6';
-import { countSlots, formatCidr4, parseSubnet } from './core/drivers/network/derive-slot-address';
+import { countSlots, parseSubnet } from './core/drivers/network/derive-slot-address';
 import { parseIpv6Setting } from './core/drivers/network/parse-ipv6-setting';
 import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
 import type { PriorityRam } from './core/host-memory/types';

@@ -2,11 +2,9 @@ import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { EgressMode, ImpAttributes, Network, NetworkJoin } from '@impz/api';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpID, Trx } from '../../core/tables/types';
+import type { ImpID, Log, Trx } from '../../core/tables/types';
 import type { Check, HostCheck } from '../../core/write-imp/ask';
 import type { WritableImp } from '../../core/write-imp/imp';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildGoneRefusal } from './build-gone-refusal';
 import { buildNoNetworkRefusal } from './build-no-network-refusal';
 import { collectPartedPairs } from './collect-parted-pairs';
@@ -29,6 +27,7 @@ export interface NetworkDeps {
   readonly imps: PolicyImps;
   readonly owed: OwedFlushes;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
+  readonly log: Log;
 }
 
 type CanSeeImp = (imp: ImpAttributes & { readonly isHidden: boolean }) => boolean;
@@ -49,8 +48,8 @@ export interface NetworkService {
   readonly leaveNetwork: (id: ImpID, change: MemberChange) => Promise<Network | Refused>;
   readonly readTrustWarnings: (id: ImpID, canSee: CanSeeImp) => Promise<string[] | Refused>;
 
-  // throws NOT_FOUND for a name that no network has, before a create makes anything
-  readonly requireNetworks: (names: readonly string[]) => Promise<void>;
+  // refuses a name that no network has, before a create makes anything
+  readonly checkNetworks: (names: readonly string[]) => Promise<Refused | null>;
 }
 
 const TRUSTS_OPEN = 'a public, box or none imp trusts its open peers';
@@ -196,7 +195,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       if (imp !== undefined) {
         absent.push(formatImpRef(imp));
 
-        getImpdLogger('egress').warning('{imp} stays off {network}: {error}', {
+        deps.log.warn('{imp} stays off {network}: {error}', {
           imp: formatImpRef(imp),
           network: networkName,
           error: refused.message,
@@ -462,14 +461,16 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       return warnings;
     },
 
-    requireNetworks: async (names) => {
+    checkNetworks: async (names) => {
       for (const name of new Set(names)) {
         const network = await store.readNetworkByName(name);
 
         if (network === undefined) {
-          throw buildNotFoundError('network', name);
+          return buildNoNetworkRefusal(name);
         }
       }
+
+      return null;
     },
   };
 }

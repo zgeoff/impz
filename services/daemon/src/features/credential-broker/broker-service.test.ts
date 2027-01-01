@@ -2054,7 +2054,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     reach: createReachPolicy({
       subnet: ctx.config.subnet,
       deny: [],
-      ipv6: { prefix, nat66: false, uplink: null },
+      ipv6: { prefix },
       now: Date.now,
       ...buildStubHostRoutes().deps,
     }),
@@ -2114,7 +2114,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     reach: createReachPolicy({
       subnet: ctx.config.subnet,
       deny: [],
-      ipv6: { prefix, nat66: false, uplink: null },
+      ipv6: { prefix },
       now: Date.now,
       ...buildStubHostRoutes().deps,
     }),

@@ -13,7 +13,7 @@ test('it builds the ranges each imp and each public imp is refused', () => {
   const reach = createReachPolicy({
     subnet: parseSubnet('44.66.0.0/16'),
     deny: ['198.51.100.7/32', '2001:db8:9::/48'],
-    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+    ipv6: { prefix },
     now: () => 0,
     ...buildStubHostRoutes().deps,
   });
@@ -63,7 +63,7 @@ test.each([
   const reach = createReachPolicy({
     subnet: parseSubnet('10.66.0.0/16'),
     deny: [],
-    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+    ipv6: { prefix },
     now: () => 0,
     ...buildStubHostRoutes({ connected6: ['2001:db8:a::/64'] }).deps,
   });
@@ -88,7 +88,7 @@ test.each([
   const reach = createReachPolicy({
     subnet: parseSubnet('10.66.0.0/16'),
     deny: ['198.51.100.7'],
-    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+    ipv6: { prefix },
     now: () => 0,
     ...buildStubHostRoutes({ connected4: ['172.17.0.0/16'] }).deps,
   });
@@ -177,7 +177,7 @@ test('it answers a cached read from the last read within 30 s', async () => {
   const reach = createReachPolicy({
     subnet: parseSubnet('10.66.0.0/16'),
     deny: [],
-    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+    ipv6: { prefix },
     now: () => clock.now,
     ...buildStubHostRoutes().deps,
     readConnected6,
@@ -203,7 +203,7 @@ test('it reads the host again for a cached read 30 s after the last read', async
   const reach = createReachPolicy({
     subnet: parseSubnet('10.66.0.0/16'),
     deny: [],
-    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+    ipv6: { prefix },
     now: () => clock.now,
     ...buildStubHostRoutes().deps,
     readConnected6,

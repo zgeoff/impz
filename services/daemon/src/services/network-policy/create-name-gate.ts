@@ -1,6 +1,6 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import { isNameAllowed, listExactNames } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
 import type { QueryVerdict } from './create-query-handler';
@@ -17,6 +17,7 @@ export interface NameGateDeps {
   readonly enforcement: Pick<EgressEnforcement, 'allow' | 'withdraw'>;
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
   readonly resolveExact: (name: string) => Promise<readonly AddressAnswer[]>;
+  readonly log: Log;
   readonly now: () => number;
 }
 
@@ -119,9 +120,11 @@ export function createNameGate(deps: NameGateDeps): NameGate {
 
           await writeAnswers(slot, [name], answers);
         } catch (error) {
-          getImpdLogger('egress')
-            .with({ imp: view.entry.name })
-            .warning('resolving {name}: {error}', { name, error: getErrorMessage(error) });
+          deps.log.warn('resolving {name}: {error}', {
+            imp: view.entry.name,
+            name,
+            error: getErrorMessage(error),
+          });
         }
       }
     },

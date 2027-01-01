@@ -3,18 +3,13 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { BucketSpec } from '@impz/shared/limits/create-token-buckets';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection } from '@zgeoff/std';
-import type { SlotLease } from '../../core/drivers/network/slot-lease';
-import type { HostNetConfig, Ipv6Plan } from '../../core/drivers/network/types';
-import type { GuestNetwork } from '../../core/life/leases/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { startInterval } from '../../platform/process/start-interval';
+import type { Log } from '../../core/tables/types';
 import { buildAllowRules } from './build-allow-rules';
 import { buildForwarderPolicy } from './build-forwarder-policy';
 import type { ForwarderPolicyDeps } from './build-forwarder-policy';
@@ -44,6 +39,7 @@ import type { OwedFlushes } from './storage/create-owed-flushes';
 import type { PolicyTables } from './storage/open-policy-tables';
 import type {
   EgressSlot,
+  FindLease,
   NetworkMember,
   PolicyGuests,
   PolicyImps,
@@ -51,6 +47,8 @@ import type {
   PolicyLeases,
   PolicyStore,
   SlotView,
+  SourceLease,
+  StartTimer,
 } from './types';
 
 const MIN_TTL_S = 300;
@@ -61,11 +59,13 @@ const CLOSED_RATE: BucketSpec = { size: 500, refillMs: 10 };
 const OPEN_RATE: BucketSpec = { size: 2000, refillMs: 1 };
 
 export interface EgressDeps {
-  readonly config: Pick<HostNetConfig, 'subnet' | 'dns' | 'hostAddresses'> & {
+  readonly config: {
+    readonly subnet: Subnet;
+    readonly dns: readonly string[];
+    readonly hostAddresses: readonly string[];
     readonly egressDnsPort: number;
     readonly hostTcpPorts: readonly number[];
   };
-  readonly db: ImpDatabase;
   readonly storage: PolicyTables;
   readonly store: PolicyStore;
   readonly guests: Pick<PolicyGuests, 'readGuest'>;
@@ -77,7 +77,8 @@ export interface EgressDeps {
   // ends the broker's plain tunnels that the policy forbids the imp
   readonly closeTunnels: (impId: string, policy: EgressPolicy) => Promise<void>;
 
-  readonly ipv6?: Ipv6Plan | null;
+  // the IPv6 address of the guest at an IPv4 address, or null when guests have none
+  readonly findGuestAddress6: (address: string) => string | null;
   readonly reach: ReachPolicy;
 
   readonly testRegistry?: RegistryAddress | null;
@@ -85,20 +86,24 @@ export interface EgressDeps {
   readonly enforcement: EgressEnforcement;
   readonly forward?: DnsForward;
   readonly resolveExact?: (name: string) => Promise<readonly AddressAnswer[]>;
+  readonly log: Log;
   readonly now: () => number;
+  readonly startTimer: StartTimer;
 
-  readonly repeat?: (run: () => void, durationMs: number) => () => void;
+  // runs the work at each interval, until the call that it returns
+  readonly repeat: (run: () => void, durationMs: number) => () => void;
 
   // the resolver reads no query of a source with no open lease, and keys its per-guest state by
   // the lease
-  readonly findLease: GuestNetwork['findLease'];
+  readonly findLease: FindLease;
 }
 
 export interface EgressService {
   readonly start: () => Promise<void>;
   readonly stop: () => void;
 
-  readonly requirePolicy: (policy: EgressPolicy) => void;
+  // refuses a policy that this host can't hold a guest to now
+  readonly checkPolicy: (policy: EgressPolicy) => Refused | null;
   readonly isEnforced: () => boolean;
 
   // Puts the imp's rules on its slot, and writes no table when they are there already. Refuses when
@@ -113,13 +118,11 @@ export interface EgressService {
   readonly releaseSlot: (slot: number) => Promise<void>;
 
   // closes every connection tracked from the lease's addresses
-  readonly flushFlows: (
-    lease: Pick<SlotLease, 'leaseId' | 'outsideIp' | 'outsideIp6'>,
-  ) => Promise<void>;
+  readonly flushFlows: (lease: SourceLease) => Promise<void>;
 
   // Refuses the resolver queries of the lease's address, and returns once those that it sent before
   // are read; then drops the resolver's state for the lease. None when the resolver is not running.
-  readonly drainResolver: (lease: Pick<SlotLease, 'leaseId' | 'outsideIp'>) => Promise<void>;
+  readonly drainResolver: (lease: Pick<SourceLease, 'leaseId' | 'outsideIp'>) => Promise<void>;
 
   readonly owed: OwedFlushes;
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T | Refused>;
@@ -138,10 +141,8 @@ export interface EgressService {
 
 export function createEgressService(deps: EgressDeps): EgressService {
   const now = deps.now;
-  const repeat = deps.repeat ?? startInterval;
   const flushes = createOwedFlushes(deps);
-  const forward = deps.forward ?? createDnsForward(deps.config.dns);
-  const ipv6 = deps.ipv6 ?? null;
+  const forward = deps.forward ?? createDnsForward(deps.config.dns, deps.startTimer);
   const reach = deps.reach;
 
   const sets = createEgressSets({
@@ -152,7 +153,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const mutex = buildKeyedMutex();
   const startRanges = reach.buildRanges(NO_HOST_ROUTES);
-  const readHostRanges = makeReadHostRanges(reach);
+  const readHostRanges = makeReadHostRanges(reach, deps.log);
 
   let released = new Set<number>();
 
@@ -211,7 +212,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const policyDeps: ForwarderPolicyDeps = {
     config: deps.config,
-    ipv6,
+    findGuestAddress6: deps.findGuestAddress6,
     testRegistry: deps.testRegistry ?? null,
     listAddresses: sets.listAddresses,
     maxAddresses: MAX_ADDRESSES,
@@ -279,7 +280,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
           const isMissing = isMissingHostAddresses(hasPublic, deps.config.hostAddresses);
 
           if (isMissing && !state.denyListMissing) {
-            getImpdLogger('egress').warning(
+            deps.log.warn(
               "a public imp exists and IMP_HOST_ADDRESSES is empty, so only IMP_EGRESS_DENY keeps it from the Docker host's own addresses and networks; the systemd unit and the NixOS module fill it at each start, compose does not (docs/architecture/network/guest-networking.md#egress-and-dns)",
             );
           }
@@ -323,7 +324,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       const why = getErrorMessage(error);
 
       if (why !== state.loggedFault) {
-        getImpdLogger('egress').warning('rebuilding the table: {error}', { error: why });
+        deps.log.warn('rebuilding the table: {error}', { error: why });
       }
 
       state.loggedFault = why;
@@ -360,14 +361,16 @@ export function createEgressService(deps: EgressDeps): EgressService {
       withdraw: (grant) => watchChange(deps.enforcement.withdraw(grant)),
     },
     isGranted: deps.isGranted,
-    resolveExact: deps.resolveExact ?? createExactResolver(deps.config.dns, ipv6 !== null),
+    resolveExact: deps.resolveExact ?? createExactResolver(deps.config.dns, reach.hasIPv6),
+    log: deps.log,
     now,
   });
 
   const startDNS = async (): Promise<void> => {
     const handle = createQueryHandler({
       findLease: deps.findLease,
-      ipv6: ipv6 !== null,
+      log: deps.log,
+      ipv6: reach.hasIPv6,
       resolveLocal: (slot, query) =>
         resolveNetworkName(
           { names: state.networkNames, members: state.members },
@@ -388,6 +391,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     state.server = await startResolverServer(deps.config.egressDnsPort, deps.findLease, handle, {
       now,
+      startTimer: deps.startTimer,
+      log: deps.log,
     });
 
     for (const slot of state.slots.keys()) {
@@ -471,15 +476,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     try {
       await runSweep();
     } catch (error) {
-      getImpdLogger('egress').warning('sweep: {error}', { error: getErrorMessage(error) });
-    }
-  };
-
-  const requirePolicy = (policy: EgressPolicy): void => {
-    const why = findFault(policy);
-
-    if (why !== null) {
-      throw new ImpdError('POLICY_NOT_IN_FORCE', { message: why });
+      deps.log.warn('sweep: {error}', { error: getErrorMessage(error) });
     }
   };
 
@@ -498,7 +495,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
           (view) => EGRESS_MODE_TRAITS[view.entry.policy.mode].needsRuleset,
         );
 
-        getImpdLogger('egress').error(
+        deps.log.error(
           'NO FIREWALL: {unenforced}; imps with a public, box or none policy will not start ({length} now)',
           { unenforced: state.unenforced, length: String(closed.length) },
         );
@@ -518,7 +515,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
         }
       });
 
-      state.stopSweep = repeat(() => {
+      state.stopSweep = deps.repeat(() => {
         ignoreRejection(runLoggedSweep(), 'runLoggedSweep logs the failure');
       }, SWEEP_MS);
     },
@@ -529,7 +526,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       state.stopSweep?.();
     },
 
-    requirePolicy,
+    checkPolicy: (policy) => toPolicyRefusal(findFault(policy)),
     isEnforced: () => state.unenforced === null,
 
     prepareSlot: async (impId) => {
@@ -542,7 +539,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
       const why = await mutex.runExclusive('policy', () => applySlot(impId));
 
-      return why === null ? null : buildRefused('POLICY_NOT_IN_FORCE', why);
+      return toPolicyRefusal(why);
     },
 
     refreshTable: async () => {
@@ -579,6 +576,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       mutex,
       tryApply: () => tryApply(null),
       runOwed: () => owed.runOwed([]),
+      log: deps.log,
     }),
 
     setPolicy: makeSetPolicy({
@@ -592,6 +590,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       closeTunnels: deps.closeTunnels,
       restrictAnswers: gate.restrictAnswers,
       resolveExactNames: gate.resolveExactNames,
+      log: deps.log,
     }),
 
     checkName: gate.checkName,
@@ -599,4 +598,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
     runSweep,
     readAnswers: (slot) => sets.listAnswers(slot, now()),
   };
+}
+
+function toPolicyRefusal(why: string | null): Refused | null {
+  return why === null ? null : buildRefused('POLICY_NOT_IN_FORCE', why);
 }

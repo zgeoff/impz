@@ -1,6 +1,7 @@
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { ImpID, Json, SlotLease } from '../../tables/types';
 import type { Prefix64 } from './derive-guest-ip6';
-import type { SlotAddress, Subnet } from './derive-slot-address';
+import type { SlotAddress } from './derive-slot-address';
 import type { GuestLink, NetAttachment } from './slot-lease';
 
 export interface DeviceOwner {

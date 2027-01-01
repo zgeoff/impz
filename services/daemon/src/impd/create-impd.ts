@@ -58,6 +58,7 @@ import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
+import { requireAccepted } from './require-accepted';
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
@@ -243,7 +244,12 @@ async function startImpdParts(
     startHooks: createImpdStartHooks(deps, parts.startParts, firewall, readImps),
     storage: stored,
     host: hostParts,
-    egress: { requirePolicy: egress.requirePolicy, writeNewPolicy: firewall.writeNewPolicy },
+    egress: {
+      requirePolicy: (policy) => {
+        requireAccepted(egress.checkPolicy(policy));
+      },
+      writeNewPolicy: firewall.writeNewPolicy,
+    },
     ipv6: firewall.ipv6,
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     stopping: lifecycle.stopping,

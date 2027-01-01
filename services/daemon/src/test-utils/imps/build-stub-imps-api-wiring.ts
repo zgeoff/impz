@@ -31,7 +31,7 @@ export function buildStubImpsAPIWiring(): StubWiring {
       readRecordApi: refuseCall,
     },
     storedImages: { resolveCallerImage: refuseCall, requireImageFiles: refuseCall },
-    networks: { requireNetworks: refuseCall },
+    networks: { checkNetworks: refuseCall },
   };
 }
 

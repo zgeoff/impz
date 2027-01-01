@@ -1,5 +1,5 @@
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import { isNamespaceLinkOverlap } from './core/drivers/network/derive-slot-address';
-import type { Subnet } from './core/drivers/network/derive-slot-address';
 
 interface NetnsSettings {
   readonly IMP_SUBNET: string;

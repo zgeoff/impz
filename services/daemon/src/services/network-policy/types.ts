@@ -43,6 +43,28 @@ export interface PolicyLeases {
   readonly readReleasedSlots: () => Promise<Set<number>>;
 }
 
+// A lease as the guest network hands it over, with the addresses that its traffic comes from.
+export interface SourceLease {
+  readonly leaseId: string;
+  readonly outsideIp: string;
+  readonly outsideIp6: string | null;
+}
+
+export interface OpenLease {
+  readonly slot: number;
+  readonly leaseId: string;
+}
+
+interface LeaseSearch {
+  // a socket that has closed gives no address, which finds no lease
+  readonly outsideIp: string | undefined;
+}
+
+// The open lease whose traffic comes from the address, or null when there is none.
+export type FindLease = (by: LeaseSearch) => OpenLease | null;
+
+export type StartTimer = (fire: () => void, durationMs: number) => () => void;
+
 // a stored order to end the connections of a lease, or those between two leases
 export interface OwedFlush {
   readonly id: string;

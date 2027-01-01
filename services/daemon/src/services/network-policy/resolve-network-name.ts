@@ -1,6 +1,6 @@
 import { formatHostLabel } from '@impz/api';
-import { parseIpv4 } from '../../core/drivers/network/derive-slot-address';
-import type { Subnet } from '../../core/drivers/network/derive-slot-address';
+import { parseIpv4 } from '@impz/shared/addresses/parse-ipv4';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { NetworkMember } from './types';
 
 const INTERNAL = 'internal';

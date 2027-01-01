@@ -5,6 +5,7 @@ import { removeSlotLease } from '../../../core/life/leases/remove-slot-lease';
 import { writeSlotLease } from '../../../core/life/leases/write-slot-lease';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { buildMockSlotLease } from '../../../test-utils/host-net/build-mock-slot-lease';
 import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -22,6 +23,7 @@ async function setupTest() {
     storage: core.storage,
     leases: core.leases,
     enforcement: { flush },
+    log: buildImpdLog('egress'),
   });
 
   return { db: database.db, transact: core.transact, flush, owed };

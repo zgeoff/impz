@@ -1,7 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import type { ImpID, Trx } from '../../../core/tables/types';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { ImpID, Log, Trx } from '../../../core/tables/types';
 import type { ImpPair } from '../collect-parted-pairs';
 import type { EgressEnforcement } from '../egress-enforcement';
 import { requireApplied } from '../require-applied';
@@ -12,6 +11,7 @@ interface OwedFlushDeps {
   readonly storage: PolicyTables;
   readonly leases: PolicyLeases;
   readonly enforcement: Pick<EgressEnforcement, 'flush'>;
+  readonly log: Log;
 }
 
 export interface OwedFlushes {
@@ -121,7 +121,7 @@ export function createOwedFlushes(deps: OwedFlushDeps): OwedFlushes {
       if (read.status === 'rejected') {
         const why = getErrorMessage(read.reason);
 
-        getImpdLogger('egress').warning('reading the connections to end: {error}', { error: why });
+        deps.log.warn('reading the connections to end: {error}', { error: why });
 
         return change.length === 0 ? null : why;
       }
@@ -140,7 +140,7 @@ export function createOwedFlushes(deps: OwedFlushDeps): OwedFlushes {
 
           failures.set(row.id, why);
 
-          getImpdLogger('egress').warning('ending the connections of lease {lease}: {error}', {
+          deps.log.warn('ending the connections of lease {lease}: {error}', {
             lease: row.leaseID,
             error: why,
           });

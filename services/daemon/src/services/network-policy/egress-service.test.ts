@@ -1238,12 +1238,12 @@ test('it refuses a public policy outright while the routes cannot be read', asyn
 
   await ctx.impd.imps.createImp({ name: 'dev' });
 
-  expect(() => {
-    ctx.impd.egress.requirePolicy({ mode: 'public', allow: [] });
-  }).toThrowWithMessage(
-    Error,
-    'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
-  );
+  expect(ctx.impd.egress.checkPolicy({ mode: 'public', allow: [] })).toStrictEqual({
+    kind: 'refused',
+    code: 'POLICY_NOT_IN_FORCE',
+    message:
+      'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
+  });
 });
 
 test('it accepts a public policy once the routes are back', async () => {
@@ -1258,9 +1258,7 @@ test('it accepts a public policy once the routes are back', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const refusal = Promise.try(() => {
-    ctx.impd.egress.requirePolicy({ mode: 'public', allow: [] });
-  });
+  const refusal = ctx.impd.egress.checkPolicy({ mode: 'public', allow: [] });
 
   routes.restoreUplinks();
 
@@ -1269,13 +1267,15 @@ test('it accepts a public policy once the routes are back', async () => {
     policy: { mode: 'public', allow: [] },
   });
 
-  await expect(refusal).rejects.toMatchObject({ code: 'POLICY_NOT_IN_FORCE' });
+  expect(refusal).toStrictEqual({
+    kind: 'refused',
+    code: 'POLICY_NOT_IN_FORCE',
+    message:
+      'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
+  });
 
   expect(answer.policy).toStrictEqual({ mode: 'public', allow: [] });
-
-  expect(() => {
-    ctx.impd.egress.requirePolicy({ mode: 'public', allow: [] });
-  }).not.toThrow();
+  expect(ctx.impd.egress.checkPolicy({ mode: 'public', allow: [] })).toBeNull();
 });
 
 test('it builds the table again for a public imp once the routes are back', async () => {
@@ -1862,12 +1862,11 @@ test("it says nft is not installed when impd cannot start nft's binary", async (
     },
   });
 
-  expect(() => {
-    ctx.impd.egress.requirePolicy({ mode: 'none', allow: [] });
-  }).toThrowWithMessage(
-    Error,
-    'impd cannot enforce a none egress policy here: nft is not installed',
-  );
+  expect(ctx.impd.egress.checkPolicy({ mode: 'none', allow: [] })).toStrictEqual({
+    kind: 'refused',
+    code: 'POLICY_NOT_IN_FORCE',
+    message: 'impd cannot enforce a none egress policy here: nft is not installed',
+  });
 });
 
 test("it checks an IPv6 slot's source /128, and blocks the imps' /64 and the container's links", async () => {

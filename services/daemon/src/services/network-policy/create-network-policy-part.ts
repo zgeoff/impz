@@ -6,7 +6,7 @@ import type { PolicyStore } from './types';
 
 export interface NetworkPolicyCalls {
   readonly egress: Pick<EgressService, 'setPolicy'>;
-  readonly networks: Omit<NetworkService, 'requireNetworks'>;
+  readonly networks: Omit<NetworkService, 'checkNetworks'>;
   readonly store: Pick<PolicyStore, 'readSlot'>;
   readonly nowMs: () => number;
 }
