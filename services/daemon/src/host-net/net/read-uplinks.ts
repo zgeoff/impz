@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
+import { formatCidr6 } from '../../core/drivers/network/derive-guest-ip6';
+import { formatCidr4 } from '../../core/drivers/network/derive-slot-address';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { formatCidr6 } from './derive-guest-ip6';
-import { formatCidr4 } from './derive-slot-address';
 
 const NON_UNICAST = new Set([
   'local',

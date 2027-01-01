@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deriveSlotAddress, parseSubnet } from '@impz/daemon/host/host-net/net/derive-slot-address';
+import { deriveSlotAddress, parseSubnet } from '@impz/daemon/host/core/slot-address';
 import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-link';

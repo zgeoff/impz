@@ -6,16 +6,20 @@ import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
-import type { DeviceLease, ImpID, NetworkDriver } from '../../core/drivers/network/types';
+import { buildHostTapLink } from '../../core/drivers/network/build-host-tap-link';
+import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
+import { GUEST_LINK } from '../../core/drivers/network/guest-link';
+import type {
+  DeviceLease,
+  ImpID,
+  NetnsDevices,
+  NetworkDriver,
+  TapDevices,
+} from '../../core/drivers/network/types';
 import { createSlotLeases } from '../../core/life/leases/create-slot-leases';
 import { createLinuxNetworkDriver } from '../../drivers/network/create-linux-network-driver';
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
-import { GUEST_LINK } from '../../host-net/leases/guest-link';
-import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
-import { createNetnsDevices } from '../../host-net/net/netns-devices';
-import type { NetnsDevices } from '../../host-net/net/netns-devices';
-import { createTapDevices } from '../../host-net/net/tap-devices';
-import type { TapDevices } from '../../host-net/net/tap-devices';
+import { createNetnsDevices } from '../../drivers/network/create-netns-devices';
+import { createTapDevices } from '../../drivers/network/create-tap-devices';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createTestBackground } from '../platform/create-test-background';

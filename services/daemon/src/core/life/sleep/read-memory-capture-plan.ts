@@ -1,12 +1,12 @@
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { JsonValue } from '@bufbuild/protobuf';
-import { GUEST_LINK } from '../../../host-net/leases/guest-link';
 import { buildAgentOutdatedApiError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { requireFeature } from '../../../vm/sleep/require-feature';
 import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
+import { GUEST_LINK } from '../../drivers/network/guest-link';
 import type { GuestLink, SlotLease } from '../../drivers/network/slot-lease';
 import { readCaptureParams } from './read-capture-params';
 import type { CaptureParamsDeps, MemorySource } from './read-capture-params';

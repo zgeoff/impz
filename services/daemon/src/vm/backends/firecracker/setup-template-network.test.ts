@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
-import type { NetnsDevices } from '../../../host-net/net/netns-devices';
-import type { TapDevices } from '../../../host-net/net/tap-devices';
+import type { SlotAddress } from '../../../core/drivers/network/derive-slot-address';
+import type { NetnsDevices, TapDevices } from '../../../core/drivers/network/types';
 import { setupTemplateNetwork } from './setup-template-network';
 
 function setupTest() {

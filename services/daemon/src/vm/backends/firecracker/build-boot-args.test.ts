@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import * as z from 'zod';
-import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
-import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
+import { buildHostTapLink } from '../../../core/drivers/network/build-host-tap-link';
+import { parsePrefix64 } from '../../../core/drivers/network/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../../../core/drivers/network/derive-slot-address';
 import { buildBootArgs } from './build-boot-args';
 
 test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => {

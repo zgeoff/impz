@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { parsePrefix64 } from '../net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
+import { parsePrefix64 } from './derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from './derive-slot-address';
 import { pickColdBootLink } from './pick-cold-boot-link';
 
 test('#pickColdBootLink gives the fixed inside link with namespaces on and IPv6 on the host', () => {

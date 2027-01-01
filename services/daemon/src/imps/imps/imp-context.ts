@@ -4,6 +4,14 @@ import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { isBackupCapture } from '../../core/capture/read-open-captures';
 import type { DiskOperations } from '../../core/drivers/disk/types';
+import { deriveSlotAddress } from '../../core/drivers/network/derive-slot-address';
+import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
+import type {
+  GuestNetBytes,
+  Ipv6Plan,
+  NetnsDevices,
+  TapDevices,
+} from '../../core/drivers/network/types';
 import type { VmDriver } from '../../core/drivers/vm/types';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { ArtifactService } from '../../core/files/artifacts/types';
@@ -36,12 +44,6 @@ import { createKernelFaultReader } from '../../core/state/create-kernel-fault-re
 import { createVMUsage } from '../../core/usage/create-vm-usage';
 import type { VMUsageReader } from '../../core/usage/create-vm-usage';
 import type { RequireCheck } from '../../core/write-imp/ask';
-import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
-import type { NetnsDevices } from '../../host-net/net/netns-devices';
-import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
-import type { TapDevices } from '../../host-net/net/tap-devices';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ClaimToken, RequireLiveCredential } from '../../platform/db/types';

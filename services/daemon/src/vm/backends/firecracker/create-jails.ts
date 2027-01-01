@@ -13,8 +13,8 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { buildNetnsPath } from '../../../core/drivers/network/constants';
 import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
-import { buildNetnsPath } from '../../../host-net/net/constants';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { IMPD_USER } from '../../../platform/process/impd-user';

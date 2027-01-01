@@ -1,3 +1,4 @@
+import { countSlots } from '../core/drivers/network/derive-slot-address';
 import { createTailnetNames } from '../features/tailnet-names/create-tailnet-names';
 import type { TailnetNamesDeps } from '../features/tailnet-names/create-tailnet-names';
 import { isSlotTarget } from '../features/tailnet-names/is-slot-target';
@@ -6,7 +7,6 @@ import { parseServeStatus } from '../features/tailnet-names/read-serve-ports';
 import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-sockets';
 import { createServiceServe } from '../features/tailnet-names/service-serve';
 import { createServicesApi } from '../features/tailnet-names/services-api';
-import { countSlots } from '../host-net/net/derive-slot-address';
 import { runChecked } from '../platform/process/run-checked';
 import type { ProxyIngress } from '../services/wake-proxy/types';
 import type { TailnetNamesAssembly } from './types';

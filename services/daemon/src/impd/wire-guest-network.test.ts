@@ -1,12 +1,11 @@
 import { expect, test } from 'bun:test';
 import { ignoreRejection } from '@zgeoff/std';
+import { buildHostTapLink } from '../core/drivers/network/build-host-tap-link';
+import { parsePrefix64 } from '../core/drivers/network/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../core/drivers/network/derive-slot-address';
 import type { SlotLease } from '../core/drivers/network/slot-lease';
+import type { NetnsDevices, TapDevices } from '../core/drivers/network/types';
 import { listSlotLeases } from '../core/life/leases/list-slot-leases';
-import { buildHostTapLink } from '../host-net/leases/build-host-tap-link';
-import { parsePrefix64 } from '../host-net/net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../host-net/net/derive-slot-address';
-import type { NetnsDevices } from '../host-net/net/netns-devices';
-import type { TapDevices } from '../host-net/net/tap-devices';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { buildCommitGate } from '../test-utils/platform/build-commit-gate';
 import { createTestBackground } from '../test-utils/platform/create-test-background';

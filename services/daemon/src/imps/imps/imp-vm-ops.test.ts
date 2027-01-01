@@ -14,6 +14,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
 import { writeTag } from '../../core/files/artifacts/write-tag';
@@ -24,8 +25,7 @@ import { SLEEP_KIND, SleepParamsSchema } from '../../core/life/sleep/sleep-param
 import { BOOT_KIND } from '../../core/life/start/boot-params';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
-import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
+import { buildNetnsRuleset } from '../../drivers/network/build-netns-ruleset';
 import {
   createImp,
   listImps,

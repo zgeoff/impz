@@ -1,14 +1,17 @@
 import { AttachmentSchema } from '../../core/drivers/network/attachment-schema';
+import { GUEST_TAP, buildNetnsName } from '../../core/drivers/network/constants';
+import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
 import { GuestLinkSchema } from '../../core/drivers/network/guest-link-schema';
-import type { DeviceLease, NetworkDriver } from '../../core/drivers/network/types';
-import type { AttachmentDriver } from '../../host-net/leases/attachment-driver';
-import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
-import type { NamespacePlan } from '../../host-net/net/build-namespace-steps';
-import type { GatewayPorts } from '../../host-net/net/build-netns-ruleset';
-import { GUEST_TAP, buildNetnsName } from '../../host-net/net/constants';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import type { NetnsDevices } from '../../host-net/net/netns-devices';
-import type { TapDevices } from '../../host-net/net/tap-devices';
+import { pickColdBootLink } from '../../core/drivers/network/pick-cold-boot-link';
+import type {
+  AttachmentDriver,
+  DeviceLease,
+  GatewayPorts,
+  NamespacePlan,
+  NetnsDevices,
+  NetworkDriver,
+  TapDevices,
+} from '../../core/drivers/network/types';
 
 export interface LinuxNetworkDeps {
   readonly taps: TapDevices;

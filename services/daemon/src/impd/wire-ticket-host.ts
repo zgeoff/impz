@@ -5,7 +5,7 @@ import type { Files } from '../core/files/types';
 import { createSleepMemory } from '../core/life/saved-memory/create-sleep-memory';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
+import { readNetnsTapMac } from '../drivers/network/read-netns-tap-mac';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';

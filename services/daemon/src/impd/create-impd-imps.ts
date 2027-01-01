@@ -1,6 +1,8 @@
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import { formatSubnet } from '../core/drivers/network/derive-slot-address';
+import type { Ipv6Plan } from '../core/drivers/network/types';
 import type { VmDriver } from '../core/drivers/vm/types';
 import { createArtifactOperation } from '../core/files/artifacts/create-artifact-operation';
 import { createArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
@@ -17,8 +19,6 @@ import type { StartHookCalls } from '../core/life/hooks/types';
 import type { MemoryLoads } from '../core/life/load/types';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
 import type { Boots } from '../core/life/start/types';
-import { formatSubnet } from '../host-net/net/derive-slot-address';
-import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { createImpService } from '../imps/imps/imp-service';

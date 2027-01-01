@@ -1,7 +1,7 @@
-import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
-import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { buildHostTapLink } from '../../drivers/network/build-host-tap-link';
+import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import { readOpenRemovals } from '../remove/read-open-removals';
 import { listSlotLeases } from './list-slot-leases';
 import { readGuestLink } from './read-guest-link';

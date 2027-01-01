@@ -257,12 +257,8 @@
           "daemon-enforcement-contract": [
             "services/daemon/src/services/network-policy/egress-enforcement.ts"
           ],
-          "daemon-enforcement-commands": [
+          "daemon-driver-commands": [
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,types}.ts"
-          ],
-          "daemon-network-devices": [
-            "services/daemon/src/host-net/net/**",
-            "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts"
           ],
           "daemon-vm-driver": ["services/daemon/src/drivers/vm/**"],
           "daemon-vm-contract": ["services/daemon/src/core/drivers/vm/**"],
@@ -306,7 +302,6 @@
           "daemon-core-usage": ["services/daemon/src/core/usage/**"],
           // what a VM's use is read from: the host's counters and its network interface
           "daemon-usage-inputs": [
-            "services/daemon/src/host-net/net/read-guest-net-bytes.ts",
             "services/daemon/src/vm/host/{create-usage-starts,host-resources}.ts"
           ],
           "daemon-core-data": [
@@ -454,7 +449,6 @@
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
           "daemon-sleep-dependencies": [
             "services/daemon/src/core/capture/memory-capture-params.ts",
-            "services/daemon/src/host-net/leases/guest-link.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session,send-agent-request}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
@@ -468,8 +462,7 @@
             "services/daemon/src/core/host-memory/build-uffd-device-error.ts",
             "services/daemon/src/core/host-memory/memory-admission.ts",
             "services/daemon/src/core/host-memory/{ram-budget-error,types}.ts",
-            "services/daemon/src/host-net/leases/{pick-cold-boot-link,pick-cold-boot-setup,pick-guest-nic,pick-template-setup,types}.ts",
-            "services/daemon/src/host-net/net/derive-slot-address.ts",
+            "services/daemon/src/host-net/leases/{pick-cold-boot-setup,pick-template-setup,types}.ts",
             "services/daemon/src/vm/{vm-config,host/host-resources}.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
@@ -858,7 +851,8 @@
           "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
           "daemon-broker-inputs": [
             "services/daemon/src/host-net/leases/types.ts",
-            "services/daemon/src/host-net/net/{derive-slot-address,reach-policy,resolve-tunnel-target}.ts",
+            "services/daemon/src/core/drivers/network/derive-slot-address.ts",
+            "services/daemon/src/host-net/net/{reach-policy,resolve-tunnel-target}.ts",
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
@@ -967,6 +961,7 @@
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
+              "daemon-network-contract",
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
@@ -1004,7 +999,7 @@
             "name": "daemon-network-driver",
             "from": ["daemon-network-driver"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-network-contract", "daemon-network-devices", "daemon-network-driver"],
+            "allow": ["daemon-driver-commands", "daemon-network-contract", "daemon-network-driver"],
             "reason": "Give the network driver the lease and its devices. Keep database access in the lease service."
           },
           {
@@ -1013,7 +1008,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-enforcement-contract",
-              "daemon-enforcement-commands",
+              "daemon-driver-commands",
               "daemon-enforcement-driver"
             ],
             "reason": "Give the firewall driver a whole policy to apply. Keep the choice of who may reach what in the network policy service."
@@ -1088,6 +1083,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-usage",
+              "daemon-network-contract",
               "daemon-platform",
               "daemon-usage-inputs",
               "daemon-vm-contract"
@@ -1378,7 +1374,7 @@
             "from": ["daemon-core-sleep"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-slot-lease",
+              "daemon-network-contract",
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-sleep",
@@ -1400,8 +1396,7 @@
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-slot-lease",
-              "daemon-guest-link-schema",
+              "daemon-network-contract",
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
@@ -1518,6 +1513,7 @@
               "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
+              "daemon-network-contract",
               "daemon-image-record",
               "daemon-state-input",
               "daemon-platform",
@@ -1686,6 +1682,7 @@
             "allow": [
               "daemon-network-policy",
               "daemon-network-policy-inputs",
+              "daemon-network-contract",
               "daemon-part-contracts",
               "daemon-copy-part-contract"
             ],

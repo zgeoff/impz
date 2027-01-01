@@ -1,4 +1,4 @@
-import type { Subnet } from '../../host-net/net/derive-slot-address';
+import type { Subnet } from '../../core/drivers/network/derive-slot-address';
 
 export interface BrokerConfig {
   readonly dataDir: string;

@@ -2,6 +2,7 @@ import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import type { Repeat } from '../api/run-image-op';
 import type { DiskOperations } from '../core/drivers/disk/types';
+import type { Ipv6Plan, NetnsDevices, TapDevices } from '../core/drivers/network/types';
 import type { AgentDial } from '../core/drivers/vm/types';
 import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
@@ -10,10 +11,7 @@ import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
 import type { BrokerDeps } from '../features/credential-broker/broker-service';
 import type { LogStore } from '../features/sessions/types';
-import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
-import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
-import type { TapDevices } from '../host-net/net/tap-devices';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type {

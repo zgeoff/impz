@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { GUEST_LINK } from '../../../host-net/leases/guest-link';
-import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
 import { createImp } from '../../../platform/db/list-imps';
 import { createImage } from '../../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { parsePrefix64 } from '../../drivers/network/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../../drivers/network/derive-slot-address';
+import { GUEST_LINK } from '../../drivers/network/guest-link';
 import { listSlotLeases } from './list-slot-leases';
 import { readGuestLink } from './read-guest-link';
 import { writeGuestLink } from './write-guest-link';

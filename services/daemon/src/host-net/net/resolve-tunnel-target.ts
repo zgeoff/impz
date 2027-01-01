@@ -1,8 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
 import { getErrorMessage } from '@impz/shared';
-import { findMappedIpv4, formatIpv6, parseIpv6 } from './derive-guest-ip6';
-import { parseIpv4 } from './derive-slot-address';
+import { findMappedIpv4, formatIpv6, parseIpv6 } from '../../core/drivers/network/derive-guest-ip6';
+import { parseIpv4 } from '../../core/drivers/network/derive-slot-address';
 
 // A plain tunnel starts in the host container, past the `INPUT -i imp+ DROP`
 // rule: unchecked, a guest could reach impd's API, the wake proxy and other

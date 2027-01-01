@@ -1,8 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
-import type { HostNetConfig } from '../../host-net/host-net-config';
-import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
-import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
-import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
+import { deriveGuestIp6 } from '../../core/drivers/network/derive-guest-ip6';
+import { formatSubnet, parseIpv4 } from '../../core/drivers/network/derive-slot-address';
+import type { HostNetConfig, Ipv6Plan } from '../../core/drivers/network/types';
 import type { ForwarderPolicy, RegistryAddress } from './egress-enforcement';
 import { listPeerGroups } from './list-peer-groups';
 import type { HostRanges } from './make-read-host-ranges';

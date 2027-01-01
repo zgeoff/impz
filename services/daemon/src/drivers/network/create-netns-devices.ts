@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { NetnsDevices } from '../../core/drivers/network/types';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import {
   buildNamespaceSteps,
@@ -6,23 +7,7 @@ import {
   buildStandaloneSteps,
   hasNamespaceIpv6,
 } from './build-namespace-steps';
-import type { NamespacePlan, NamespaceStep, StandalonePlan } from './build-namespace-steps';
-
-export interface NetnsDevices {
-  // Builds the namespace again from nothing, so a half-built one never stays.
-  readonly setupNamespace: (plan: NamespacePlan) => Promise<void>;
-
-  // Loads the plan's table in place of the one that stands, as a claiming namespace opens.
-  readonly writeRuleset: (plan: NamespacePlan) => Promise<void>;
-  readonly setupStandalone: (plan: StandalonePlan) => Promise<void>;
-
-  // Takes the veth's host end, and with it the routes through it, before the namespace.
-  readonly removeNamespace: (netns: string, hostIf: string | null) => Promise<void>;
-
-  // Whether the plan's namespace stands whole. The host's routes are the last step of a build, so
-  // a namespace that a crash cut part way through has no route and is built again.
-  readonly probeNamespace: (plan: NamespacePlan) => Promise<boolean>;
-}
+import type { NamespaceStep } from './build-namespace-steps';
 
 const NETNS_DIR = '/var/run/netns';
 

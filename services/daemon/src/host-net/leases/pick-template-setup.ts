@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { SlotAddress } from '../net/derive-slot-address';
+import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
 import type { GuestLink, SlotLease } from './types';
 
 export type TemplateSetup = 'setup' | 'close' | 'replace';

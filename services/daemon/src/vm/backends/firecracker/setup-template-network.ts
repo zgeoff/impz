@@ -1,8 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
-import { GUEST_TAP, buildTemplateNetnsName } from '../../../host-net/net/constants';
-import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
-import type { NetnsDevices } from '../../../host-net/net/netns-devices';
-import type { TapDevices } from '../../../host-net/net/tap-devices';
+import { GUEST_TAP, buildTemplateNetnsName } from '../../../core/drivers/network/constants';
+import type { SlotAddress } from '../../../core/drivers/network/derive-slot-address';
+import type { NetnsDevices, TapDevices } from '../../../core/drivers/network/types';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { JailUser } from './create-jails';
 

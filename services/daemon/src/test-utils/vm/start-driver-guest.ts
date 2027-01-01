@@ -10,9 +10,9 @@ import {
 import { runCommand } from '@impz/process-bun';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { buildHostTapLink } from '../../core/drivers/network/build-host-tap-link';
+import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
-import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
 import type { createVmFixture } from './create-vm-fixture';
 
 interface Guest extends Readonly<ReturnType<typeof createVmFixture>> {

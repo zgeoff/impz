@@ -1,4 +1,4 @@
-import type { SlotAddress } from '../net/derive-slot-address';
+import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
 import type { SlotLease } from './types';
 
 // With namespaces on, the guest's memory holds only the inside link, so a lease that an

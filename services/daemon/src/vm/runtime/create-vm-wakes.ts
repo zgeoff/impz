@@ -1,9 +1,9 @@
 import { resolve } from 'node:path';
 import invariant from 'tiny-invariant';
+import { pickGuestNic } from '../../core/drivers/network/pick-guest-nic';
 import type { VmDriver, VmPlacement, VmWakes } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { VmRunner } from '../backends/firecracker/vm-runner';

@@ -1,7 +1,7 @@
-import type { SlotAddress } from '../net/derive-slot-address';
 import { buildHostTapLink } from './build-host-tap-link';
+import type { SlotAddress } from './derive-slot-address';
 import { GUEST_LINK } from './guest-link';
-import type { GuestLink } from './types';
+import type { GuestLink } from './slot-lease';
 
 // The inside link that a cold boot gives its guest: the same one for every guest with namespaces
 // on, and the slot's host tap link with them off.

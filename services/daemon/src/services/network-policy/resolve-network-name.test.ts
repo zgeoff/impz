@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { parseSubnet } from '../../host-net/net/derive-slot-address';
+import { parseSubnet } from '../../core/drivers/network/derive-slot-address';
 import { buildMockNetworkMember } from '../../test-utils/network/build-mock-network-member';
 import { resolveNetworkName } from './resolve-network-name';
 

@@ -1,36 +1,11 @@
-import type { GuestLink } from '../../core/drivers/network/slot-lease';
+import { GUEST_TAP } from '../../core/drivers/network/constants';
+import type { DeviceOwner, NamespacePlan, StandalonePlan } from '../../core/drivers/network/types';
 import { buildNetnsRuleset, stripPrefix } from './build-netns-ruleset';
-import type { GatewayPorts } from './build-netns-ruleset';
-import {
-  GATEWAY_V4,
-  GATEWAY_V6,
-  GUEST_TAP,
-  NAMESPACE_V4,
-  NAMESPACE_V6,
-  VETH_IF,
-} from './constants';
+import { GATEWAY_V4, GATEWAY_V6, NAMESPACE_V4, NAMESPACE_V6, VETH_IF } from './constants';
 
 export interface NamespaceStep {
   readonly argv: readonly string[];
   readonly stdin?: string;
-}
-
-interface NamespaceOwner {
-  readonly uid: number;
-  readonly gid: number;
-}
-
-export interface NamespacePlan {
-  readonly netns: string;
-  readonly hostIf: string;
-  readonly owner: NamespaceOwner | null;
-  readonly link: GuestLink;
-  readonly outsideIp: string;
-  readonly outsideIp6: string | null;
-  readonly ports: GatewayPorts;
-
-  // a claiming lease admits nothing from the tap
-  readonly isOpen: boolean;
 }
 
 // Writes each key that does not hold its value yet, so a read-only /proc/sys that already holds
@@ -138,13 +113,13 @@ export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly Nam
   ];
 }
 
-function buildOwnerWords(owner: Readonly<NamespaceOwner> | null): string {
+function buildOwnerWords(owner: Readonly<DeviceOwner> | null): string {
   return buildOwnerArgs(owner)
     .map((word) => ` ${word}`)
     .join('');
 }
 
-function buildOwnerArgs(owner: Readonly<NamespaceOwner> | null): readonly string[] {
+function buildOwnerArgs(owner: Readonly<DeviceOwner> | null): readonly string[] {
   return owner === null ? [] : ['user', String(owner.uid), 'group', String(owner.gid)];
 }
 
@@ -173,15 +148,6 @@ export function buildRulesetStep(plan: Readonly<NamespacePlan>): NamespaceStep {
     argv: ['ip', 'netns', 'exec', plan.netns, 'nft', '-f', '-'],
     stdin: buildRuleset(plan),
   };
-}
-
-export interface StandalonePlan {
-  readonly netns: string;
-  readonly tap: string;
-  readonly owner: NamespaceOwner | null;
-  readonly gatewayIp: string;
-  readonly gatewayMac: string;
-  readonly prefixLength: number;
 }
 
 // A namespace that holds only a tap, for the template build's guest, which reaches nothing.

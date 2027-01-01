@@ -1,5 +1,5 @@
 import type { GuestArch } from '@impz/api';
-import type { HostNetConfig } from '../host-net/host-net-config';
+import type { HostNetConfig } from '../core/drivers/network/types';
 
 export type StorageBackendKind = 'xfs' | 'zfs';
 

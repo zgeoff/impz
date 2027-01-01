@@ -1,21 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { GATEWAY_IP6 } from '../../core/drivers/network/derive-guest-ip6';
+import type { DeviceOwner, TapDevices } from '../../core/drivers/network/types';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { GATEWAY_IP6 } from './derive-guest-ip6';
-import type { SlotAddress } from './derive-slot-address';
-
-export interface TapDevices {
-  readonly setupTap: (address: SlotAddress, owner?: TapOwner | null) => Promise<void>;
-
-  readonly removeTap: (tap: string) => Promise<void>;
-
-  // the MAC of a tap that exists, or null
-  readonly readMac: (tap: string) => string | null;
-}
-
-interface TapOwner {
-  readonly uid: number;
-  readonly gid: number;
-}
 
 export function readTapMac(tap: string): string | null {
   try {
@@ -25,7 +11,7 @@ export function readTapMac(tap: string): string | null {
   }
 }
 
-type ReadOwner = (tap: string) => TapOwner | null;
+type ReadOwner = (tap: string) => DeviceOwner | null;
 
 export function createTapDevices(
   run: CommandRunner,
@@ -118,11 +104,7 @@ export function createTapDevices(
   };
 }
 
-function isSameOwner(left: Readonly<TapOwner>, right: Readonly<TapOwner>): boolean {
-  return left.uid === right.uid && left.gid === right.gid;
-}
-
-function readTapOwner(tap: string): TapOwner | null {
+function readTapOwner(tap: string): DeviceOwner | null {
   try {
     const directory = `/sys/class/net/${tap}`;
 
@@ -133,4 +115,8 @@ function readTapOwner(tap: string): TapOwner | null {
   } catch {
     return null;
   }
+}
+
+function isSameOwner(left: Readonly<DeviceOwner>, right: Readonly<DeviceOwner>): boolean {
+  return left.uid === right.uid && left.gid === right.gid;
 }

@@ -1,5 +1,5 @@
 import { createHostFaultReader } from '../drivers/host/create-host-fault-reader';
-import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
+import { readGuestNetBytes } from '../drivers/network/read-guest-net-bytes';
 import { growFilesystem } from '../imps/imps/grow-disk-file';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
