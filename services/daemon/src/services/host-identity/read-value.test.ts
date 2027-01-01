@@ -24,10 +24,11 @@ function setupTest() {
 
 test('it makes a random 32-hex-digit ID on first use', () => {
   const ctx = setupTest();
+  const identity = readHostIdentity(ctx.dataDir);
 
-  expect(readHostIdentity(ctx.dataDir)).toStrictEqual({
+  expect(identity).toStrictEqual({
     hostID: expect.stringMatching(/^[\da-f]{32}$/v),
-    issuer: expect.stringMatching(/^host:[\da-f]{32}$/v),
+    issuer: `host:${identity.hostID}`,
   });
 });
 
