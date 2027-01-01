@@ -3231,7 +3231,7 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
 
   expect(
     ctx.fake.readMountedAt(join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'checkpoints', 'cp-1')),
-  ).toBe('tank/imp/staging/bkc-a-cp-1');
+  ).toBe('tank/imp/staging/bkc-a.cp-1');
 
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'backup', 'tree', 'images', '9f2c'))).toBe(
     'tank/imp/staging/bki-9f2c',
@@ -3355,8 +3355,8 @@ test('#openBackupTree mounts a checkpoint that two imps hold in the folder of ea
     second: ctx.fake.readMountedAt(join(imps, 'b', 'checkpoints', 'cp-1')),
   }).toStrictEqual({
     impIds: ['a', 'b'],
-    first: 'tank/imp/staging/bkc-a-cp-1',
-    second: 'tank/imp/staging/bkc-b-cp-1',
+    first: 'tank/imp/staging/bkc-a.cp-1',
+    second: 'tank/imp/staging/bkc-b.cp-1',
   });
 });
 
@@ -3926,47 +3926,53 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
   expect(usage.imps.get('c')?.isUpperBound).toBeFalse();
 });
 
-test('#measureUsage gives an upper bound for two imps that hold one checkpoint', async () => {
-  const ctx = setupTest();
+test.each([
+  { first: ['cp-old', 'cp-new'], second: ['cp-new'] },
+  { first: ['cp-old'], second: ['cp-new'] },
+])(
+  '#measureUsage gives an upper bound for imps that hold $first and $second of one disk',
+  async (row) => {
+    const ctx = setupTest();
 
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
+    await ctx.backend.start({
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+      templateKeys: new Set(),
+    });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
-    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+    await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+      writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
-    return Promise.resolve();
-  });
+      return Promise.resolve();
+    });
 
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+    await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
-  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
+    await ctx.restoreDisk(ctx.backend, 'a/cp-old');
+    await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+    await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
 
-  const usage = await ctx.backend.measureUsage([
-    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'], sleepKeys: [] },
-    { impId: 'b', checkpointIds: ['cp-new'], sleepKeys: [] },
-    { impId: 'c', checkpointIds: [], sleepKeys: [] },
-  ]);
+    const usage = await ctx.backend.measureUsage([
+      { impId: 'a', checkpointIds: row.first, sleepKeys: [] },
+      { impId: 'b', checkpointIds: row.second, sleepKeys: [] },
+      { impId: 'c', checkpointIds: [], sleepKeys: [] },
+    ]);
 
-  const bounds = [...usage.imps].map(([impID, each]) => [impID, each.isUpperBound]);
+    const bounds = [...usage.imps].map(([impID, each]) => [impID, each.isUpperBound]);
 
-  expect(bounds).toStrictEqual([
-    ['a', true],
-    ['b', true],
-    ['c', false],
-  ]);
-});
+    expect(bounds).toStrictEqual([
+      ['a', true],
+      ['b', true],
+      ['c', false],
+    ]);
+  },
+);
 
 test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves while the move holds them', async () => {
   const ctx = setupTest();

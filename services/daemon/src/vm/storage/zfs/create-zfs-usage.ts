@@ -21,9 +21,22 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
 
       const byName = new Map(space.map((entry) => [entry.name, entry]));
 
-      const heldIDs = imps.flatMap((imp) => [...new Set(imp.checkpointIds)]);
+      // the imps that hold a checkpoint on each dataset
+      const holders = new Map<string, Set<string>>();
 
-      const sharedIDs = new Set(heldIDs.filter((id, index) => heldIDs.indexOf(id) !== index));
+      for (const entry of space.filter((each) => CHECKPOINT_SNAPSHOT.test(each.name))) {
+        const dataset = getDatasetName(entry.name);
+        const id = getSnapshotId(entry.name);
+        const held = imps.filter((imp) => imp.checkpointIds.includes(id));
+
+        holders.set(
+          dataset,
+          new Set([...(holders.get(dataset) ?? []), ...held.map((imp) => imp.impId)]),
+        );
+      }
+
+      const isHeldByOthers = (dataset: string, impID: string) =>
+        [...(holders.get(dataset) ?? [])].some((holder) => holder !== impID);
 
       const report = new Map(
         imps.map((imp) => {
@@ -40,9 +53,7 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
               checkpointIds.has(getSnapshotId(entry.name)),
           );
 
-          const retiredNames = new Set(
-            retiredSnapshots.map((entry) => entry.name.split('@')[0] ?? ''),
-          );
+          const retiredNames = new Set(retiredSnapshots.map((entry) => getDatasetName(entry.name)));
 
           const snapshots = [
             ...space.filter((entry) => entry.name.startsWith(`${disk}@`)),
@@ -61,13 +72,11 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
                 .reduce((sum, key) => sum + (byName.get(ctx.buildArtifactName(key))?.used ?? 0), 0),
             sharedBytes: Math.max(0, (found?.referenced ?? 0) - (found?.usedByDataset ?? 0)),
 
-            // A fork's ZFS clone, or another imp that holds the same checkpoint, keeps blocks that
-            // a destroy would otherwise free.
-            isUpperBound: snapshots.some(
-              (entry) =>
-                sharedIDs.has(getSnapshotId(entry.name)) ||
-                entry.clones.some((clone) => clone !== disk),
-            ),
+            // A fork's ZFS clone, or a checkpoint that another imp holds on the same dataset, keeps
+            // blocks that a destroy would otherwise free.
+            isUpperBound:
+              snapshots.some((entry) => entry.clones.some((clone) => clone !== disk)) ||
+              [disk, ...retiredNames].some((dataset) => isHeldByOthers(dataset, imp.impId)),
           };
 
           return [imp.impId, usage];
@@ -77,6 +86,10 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
       return { imps: report, isPartial: false };
     },
   };
+}
+
+function getDatasetName(snapshot: string): string {
+  return snapshot.split('@')[0] ?? '';
 }
 
 function readAllocatedBytes(path: string): number {
