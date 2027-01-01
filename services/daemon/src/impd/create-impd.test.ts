@@ -57,6 +57,7 @@ import { startStubBrokerGuestSocket } from '../test-utils/features/start-stub-br
 import { startBuilderImpd } from '../test-utils/impd/start-builder-impd';
 import { buildKillPoints } from '../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../test-utils/platform/build-operation-trace';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createImp } from '../test-utils/platform/create-imp';
@@ -2020,41 +2021,29 @@ test.each([
 ] as const)(
   'it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns',
   async (row) => {
-    const outcomes: {
-      stopAt: number;
-      state: string;
-      operation: string;
-      vms: number;
-      broken: string[];
-      nics: Awaited<ReturnType<typeof readAttachedNics>>;
-    }[] = [];
+    const writes = [
+      'imp.new queued',
+      'imp.new running, disk running',
+      'disk succeeded, boot running',
+      'vm.boot queued',
+      'vm.boot running, launch running',
+      'launch undo',
+      'launch succeeded, configureBoot running',
+      'configureBoot succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.boot succeeded',
+      'boot succeeded',
+      'finish running',
+      'finish succeeded',
+      'imp.new succeeded',
+    ];
 
-    // the writes of the operations that create the other imp, which the death skips
-    await using baselineStack = new AsyncDisposableStack();
-
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: row.moment,
-    });
-
-    const baselineCtx = await startTestImpd(baselineStack, {
-      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-      frozenClockMs: Date.UTC(2026, 0, 1),
-      wrapDatabase: baseline.wrap,
-    });
-
-    await baselineCtx.createTestImage('ubuntu');
-
-    await createReadyImp(baselineCtx.client, { name: 'other' });
-
-    const setupWrites = baseline.countWrites();
-
-    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
-      invariant(stopAt < setupWrites + 40, 'the boot never ran to its end');
-
+    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
+    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
       await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt, moment: row.moment });
+      const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
       const ctx = await startTestImpd(stack, {
         env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
@@ -2066,15 +2055,21 @@ test.each([
 
       await createReadyImp(ctx.client, { name: 'other' });
 
+      const trace = buildOperationTrace(ctx.db);
+
+      killer.arm(index + 1);
+
       const creating = createReadyImp(ctx.client, { name: 'dev' });
 
-      const race = await Promise.race([
+      const result = await Promise.race([
         creating.then(() => 'created'),
         killer.stopped.then(() => 'killed'),
       ]);
 
-      if (race === 'created') {
-        break;
+      const observed = trace.read();
+
+      if (result === 'created') {
+        return { result, observed, outcome: null };
       }
 
       await ctx.restartImpd();
@@ -2087,15 +2082,27 @@ test.each([
 
       const imp = await readImpByName(ctx.db, 'dev');
 
-      outcomes.push({
-        stopAt,
+      const outcome = {
         state: imp?.state ?? 'missing',
         operation: ended.find((operation) => operation.impID === imp?.id)?.state ?? 'missing',
         vms: ctx.fake.alive.size,
         broken: await readBrokenInvariants(ctx, true),
         nics: await readAttachedNics(ctx),
-      });
-    }
+      };
+
+      return { result, observed, outcome };
+    });
+
+    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
+      ...writes.map((_, index) => ({
+        result: 'killed',
+        writes: writes.slice(0, index + 1),
+        rolledBack: row.moment === 'before-commit' ? [index + 1] : [],
+      })),
+      { result: 'created', writes, rolledBack: [] },
+    ]);
+
+    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
 
     // the other imp keeps its VM, and the cut create ends with an imp that runs or with none
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
@@ -2136,48 +2143,23 @@ test.each([
 ] as const)(
   'it leaves every imp one VM or none, restores no memory that a guest resumed from, and finishes a wake cut in its resume, wherever impd dies $moment with namespaces $netns',
   async (row) => {
-    const outcomes: {
-      stopAt: number;
-      state: string;
-      vms: number;
-      isSpentMemoryKept: boolean;
-      loads: number;
-      resumed: number;
-      cutResume: boolean;
-      broken: string[];
-      nics: Awaited<ReturnType<typeof readAttachedNics>>;
-    }[] = [];
+    const writes = [
+      'vm.wake queued',
+      'vm.wake running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded',
+      'vm.wake succeeded',
+    ];
 
-    // the writes of the operations that create the other imp, and create and sleep the imp that wakes,
-    // which the death skips
-    await using baselineStack = new AsyncDisposableStack();
-
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: row.moment,
-    });
-
-    const baselineCtx = await startTestImpd(baselineStack, {
-      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-      frozenClockMs: Date.UTC(2026, 0, 1),
-      wrapDatabase: baseline.wrap,
-    });
-
-    await baselineCtx.createTestImage('ubuntu');
-
-    await createReadyImp(baselineCtx.client, { name: 'other' });
-    await createReadyImp(baselineCtx.client, { name: 'dev' });
-
-    await baselineCtx.client.imps.sleep({ name: 'dev' });
-
-    const setupWrites = baseline.countWrites();
-
-    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
-      invariant(stopAt < setupWrites + 40, 'the wake never ran to its end');
-
+    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
+    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
       await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt, moment: row.moment });
+      const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
       const ctx = await startTestImpd(stack, {
         env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
@@ -2192,15 +2174,21 @@ test.each([
 
       await ctx.client.imps.sleep({ name: 'dev' });
 
+      const trace = buildOperationTrace(ctx.db);
+
+      killer.arm(index + 1);
+
       const waking = ctx.client.imps.wake({ name: 'dev' });
 
-      const ended = await Promise.race([
+      const result = await Promise.race([
         waking.then(() => 'woke'),
         killer.stopped.then(() => 'killed'),
       ]);
 
-      if (ended === 'woke') {
-        break;
+      const observed = trace.read();
+
+      if (result === 'woke') {
+        return { result, observed, outcome: null };
       }
 
       const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
@@ -2218,8 +2206,7 @@ test.each([
       const taggedMemory =
         tagged === undefined ? null : await ctx.storage.openPart(tagged.storageKey, 'mem');
 
-      outcomes.push({
-        stopAt,
+      const outcome = {
         state: imp.state,
         vms: ctx.fake.alive.size,
         isSpentMemoryKept:
@@ -2229,8 +2216,21 @@ test.each([
         cutResume: resume?.state === 'running',
         broken: await readBrokenInvariants(ctx, true),
         nics: await readAttachedNics(ctx),
-      });
-    }
+      };
+
+      return { result, observed, outcome };
+    });
+
+    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
+      ...writes.map((_, index) => ({
+        result: 'killed',
+        writes: writes.slice(0, index + 1),
+        rolledBack: row.moment === 'before-commit' ? [index + 1] : [],
+      })),
+      { result: 'woke', writes, rolledBack: [] },
+    ]);
+
+    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
 
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
       outcome.state === 'running' ? outcome.vms === 2 : outcome.vms === 1,
@@ -2282,8 +2282,8 @@ test.each([
     name: 'fails and undoes a wake cut in its load whose lease was released, and keeps its memory asleep',
     netns: 'false',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'release',
     expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
@@ -2291,8 +2291,8 @@ test.each([
     name: 'fails and undoes a wake cut in its load whose lease was released, with namespaces on',
     netns: 'true',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'release',
     expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
@@ -2300,8 +2300,8 @@ test.each([
     name: 'fails and undoes a wake whose load finished and was cut before its commit when its lease was released, and never resumes the guest',
     netns: 'false',
     moment: 'before-commit',
-    isCut: (steps: ReadonlyMap<string, string>, loads: number) =>
-      steps.get('loadMemory') === 'running' && loads === 1,
+    step: { name: 'loadMemory', state: 'succeeded' },
+    atCut: { load: 'running', loads: 1, isResuming: false },
     change: 'release',
     expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
@@ -2309,8 +2309,8 @@ test.each([
     name: 'fails and undoes a wake whose load finished and was cut before its commit when its lease was released, with namespaces on',
     netns: 'true',
     moment: 'before-commit',
-    isCut: (steps: ReadonlyMap<string, string>, loads: number) =>
-      steps.get('loadMemory') === 'running' && loads === 1,
+    step: { name: 'loadMemory', state: 'succeeded' },
+    atCut: { load: 'running', loads: 1, isResuming: false },
     change: 'release',
     expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
@@ -2318,8 +2318,8 @@ test.each([
     name: 'resumes a wake stored with no lease ID by the slot of its imp',
     netns: 'false',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'forget-lease-id',
     expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
@@ -2327,8 +2327,8 @@ test.each([
     name: 'resumes a wake stored with no lease ID by the slot of its imp, with namespaces on',
     netns: 'true',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'forget-lease-id',
     expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
@@ -2336,8 +2336,8 @@ test.each([
     name: 'loads a cut wake onto a host tap that impd makes again, when the container restart took the taps',
     netns: 'false',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'clear-taps',
     expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
@@ -2345,8 +2345,8 @@ test.each([
     name: 'starts impd and fails a cut wake whose host tap cannot be made again, and keeps its memory asleep',
     netns: 'false',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) =>
-      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    step: { name: 'loadMemory', state: 'running' },
+    atCut: { load: 'running', loads: 0, isResuming: false },
     change: 'fail-taps',
     expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
@@ -2354,7 +2354,8 @@ test.each([
     name: 'fails a wake cut in its resume whose lease was released, never resumes the guest and leaves the imp stopped',
     netns: 'false',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) => steps.get('resume') === 'running',
+    step: { name: 'resume', state: 'running' },
+    atCut: { load: 'succeeded', loads: 1, isResuming: true },
     change: 'release',
     expected: { operation: 'failed', state: 'stopped', vms: 1, hasMemory: false, resumed: 0 },
   },
@@ -2362,204 +2363,156 @@ test.each([
     name: 'fails a wake cut in its resume whose lease was released, with namespaces on',
     netns: 'true',
     moment: 'after-commit',
-    isCut: (steps: ReadonlyMap<string, string>) => steps.get('resume') === 'running',
+    step: { name: 'resume', state: 'running' },
+    atCut: { load: 'succeeded', loads: 1, isResuming: true },
     change: 'release',
     expected: { operation: 'failed', state: 'stopped', vms: 1, hasMemory: false, resumed: 0 },
   },
 ] as const)('it $name', async (row) => {
-  const outcome: {
-    operation: string;
-    state: string;
-    vms: number;
-    vmHolders: string[];
-    hasMemory: boolean;
-    resumed: number;
-    isOnOwnLease: boolean;
-  }[] = [];
-
-  await using baselineStack = new AsyncDisposableStack();
-
-  const baseline = buildOperationKiller({
-    stopAt: Number.MAX_SAFE_INTEGER,
+  const killer = buildOperationKiller({
+    stopAt: 1,
     moment: row.moment,
+    step: { kind: WAKE_KIND, ...row.step },
   });
 
-  const baselineCtx = await startTestImpd(baselineStack, {
+  const ctx = await setupTest({
     env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-    frozenClockMs: Date.UTC(2026, 0, 1),
-    wrapDatabase: baseline.wrap,
+    wrapDatabase: killer.wrap,
   });
 
-  await baselineCtx.createTestImage('ubuntu');
+  await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(baselineCtx.client, { name: 'other' });
-  await createReadyImp(baselineCtx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'other' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await baselineCtx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
 
-  const setupWrites = baseline.countWrites();
+  const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  for (let stopAt = setupWrites + 1; outcome.length === 0; stopAt += 1) {
-    invariant(stopAt < setupWrites + 40, 'no kill cut a wake where the row needs it');
-
-    await using stack = new AsyncDisposableStack();
-
-    const killer = buildOperationKiller({ stopAt, moment: row.moment });
-
-    const ctx = await startTestImpd(stack, {
-      env: { ...readImpEnv(), IMP_GUEST_NETNS: row.netns },
-      frozenClockMs: Date.UTC(2026, 0, 1),
-      wrapDatabase: killer.wrap,
-    });
-
-    await ctx.createTestImage('ubuntu');
-
-    await createReadyImp(ctx.client, { name: 'other' });
-    await createReadyImp(ctx.client, { name: 'dev' });
-
-    await ctx.client.imps.sleep({ name: 'dev' });
-
-    const waking = ctx.client.imps.wake({ name: 'dev' });
-
-    const ended = await Promise.race([
-      waking.then(() => 'woke'),
-      killer.stopped.then(() => 'killed'),
-    ]);
-
-    invariant(
-      ended === 'killed',
-      'the wake ran to its end before a kill cut it where the row needs',
-    );
-
-    const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
-
-    const steps = new Map(wake?.steps.map((step) => [step.name, step.state]));
-
-    if (!row.isCut(steps, ctx.fake.loads.length)) {
-      continue;
-    }
-
-    const imp = await readImpByName(ctx.db, 'dev');
-
-    invariant(imp && wake);
-
-    const changes = {
-      release: async () => {
-        const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
-
-        invariant(lease);
-
-        await ctx.imps.guestNetwork.releaseSlot(lease);
-      },
-      'forget-lease-id': async () => {
-        const { leaseId: _, ...stored } = WakeParamsSchema.parse(wake.params);
-
-        await seedOperationParams(ctx.db, wake.id, stored);
-      },
-
-      // a container restart takes the host taps with it
-      'clear-taps': () => {
-        ctx.taps.length = 0;
-
-        return Promise.resolve();
-      },
-
-      // the imp's own tap cannot be made, and the other imp's can
-      'fail-taps': async () => {
-        const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
-
-        invariant(lease);
-
-        ctx.taps.length = 0;
-        ctx.tapFailure.only = pickGuestNic(lease).tap;
-      },
-    };
-
-    await changes[row.change]();
-    await ctx.restartImpd();
-
-    const [recovered] = await readOperationsOfKind(ctx.db, WAKE_KIND);
-    const after = await readImpByName(ctx.db, 'dev');
-    const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
-
-    const memoryParts =
-      tagged === undefined
-        ? []
-        : await Promise.all(
-            (['vmstate', 'mem'] as const).map((part) =>
-              ctx.storage.openPart(tagged.storageKey, part),
-            ),
-          );
-
-    const nics = await readAttachedNics(ctx);
-    const imps = await listImps(ctx.db);
-
-    const holders = imps.filter((held) => held.vmId !== null);
-
-    outcome.push({
-      operation: recovered?.state ?? 'missing',
-      state: after?.state ?? 'missing',
-      vms: ctx.fake.alive.size,
-      vmHolders: holders.map((held) => held.name),
-      hasMemory: memoryParts.length > 0 && memoryParts.every((part) => existsSync(part)),
-      resumed: ctx.fake.usedSnapshots.size,
-      isOnOwnLease: nics.every(
-        (nic) =>
-          nic.observed !== null &&
-          nic.leased !== null &&
-          (nic.observed.netns !== null) === (row.netns === 'true') &&
-          nic.observed.netns === nic.leased.netns &&
-          nic.observed.tap === nic.leased.tap,
-      ),
-    });
-  }
-
-  // a wake that failed on its lease leaves no VM of its own, and keeps its memory while its tag
-  // stands; the one VM that lives is the other imp's
-  expect(outcome).toStrictEqual([
-    {
-      ...row.expected,
-      vmHolders: row.expected.vms === 1 ? ['other'] : ['dev', 'other'],
-      isOnOwnLease: true,
-    },
+  const ended = await Promise.race([
+    waking.then(() => 'woke'),
+    killer.stopped.then(() => 'killed'),
   ]);
+
+  invariant(ended === 'killed', 'the wake ran to its end before a kill cut it where the row needs');
+
+  const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+  const steps = new Map(wake?.steps.map((step) => [step.name, step.state]));
+
+  // A load that rolled back and a load that never started leave the same durable step.
+  expect({
+    launch: steps.get('launch'),
+    load: steps.get('loadMemory'),
+    loads: ctx.fake.loads.length,
+    isResuming: steps.get('resume') === 'running',
+    resumed: ctx.fake.usedSnapshots.size,
+  }).toStrictEqual({ launch: 'succeeded', ...row.atCut, resumed: 0 });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp && wake);
+
+  const changes = {
+    release: async () => {
+      const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+      invariant(lease);
+
+      await ctx.imps.guestNetwork.releaseSlot(lease);
+    },
+    'forget-lease-id': async () => {
+      const { leaseId: _, ...stored } = WakeParamsSchema.parse(wake.params);
+
+      await seedOperationParams(ctx.db, wake.id, stored);
+    },
+
+    // a container restart takes the host taps with it
+    'clear-taps': () => {
+      ctx.taps.length = 0;
+
+      return Promise.resolve();
+    },
+
+    // the imp's own tap cannot be made, and the other imp's can
+    'fail-taps': async () => {
+      const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+      invariant(lease);
+
+      ctx.taps.length = 0;
+      ctx.tapFailure.only = pickGuestNic(lease).tap;
+    },
+  };
+
+  await changes[row.change]();
+  await ctx.restartImpd();
+
+  const [recovered] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+  const after = await readImpByName(ctx.db, 'dev');
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
+
+  const memoryParts =
+    tagged === undefined
+      ? []
+      : await Promise.all(
+          (['vmstate', 'mem'] as const).map((part) =>
+            ctx.storage.openPart(tagged.storageKey, part),
+          ),
+        );
+
+  const nics = await readAttachedNics(ctx);
+  const imps = await listImps(ctx.db);
+
+  const holders = imps.filter((held) => held.vmId !== null);
+
+  expect({
+    operation: recovered?.state ?? 'missing',
+    state: after?.state ?? 'missing',
+    vms: ctx.fake.alive.size,
+    vmHolders: holders.map((held) => held.name),
+    hasMemory: memoryParts.length > 0 && memoryParts.every((part) => existsSync(part)),
+    resumed: ctx.fake.usedSnapshots.size,
+    isOnOwnLease: nics.every(
+      (nic) =>
+        nic.observed !== null &&
+        nic.leased !== null &&
+        (nic.observed.netns !== null) === (row.netns === 'true') &&
+        nic.observed.netns === nic.leased.netns &&
+        nic.observed.tap === nic.leased.tap,
+    ),
+  }).toStrictEqual({
+    ...row.expected,
+    vmHolders: row.expected.vms === 1 ? ['other'] : ['dev', 'other'],
+    isOnOwnLease: true,
+  });
 });
 
 test.each(['before-commit', 'after-commit'] as const)(
   'it leaves every imp running with its VM or asleep with whole memory, and rolls back only a sleep cut in its memory write, wherever impd dies %s',
   async (moment) => {
-    const outcomes: {
-      stopAt: number;
-      state: string;
-      vms: number;
-      isMetaWhole: boolean;
-      groups: number;
-      cutStep: string | undefined;
-      broken: string[];
-    }[] = [];
+    const writes = [
+      'vm.sleep queued',
+      'vm.sleep running, checkMemory running',
+      'checkMemory succeeded, copyMemoryBase running',
+      'copyMemoryBase undo',
+      'copyMemoryBase succeeded, pause running',
+      'pause undo',
+      'pause succeeded, writeMemory running',
+      'writeMemory undo',
+      'writeMemory succeeded, stop running',
+      'stop undo',
+      'stop succeeded, commitMemory running',
+      'commitMemory succeeded',
+      'removeGroup running',
+      'removeGroup succeeded, vm.sleep succeeded',
+    ];
 
-    await using baselineStack = new AsyncDisposableStack();
-
-    const baseline = buildOperationKiller({ stopAt: Number.MAX_SAFE_INTEGER, moment });
-
-    const baselineCtx = await startTestImpd(baselineStack, {
-      env: readImpEnv(),
-      frozenClockMs: Date.UTC(2026, 0, 1),
-      wrapDatabase: baseline.wrap,
-    });
-
-    await baselineCtx.createTestImage('ubuntu');
-
-    await createReadyImp(baselineCtx.client, { name: 'dev' });
-
-    const setupWrites = baseline.countWrites();
-
-    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
-      invariant(stopAt < setupWrites + 60, 'the sleep never ran to its end');
-
+    // Interrupt every write in a fresh daemon. The next trial must finish without a restart.
+    const trials = await Array.fromAsync([...writes, 'complete'], async (_, index) => {
       await using stack = new AsyncDisposableStack();
 
-      const killer = buildOperationKiller({ stopAt, moment });
+      const killer = buildOperationKiller({ stopAt: 'unarmed', moment });
 
       const ctx = await startTestImpd(stack, {
         env: readImpEnv(),
@@ -2571,15 +2524,21 @@ test.each(['before-commit', 'after-commit'] as const)(
 
       await createReadyImp(ctx.client, { name: 'dev' });
 
+      const trace = buildOperationTrace(ctx.db);
+
+      killer.arm(index + 1);
+
       const sleeping = ctx.client.imps.sleep({ name: 'dev' });
 
-      const ended = await Promise.race([
+      const result = await Promise.race([
         sleeping.then(() => 'slept'),
         killer.stopped.then(() => 'killed'),
       ]);
 
-      if (ended === 'slept') {
-        break;
+      const observed = trace.read();
+
+      if (result === 'slept') {
+        return { result, observed, outcome: null };
       }
 
       const [sleep] = await readOperationsOfKind(ctx.db, SLEEP_KIND);
@@ -2594,16 +2553,28 @@ test.each(['before-commit', 'after-commit'] as const)(
 
       const paths = buildImpPaths(ctx.dataDir, imp.id);
 
-      outcomes.push({
-        stopAt,
+      const outcome = {
         state: imp.state,
         vms: ctx.fake.alive.size,
         isMetaWhole: (await readSleepMeta(ctx.db, paths.impId)) !== null,
         groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
         cutStep: cut?.state === 'running' ? cut.name : undefined,
         broken: await readBrokenInvariants(ctx, true),
-      });
-    }
+      };
+
+      return { result, observed, outcome };
+    });
+
+    expect(trials.map((trial) => ({ result: trial.result, ...trial.observed }))).toStrictEqual([
+      ...writes.map((_, index) => ({
+        result: 'killed',
+        writes: writes.slice(0, index + 1),
+        rolledBack: moment === 'before-commit' ? [index + 1] : [],
+      })),
+      { result: 'slept', writes, rolledBack: [] },
+    ]);
+
+    const outcomes = trials.map((trial) => trial.outcome).filter((outcome) => outcome !== null);
 
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
       outcome.state === 'running'

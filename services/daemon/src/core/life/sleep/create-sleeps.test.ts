@@ -9,6 +9,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -111,25 +112,16 @@ test.each([
 ] as const)(
   'it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const counted = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await createReadyImp(counted.client, { name: 'dev' });
-
-    const killer = buildOperationKiller({
-      stopAt: baseline.countWrites() + row.stop,
-      moment: row.moment,
-    });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
     await createReadyImp(ctx.client, { name: 'dev' });
 
     const bootsBeforeSleep = ctx.fake.boots.length;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.sleep({ name: 'dev', force: row.force }),
@@ -137,6 +129,47 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = row.force
+      ? [
+          'vm.forced-sleep queued',
+          'vm.forced-sleep running, checkMemory running',
+          'checkMemory succeeded, copyMemoryBase running',
+          'copyMemoryBase undo',
+          'copyMemoryBase succeeded, pause running',
+          'pause undo',
+          'pause succeeded, writeMemory running',
+          'writeMemory undo',
+          'writeMemory succeeded',
+          'stop running',
+          'stop succeeded',
+          'commitMemory running',
+          'commitMemory succeeded',
+          'removeGroup running',
+          'removeGroup succeeded',
+          'vm.forced-sleep succeeded',
+        ]
+      : [
+          'vm.sleep queued',
+          'vm.sleep running, checkMemory running',
+          'checkMemory succeeded, copyMemoryBase running',
+          'copyMemoryBase undo',
+          'copyMemoryBase succeeded, pause running',
+          'pause undo',
+          'pause succeeded, writeMemory running',
+          'writeMemory undo',
+          'writeMemory succeeded, stop running',
+          'stop undo',
+          'stop succeeded, commitMemory running',
+          'commitMemory succeeded',
+          'removeGroup running',
+          'removeGroup succeeded, vm.sleep succeeded',
+        ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.moment === 'before-commit' ? [row.stop] : [],
+    });
 
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();

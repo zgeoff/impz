@@ -16,6 +16,7 @@ import { buildStubDiskTools } from '../../../test-utils/core/build-stub-disk-too
 import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import { buildOperationTrace } from '../../../test-utils/platform/build-operation-trace';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { createStubHostLoad } from '../../../test-utils/platform/create-stub-host-load';
 import { readNextBootCause } from '../../../test-utils/platform/read-next-boot-cause';
@@ -340,15 +341,37 @@ test('it leaves no broken record behind once a restored imp settles', async () =
 
   await ctx.templates.stop();
 
+  const alive = ctx.fake.alive.size;
+  const trace = buildOperationTrace(ctx.db);
+
   await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   await ctx.imps.waitForLifecycle();
 
-  const broken = await readBrokenInvariants(ctx, false);
+  const completed = trace.read();
 
-  expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['second']);
-  expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['once', 'first']);
-  expect(broken).toBeEmpty();
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  expect({
+    writes: completed.writes.length,
+    rolledBack: completed.rolledBack,
+    restores: ctx.fake.restores.map((restore) => restore.hostname),
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+    vms: ctx.fake.alive.size - alive,
+    state: imp?.state,
+    lease: lease?.state,
+    broken: await readBrokenInvariants(ctx, false),
+  }).toStrictEqual({
+    writes: 18,
+    rolledBack: [],
+    restores: ['second'],
+    boots: ['once', 'first'],
+    vms: 1,
+    state: 'running',
+    lease: 'open',
+    broken: [],
+  });
 });
 
 test('it boots the kernel for an elastic imp even when its memory has a template', async () => {
@@ -1315,14 +1338,34 @@ test('it boots a stopped imp again through a restore on the namespace it kept', 
   await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   await ctx.client.imps.stop({ name: 'second' });
+
+  const alive = ctx.fake.alive.size;
+  const trace = buildOperationTrace(ctx.db);
+
   await ctx.client.imps.start({ name: 'second' });
 
-  const broken = await readBrokenInvariants(ctx, true);
+  const completed = trace.read();
+
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
 
   expect({
     restores: ctx.fake.restores.map((restore) => restore.hostname),
-    broken,
-  }).toStrictEqual({ restores: ['second', 'second'], broken: [] });
+    writes: completed.writes.length,
+    rolledBack: completed.rolledBack,
+    vms: ctx.fake.alive.size - alive,
+    state: imp?.state,
+    lease: lease?.state,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    restores: ['second', 'second'],
+    writes: 11,
+    rolledBack: [],
+    vms: 1,
+    state: 'running',
+    lease: 'open',
+    broken: [],
+  });
 });
 
 // The restore of a stopped imp makes 11 operation writes. Each is cut once before its commit and
@@ -1353,27 +1396,7 @@ test.each([
 ] as const)(
   'it settles the template restore of a stopped imp that impd dies in at write $stop $moment, and a later start restores once',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await baselineCtx.prepareShape();
-
-    await createReadyImp(baselineCtx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
-
-    await baselineCtx.client.imps.stop({ name: 'second' });
-
-    const setupWrites = baseline.countWrites();
-
-    await baselineCtx.client.imps.start({ name: 'second' });
-
-    const killer = buildOperationKiller({
-      stopAt: setupWrites + row.stop,
-      moment: row.moment,
-    });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
@@ -1388,6 +1411,9 @@ test.each([
     invariant(original);
 
     const claimsBefore = ctx.fake.restores.length;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.start({ name: 'second' }),
@@ -1395,6 +1421,25 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = [
+      'vm.template-restore queued',
+      'vm.template-restore running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded, claimGuest running',
+      'claimGuest undo',
+      'claimGuest succeeded',
+      'vm.template-restore succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.moment === 'before-commit' ? [row.stop] : [],
+    });
 
     // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
     // agent answered
@@ -1987,23 +2032,16 @@ test.each([
 ] as const)(
   'it opens no lease before the claim, and finishes a create from a template with one VM, when impd dies in write $stop $moment',
   async (row) => {
-    const baseline = buildOperationKiller({
-      stopAt: Number.MAX_SAFE_INTEGER,
-      moment: 'after-commit',
-    });
-
-    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
-
-    await baselineCtx.prepareShape();
-
-    const setupWrites = baseline.countWrites();
-    const killer = buildOperationKiller({ stopAt: setupWrites + row.stop, moment: row.moment });
+    const killer = buildOperationKiller({ stopAt: 'unarmed', moment: row.moment });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
     await ctx.prepareShape();
 
     const aliveBefore = ctx.fake.alive.size;
+    const trace = buildOperationTrace(ctx.db);
+
+    killer.arm(row.stop);
 
     ignoreRejection(
       ctx.client.imps.startCreate({ name: 'second', vcpus: 1, memoryMib: 256 }),
@@ -2011,6 +2049,32 @@ test.each([
     );
 
     await killer.stopped;
+
+    const writes = [
+      'imp.new queued',
+      'imp.new running, disk running',
+      'disk succeeded, boot running',
+      'vm.template-restore queued',
+      'vm.template-restore running, launch running',
+      'launch undo',
+      'launch succeeded, loadMemory running',
+      'loadMemory undo',
+      'loadMemory succeeded, resume running',
+      'resume succeeded, waitForGuest running',
+      'waitForGuest succeeded, claimGuest running',
+      'claimGuest undo',
+      'claimGuest succeeded',
+      'vm.template-restore succeeded',
+      'boot succeeded',
+      'finish running',
+      'finish succeeded',
+      'imp.new succeeded',
+    ];
+
+    expect(trace.read()).toStrictEqual({
+      writes: writes.slice(0, row.stop),
+      rolledBack: row.moment === 'before-commit' ? [row.stop] : [],
+    });
 
     // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
     // agent answered
