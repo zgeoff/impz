@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
+import { toSettledResult } from '@zgeoff/std';
 import { loadGuestImage } from './load-guest-image';
 import { PIN_INSPECT_FORMAT } from './pick-repo-digest';
 
@@ -185,7 +186,13 @@ test('it pulls again when the pull in the builder fails to copy a blob, and give
     signal: new AbortController().signal,
   });
 
-  expect(digest).toBe(`busybox@sha256:${'b'.repeat(64)}`);
+  expect({
+    digest,
+    pulls: builder.guest.runs.filter((run) => run.argv[1] === 'pull').length,
+  }).toStrictEqual({
+    digest: `busybox@sha256:${'b'.repeat(64)}`,
+    pulls: 2,
+  });
 });
 
 test('it refuses as BAD_REQUEST with the third failure a pull that fails to copy a blob three times', async () => {
@@ -201,15 +208,26 @@ test('it refuses as BAD_REQUEST with the third failure a pull that fails to copy
     onPull: () => answers.shift() ?? {},
   });
 
-  await expect(
+  const loaded = await toSettledResult(
     loadGuestImage(builder.exec, {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
     }),
-  ).rejects.toMatchObject({
-    code: 'BAD_REQUEST',
-    message: 'the pull of busybox:1.37 in the builder failed: failed to copy: third EOF',
+  );
+
+  expect({
+    loaded,
+    pulls: builder.guest.runs.filter((run) => run.argv[1] === 'pull').length,
+  }).toMatchObject({
+    loaded: {
+      status: 'rejected',
+      reason: {
+        code: 'BAD_REQUEST',
+        message: 'the pull of busybox:1.37 in the builder failed: failed to copy: third EOF',
+      },
+    },
+    pulls: 3,
   });
 });
 
