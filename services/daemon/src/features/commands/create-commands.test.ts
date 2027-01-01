@@ -1195,9 +1195,11 @@ test('it audits an exec ticket that it refuses because the token went during the
     .where('name', '=', 'ci')
     .executeTakeFirstOrThrow();
 
+  // the first read is the access check before the handler, which still lets the caller in
   const removed = buildRemovedAfterAccessPrincipal(
     buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
     () => removeTokenRecord(ctx.db, token.id),
+    { afterReads: 1 },
   );
 
   const node = ['exec', 'ticket'].reduce<unknown>(

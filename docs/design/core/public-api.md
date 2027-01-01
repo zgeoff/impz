@@ -369,7 +369,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       right handler. Removing, adding, duplicating or swapping handlers across owners stops startup:
       `it pairs each full path with its declaring owner before merging the group`,
       `it rejects a $title`, `it rejects a duplicate before merging a later registration` and
-      `it rejects a handler registered on the wrong owner` in
+      `it rejects two owners that have each other’s handlers` in
       `api/create-procedure-registry.test.ts`
 - [x] Generation rejects duplicate paths, codes and fields and an unknown error reference:
       `it rejects %s in the second declaration` in `scripts/generate/generate-public-api.test.ts`.

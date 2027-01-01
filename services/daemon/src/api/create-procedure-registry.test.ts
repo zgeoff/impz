@@ -116,6 +116,17 @@ test('it rejects a handler registered on the wrong owner', () => {
   ).toThrow(/sheds.*list|sheds.*tools/u);
 });
 
+test('it rejects two owners that have each other’s handlers', () => {
+  const ctx = setupTest();
+
+  expect(() =>
+    ctx.register([
+      { ...ctx.sheds, procedures: ctx.orchard.procedures },
+      { ...ctx.orchard, procedures: ctx.sheds.procedures },
+    ]),
+  ).toThrow(/sheds.*list|sheds.*tools/u);
+});
+
 test('it rejects an incorrect generated owner record', () => {
   const ctx = setupTest();
 

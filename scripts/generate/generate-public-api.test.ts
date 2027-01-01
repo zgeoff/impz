@@ -15,6 +15,8 @@ import {
   IMP_ERRORS,
   ImpSchema,
   ProtocolSchemaSchema,
+  collectProcedureAccess,
+  impContract,
   procedureOwners,
   publicParts,
 } from '@impz/api';
@@ -555,6 +557,9 @@ test('it leaves no part, procedure, error or imp field of the sources out of the
 
   const declared = await ctx.readDeclared();
 
+  const bound = collectProcedureAccess(impContract).map((procedure) => procedure.path);
+
+  expect(bound).toIncludeAllMembers(declared.procedures);
   expect(declared.parts).not.toBeEmpty();
   expect(Object.keys(publicParts)).toIncludeSameMembers(declared.parts);
   expect(Object.keys(procedureOwners)).toIncludeSameMembers(declared.procedures);
