@@ -372,9 +372,9 @@ It knows nothing about imps, and imports no layer above it.
   fails when `platform` names one of the tables or types of an imp or a part. The migrations and the
   row types that they generate are exempt.
 
-`platform` still holds such rules today. The [lint config](../../../.oxlintrc.json) names each file
-that does under the part that takes it, and [17.33](../plan.md#17-the-other-folders-and-the-api)
-moves them out.
+`platform` still holds the old record of an imp, `ImpRecord`, and the files that read and write it.
+The [lint config](../../../.oxlintrc.json) names each one under the part that takes it, and it moves
+with the record's last user, by [17.29](../plan.md#17-the-other-folders-and-the-api) at the latest.
 
 ## What happens when
 
