@@ -5,7 +5,7 @@ import type { DirectImpDatabase } from '../../platform/db/open-database';
 // Observe SQLite independently of the Kysely plugin that selects a write. Read the effects
 // before a rollback erases them, so a cut before write two differs from one after write one.
 export function buildOperationTrace(db: DirectImpDatabase) {
-  db.sqlite.exec(`
+  db.sqlite.run(`
     create temp table operation_trace (effect text not null);
     create temp trigger trace_queue after insert on operations begin
       insert into operation_trace values (new.kind || ' ' || new.state);
