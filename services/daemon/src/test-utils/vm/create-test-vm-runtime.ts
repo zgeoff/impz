@@ -35,7 +35,7 @@ import { createVmRuntime } from '../../vm/runtime/create-vm-runtime';
 import { buildImpsDir } from '../../vm/storage/build-imp-paths';
 import { cloneMemoryFile } from '../../vm/storage/clone-memory-file';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
-import { buildMockSlotLease } from '../host-net/build-mock-slot-lease';
+import { buildMockSlotLease } from '../network/build-mock-slot-lease';
 import { buildMockHostIdentity } from './build-mock-host-identity';
 import { buildStubCpuCgroups } from './build-stub-cpu-cgroups';
 import { buildStubSleepArtifacts } from './build-stub-sleep-artifacts';

@@ -1,6 +1,6 @@
 import { writeLeaseState } from '../../core/life/leases/write-lease-state';
 import { writeSlotLease } from '../../core/life/leases/write-slot-lease';
-import { buildMockSlotLease } from '../host-net/build-mock-slot-lease';
+import { buildMockSlotLease } from '../network/build-mock-slot-lease';
 import type { SeedDeps } from './types';
 
 // The lease of an imp on a slot, in the state a release leaves it in when it fails.

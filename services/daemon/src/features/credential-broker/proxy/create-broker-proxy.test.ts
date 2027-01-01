@@ -18,7 +18,6 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { listSlotLeases } from '../../../core/life/leases/list-slot-leases';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -33,6 +32,7 @@ import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-st
 import { startStubBrokerSocketUpstream } from '../../../test-utils/network/start-stub-broker-socket-upstream';
 import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-stub-broker-tls-upstream';
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
+import { waitForFreeSlots } from '../../../test-utils/network/wait-for-free-slots';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
 import { seedImpName } from '../../../test-utils/platform/seed-imp-name';

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
-import { buildStubIpCommand } from '../../test-utils/host-net/build-stub-ip-command';
+import { buildStubIpCommand } from '../../test-utils/network/build-stub-ip-command';
 import { createTapDevices } from './create-tap-devices';
 
 test('it creates the tap with the host end of the slot /30', async () => {

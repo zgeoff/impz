@@ -4,9 +4,9 @@ import {
   DOCUMENTATION_RANGES6,
   REFUSED_RANGES4,
 } from '../../services/network-policy/refused-ranges4';
-import { probeUnshare } from '../../test-utils/host-net/probe-unshare';
-import { runInNetns } from '../../test-utils/host-net/run-in-netns';
 import { buildStubPublicNetwork } from '../../test-utils/network/build-stub-public-network';
+import { probeUnshare } from '../../test-utils/network/probe-unshare';
+import { runInNetns } from '../../test-utils/network/run-in-netns';
 import { buildElementChange, buildRuleset } from './build-ruleset';
 
 test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(

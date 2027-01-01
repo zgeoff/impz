@@ -25,10 +25,10 @@ import {
 } from '../../../drivers/session-logs/create-generation-log';
 import { createSessionLogStore } from '../../../drivers/session-logs/create-session-log-store';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildStubTapOpener } from '../../../test-utils/host-net/build-stub-tap-opener';
 import { buildMockAgentSession } from '../../../test-utils/imps/build-mock-agent-session';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
+import { buildStubTapOpener } from '../../../test-utils/network/build-stub-tap-opener';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
