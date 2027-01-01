@@ -13,5 +13,3 @@ out an `Imp`, pass `follow` to it unchanged, and delete that read.
 
 - Have the [imps API](./imps-api.md) call `explainAwake` for `imps.explain`. No client can ask
   before then.
-- Have it show "now" as the last request of an imp with an open `proxy` use, as
-  `imps/imps/imp-presenter.ts` does today.

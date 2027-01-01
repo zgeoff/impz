@@ -1,8 +1,8 @@
-import type { Imp as ImpView } from '@impz/api';
 import type { ApiPart, Call, Handlers } from '../../api/types';
 import { isRefused } from '../../core/tables/refused';
 import { createImpViews } from './create-imp-views';
-import type { ImpAsk, ImpsAPIDeps } from './types';
+import { readUrls } from './read-urls';
+import type { ImpAsk, ImpsAPIDeps, SeenImp } from './types';
 
 export function createImpsAPI(deps: ImpsAPIDeps) {
   const commands = deps.commands;
@@ -13,7 +13,7 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
   const showAfter = async (
     call: Call,
     reference: string,
-    work: (ask: ImpAsk) => Promise<ImpView>,
+    work: (ask: ImpAsk) => Promise<SeenImp>,
   ) => {
     const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
@@ -23,9 +23,9 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
   };
 
   const showImp: NonNullable<ApiPart['showImp']> = async (imp, sight) => {
-    const view = await commands.readImp({ call: { imp }, reference: imp.id });
+    const seen = await commands.readImp({ call: { imp }, reference: imp.id });
 
-    return views.readCallerImp(sight, view, imp.id);
+    return views.readCallerImp(sight, seen, imp.id);
   };
 
   const procedures: Handlers<'imps-api'> = {
@@ -70,19 +70,21 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
       resizeDisk: (input, call) =>
         showAfter(call, input.name, (ask) => commands.resizeDisk(ask, input.diskMib)),
 
-      url: (input, call) => commands.readUrls({ call, reference: input.name }),
+      url: async (input, call) => {
+        const imp = await commands.readStoredImp({ call, reference: input.name });
+
+        return readUrls(deps.urls, imp);
+      },
 
       update: async (input, call) => {
         const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
-        const { warning, ...updated } = await commands.updateImp(
-          { call, reference: input.name },
-          input,
-        );
+        const updated = await commands.updateImp({ call, reference: input.name }, input);
+        const shown = await views.readCallerImp(sight, updated.imp, input.name);
 
-        const shown = await views.readCallerImp(sight, updated, input.name);
-
-        return isRefused(shown) ? shown : { ...shown, ...(warning !== undefined && { warning }) };
+        return isRefused(shown) || updated.warning === undefined
+          ? shown
+          : { ...shown, warning: updated.warning };
       },
     },
   };

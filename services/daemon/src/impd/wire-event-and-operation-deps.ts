@@ -11,12 +11,15 @@ import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { ImpLists } from '../services/access/types';
 import type { EventAndOperationDeps } from './create-parts';
 import type { Part } from './types';
+import type { WiredImpViews } from './wire-imp-views';
 
 export interface EventAndOperationWiring {
   readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
     readonly templateOperation: { readonly definition: { readonly kind: string } };
   };
-  readonly imps: EventAndOperationDeps['imps'] & ImpLists;
+  readonly imps: Pick<EventAndOperationDeps['imps'], 'events' | 'listImpRecords'> &
+    Pick<ImpLists, 'listImps'>;
+  readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'readRecordApi'>;
 }
 
 // An event shows an imp with the fields that every other part adds.
@@ -29,6 +32,13 @@ export function wireEventAndOperationDeps(
   const now = clock.now;
   const readFields = makeImpFieldReader(publicParts, others, clock);
 
+  const imps = {
+    events: wiring.imps.events,
+    listImps: wiring.imps.listImps,
+    listImpRecords: wiring.imps.listImpRecords,
+    ...wiring.views,
+  };
+
   return {
     access: {
       isHostManager,
@@ -37,13 +47,13 @@ export function wireEventAndOperationDeps(
       requireAllowed,
       requireLive: (principal, queries = db) => requireLiveCredential(queries, principal, now()),
     },
-    imps: wiring.imps,
+    imps,
     operations: wiring.governed.operations,
     askedKinds: [wiring.governed.templateOperation.definition.kind],
     clock,
     db,
     now,
-    listCallerImps: (caller) => listCallerImps(wiring.imps, caller),
+    listCallerImps: (caller) => listCallerImps(imps, caller),
     readEventViews: (listed) =>
       readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
   };

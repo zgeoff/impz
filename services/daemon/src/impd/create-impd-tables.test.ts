@@ -226,10 +226,6 @@ test('it opens SSH with its original settings after assembling another part list
       events: ctx.db.log,
       listImps: () => Promise.resolve([]),
       listImpRecords: () => Promise.resolve([]),
-      toApi: () => Promise.reject(new Error('Unexpected event.')),
-      readRecordApi: () => {
-        throw new Error('Unexpected event.');
-      },
     },
     fitChecks: { images: () => Promise.resolve(null) },
     images: {},

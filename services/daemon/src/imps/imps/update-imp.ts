@@ -1,4 +1,3 @@
-import type { UpdateResult } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
@@ -9,7 +8,7 @@ import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import { resolveImpBecomes } from '../../core/write-imp/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
-import type { CpuSettings } from '../../platform/db/list-imps';
+import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
@@ -18,7 +17,6 @@ import { buildInvalidStateError } from '../../platform/errors/build-not-found-er
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import type { ImpHost, ImpVms } from './imp-context';
-import type { ImpPresenter } from './imp-presenter';
 
 export interface ImpUpdate {
   readonly cpuLimit?: number | null | undefined;
@@ -34,10 +32,16 @@ export interface ImpUpdate {
 // the imp, with a caller whose check answers what access decides the change on
 type UpdateTarget = ImpTarget<NonNullable<Parameters<typeof requireImpChange>[0]>>;
 
+export interface UpdatedImp {
+  readonly imp: ImpRecord;
+
+  // says which setting impd saved and could not apply to the VM that runs
+  readonly warning?: string;
+}
+
 interface UpdateImpParts {
   readonly context: ImpHost & Pick<ImpVms, 'cgroups'>;
   readonly turns: Pick<ImpTurns, 'withImp'>;
-  readonly presenter: Pick<ImpPresenter, 'readApi'>;
 }
 
 // Changes an imp's settings, project and labels under its turns. The turns checks the caller's
@@ -47,7 +51,7 @@ export function updateImp(
   parts: UpdateImpParts,
   name: UpdateTarget,
   change: ImpUpdate,
-): Promise<UpdateResult> {
+): Promise<UpdatedImp> {
   const context = parts.context;
   const reference = formatImpTarget(name);
 
@@ -112,7 +116,7 @@ export function updateImp(
           : undefined;
 
       return {
-        ...(await parts.presenter.readApi(toHeldRecord(imp, updated))),
+        imp: toHeldRecord(imp, updated),
         ...(warning !== undefined && { warning }),
       };
     },

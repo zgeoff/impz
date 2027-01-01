@@ -110,6 +110,8 @@ import { wireWatchdogDeps } from './wire-watchdog-deps';
 
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
+export { createBaseViews } from '../features/imps-api/create-base-views';
+export type { BaseViewDeps, SeenImp } from '../features/imps-api/types';
 export type { SessionsDeps } from '../features/sessions/types';
 export type { SshDeps } from '../features/ssh/types';
 export { startOtlpExport } from '../features/telemetry/start-otlp-export';
@@ -206,6 +208,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
     EventAndOperationWiring['imps'] &
     ImpsAPIWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
+  readonly views: EventAndOperationWiring['views'] & ImpsAPIWiring['views'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };

@@ -23,7 +23,9 @@ async function setupTest() {
     now: harness.now,
     buildCaller: (principal: ReturnType<typeof buildMockPrincipal>) =>
       access.buildCaller({ principal, ended: new AbortController().signal }),
+    toSeenImp: harness.impd.views.toSeenImp,
     views: createImpViews({
+      readBaseViews: harness.impd.views.readBaseViews,
       readViewImps: harness.impd.tableCore.readViewImps,
       readFields: null,
     }),
@@ -33,7 +35,8 @@ async function setupTest() {
 test('it refuses an imp that left the reader’s project after the work on it ended', async () => {
   const ctx = await setupTest();
   const imp = await seedProjectImp(ctx, { name: 'ash', project: 'garden' });
-  const original = await ctx.imps.readImp({ kind: 'resolved', imp });
+
+  const original = ctx.toSeenImp(imp);
 
   const caller = ctx.buildCaller(
     buildMockPrincipal({

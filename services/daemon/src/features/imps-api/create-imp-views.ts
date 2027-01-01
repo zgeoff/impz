@@ -2,16 +2,17 @@ import type { Imp as ImpView } from '@impz/api';
 import type { Sight } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpViewDeps } from './types';
+import type { ImpViewDeps, SeenImp } from './types';
 
 export function createImpViews(deps: ImpViewDeps) {
-  const readCallerImps = async (sight: Sight, shown: readonly ImpView[]): Promise<ImpView[]> => {
-    if (shown.length === 0) {
+  const readCallerImps = async (sight: Sight, seen: readonly SeenImp[]): Promise<ImpView[]> => {
+    if (seen.length === 0) {
       return [];
     }
 
     const access = sight.caller.access;
 
+    const shown = await deps.readBaseViews(seen);
     const imps = await deps.readViewImps(shown.map((imp) => imp.id));
 
     const visible = imps.filter((imp) =>
@@ -41,7 +42,7 @@ export function createImpViews(deps: ImpViewDeps) {
 
   const readCallerImp = async (
     sight: Sight,
-    imp: ImpView,
+    imp: SeenImp,
     reference: string,
   ): Promise<ImpView | Refused> => {
     const [shown] = await readCallerImps(sight, [imp]);

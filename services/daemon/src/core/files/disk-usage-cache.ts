@@ -10,7 +10,7 @@ import { listSleepKeys } from './artifacts/list-sleep-keys';
 
 const REFRESH_DELAY_MS = 10_000;
 
-export interface CachedDiskUsage extends ImpDiskUsage {
+interface CachedDiskUsage extends ImpDiskUsage {
   readonly measuredAt: Date;
   readonly isPartial: boolean;
 }

@@ -7,7 +7,7 @@ interface SeedImpsDeps {
   readonly creates: { readonly runCreate: RunCreate };
 }
 
-export function buildImpsWithResolvedImages<T extends Pick<Impd['imps'], 'toApi'>>(
+export function buildImpsWithResolvedImages<T extends Pick<Impd['views'], 'toApi'>>(
   imps: T,
   deps: SeedImpsDeps,
 ): SeedImps<T> {

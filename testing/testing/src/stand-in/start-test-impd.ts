@@ -180,7 +180,8 @@ const KSM_KERNEL = '6.12.0';
 const IDLE_KSM: KsmHostStats = { running: true, sharedMib: 0, profitMib: 0, zeroMib: 0 };
 
 type SeededImpd = Omit<Impd, 'imps'> & {
-  readonly imps: SeedImps<Impd['imps']> & ReturnType<typeof buildProgramOpens>;
+  readonly imps: SeedImps<Impd['imps'] & Pick<Impd['views'], 'toApi'>> &
+    ReturnType<typeof buildProgramOpens>;
 };
 
 type NamespacePlan = Parameters<NetnsDevices['setupNamespace']>[0];
@@ -833,10 +834,10 @@ export async function startTestImpd(
     const seeded = seededImpds.get(impd) ?? {
       ...impd,
       imps: {
-        ...buildImpsWithResolvedImages(impd.imps, {
-          images: impd.images,
-          creates: impd.governed.creates,
-        }),
+        ...buildImpsWithResolvedImages(
+          { ...impd.imps, toApi: impd.views.toApi },
+          { images: impd.images, creates: impd.governed.creates },
+        ),
         ...buildProgramOpens(impd.openGuestProgram),
       },
     };
