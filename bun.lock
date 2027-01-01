@@ -313,7 +313,6 @@
         "ipaddr.js": "catalog:",
         "jose": "catalog:",
         "kysely": "catalog:",
-        "lru-cache": "catalog:",
         "reflect-metadata": "catalog:",
         "ssh2": "catalog:",
         "ts-pattern": "catalog:",
