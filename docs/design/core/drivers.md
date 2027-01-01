@@ -269,7 +269,7 @@ import check enforces both rules, and a test plants a forbidden import.
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
+A ticked line names the test that proves it. A struck line gives the reason. Each path starts in
 `services/daemon/src/`, except those in `scripts/`.
 
 - [x] One suite runs against the network driver and its stand-in, and one against the host driver
@@ -285,8 +285,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The suite of the VM driver covers `survived`:
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts`
-- [x] One suite runs against the XFS and ZFS drivers and their stand-ins, with every call that
-      changes a disk or its files twice, and after a kill. Each row of the ZFS table has a test. The
+- [x] One suite runs against the XFS and ZFS drivers and their stand-ins, and makes each call that
+      changes a disk or saved files again after a kill. Each row of the ZFS table has a test. The
       suite takes in the removal of a disk, the stage of a sleep, a start and a sweep:
       `it repeats disk removal after a kill and keeps the files it was cloned from on %s`,
       `it finds the files of an open sleep stage again after a kill on %s`,
@@ -295,22 +295,26 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `drivers/disk/create-disk-driver.test.ts`, and the same on XFS in
       `drivers/disk/create-disk-driver.small-fs.test.ts` and on ZFS in
       `vm/storage/zfs/zfs-backend.test.ts`
-- ~~The suites also make these calls twice and after a kill.~~ Struck, each for its own reason:
-  - `buildLease` of the network, `readHeadroomMib` and `readFlag` of the host, and `measureUse` and
-    the sending calls of `streams` of the disk change nothing, so a kill leaves nothing behind.
-  - `openFiles` of the disk leaves only views, which the next start removes:
-    `#start drops the clones and copies of a backup run a crash cut short` in
+- [x] A disk that arrives as a ZFS stream is received again after a kill. Only ZFS has the call, so
+      the shared suite leaves it out:
+      `#streams.receive takes the whole disk again when impd dies after the first receive` in
+      `vm/storage/zfs/zfs-backend.test.ts`
+- [x] A boot, a wake and a sleep are killed before and after each commit, in place of a kill in the
+      VM suite:
+      `it leaves a stopped imp stopped with no VM when impd dies in write $stop $moment of its start, and the next start boots it once`
+      in `core/life/start/create-starts.test.ts`,
+      `it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake` in
+      `core/life/wake/create-wakes.test.ts` and
+      `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
+      in `core/life/sleep/create-sleeps.test.ts`
+- ~~The suites also make these calls twice and after a kill.~~ Each is struck for its own reason:
+  - `buildLease` of the network, `readHeadroomMib` and `readFlag` of the host, and `measureUse`,
+    `estimateBytes` and `openSend` of the disk change nothing, so a kill leaves nothing behind.
+  - `openFiles` of the disk leaves views, which the next start removes, and a base snapshot that
+    belongs to the saved files and that the next call finds again. The removal of the views has a
+    test: `#start drops the clones and copies of a backup run a crash cut short` in
     `vm/storage/zfs/zfs-backend.test.ts`.
-  - `streams.receive` belongs to ZFS alone, so it has no stand-in to share a suite with. Its own
-    test repeats it over an earlier stage:
-    `#streams.receive clears an earlier stage when a retry sends a header and extra byte $name` in
-    the same file.
   - `templates.build` of the VM never [comes twice](#every-call-may-come-twice).
-  - The steps of a boot, a wake and a sleep are killed by the tests of those operations, each at its
-    own commits: `it finishes a create from a template with one VM when impd restarts $moment $step`
-    in `core/life/start/start-cold-vm.test.ts`, and
-    `it leaves one process group, no loaded sleep tag and no staging after a restart cut a wake $moment its $call`,
-    and the same for a sleep, in `core/life/match/create-matching.test.ts`.
 - [x] Nothing boots on the disk of a VM that survived its stop:
       `it retries stop against a surviving process before allowing new disk access` in
       `drivers/vm/create-vm-driver.test.ts` and
@@ -347,14 +351,17 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends a wake that impd died in with one VM, the memory kept and no sleep tag` in
       `services/daemon/e2e/recover-chaos.test.ts`, which runs when a dispatch of the Main workflow
       names `e2e-chaos`
-- [x] On a host with KVM: after such a kill, a VM that no row names is stopped:
+- [x] On a host with KVM: after such a kill, a VM that no imp's row names is stopped:
       `it stops the VM of a create that impd died in, and boots the imp again in one new VM` in
       `services/daemon/e2e/recover-chaos.test.ts`, under the same dispatch
-- ~~On a host with KVM: after such a kill, a VM that no row names is kept with its record when it
-  won't die.~~ Struck for real VMs: a process outlives `SIGKILL` only when the kernel holds it, and
-  no test can make that happen safely. On the stand-in,
-  `it writes the surviving VM into the row of an imp in error after a second restart, so a stop kills it`
-  in `core/life/match/create-matching.test.ts` proves it.
+- ~~On a host with KVM: after such a kill, a VM that no row names at all is stopped, or kept with
+  its record when it won't die.~~ This is struck because no kill of impd leaves such a VM. The row
+  of a boot holds the VM's ID before the process starts. A VM won't die only when the kernel holds
+  its process through `SIGKILL`, or when impd can't prove that the process is the VM's, and a test
+  could get either only by damaging the host. The stand-ins prove both halves in
+  `core/life/match/create-matching.test.ts`:
+  `it stops a VM whose ID no imp row and no open operation holds` and
+  `it writes the surviving VM into the row of an imp in error after a second restart, so a stop kills it`.
 - [x] On a host with a pool, ZFS passes the disk suite: each test whose name ends in `on ZFS` in
       `vm/storage/zfs/zfs-backend.test.ts`, such as
       `it keeps the first disk clone across a kill without sharing later writes on ZFS`
