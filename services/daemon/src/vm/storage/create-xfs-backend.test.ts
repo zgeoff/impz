@@ -738,6 +738,18 @@ test('#openMoveSource names the files of the checkpoints a move sends, in the or
   });
 });
 
+test('#openMoveSource names the root filesystem of a checkpoint that captured no disk', async () => {
+  const ctx = await setupTest();
+
+  const rootfs = join(ctx.dataDir, 'imps', 'a', 'checkpoints', 'cp-1', 'rootfs.ext4');
+
+  await Bun.write(rootfs, 'rootfs');
+
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-1', key: 'a/cp-1' }]);
+
+  expect(source).toStrictEqual({ checkpointPaths: [rootfs], close: expect.toBeFunction() });
+});
+
 test('#openBackupTree links the captured disk, checkpoints and images it names', async () => {
   const ctx = await setupTest();
 
