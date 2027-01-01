@@ -423,7 +423,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     progress.failure = null;
 
     const report: Omit<BackupRun, 'durationMs'> = {
-      snapshotId: uploaded.summary.snapshotId,
+      snapshotID: uploaded.summary.snapshotId,
       imps: uploaded.names,
       skipped: skipped.map((imp) => ({ name: imp.name, reason: imp.why })),
       excluded: excluded.map((imp) => ({ name: imp.name, reason: NOT_BACKED_UP_REASON })),
@@ -512,7 +512,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           log.info(
             '{snapshotId}: {length} imps{skipped}, {dataAddedBytes} bytes added in {durationMs}ms',
             {
-              snapshotId: run.snapshotId,
+              snapshotId: run.snapshotID,
               length: String(run.imps.length),
               skipped,
               dataAddedBytes: String(run.dataAddedBytes),

@@ -129,7 +129,7 @@ export const LEGACY_ERRORS = {
 
   PARKED: {
     message: 'Only remove works on this imp',
-    data: z.object({ operationId: z.string(), why: z.string() }),
+    data: z.object({ operationID: z.string(), why: z.string() }),
   },
 
   MINT_FAILED: {

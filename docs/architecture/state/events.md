@@ -14,7 +14,7 @@ flowchart LR
     State -->|Imp snapshot| Feed
 ```
 
-A cursor has `after`, the sequence number a client has read through. It can also include `logId`,
+A cursor has `after`, the sequence number a client has read through. It can also include `logID`,
 which identifies the log history. An imp snapshot holds the current, visible imps and the cursor to
 read on from.
 
@@ -75,7 +75,7 @@ retention, and at or below the head, the latest sequence the log has reached. Yo
 head even when retention clears the log, because the head includes pruned sequences. Read the mark
 and the page together so a concurrent prune cannot hide a gap.
 
-Pass `logId` with `after` so impd can detect a different history even when the sequence is still in
+Pass `logID` with `after` so impd can detect a different history even when the sequence is still in
 range. The ID survives a normal restart. impd clears any existing log ID in exported copies so it
 can assign a fresh ID when it opens a restored copy. When impd opens a database, it also replaces
 the ID if another connection left a mark by writing to tracked imp or artifact tables.
@@ -85,13 +85,13 @@ takes that position, the head, before reading the imps. A change made during the
 appear in both the snapshot and the events after it, so apply imp records by ID and tolerate
 repeats.
 
-If you pass an `after` past the head, below the prune mark, or paired with a different `logId`, impd
+If you pass an `after` past the head, below the prune mark, or paired with a different `logID`, impd
 answers with `Reset`. A stream sends `Reset` and ends. It does the same when pruning overtakes its
 read position. A page holds `Reset` as its one event. When you get `Reset`, discard the old cursor
 and view, and start again from a new snapshot.
 
 On a stream, `Position` advances past filtered events. Save the stream cursor after processing a
-logged event or receiving `Position`. For paged reads, use the returned `after`, `logId` and
+logged event or receiving `Position`. For paged reads, use the returned `after`, `logID` and
 `hasMore`, even when the page contains zero visible events.
 
 After a gap, query current state for data outside the imp snapshot, such as checkpoints. The

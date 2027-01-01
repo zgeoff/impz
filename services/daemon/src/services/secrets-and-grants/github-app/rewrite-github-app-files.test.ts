@@ -39,7 +39,7 @@ async function setupTest() {
         kind: 'github-app',
         rules: SECRET_PRESETS.github.rules,
         env: SECRET_PRESETS.github.env,
-        githubApp: { clientId: 'Iv1.fakeclient' },
+        githubApp: { clientID: 'Iv1.fakeclient' },
         valueFile,
       });
 
@@ -151,7 +151,7 @@ test('it leaves the value file of an oauth secret alone', async () => {
     name: 'codex',
     kind: 'oauth',
     rules: [buildMockBrokerRule()],
-    oauth: { tokenUrl: 'https://auth.example.com/token', clientId: 'c', tokenFormat: 'form' },
+    oauth: { tokenUrl: 'https://auth.example.com/token', clientID: 'c', tokenFormat: 'form' },
     valueFile,
   });
 

@@ -8,7 +8,7 @@ export function buildMockSessionOutput(overrides: Partial<OffsetsOutput> = {}): 
 
   return {
     continuity: 'offsets',
-    bootId: faker.string.uuid(),
+    bootID: faker.string.uuid(),
     executionGeneration: faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' }),
     bufferStart: 0,
     end,

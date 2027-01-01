@@ -24,16 +24,16 @@ test('#pickScopeForGrant refuses a scope on a secret of another kind, naming bot
 });
 
 test.each([
-  ['another client ID', { clientId: 'Iv1.other', permissions: null }],
+  ['another client ID', { clientID: 'Iv1.other', permissions: null }],
   [
     'a permission set where the secret has none',
-    { clientId: 'Iv1.app', permissions: { contents: 'read' } },
+    { clientID: 'Iv1.app', permissions: { contents: 'read' } },
   ],
 ])('#pickScopeForGrant refuses a restored grant whose binding has %s', (_name, binding) => {
   const secret = {
     kind: 'github-app',
     githubApp: {
-      clientId: 'Iv1.app',
+      clientID: 'Iv1.app',
     },
   } as const;
 
@@ -51,14 +51,14 @@ test('#pickScopeForGrant refuses a restored grant whose binding has another perm
       {
         kind: 'github-app',
         githubApp: {
-          clientId: 'Iv1.app',
+          clientID: 'Iv1.app',
           permissions: { contents: 'read' },
         },
       },
       {
         scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
         binding: {
-          clientId: 'Iv1.app',
+          clientID: 'Iv1.app',
           permissions: { contents: 'write' },
         },
       },
@@ -72,14 +72,14 @@ test('#pickScopeForGrant accepts a binding with the same permissions in another 
       {
         kind: 'github-app',
         githubApp: {
-          clientId: 'Iv1.app',
+          clientID: 'Iv1.app',
           permissions: { issues: 'write', contents: 'read' },
         },
       },
       {
         scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
         binding: {
-          clientId: 'Iv1.app',
+          clientID: 'Iv1.app',
           permissions: { contents: 'read', issues: 'write' },
         },
       },

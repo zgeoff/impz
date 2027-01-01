@@ -20,7 +20,7 @@ export async function createReadyImp(
 
   const ended = await waitForOperation(client, begun.operationID);
 
-  invariant(ended.impId !== null, 'a create names its imp');
+  invariant(ended.impID !== null, 'a create names its imp');
 
-  return client.imps.get({ name: ended.impId });
+  return client.imps.get({ name: ended.impID });
 }

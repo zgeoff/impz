@@ -210,13 +210,13 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   expect(next.warning).toBe('Could not apply backup retention. See the daemon log for details.');
 
   expect(refusal).toStrictEqual({
-    snapshotID: expect.toStartWith(next.snapshotId),
+    snapshotID: expect.toStartWith(next.snapshotID),
     committedSnapshotID: refusal.snapshotID,
     atMs: expect.any(Number),
   });
 
   expect(points.points.map((point) => point.id)).toStrictEqual([
-    expect.toStartWith(first.snapshotId),
+    expect.toStartWith(first.snapshotID),
     refusal.snapshotID,
   ]);
 
@@ -340,8 +340,8 @@ test('it keeps a scheduled upload and prunes despite retention refusal, then for
   const [firstPoint] = initial.points;
 
   invariant(
-    firstPoint !== undefined && firstPoint.id.startsWith(seed.snapshotId),
-    `Missing first upload ${seed.snapshotId}`,
+    firstPoint !== undefined && firstPoint.id.startsWith(seed.snapshotID),
+    `Missing first upload ${seed.snapshotID}`,
   );
 
   expect(firstPoint.imps).toContain(idle);

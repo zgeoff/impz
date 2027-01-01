@@ -23,7 +23,7 @@ test.each(['created', 'appeared'] as const)('it presents an imp that is %s', asy
     v: 1,
     at: new Date(1_800_000_000_000),
     seq: 4,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpAdded',
     reason,
     imp: presented,
@@ -51,7 +51,7 @@ test('it keeps a change’s reason and detail', async () => {
     v: 1,
     at: new Date(1_800_000_000_000),
     seq: 4,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpChanged',
     reason: 'booted',
     imp: presented,
@@ -78,7 +78,7 @@ test('it presents a removed imp', async () => {
     v: 1,
     at: new Date(1_800_000_000_000),
     seq: 4,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'ImpRemoved',
     imp: presented,
   });
@@ -111,7 +111,7 @@ test('it presents an imp that left the caller’s sight as removed, as it was at
       v: 1,
       at: new Date(1_800_000_000_000),
       seq: 4,
-      logId: 'log-a',
+      logID: 'log-a',
       ev: 'ImpRemoved',
       imp: presented,
     },
@@ -125,7 +125,7 @@ test('it sends a part’s event as written, and reads no imp for it', async () =
   const event = await readApiEvent(
     {
       ev: 'PartEvent',
-      body: { ev: 'CheckpointAdded', name: 'tidy-heron', impId: 'imp-heron', checkpoint },
+      body: { ev: 'CheckpointAdded', name: 'tidy-heron', impID: 'imp-heron', checkpoint },
       imp: buildMockLoggedImp(),
       seq: 4,
       at: new Date(1_800_000_000_000),
@@ -138,10 +138,10 @@ test('it sends a part’s event as written, and reads no imp for it', async () =
     v: 1,
     at: new Date(1_800_000_000_000),
     seq: 4,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'CheckpointAdded',
     name: 'tidy-heron',
-    impId: 'imp-heron',
+    impID: 'imp-heron',
     checkpoint,
   });
 });

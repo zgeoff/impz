@@ -86,7 +86,7 @@ test('it lists no file of an imp created with backup off in the snapshot, and re
   const keptRow = await requireImp(kept);
   const chatRow = await requireImp(chat);
   const run = await drill.runBackup();
-  const listing = await runRestic(ctx.secrets, 'ls', '--json', run.snapshotId);
+  const listing = await runRestic(ctx.secrets, 'ls', '--json', run.snapshotID);
 
   const paths = listing.stdout
     .split('\n')
@@ -108,7 +108,7 @@ test('it lists no file of an imp created with backup off in the snapshot, and re
     exitCode: 1,
     stdout: '',
     stderr: expect.toInclude(
-      `imp ${chat} is left out of backups (created with backup off): backup ${run.snapshotId}`,
+      `imp ${chat} is left out of backups (created with backup off): backup ${run.snapshotID}`,
     ),
   });
 });
@@ -259,7 +259,7 @@ test('it brings back a named token, its secret’s name and the grant from a bac
   const tokenSecret = made.trim();
 
   const run = await drill.runBackup();
-  const listing = await runRestic(ctx.secrets, 'ls', '--json', run.snapshotId);
+  const listing = await runRestic(ctx.secrets, 'ls', '--json', run.snapshotID);
 
   const paths = listing.stdout
     .split('\n')

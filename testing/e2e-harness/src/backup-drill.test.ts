@@ -67,7 +67,7 @@ test('#createBackupDrill writes each span of a backup test to its metric once th
     ...ctx.deps,
     runBackup: () =>
       Promise.resolve({
-        snapshotId: 'c0ffee12',
+        snapshotID: 'c0ffee12',
         imps: ['e2e-bk-src'],
         skipped: [],
         excluded: [],

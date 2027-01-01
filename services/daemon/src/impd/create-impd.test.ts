@@ -2036,7 +2036,7 @@ test.each([
       outcomes.push({
         stopAt,
         state: imp?.state ?? 'missing',
-        operation: ended.find((operation) => operation.impId === imp?.id)?.state ?? 'missing',
+        operation: ended.find((operation) => operation.impID === imp?.id)?.state ?? 'missing',
         vms: ctx.fake.alive.size,
         broken: await readBrokenInvariants(ctx, true),
         nics: await readAttachedNics(ctx),

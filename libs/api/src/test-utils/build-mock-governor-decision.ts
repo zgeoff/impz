@@ -14,7 +14,7 @@ export function buildMockGovernorDecision(
     v: EVENT_VERSION,
     at: faker.date.past(),
     seq: faker.number.int({ min: 1, max: 100_000 }),
-    logId: faker.string.uuid(),
+    logID: faker.string.uuid(),
     ev: 'GovernorDecision',
     decision: 'admitted',
     name: faker.helpers.fromRegExp(/[a-z][a-z0-9-]{2,12}/u),

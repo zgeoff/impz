@@ -7,7 +7,7 @@ import { createEventFilter } from './create-event-filter';
 
 function setupTest() {
   // oxlint-disable-next-line id-length -- `v` is the event format's version field
-  const envelope = { v: EVENT_VERSION, at: new Date(), seq: 1, logId: 'log-a' } as const;
+  const envelope = { v: EVENT_VERSION, at: new Date(), seq: 1, logID: 'log-a' } as const;
 
   const added: ImpEvent = {
     ...envelope,
@@ -20,7 +20,7 @@ function setupTest() {
     ...envelope,
     ev: 'CheckpointAdded',
     name: 'pr-52',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
     checkpoint: buildMockCheckpoint(),
   };
 
@@ -39,7 +39,7 @@ function setupTest() {
     ...envelope,
     ev: 'CheckpointAdded',
     name: 'pr-52',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
     checkpoint: buildMockCheckpoint(),
   };
 
@@ -62,7 +62,7 @@ function setupTest() {
     ev: 'GovernorDecision',
     decision: 'admitted',
     name: 'pr-52',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
     trigger: 'wake',
     usedMib: 1,
     budgetMib: 2,
@@ -89,7 +89,7 @@ function setupTest() {
     ...envelope,
     ev: 'CheckpointAdded',
     name: 'pr-52',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd33e3',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd33e3',
     checkpoint: buildMockCheckpoint(),
   };
 
@@ -108,7 +108,7 @@ function setupTest() {
     ...envelope,
     ev: 'CheckpointAdded',
     name: 'pr-52',
-    impId: '01a24e1d-26dc-7388-b044-3b6233dd44e4',
+    impID: '01a24e1d-26dc-7388-b044-3b6233dd44e4',
     checkpoint: buildMockCheckpoint(),
   };
 

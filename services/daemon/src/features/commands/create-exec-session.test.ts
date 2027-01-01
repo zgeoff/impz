@@ -890,7 +890,7 @@ test('it passes an attach its resumeFrom and wake', async () => {
 });
 
 test.each([
-  ['NO_SESSION', 'no session "main"', { bootId: 'boot-1', coldBoots: [] }],
+  ['NO_SESSION', 'no session "main"', { bootID: 'boot-1', coldBoots: [] }],
   ['INVALID_RESUME', 'offset 9 is past the end', { end: 4, bufferStart: 0 }],
 ])('it passes the agent error %s on with its data', async (code, message, data) => {
   const socket = buildStubExecSocket();

@@ -114,9 +114,9 @@ test('it sends each event written after the stream opened', async () => {
       v: 1,
       at: new Date(Date.UTC(2026, 9, 2, 12)),
       seq: 1,
-      logId: expect.toBeString(),
+      logID: expect.toBeString(),
       ev: 'GovernorDecision',
-      impId: 'imp-1',
+      impID: 'imp-1',
       decision: 'admitted',
       name: 'later',
       trigger: 'wake',
@@ -168,9 +168,9 @@ test('it sends every event to a reader 1,200 events behind, over three pages', a
       v: 1,
       at: new Date(Date.UTC(2026, 9, 2, 12)),
       seq: index + 1,
-      logId: expect.toBeString(),
+      logID: expect.toBeString(),
       ev: 'GovernorDecision',
-      impId: 'imp-1',
+      impID: 'imp-1',
       decision: 'admitted',
       name: `imp-${String(index + 1)}`,
       trigger: 'wake',
@@ -254,7 +254,7 @@ test('it sends nothing when its signal aborts while the reader’s filter is sti
   const logID = await ctx.db.log.readLogID();
 
   const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
+    cursor: { after: 0, logID },
     signal: controller.signal,
     accepts: () => {
       asked.resolve();
@@ -300,7 +300,7 @@ test.each([2, 3, 4])(
     const logID = await ctx.db.log.readLogID();
 
     const stream = ctx.open({
-      cursor: { after: 0, logId: logID },
+      cursor: { after: 0, logID },
       signal: controller.signal,
       accepts: () => {
         const allowed = Promise.resolve(true);
@@ -350,7 +350,7 @@ test('it sends the position past a page whose last events its reader may not see
   const logID = await ctx.db.log.readLogID();
 
   const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
+    cursor: { after: 0, logID },
     signal: controller.signal,
     accepts: (event) => event.ev === 'GovernorDecision' && event.name !== 'hidden',
   });
@@ -371,7 +371,7 @@ test('it sends a reset and ends when a prune passes the cursor it resumed from',
 
   await ctx.writeDecision('read');
 
-  const stream = ctx.open({ cursor: { after: 0, logId: logID } });
+  const stream = ctx.open({ cursor: { after: 0, logID } });
 
   await stream.next();
 
@@ -401,7 +401,7 @@ test('it sends a reset and ends when a prune passes the cursor it resumed from',
     {
       done: false,
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
-      value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 1, logId: logID, ev: 'Reset' },
+      value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 1, logID, ev: 'Reset' },
     },
     { done: true, value: undefined },
   ]);
@@ -429,7 +429,7 @@ test('it resumes after its cursor', async () => {
 
   const logID = await ctx.db.log.readLogID();
 
-  const stream = ctx.open({ cursor: { after: 1, logId: logID }, signal: controller.signal });
+  const stream = ctx.open({ cursor: { after: 1, logID }, signal: controller.signal });
 
   const first = await stream.next();
 
@@ -442,9 +442,9 @@ test('it resumes after its cursor', async () => {
       v: 1,
       at: new Date(Date.UTC(2026, 9, 2, 12)),
       seq: 2,
-      logId: logID,
+      logID,
       ev: 'GovernorDecision',
-      impId: 'imp-1',
+      impID: 'imp-1',
       decision: 'admitted',
       name: 'missed',
       trigger: 'wake',
@@ -455,7 +455,7 @@ test('it resumes after its cursor', async () => {
 });
 
 test.each([
-  { title: 'another log ID', cursor: { after: 0, logId: 'log-from-a-restored-copy' } },
+  { title: 'another log ID', cursor: { after: 0, logID: 'log-from-a-restored-copy' } },
   { title: 'a seq past the head', cursor: { after: 9 } },
 ])('it sends a reset and ends for a cursor with $title', async (row) => {
   const ctx = await setupTest();
@@ -464,7 +464,7 @@ test.each([
 
   expect(sent).toStrictEqual([
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
-    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 0, logId: logID, ev: 'Reset' },
+    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 0, logID, ev: 'Reset' },
   ]);
 });
 
@@ -484,7 +484,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
     buildMockNewImp({ name: 'quiet-heron', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const cursor = { after: await upgraded.log.readHead(), logId: await upgraded.log.readLogID() };
+  const cursor = { after: await upgraded.log.readHead(), logID: await upgraded.log.readLogID() };
 
   await upgraded.destroy();
 
@@ -533,7 +533,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
   expect(sent).toStrictEqual({
     done: false,
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
-    value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logId: logID, ev: 'Reset' },
+    value: { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logID, ev: 'Reset' },
   });
 });
 
@@ -569,11 +569,11 @@ test('it sends a reset and ends for a cursor older than the oldest event it keep
   await withImpTransaction(ctx.db, (trx) => pruneEvents(trx, Date.UTC(2026, 9, 2, 12)));
 
   const logID = await ctx.db.log.readLogID();
-  const sent = await Array.fromAsync(ctx.open({ cursor: { after: 0, logId: logID } }));
+  const sent = await Array.fromAsync(ctx.open({ cursor: { after: 0, logID } }));
 
   expect(sent).toStrictEqual([
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
-    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logId: logID, ev: 'Reset' },
+    { v: 1, at: new Date(Date.UTC(2026, 9, 2, 12)), seq: 2, logID, ev: 'Reset' },
   ]);
 });
 
@@ -769,7 +769,7 @@ test('it ends when its signal aborts while the reader’s filter is still waitin
   const logID = await ctx.db.log.readLogID();
 
   const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
+    cursor: { after: 0, logID },
     signal: controller.signal,
     accepts: () => {
       asked.resolve();
@@ -812,7 +812,7 @@ test('it never starts the reader’s filter for an event after its signal aborte
   const logID = await ctx.db.log.readLogID();
 
   const stream = ctx.open({
-    cursor: { after: 0, logId: logID },
+    cursor: { after: 0, logID },
     signal: controller.signal,
     present: () => {
       controller.abort();

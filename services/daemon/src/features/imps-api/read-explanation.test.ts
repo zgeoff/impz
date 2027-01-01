@@ -99,11 +99,11 @@ test('it gives the cold boots of an imp newest first, after its old events are g
 
   expect(explained.lastColdBoots).toStrictEqual([
     {
-      bootId: expect.any(String),
+      bootID: expect.any(String),
       cause: 'wake_fallback',
       at: new Date(startedAtMs + 60_000).toISOString(),
     },
-    { bootId: expect.any(String), cause: 'start', at: expect.any(String) },
+    { bootID: expect.any(String), cause: 'start', at: expect.any(String) },
   ]);
 });
 

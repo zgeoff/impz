@@ -1600,7 +1600,7 @@
               "readOnly": true,
               "type": "object",
               "properties": {
-                "bootId": {
+                "bootID": {
                   "type": "string"
                 },
                 "cause": {
@@ -1621,7 +1621,7 @@
                 }
               },
               "required": [
-                "bootId",
+                "bootID",
                 "cause",
                 "at"
               ],
@@ -6627,13 +6627,13 @@
           "kind": {
             "type": "string"
           },
-          "impId": {
+          "impID": {
             "type": [
               "string",
               "null"
             ]
           },
-          "parentId": {
+          "parentID": {
             "type": [
               "string",
               "null"
@@ -6821,8 +6821,8 @@
         "required": [
           "id",
           "kind",
-          "impId",
-          "parentId",
+          "impID",
+          "parentID",
           "principal",
           "retryKey",
           "state",
@@ -6897,13 +6897,13 @@
             "kind": {
               "type": "string"
             },
-            "impId": {
+            "impID": {
               "type": [
                 "string",
                 "null"
               ]
             },
-            "parentId": {
+            "parentID": {
               "type": [
                 "string",
                 "null"
@@ -7091,8 +7091,8 @@
           "required": [
             "id",
             "kind",
-            "impId",
-            "parentId",
+            "impID",
+            "parentID",
             "principal",
             "retryKey",
             "state",
@@ -7173,13 +7173,13 @@
           "kind": {
             "type": "string"
           },
-          "impId": {
+          "impID": {
             "type": [
               "string",
               "null"
             ]
           },
-          "parentId": {
+          "parentID": {
             "type": [
               "string",
               "null"
@@ -7367,8 +7367,8 @@
         "required": [
           "id",
           "kind",
-          "impId",
-          "parentId",
+          "impID",
+          "parentID",
           "principal",
           "retryKey",
           "state",
@@ -7443,13 +7443,13 @@
           "kind": {
             "type": "string"
           },
-          "impId": {
+          "impID": {
             "type": [
               "string",
               "null"
             ]
           },
-          "parentId": {
+          "parentID": {
             "type": [
               "string",
               "null"
@@ -7637,8 +7637,8 @@
         "required": [
           "id",
           "kind",
-          "impId",
-          "parentId",
+          "impID",
+          "parentID",
           "principal",
           "retryKey",
           "state",
@@ -9124,7 +9124,7 @@
                 "null"
               ]
             },
-            "originImpId": {
+            "originImpID": {
               "type": "string"
             }
           },
@@ -9134,7 +9134,7 @@
             "diskMib",
             "pinned",
             "digest",
-            "originImpId"
+            "originImpID"
           ],
           "additionalProperties": false
         }
@@ -9199,7 +9199,7 @@
               {
                 "type": "object",
                 "properties": {
-                  "snapshotId": {
+                  "snapshotID": {
                     "type": "string"
                   },
                   "imps": {
@@ -9264,7 +9264,7 @@
                   }
                 },
                 "required": [
-                  "snapshotId",
+                  "snapshotID",
                   "imps",
                   "skipped",
                   "dataAddedBytes",
@@ -10785,7 +10785,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "impId": {
+          "impID": {
             "type": "string"
           }
         },
@@ -10895,7 +10895,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{32}$"
             },
-            "bootId": {
+            "bootID": {
               "type": "string"
             },
             "end": {
@@ -10982,7 +10982,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{32}$"
             },
-            "bootId": {
+            "bootID": {
               "type": "string"
             },
             "state": {
@@ -11046,7 +11046,7 @@
           "required": [
             "session",
             "executionGeneration",
-            "bootId",
+            "bootID",
             "state",
             "logStart",
             "logEnd",
@@ -11138,7 +11138,7 @@
                 "type": "string",
                 "pattern": "^[0-9a-f]{32}$"
               },
-              "bootId": {
+              "bootID": {
                 "type": "string"
               },
               "state": {
@@ -11202,7 +11202,7 @@
             "required": [
               "session",
               "executionGeneration",
-              "bootId",
+              "bootID",
               "state",
               "logStart",
               "logEnd",
@@ -11904,7 +11904,7 @@
                     "maxLength": 2048,
                     "format": "uri"
                   },
-                  "clientId": {
+                  "clientID": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
@@ -11921,7 +11921,7 @@
                 },
                 "required": [
                   "tokenUrl",
-                  "clientId"
+                  "clientID"
                 ],
                 "additionalProperties": false
               },
@@ -11961,7 +11961,7 @@
               "githubApp": {
                 "type": "object",
                 "properties": {
-                  "clientId": {
+                  "clientID": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
@@ -11972,7 +11972,7 @@
                   }
                 },
                 "required": [
-                  "clientId"
+                  "clientID"
                 ],
                 "additionalProperties": false
               },
@@ -12243,7 +12243,7 @@
                 "maxLength": 2048,
                 "format": "uri"
               },
-              "clientId": {
+              "clientID": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256,
@@ -12311,7 +12311,7 @@
             },
             "required": [
               "tokenUrl",
-              "clientId",
+              "clientID",
               "tokenFormat",
               "status",
               "expiresAt",
@@ -12324,7 +12324,7 @@
           "githubApp": {
             "type": "object",
             "properties": {
-              "clientId": {
+              "clientID": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256,
@@ -12373,7 +12373,7 @@
               }
             },
             "required": [
-              "clientId",
+              "clientID",
               "status",
               "lastMintAt",
               "error"
@@ -12499,7 +12499,7 @@
                   "maxLength": 2048,
                   "format": "uri"
                 },
-                "clientId": {
+                "clientID": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256,
@@ -12567,7 +12567,7 @@
               },
               "required": [
                 "tokenUrl",
-                "clientId",
+                "clientID",
                 "tokenFormat",
                 "status",
                 "expiresAt",
@@ -12580,7 +12580,7 @@
             "githubApp": {
               "type": "object",
               "properties": {
-                "clientId": {
+                "clientID": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256,
@@ -12629,7 +12629,7 @@
                 }
               },
               "required": [
-                "clientId",
+                "clientID",
                 "status",
                 "lastMintAt",
                 "error"
@@ -12754,7 +12754,7 @@
                 "maxLength": 2048,
                 "format": "uri"
               },
-              "clientId": {
+              "clientID": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256,
@@ -12822,7 +12822,7 @@
             },
             "required": [
               "tokenUrl",
-              "clientId",
+              "clientID",
               "tokenFormat",
               "status",
               "expiresAt",
@@ -12835,7 +12835,7 @@
           "githubApp": {
             "type": "object",
             "properties": {
-              "clientId": {
+              "clientID": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 256,
@@ -12884,7 +12884,7 @@
               }
             },
             "required": [
-              "clientId",
+              "clientID",
               "status",
               "lastMintAt",
               "error"
@@ -13855,13 +13855,13 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               }
             },
             "required": [
               "after",
-              "logId"
+              "logID"
             ],
             "additionalProperties": false
           }
@@ -13883,7 +13883,7 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "logId": {
+          "logID": {
             "type": "string"
           }
         },
@@ -13910,7 +13910,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -14365,7 +14365,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "reason",
               "imp"
@@ -14388,7 +14388,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15038,7 +15038,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "reason",
               "imp"
@@ -15061,7 +15061,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15509,7 +15509,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "imp"
             ],
@@ -15531,7 +15531,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15542,7 +15542,7 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               },
               "checkpoint": {
@@ -15581,7 +15581,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "name",
               "checkpoint"
@@ -15604,7 +15604,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15615,7 +15615,7 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               },
               "checkpoint": {
@@ -15654,7 +15654,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "name",
               "checkpoint"
@@ -15677,7 +15677,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15724,7 +15724,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               }
             },
@@ -15732,7 +15732,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "decision",
               "name",
@@ -15758,7 +15758,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15790,7 +15790,7 @@
               "command": {
                 "type": "string"
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               }
             },
@@ -15798,7 +15798,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "name",
               "actor",
@@ -15824,7 +15824,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15838,7 +15838,7 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               }
             },
@@ -15846,10 +15846,10 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "name",
-              "impId"
+              "impID"
             ],
             "additionalProperties": false
           },
@@ -15869,7 +15869,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15883,7 +15883,7 @@
               "reason": {
                 "type": "string"
               },
-              "impId": {
+              "impID": {
                 "type": "string"
               }
             },
@@ -15891,7 +15891,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev",
               "name",
               "reason"
@@ -15914,7 +15914,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15926,7 +15926,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev"
             ],
             "additionalProperties": false
@@ -15947,7 +15947,7 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "logId": {
+              "logID": {
                 "type": "string"
               },
               "ev": {
@@ -15959,7 +15959,7 @@
               "v",
               "at",
               "seq",
-              "logId",
+              "logID",
               "ev"
             ],
             "additionalProperties": false
@@ -15977,7 +15977,7 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "logId": {
+          "logID": {
             "type": "string"
           },
           "limit": {
@@ -16014,7 +16014,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -16469,7 +16469,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "reason",
                     "imp"
@@ -16492,7 +16492,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17142,7 +17142,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "reason",
                     "imp"
@@ -17165,7 +17165,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17613,7 +17613,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "imp"
                   ],
@@ -17635,7 +17635,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17646,7 +17646,7 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,30}$"
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     },
                     "checkpoint": {
@@ -17685,7 +17685,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "name",
                     "checkpoint"
@@ -17708,7 +17708,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17719,7 +17719,7 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,30}$"
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     },
                     "checkpoint": {
@@ -17758,7 +17758,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "name",
                     "checkpoint"
@@ -17781,7 +17781,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17828,7 +17828,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     }
                   },
@@ -17836,7 +17836,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "decision",
                     "name",
@@ -17862,7 +17862,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17894,7 +17894,7 @@
                     "command": {
                       "type": "string"
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     }
                   },
@@ -17902,7 +17902,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "name",
                     "actor",
@@ -17928,7 +17928,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17942,7 +17942,7 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,30}$"
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     }
                   },
@@ -17950,10 +17950,10 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "name",
-                    "impId"
+                    "impID"
                   ],
                   "additionalProperties": false
                 },
@@ -17973,7 +17973,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -17987,7 +17987,7 @@
                     "reason": {
                       "type": "string"
                     },
-                    "impId": {
+                    "impID": {
                       "type": "string"
                     }
                   },
@@ -17995,7 +17995,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev",
                     "name",
                     "reason"
@@ -18018,7 +18018,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -18030,7 +18030,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev"
                   ],
                   "additionalProperties": false
@@ -18051,7 +18051,7 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "logId": {
+                    "logID": {
                       "type": "string"
                     },
                     "ev": {
@@ -18063,7 +18063,7 @@
                     "v",
                     "at",
                     "seq",
-                    "logId",
+                    "logID",
                     "ev"
                   ],
                   "additionalProperties": false
@@ -18076,7 +18076,7 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "logId": {
+          "logID": {
             "type": "string"
           },
           "hasMore": {
@@ -18086,7 +18086,7 @@
         "required": [
           "events",
           "after",
-          "logId",
+          "logID",
           "hasMore"
         ],
         "additionalProperties": false
@@ -19877,7 +19877,7 @@
             "name": {
               "type": "string"
             },
-            "clientId": {
+            "clientID": {
               "type": "string"
             },
             "redirectUris": {
@@ -19894,7 +19894,7 @@
           },
           "required": [
             "name",
-            "clientId",
+            "clientID",
             "redirectUris",
             "createdAt"
           ],
@@ -19933,7 +19933,7 @@
           "name": {
             "type": "string"
           },
-          "clientId": {
+          "clientID": {
             "type": "string"
           },
           "redirectUris": {
@@ -19950,7 +19950,7 @@
         },
         "required": [
           "name",
-          "clientId",
+          "clientID",
           "redirectUris",
           "createdAt"
         ],
@@ -19989,7 +19989,7 @@
           "name": {
             "type": "string"
           },
-          "clientId": {
+          "clientID": {
             "type": "string"
           },
           "redirectUris": {
@@ -20006,7 +20006,7 @@
         },
         "required": [
           "name",
-          "clientId",
+          "clientID",
           "redirectUris",
           "createdAt"
         ],
@@ -22649,7 +22649,7 @@
                         "type": "string",
                         "const": "offsets"
                       },
-                      "bootId": {
+                      "bootID": {
                         "type": "string"
                       },
                       "executionGeneration": {
@@ -22684,7 +22684,7 @@
                           "readOnly": true,
                           "type": "object",
                           "properties": {
-                            "bootId": {
+                            "bootID": {
                               "type": "string"
                             },
                             "cause": {
@@ -22705,7 +22705,7 @@
                             }
                           },
                           "required": [
-                            "bootId",
+                            "bootID",
                             "cause",
                             "at"
                           ]
@@ -22822,7 +22822,7 @@
                     },
                     "required": [
                       "continuity",
-                      "bootId",
+                      "bootID",
                       "executionGeneration",
                       "bufferStart",
                       "end",
@@ -23606,7 +23606,7 @@
               "readOnly": true,
               "type": "object",
               "properties": {
-                "bootId": {
+                "bootID": {
                   "type": "string"
                 },
                 "cause": {
@@ -23627,7 +23627,7 @@
                 }
               },
               "required": [
-                "bootId",
+                "bootID",
                 "cause",
                 "at"
               ],
@@ -23741,7 +23741,7 @@
       "data": {
         "type": "object",
         "properties": {
-          "operationId": {
+          "operationID": {
             "type": "string"
           },
           "why": {
@@ -23749,7 +23749,7 @@
           }
         },
         "required": [
-          "operationId",
+          "operationID",
           "why"
         ],
         "additionalProperties": false

@@ -106,7 +106,7 @@ async function setupTest() {
     const vms = await listContainerVms();
 
     const commits: { reason: string; isBeforeKill: boolean }[] = [];
-    let cursor = { after: start.after, logId: start.logId };
+    let cursor = { after: start.after, logID: start.logID };
 
     for (;;) {
       const page = await client.events.list({ ...cursor, limit: 500 });
@@ -120,7 +120,7 @@ async function setupTest() {
         }
       }
 
-      cursor = { after: page.after, logId: page.logId };
+      cursor = { after: page.after, logID: page.logID };
 
       if (!page.hasMore) {
         break;

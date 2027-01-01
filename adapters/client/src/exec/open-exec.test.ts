@@ -734,7 +734,7 @@ test('#openAttach resumes at its place in the output and gives the offset at the
 
   expect(started.output).toStrictEqual({
     continuity: 'offsets',
-    bootId: guest.readBootId(),
+    bootID: guest.readBootId(),
     executionGeneration: generation,
     bufferStart: 0,
     end: 100,
@@ -796,7 +796,7 @@ test('#openAttach rejects a session that ended as a NoSessionError with its data
 
   await expect(handle.exit).rejects.toMatchObject({
     data: {
-      bootId: guest.readBootId(),
+      bootID: guest.readBootId(),
       coldBoots: [{ cause: expect.toBeString() }],
       previous: { executionGeneration: generation, end: 100, exitCode: 0 },
     },

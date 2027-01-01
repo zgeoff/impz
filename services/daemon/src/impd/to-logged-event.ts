@@ -44,7 +44,7 @@ export function toLoggedEvent(event: LoggedImpEvent, views: LoggedImpViews): Log
       body: {
         ev: written.ev,
         name: written.name,
-        impId: written.checkpoint.impId,
+        impID: written.checkpoint.impId,
         checkpoint: toApiCheckpoint(written.checkpoint),
       },
     }))
@@ -55,14 +55,14 @@ export function toLoggedEvent(event: LoggedImpEvent, views: LoggedImpViews): Log
         ...place,
         ev: 'PartEvent',
         imp: toNamedImp(imp),
-        body: { ...written, ...(impId !== null && { impId }) },
+        body: { ...written, ...(impId !== null && { impID: impId }) },
       };
     })
     .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) => ({
       ...place,
       ev: 'PartEvent',
       imp: toNamedImp(moved.imp),
-      body: { ev: moved.ev, name: moved.name, impId: moved.impId },
+      body: { ev: moved.ev, name: moved.name, impID: moved.impId },
     }))
     .exhaustive();
 }

@@ -70,7 +70,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
       await expect(attach.started).rejects.toMatchObject({
         code: 'NO_SESSION',
         data: {
-          bootId: started.bootId,
+          bootID: started.bootID,
           previous: { executionGeneration: started.executionGeneration, end: 4, exitCode: 5 },
         },
       });
@@ -375,7 +375,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       expect(woken).toMatchObject({
         pid: started.pid,
-        output: { bootId: before.bootId, coldBoots: before.coldBoots, resume: { kind: 'exact' } },
+        output: { bootID: before.bootID, coldBoots: before.coldBoots, resume: { kind: 'exact' } },
       });
     },
   },
@@ -385,7 +385,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
       const exec = await openSession(guest, 'exec sleep 60');
       const before = await readOffsets(exec);
 
-      const anotherBoot: unknown = expect.not.stringContaining(before.bootId);
+      const anotherBoot: unknown = expect.not.stringContaining(before.bootID);
 
       await guest.client.imps.stop({ name: guest.name, waitSeconds: 25 });
       await guest.client.imps.start({ name: guest.name, waitSeconds: 25 });
@@ -394,7 +394,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       await expect(attach.started).rejects.toMatchObject({
         code: 'NO_SESSION',
-        data: { bootId: anotherBoot },
+        data: { bootID: anotherBoot },
       });
 
       await expect(attach.started).rejects.not.toHaveProperty('data.previous');
@@ -403,8 +403,8 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
       const fresh = await readOffsets(restarted);
 
       expect(fresh.coldBoots).toMatchObject([
-        { bootId: fresh.bootId, cause: 'start' },
-        { bootId: before.bootId, cause: 'start' },
+        { bootID: fresh.bootID, cause: 'start' },
+        { bootID: before.bootID, cause: 'start' },
       ]);
     },
   },

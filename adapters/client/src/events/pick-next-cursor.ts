@@ -25,7 +25,7 @@ export function pickNextCursor(
           'Position',
         ),
       },
-      (logged) => ({ after: logged.seq, logId: logged.logId }),
+      (logged) => ({ after: logged.seq, logID: logged.logID }),
     )
     .otherwise(() => cursor);
 }

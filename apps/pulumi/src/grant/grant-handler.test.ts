@@ -33,7 +33,7 @@ async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) 
       name: 'app-key',
       kind: 'github-app',
       value: app.privateKey,
-      githubApp: { clientId: app.clientID },
+      githubApp: { clientID: app.clientID },
     });
   };
 

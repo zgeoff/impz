@@ -9,7 +9,7 @@ test('#buildExplanation puts what impd explains beside the imp', () => {
     awake: { because: 'cpu', message: 'Its CPU is busy.' },
     claimed: null,
     parked: null,
-    lastColdBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
+    lastColdBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
     nextBootIsCold: [],
   });
 
@@ -20,7 +20,7 @@ test('#buildExplanation puts what impd explains beside the imp', () => {
     awake: { because: 'cpu', message: 'Its CPU is busy.' },
     claimed: null,
     parked: null,
-    lastColdBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
+    lastColdBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
     nextBootIsCold: [],
   });
 });
@@ -65,7 +65,7 @@ test.each([
   {
     name: 'an imp on its way out',
     ticket: { side: 'source' as const, phase: 'offered' as const, isOpen: true, why: null },
-    expected: { kind: 'sending', ticketId: 't1', phase: 'offered', peer: 'b' },
+    expected: { kind: 'sending', ticketID: 't1', phase: 'offered', peer: 'b' },
   },
   {
     name: 'an imp that the other host refused, with the reason',
@@ -75,7 +75,7 @@ test.each([
       isOpen: false,
       why: { code: 'DISK_FULL', message: 'no room' },
     },
-    expected: { kind: 'sending', ticketId: 't1', phase: 'aborted', peer: 'b', why: 'no room' },
+    expected: { kind: 'sending', ticketID: 't1', phase: 'aborted', peer: 'b', why: 'no room' },
   },
   {
     name: 'an imp that came here, as none',

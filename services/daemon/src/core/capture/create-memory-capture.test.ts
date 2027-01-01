@@ -513,7 +513,7 @@ test('it keeps the same VM parked through two restarts when an undo can neither 
 
   await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: capture.id },
+    data: { operationID: capture.id },
   });
 });
 

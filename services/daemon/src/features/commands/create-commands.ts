@@ -17,7 +17,7 @@ export function createCommands(deps: CommandDeps) {
         const refused = await deps.checkStoredImp(call.impID, call.by);
 
         return refused === null
-          ? { ...tickets.issue(call.impID, call.caller), impId: call.impID }
+          ? { ...tickets.issue(call.impID, call.caller), impID: call.impID }
           : nameMissingImp(refused, input.name);
       },
     },

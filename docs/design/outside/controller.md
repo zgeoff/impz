@@ -89,13 +89,13 @@ async function finishPlacement(deps: ControllerDeps, host: Host, placement: Plac
 
     const done = await waitForOperation(host.client, made.operationID); // throws when it failed
 
-    if (done.impId === null) {
+    if (done.impID === null) {
       throw new Error('the operation of a create names its imp');
     }
 
-    await deps.store.endPlacement(placement.key, done.impId);
+    await deps.store.endPlacement(placement.key, done.impID);
 
-    return done.impId;
+    return done.impID;
   } catch (error) {
     if (!deps.isHostFull(error)) {
       throw error; // the placement stays in the store, on this host

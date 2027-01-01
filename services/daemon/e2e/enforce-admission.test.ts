@@ -55,11 +55,11 @@ test('it sleeps an idle guest to boot another on a full host', async () => {
   expect(previous).toMatchObject({ id: first.id, state: 'sleeping' });
 
   await waitFor('the governor to record the sleep for this boot', async () => {
-    const page = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+    const page = await ctx.client.events.list({ after: cursor.after, logID: cursor.logID });
 
     const sleep = page.events.find(
       (event) =>
-        event.ev === 'GovernorDecision' && event.decision === 'slept' && event.impId === first.id,
+        event.ev === 'GovernorDecision' && event.decision === 'slept' && event.impID === first.id,
     );
 
     expect(sleep).toMatchObject({ trigger: `to make room for ${next}` });

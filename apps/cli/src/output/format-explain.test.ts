@@ -13,8 +13,8 @@ test('#formatExplain says why an imp is awake, and why and when it booted cold',
     claimed: null,
     parked: null,
     lastColdBoots: [
-      { bootId: 'boot-2', cause: 'wake_fallback', at: '2026-01-03T03:04:05.000Z' },
-      { bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' },
+      { bootID: 'boot-2', cause: 'wake_fallback', at: '2026-01-03T03:04:05.000Z' },
+      { bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' },
     ],
     nextBootIsCold: [],
   };
@@ -124,7 +124,7 @@ test.each([
     awake: null,
     claimed: null,
     parked: null,
-    lastColdBoots: [{ bootId: 'boot-1', cause, at: '2026-01-02T03:04:05.000Z' }],
+    lastColdBoots: [{ bootID: 'boot-1', cause, at: '2026-01-02T03:04:05.000Z' }],
     nextBootIsCold: [],
   };
 
@@ -197,14 +197,14 @@ test('#formatExplain shows the project, owner and labels of an imp', () => {
 test.each([
   {
     name: 'a sending imp',
-    move: { kind: 'sending', ticketId: 't1', phase: 'offered', peer: 'b' } as const,
+    move: { kind: 'sending', ticketID: 't1', phase: 'offered', peer: 'b' } as const,
     line: 'move        sending to b, offered (ticket t1)',
   },
   {
     name: 'an imp that the other host refused',
     move: {
       kind: 'sending',
-      ticketId: 't0',
+      ticketID: 't0',
       phase: 'aborted',
       peer: 'host:b',
       why: 'no\nroom',
@@ -213,7 +213,7 @@ test.each([
   },
   {
     name: 'a receiving imp',
-    move: { kind: 'receiving', ticketId: 't2', phase: 'fetching', peer: 'a' } as const,
+    move: { kind: 'receiving', ticketID: 't2', phase: 'fetching', peer: 'a' } as const,
     line: 'move        receiving from a, fetching (ticket t2)',
   },
 ])('#formatExplain shows the move of $name', (row) => {

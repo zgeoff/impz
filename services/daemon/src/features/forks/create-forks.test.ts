@@ -225,7 +225,7 @@ test('it answers with the create of the fork while the fork boots, and ends it w
   const ended = await waitForOperation(client, answer.operationID);
   const fork = await client.imps.get({ name: 'copy' });
 
-  expect({ answer, kind: ended.kind, impID: ended.impId, state: fork.state }).toStrictEqual({
+  expect({ answer, kind: ended.kind, impID: ended.impID, state: fork.state }).toStrictEqual({
     answer: { operationID: ended.id, state: 'running', result: null, error: null },
     kind: 'imp.create',
     impID: fork.id,

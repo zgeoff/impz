@@ -256,8 +256,9 @@ list_awake() {
 
 # Prints a line for each open work of a kind that the new image dropped, as the
 # list in that image says. The API calls every create imp.create, so the list
-# also names a step that only the dropped kind has. A CLI from before 9.0.0
-# lists no work, and the new impd's own check at its start refuses instead.
+# also names a step that only the dropped kind has. v9.0.0-rc.16 and older
+# candidates spell the imp's ID impId. A CLI from before 9.0.0 lists no work,
+# and the new impd's own check at its start refuses instead.
 list_dropped_work() {
   local dropped work imps
   [ ${#work_json[@]} -gt 0 ] || return 0
@@ -266,9 +267,10 @@ list_dropped_work() {
   imps=$(impz "${list_json[@]}") || return 1
   jq -rs '. as [$dropped, $work, $imps]
     | $work[] | select(.endedAt == null) as $open
+    | ($open.impID // $open.impId) as $id
     | $dropped[] | select(.kind == $open.kind and (.step as $step | any($open.steps[]; .name == $step)))
-    | (first($imps[] | select(.id == $open.impId) | .name) // "that is gone") as $name
-    | "imp \($name) (\($open.impId)) has the open \(.kind) \($open.id): \(.settle)"' <<< "$dropped $work $imps"
+    | (first($imps[] | select(.id == $id) | .name) // "that is gone") as $name
+    | "imp \($name) (\($id)) has the open \(.kind) \($open.id): \(.settle)"' <<< "$dropped $work $imps"
 }
 
 # Asks the running impd for its open moves, and prints the answer with its HTTP

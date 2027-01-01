@@ -5,7 +5,7 @@ import { createRunClient } from './create-run-client.ts';
 export async function listKeptCheckpoints(endpoints: Endpoints): Promise<{
   readonly checkpoints: readonly {
     readonly id: string;
-    readonly originImpId: string;
+    readonly originImpID: string;
     readonly pinned: boolean;
   }[];
 }> {
@@ -15,7 +15,7 @@ export async function listKeptCheckpoints(endpoints: Endpoints): Promise<{
   return {
     checkpoints: kept.map((checkpoint) => ({
       id: checkpoint.id,
-      originImpId: checkpoint.originImpId,
+      originImpID: checkpoint.originImpID,
       pinned: checkpoint.pinned,
     })),
   };

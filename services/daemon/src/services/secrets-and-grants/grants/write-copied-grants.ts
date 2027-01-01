@@ -78,7 +78,7 @@ function listWantedGrants(copied: Readonly<CopiedGrants>): CopiedGrant[] {
               filter: grant.filter,
               scope: grant.scope,
               repoPins: grant.repoPins,
-              binding: { clientId: grant.clientId, permissions: grant.permissions },
+              binding: { clientID: grant.clientId, permissions: grant.permissions },
             },
     })),
   ];

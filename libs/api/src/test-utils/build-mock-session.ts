@@ -15,7 +15,7 @@ export function buildMockSession(overrides: Partial<Session> = {}): Session {
     startedAt,
     continuity: 'offsets',
     executionGeneration: faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' }),
-    bootId: faker.string.uuid(),
+    bootID: faker.string.uuid(),
     end: faker.number.int({ min: 0, max: 2 ** 32 }),
     endObservedAt: faker.date.between({ from: startedAt, to: faker.defaultRefDate() }),
     log: false,

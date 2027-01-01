@@ -33,7 +33,7 @@ test('it names a refusal without a code EXEC_ERROR', () => {
 });
 
 test('it makes a NO_SESSION refusal a NoSessionError with its data', () => {
-  const data = { bootId: 'boot-2', coldBoots: [] };
+  const data = { bootID: 'boot-2', coldBoots: [] };
   const error = toExecError({ kind: 'failed', code: 'NO_SESSION', message: 'gone', data });
 
   expect(error).toBeInstanceOf(NoSessionError);
@@ -45,7 +45,7 @@ test('it makes a NO_SESSION refusal whose data does not parse a NoSessionError w
     kind: 'failed',
     code: 'NO_SESSION',
     message: 'gone',
-    data: { bootId: 7 },
+    data: { bootID: 7 },
   });
 
   expect(error).toBeInstanceOf(NoSessionError);

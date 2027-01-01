@@ -20,7 +20,7 @@ export function toApiSession(
     continuity: hasOffsets ? 'offsets' : 'none',
     ...(hasOffsets && {
       executionGeneration: session.executionGeneration,
-      bootId: session.bootId,
+      bootID: session.bootId,
       end: session.end,
     }),
     ...(hasOffsets &&

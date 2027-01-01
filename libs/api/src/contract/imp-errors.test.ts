@@ -289,7 +289,7 @@ test('#INVALID_STATE accepts the state with the allowed states and cold boots', 
   const payload: z.input<typeof IMP_ERRORS.INVALID_STATE.data> = {
     state: 'sleeping',
     allowed: ['running'],
-    coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
   };
 
   const result = IMP_ERRORS.INVALID_STATE.data.safeParse(payload);
@@ -301,7 +301,7 @@ test('#INVALID_STATE rejects a state outside the imp states', () => {
   const result = IMP_ERRORS.INVALID_STATE.data.safeParse({
     state: 'napping',
     allowed: ['running'],
-    coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['state'], code: 'invalid_value' });
@@ -311,7 +311,7 @@ test('#INVALID_STATE rejects an allowed state outside the imp states', () => {
   const result = IMP_ERRORS.INVALID_STATE.data.safeParse({
     state: 'sleeping',
     allowed: ['napping'],
-    coldBoots: [{ bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' }],
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['allowed', 0], code: 'invalid_value' });
@@ -321,7 +321,7 @@ test('#INVALID_STATE rejects a cold boot of an unknown cause', () => {
   const result = IMP_ERRORS.INVALID_STATE.data.safeParse({
     state: 'sleeping',
     allowed: ['running'],
-    coldBoots: [{ bootId: 'boot-1', cause: 'crash', at: '2026-01-02T03:04:05.000Z' }],
+    coldBoots: [{ bootID: 'boot-1', cause: 'crash', at: '2026-01-02T03:04:05.000Z' }],
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -431,13 +431,13 @@ test('#MOVING rejects a retry delay of zero', () => {
 });
 
 test('#PARKED identifies the operation and explains why it stopped', () => {
-  const data = { operationId: 'op-1', why: 'unknown step' };
+  const data = { operationID: 'op-1', why: 'unknown step' };
 
   expect(IMP_ERRORS.PARKED.data.safeParse(data).data).toStrictEqual(data);
 });
 
 test('#PARKED rejects a missing reason', () => {
-  expect(IMP_ERRORS.PARKED.data.safeParse({ operationId: 'op-1' }).success).toBeFalse();
+  expect(IMP_ERRORS.PARKED.data.safeParse({ operationID: 'op-1' }).success).toBeFalse();
 });
 
 test('#MINT_FAILED carries GitHub’s status, or null, and a message', () => {

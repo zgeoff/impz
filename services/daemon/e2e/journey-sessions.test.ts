@@ -81,7 +81,7 @@ test('it tells a client that a killed VMM cost it its session, and names the rec
 
   expect(refusal?.coldBoots.slice(0, 2)).toMatchObject([
     { cause: 'recovery' },
-    { bootId: started.output.bootId },
+    { bootID: started.output.bootID },
   ]);
 });
 

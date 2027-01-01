@@ -150,13 +150,13 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
       await host.imps.createImp({ name: 'dev' });
 
-      const addApp = (clientId: string, flags: { replace?: true; rebind?: true } = {}) =>
+      const addApp = (clientID: string, flags: { replace?: true; rebind?: true } = {}) =>
         host.secrets.addSecret({
           name: 'app',
           kind: 'github-app',
           value: app.privateKey,
           githubApp: {
-            clientId,
+            clientID,
             permissions: { contents: 'read', issues: 'write' },
           },
           ...flags,
@@ -191,7 +191,7 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   expect(ctx.freezes).toStrictEqual(['freeze', 'thaw']);
@@ -220,7 +220,7 @@ test('#runBackup records the time of impd’s clock in its manifest and its last
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   const status = await backups.readStatus();
@@ -248,7 +248,7 @@ test('#runBackup copies a running imp unsynced when its freeze fails, and logs t
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   expect(manifest.imps.map((imp) => [imp.state, imp.isSynced])).toStrictEqual([['running', false]]);
@@ -275,7 +275,7 @@ test('#runBackup keeps an unsynced copy when the thaw reply is lost', async () =
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   expect(manifest.imps.map((imp) => [imp.state, imp.isSynced])).toStrictEqual([['running', false]]);
@@ -390,7 +390,7 @@ test('#runBackup uploads intact copies while a requested cleanup removes an orph
 
   const [run, cleanup] = await Promise.all([backup, sweep]);
 
-  const snapshot = join(ctx.repoDir, run.snapshotId);
+  const snapshot = join(ctx.repoDir, run.snapshotID);
   const archivedDisk = BACKUP_TREE.buildDisk(source.id);
   const archivedCheckpoint = BACKUP_TREE.buildCheckpointDisk(source.id, checkpoint.id);
   const archivedImage = BACKUP_TREE.buildImageDir('sha256:base');
@@ -464,7 +464,7 @@ test('#runBackup reuses a stopped disk until the imp runs again', async () => {
   const [initial] = first;
   const [replacement] = replaced;
   const archived = BACKUP_TREE.buildDisk(source.id);
-  const bytes = readFileSync(join(ctx.repoDir, run.snapshotId, archived), 'utf8');
+  const bytes = readFileSync(join(ctx.repoDir, run.snapshotID, archived), 'utf8');
 
   invariant(initial && replacement);
 
@@ -507,7 +507,7 @@ test('#restoreBackup brings back every carried field of an imp, each with a valu
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   const original = await readImpById(ctx.db, imp.id);
@@ -555,7 +555,7 @@ test('#restoreBackup refuses a copy with a field that it does not know, and writ
 
   await runArtifactRetention(ctx);
 
-  const path = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const path = join(ctx.repoDir, run.snapshotID, 'manifest.json');
   const manifest = readFileSync(path, 'utf8');
 
   writeFileSync(path, manifest.replace(/"definition":\s*\{/u, '$&"orchard":"plum",'));
@@ -646,7 +646,7 @@ test('#runBackup reuses the kept disk of an unchanged stopped imp after restart'
 
   const run = await restarted.runBackup();
 
-  const archived = Bun.file(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.buildDisk(imp.id)));
+  const archived = Bun.file(join(ctx.repoDir, run.snapshotID, BACKUP_TREE.buildDisk(imp.id)));
 
   const archivedBytes = await archived.slice(0, 17).text();
   const reused = await ctx.impd.files.listFiles(filter);
@@ -716,7 +716,7 @@ test('#runBackup captures the bytes restored under the same imp ID after restart
 
   const run = await restarted.runBackup();
 
-  const archived = Bun.file(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.buildDisk(imp.id)));
+  const archived = Bun.file(join(ctx.repoDir, run.snapshotID, BACKUP_TREE.buildDisk(imp.id)));
 
   const archivedBytes = await archived.slice(0, 17).text();
   const replacement = await ctx.impd.files.listFiles(filter);
@@ -757,7 +757,7 @@ test.each([0, -60_000])(
 
     const path = BACKUP_TREE.buildDisk(imp.id);
 
-    expect(readFileSync(join(ctx.repoDir, run.snapshotId, path), 'utf8')).toBe('new disk');
+    expect(readFileSync(join(ctx.repoDir, run.snapshotID, path), 'utf8')).toBe('new disk');
   },
 );
 
@@ -872,7 +872,7 @@ test('#runBackup records a successful upload when closing its tree fails', async
     snapshot: status.points[0]?.id,
     lastRunAt: status.lastRunAt,
     kept: files.length,
-  }).toStrictEqual({ snapshot: run.snapshotId, lastRunAt: new Date(ctx.now()), kept: 1 });
+  }).toStrictEqual({ snapshot: run.snapshotID, lastRunAt: new Date(ctx.now()), kept: 1 });
 });
 
 test('#runBackup commits success even when the maintenance state file cannot be written', async () => {
@@ -897,7 +897,7 @@ test('#runBackup commits success even when the maintenance state file cannot be 
     snapshot: status.points[0]?.id,
     lastRunAt: status.lastRunAt,
     kept: files.length,
-  }).toStrictEqual({ snapshot: run.snapshotId, lastRunAt: new Date(ctx.now()), kept: 1 });
+  }).toStrictEqual({ snapshot: run.snapshotID, lastRunAt: new Date(ctx.now()), kept: 1 });
 });
 
 test('#runBackup rolls back the kept hold when recording success fails', async () => {
@@ -954,7 +954,7 @@ test('#runBackup reports retention refusal alongside the successful upload', asy
 
   expect({ run, points: status.points, lastRunAt: status.lastRunAt }).toStrictEqual({
     run: {
-      snapshotId: 'snap1',
+      snapshotID: 'snap1',
       imps: [],
       skipped: [],
       excluded: [],
@@ -1089,7 +1089,7 @@ test('#runBackup leaves no copy of the database on the host once it is in the sn
   const paths = buildBackupPaths(ctx.dataDir);
 
   expect({
-    isInSnapshot: existsSync(join(ctx.repoDir, run.snapshotId, BACKUP_TREE.database)),
+    isInSnapshot: existsSync(join(ctx.repoDir, run.snapshotID, BACKUP_TREE.database)),
     isOnHost: existsSync(join(paths.tree, 'database')),
   }).toStrictEqual({ isInSnapshot: true, isOnHost: false });
 });
@@ -1264,7 +1264,7 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [recorded] = manifest.imps;
 
@@ -1304,7 +1304,7 @@ test('#runBackup leaves out a deleted checkpoint that only a fork holds', async 
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [recorded] = manifest.imps;
 
@@ -1324,7 +1324,7 @@ test('#runBackup keeps the database copy and the token out of the snapshot', asy
 
   const run = await backups.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
 
   expect(readdirSync(snapshotDir)).toIncludeSameMembers(['images', 'imps', 'manifest.json']);
   expect(readFileSync(join(snapshotDir, 'manifest.json'), 'utf8')).not.toContain('token');
@@ -1913,7 +1913,7 @@ test('#restoreBackup restores an imp from a manifest with no CPU settings with t
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     imps: manifest.imps.map((imp) => {
       const { cpuLimit: _limit, cpuWeight: _weight, isPublic: _public, ...older } = imp;
@@ -1951,7 +1951,7 @@ test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
 
     const run = await backups.runBackup();
 
-    const archive = join(ctx.repoDir, run.snapshotId);
+    const archive = join(ctx.repoDir, run.snapshotID);
     const copyPath = join(archive, 'database', 'impd.sqlite');
     const previous = createUnmigratedDatabase();
 
@@ -2015,7 +2015,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID));
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
 
@@ -2047,7 +2047,7 @@ test('#runBackup records the digest an imp cloned from beside the image the back
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect({ image: imp?.image, clonedFrom: imp?.copy.definition.imageDigest }).toMatchObject({
@@ -2073,7 +2073,7 @@ test('#runBackup records an imp whose image this host holds no copy of by its im
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [imp] = manifest.imps;
 
@@ -2146,7 +2146,7 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     imps: manifest.imps.map((imp) => {
       const { clonedDigest: _dropped, ...older } = imp;
@@ -2308,7 +2308,7 @@ test('#runBackup records an identity reset completed between the database snapsh
 
   const run = await backup;
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(
@@ -2489,7 +2489,7 @@ test('#restoreBackup restores the newest backup without --at', async () => {
   expect(readFileSync(buildImpPaths(ctx.dataDir, back.id).disk, 'utf8')).toBe('later');
 
   expect(lines).toContain(
-    `INFO impd.backup imp=back restored from ${later.snapshotId} (2026-10-02T01:00:00.000Z)`,
+    `INFO impd.backup imp=back restored from ${later.snapshotID} (2026-10-02T01:00:00.000Z)`,
   );
 });
 
@@ -2674,7 +2674,7 @@ test('#restoreBackup rejects a manifest that puts an imp in an invalid project, 
   const dev = await ctx.imps.createImp({ name: 'dev' });
   const run = await backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifestPath = join(ctx.repoDir, run.snapshotID, 'manifest.json');
   const stored = readFileSync(manifestPath, 'utf8');
 
   writeFileSync(manifestPath, stored.replaceAll(/"project":\s*null/gv, '"project":"Shop"'));
@@ -3058,7 +3058,7 @@ test('#runBackup records templates with their source imp and an identity reset s
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(manifest.images.images).toMatchObject([
@@ -3145,10 +3145,10 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
 
   await runArtifactRetention(ctx);
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk.path ?? ''));
+  rmSync(join(ctx.repoDir, run.snapshotID, manifest.imps[0]?.disk.path ?? ''));
 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
@@ -3186,7 +3186,7 @@ test('#restoreBackup brings an imp back without its image when the backup holds 
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     images: [],
   }));
@@ -3631,7 +3631,7 @@ test('#runBackup leaves out an imp that is moving to another host, without waiti
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(run.imps).toStrictEqual(['a']);
@@ -3712,7 +3712,7 @@ test('#runBackup puts no secret, key, password or token of the host in a backup'
 
   const run = await backups.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
 
   const files = readdirSync(snapshotDir, { recursive: true, withFileTypes: true }).filter((entry) =>
     entry.isFile(),
@@ -3748,7 +3748,7 @@ test('#runBackup records an imp’s grants by secret name only', async () => {
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
@@ -3779,7 +3779,7 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
@@ -3824,7 +3824,7 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
   const scoped = await ctx.createScopedApp();
   const run = await scoped.backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
@@ -3852,7 +3852,7 @@ test('#runBackup leaves a github-app grant with no scope out of every grant list
 
   const run = await scoped.backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
@@ -3936,9 +3936,9 @@ test('#restoreBackup skips a scoped grant, and says so, when its scope holds a f
   const scoped = await ctx.createScopedApp();
   const run = await scoped.backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifestPath = join(ctx.repoDir, run.snapshotID, 'manifest.json');
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID));
 
   writeFileSync(
     manifestPath,
@@ -3969,7 +3969,7 @@ test('#restoreBackup skips a scoped grant when the secret has another permission
     kind: 'github-app',
     value: scoped.app.privateKey,
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'write', issues: 'write' },
     },
     replace: true,
@@ -4001,7 +4001,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
     name: 'deploy',
     kind: 'github-app',
     value: scoped.app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
@@ -4026,7 +4026,7 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
 
   const run = await scoped.backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     imps: manifest.imps.map((imp) => {
       const { grantsScoped: _dropped, scopedGrants: _alsoDropped, ...older } = imp;
@@ -4043,7 +4043,7 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
     name: 'deploy',
     kind: 'github-app',
     value: scoped.app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
@@ -4061,9 +4061,9 @@ test('#restoreBackup skips, and says so, a scoped grant from a manifest whose sc
   const scoped = await ctx.createScopedApp();
   const run = await scoped.backups.runBackup();
 
-  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifestPath = join(ctx.repoDir, run.snapshotID, 'manifest.json');
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID));
 
   writeFileSync(
     manifestPath,
@@ -4102,7 +4102,7 @@ test("#restoreBackup leaves out a grant whose limit it can't read, and keeps the
   const run = await backups.runBackup();
 
   // a release with a limit of its own wrote the grant of gh
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     imps: manifest.imps.map((imp) => ({
       ...imp,
@@ -4191,7 +4191,7 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts['network-policy']?.networks).toStrictEqual(['lab']);
@@ -4233,7 +4233,7 @@ test('#restoreBackup restores an egress policy this impd cannot read as none, ne
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     imps: [{ ...manifest.imps[0], egressPolicy: 'granted-only' }],
   }));
@@ -4410,7 +4410,7 @@ test('#runBackup records the blocks each disk file holds in the manifest, not it
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   expect(manifest.imps[0]?.disk.usedBytes).toBeWithin(1, 1024 ** 2);
@@ -4436,7 +4436,7 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
 
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
   const [recorded] = manifest.imps;
 
@@ -4599,7 +4599,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
 
   await runArtifactRetention(ctx);
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   const holdsBefore = await ctx.db.selectFrom('file_holds').selectAll().execute();
@@ -4613,7 +4613,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   const secretsBefore = await ctx.db.selectFrom('secrets').selectAll().execute();
   const grantsBefore = await ctx.db.selectFrom('grants').selectAll().execute();
 
-  rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk.path ?? ''));
+  rmSync(join(ctx.repoDir, run.snapshotID, manifest.imps[0]?.disk.path ?? ''));
 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
@@ -4652,7 +4652,7 @@ test('#runBackup puts no file of an imp created with backup off in the snapshot'
 
   const run = await backups.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
 
   const files = readdirSync(snapshotDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -4678,7 +4678,7 @@ test('#runBackup names an imp created with backup off in the run, with why, in t
   const chat = await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
   const [snapshot] = ctx.restic.readSnapshots();
 
@@ -4715,7 +4715,7 @@ test('#restoreBackup rejects a restore of an imp created with backup off as PREC
 
   await expect(backups.restoreBackup({ name: 'chat' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: `imp chat is left out of backups (created with backup off): backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) holds none of its files`,
+    message: `imp chat is left out of backups (created with backup off): backup ${run.snapshotID} (2026-10-02T00:00:00.000Z) holds none of its files`,
   });
 });
 
@@ -4793,7 +4793,7 @@ test.each(['forge/web', 'web'])(
     const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
     const run = await backups.runBackup();
 
-    writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+    writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
       ...manifest,
       excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
     }));
@@ -4802,7 +4802,7 @@ test.each(['forge/web', 'web'])(
 
     await expect(backups.restoreBackup({ name: reference })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
-      message: `backup ${run.snapshotId} (2026-10-02T01:00:00.000Z) leaves out an imp named web (created with backup off) without recording its project, so it may be ${reference}; restore it --at a time before that backup`,
+      message: `backup ${run.snapshotID} (2026-10-02T01:00:00.000Z) leaves out an imp named web (created with backup off) without recording its project, so it may be ${reference}; restore it --at a time before that backup`,
     });
   },
 );
@@ -4822,7 +4822,7 @@ test('#restoreBackup restores a project imp that a backup holds beside a namesak
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
@@ -4850,7 +4850,7 @@ test('#restoreBackup refuses a plain name that a backup leaves out by name alone
   const plain = await ctx.imps.createImp({ name: 'cache', isBackedUp: false });
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
@@ -4859,7 +4859,7 @@ test('#restoreBackup refuses a plain name that a backup leaves out by name alone
 
   await expect(backups.restoreBackup({ name: 'cache' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: `backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) leaves out an imp named cache (created with backup off) without recording its project, so it may be cache; restore it --at a time before that backup`,
+    message: `backup ${run.snapshotID} (2026-10-02T00:00:00.000Z) leaves out an imp named cache (created with backup off) without recording its project, so it may be cache; restore it --at a time before that backup`,
   });
 });
 
@@ -4886,7 +4886,7 @@ test('#restoreBackup restores a project imp from an older backup when the newest
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
@@ -4921,7 +4921,7 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
   const plain = await ctx.imps.createImp({ name: 'web', isBackedUp: false });
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
@@ -4930,7 +4930,7 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
 
   await expect(backups.restoreBackup({ name: 'web' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: `imp web is left out of backups (created with backup off): backup ${run.snapshotId} (2026-10-02T01:00:00.000Z) holds none of its files`,
+    message: `imp web is left out of backups (created with backup off): backup ${run.snapshotID} (2026-10-02T01:00:00.000Z) holds none of its files`,
   });
 });
 
@@ -4954,7 +4954,7 @@ test('#restoreBackup restores a destroyed imp by its ID when a newer backup leav
   const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
@@ -5009,7 +5009,7 @@ test('#runBackup puts the database copy, with the named tokens, in the snapshot 
 
   const run = await backups.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
 
   const copy = new Database(join(snapshotDir, 'database', 'impd.sqlite'), { readonly: true });
 
@@ -5063,7 +5063,7 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
 
   const run = await backups.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
 
   const files = readdirSync(snapshotDir, { recursive: true, withFileTypes: true }).filter((entry) =>
     entry.isFile(),
@@ -5146,7 +5146,7 @@ test('#runBackup takes the database copy out of the next snapshot once the setti
 
   const run = await withoutCopy.runBackup();
 
-  const snapshotDir = join(ctx.repoDir, run.snapshotId);
+  const snapshotDir = join(ctx.repoDir, run.snapshotID);
   const manifestText = readFileSync(join(snapshotDir, 'manifest.json'), 'utf8');
 
   expect(readdirSync(snapshotDir)).toIncludeSameMembers(['images', 'imps', 'manifest.json']);
@@ -5203,7 +5203,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 
   expect(lines).toContain(
-    `INFO impd.backup restored 1 tokens and 1 secrets from ${run.snapshotId}`,
+    `INFO impd.backup restored 1 tokens and 1 secrets from ${run.snapshotID}`,
   );
 });
 
@@ -5325,11 +5325,11 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
     seen.push({ directory, pendingBytes: status.pendingBytes });
   };
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID));
 
   await freshBackups.restoreBackup({ all: true });
 
-  const copyBytes = statSync(join(ctx.repoDir, run.snapshotId, 'database', 'impd.sqlite')).size;
+  const copyBytes = statSync(join(ctx.repoDir, run.snapshotID, 'database', 'impd.sqlite')).size;
 
   expect(seen).toPartiallyContain({ directory: 'database', pendingBytes: copyBytes });
 });
@@ -5377,7 +5377,7 @@ test('#runBackup keeps a secret that is bound anew during the run as the old gra
   const before = await readStoredSecret(ctx.db, 'api');
   const run = await backups.runBackup();
 
-  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotID, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
   invariant(before);
@@ -5403,7 +5403,7 @@ test('#restoreBackup refuses a backup whose manifest names its database copy out
 
   const run = await backups.runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     database: { file: '../../x/impd.sqlite', sizeBytes: 1 },
   }));
@@ -5511,7 +5511,7 @@ test('#runBackup keeps the identity key and the host key out of a snapshot, a st
 
   const run = await backups.runBackup();
 
-  const files = readdirSync(join(ctx.repoDir, run.snapshotId), {
+  const files = readdirSync(join(ctx.repoDir, run.snapshotID), {
     recursive: true,
     encoding: 'utf8',
   });

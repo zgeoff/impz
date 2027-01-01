@@ -2153,7 +2153,7 @@ test.each([
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
     });
 
     await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2203,7 +2203,7 @@ test.each([
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
     });
 
     await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2250,7 +2250,7 @@ test('it holds a github-app secret to its grant’s filter, sending the token in
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
@@ -2292,7 +2292,7 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   ctx.mintAnswers.push(() =>
@@ -2352,7 +2352,7 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
     name: 'app',
     kind: 'github-app',
     value: key.privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2393,7 +2393,7 @@ test('it answers 502 with GitHub’s status and message when no token can be min
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2456,7 +2456,7 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2510,7 +2510,7 @@ test('it answers the guest 502, naming the owner, for a grant of an owner the Ap
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2547,7 +2547,7 @@ test('it answers the guest 502, saying to grant again, for a github-app grant th
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   // the upgrade that gave scopes an owner leaves a grant from before it with no scope
@@ -2575,7 +2575,7 @@ test('it checks the grant’s filter before a mint, so a request outside it mint
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
@@ -2612,7 +2612,7 @@ test('it sends a request again with a new token after a 401 when it has no body,
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2653,7 +2653,7 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2703,7 +2703,7 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2753,7 +2753,7 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2790,7 +2790,7 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2838,7 +2838,7 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2902,7 +2902,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     name: 'app',
     kind: 'github-app',
     value: key,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -2933,7 +2933,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     kind: 'github-app',
     value: key,
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read' },
     },
     replace: true,
@@ -2984,7 +2984,7 @@ test('it names GitHub’s 5xx status in the 502 of a request whose token could n
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedGrant(ctx.impd, 'dev', 'app', {
@@ -3039,7 +3039,7 @@ test('it sends a read and refuses a push with the token minted for a read-only r
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read' },
     },
   });

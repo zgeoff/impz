@@ -368,7 +368,7 @@ test.each([
     ).rejects.toMatchObject({
       code: 'NO_SESSION',
       data: {
-        bootId: started.output.bootId,
+        bootID: started.output.bootID,
         coldBoots: started.output.coldBoots,
         previous: { executionGeneration: started.output.executionGeneration, end: 4, exitCode: 3 },
       },

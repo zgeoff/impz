@@ -30,7 +30,7 @@ const FIELD_FLAGS: Readonly<Record<string, string>> = {
   upstream: '--upstream',
   identity: '--identity',
   tokenUrl: '--token-url',
-  clientId: '--client-id',
+  clientID: '--client-id',
   tokenFormat: '--token-format',
 };
 
@@ -99,7 +99,7 @@ const addCommand = defineCommand({
       const binding = buildSecretBinding({
         ...ctx.values,
         tokenUrl: ctx.values['token-url'],
-        clientId: ctx.values['client-id'],
+        clientID: ctx.values['client-id'],
         tokenFormat: ctx.values['token-format'],
       });
 
@@ -235,7 +235,7 @@ interface BindingArgs {
   readonly identity?: boolean | undefined;
   readonly env?: string | undefined;
   readonly tokenUrl?: string | undefined;
-  readonly clientId?: string | undefined;
+  readonly clientID?: string | undefined;
   readonly tokenFormat?: string | undefined;
   readonly permissions?: string | undefined;
 }
@@ -320,24 +320,24 @@ function buildRuleFlags(
 }
 
 function buildOAuthFlags(args: BindingArgs): Record<string, string> | undefined {
-  if ([args.tokenUrl, args.clientId, args.tokenFormat].every((arg) => arg === undefined)) {
+  if ([args.tokenUrl, args.clientID, args.tokenFormat].every((arg) => arg === undefined)) {
     return undefined;
   }
 
   return {
     ...(args.tokenUrl !== undefined && { tokenUrl: args.tokenUrl }),
-    ...(args.clientId !== undefined && { clientId: args.clientId }),
+    ...(args.clientID !== undefined && { clientID: args.clientID }),
     ...(args.tokenFormat !== undefined && { tokenFormat: args.tokenFormat }),
   };
 }
 
 function buildGithubAppFlags(args: BindingArgs): Record<string, unknown> | undefined {
-  if ([args.clientId, args.permissions].every((arg) => arg === undefined)) {
+  if ([args.clientID, args.permissions].every((arg) => arg === undefined)) {
     return undefined;
   }
 
   return {
-    ...(args.clientId !== undefined && { clientId: args.clientId }),
+    ...(args.clientID !== undefined && { clientID: args.clientID }),
     ...(args.permissions !== undefined && { permissions: parsePermissionFlag(args.permissions) }),
   };
 }

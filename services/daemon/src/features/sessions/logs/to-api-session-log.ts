@@ -13,7 +13,7 @@ export function toApiSessionLog(meta: GenerationMeta): SessionLog {
   return {
     session: meta.session,
     executionGeneration: meta.executionGeneration,
-    bootId: meta.bootId,
+    bootID: meta.bootId,
     state: meta.state,
     logStart: bounds.logStart,
     logEnd: bounds.logEnd,

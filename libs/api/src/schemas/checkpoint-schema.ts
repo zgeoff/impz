@@ -20,6 +20,6 @@ export const CheckpointDetailSchema = CheckpointSchema.extend({
 export type CheckpointDetail = z.infer<typeof CheckpointDetailSchema>;
 
 // a pinned checkpoint that outlived its imp, so the host operator reads and releases it
-export const KeptCheckpointSchema = CheckpointDetailSchema.extend({ originImpId: z.string() });
+export const KeptCheckpointSchema = CheckpointDetailSchema.extend({ originImpID: z.string() });
 
 export type KeptCheckpoint = z.infer<typeof KeptCheckpointSchema>;

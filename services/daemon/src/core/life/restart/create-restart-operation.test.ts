@@ -561,7 +561,7 @@ test('it keeps the parent parked behind a failed child write during the launch',
 
   await expect(ctx.imps.stopImp({ kind: 'name', name: ctx.name })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { operationId: parent.id },
+    data: { operationID: parent.id },
   });
 
   await ctx.imps.destroyImp({ kind: 'name', name: ctx.name });

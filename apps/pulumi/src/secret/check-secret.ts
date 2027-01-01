@@ -21,7 +21,11 @@ export function checkSecret(olds: Props, news: Props): CheckOutcome {
         ...collectValueFailures(parsed.data),
         ...collectRebindFailures(olds, parsed.data, unknownKeys),
       ]
-    : collectFailures(parsed.error, unknownKeys);
+    : collectFailures(parsed.error, unknownKeys).map((failure) => ({
+        // the property as the program spells it
+        property: failure.property.replace(/clientID$/u, 'clientId'),
+        reason: failure.reason,
+      }));
 
   // a program that sets the value without the SDK still gets it into state as a secret
   const value = news['value'];

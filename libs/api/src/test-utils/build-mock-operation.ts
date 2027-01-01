@@ -7,8 +7,8 @@ export function buildMockOperation(overrides: Partial<Operation> = {}): Operatio
   return {
     id: faker.string.uuid(),
     kind: 'imp.create',
-    impId: faker.string.uuid(),
-    parentId: null,
+    impID: faker.string.uuid(),
+    parentID: null,
     principal: null,
     retryKey: null,
     state: 'succeeded',

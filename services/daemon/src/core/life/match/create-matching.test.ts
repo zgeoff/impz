@@ -341,7 +341,7 @@ test('it parks the sleep and preserves the VM when rollback can neither resume n
 
   const sleep = operations.find((entry) => entry.kind === SLEEP_KIND);
 
-  expect([imp?.state, imp?.vmId, sleep?.state, sleep?.impId]).toStrictEqual([
+  expect([imp?.state, imp?.vmId, sleep?.state, sleep?.impID]).toStrictEqual([
     running.state,
     running.vmId,
     'parked',

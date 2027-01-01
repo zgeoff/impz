@@ -102,7 +102,7 @@ export function createRestores(deps: RestoresDeps): Restores {
       if (parked !== undefined) {
         throw new ImpdError('PARKED', {
           message: `restore ${id} is parked`,
-          data: { operationId: id, why: parked.why },
+          data: { operationID: id, why: parked.why },
         });
       }
 

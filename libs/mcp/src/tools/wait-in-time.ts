@@ -83,11 +83,11 @@ async function followChange<T, R>(
       signal: work.ends,
     });
 
-    if (ended.impId === null) {
+    if (ended.impID === null) {
       throw new Error('impd did not say which imp it changed');
     }
 
-    return { kind: 'ended', result: await work.readResult(ended.impId, work.ends, ended) };
+    return { kind: 'ended', result: await work.readResult(ended.impID, work.ends, ended) };
   } catch (error) {
     if (work.ends.aborted && !(error instanceof OperationError)) {
       return { kind: 'pending', operationID: changed.operationID };

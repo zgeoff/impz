@@ -1818,7 +1818,7 @@ test('it leaves the session running, detached and 80 by 24, when the detach key 
       startedAt: expect.toBeDate(),
       continuity: 'offsets',
       executionGeneration: expect.toBeString(),
-      bootId: expect.toBeString(),
+      bootID: expect.toBeString(),
       end: 0,
       endObservedAt: expect.toBeDate(),
     },

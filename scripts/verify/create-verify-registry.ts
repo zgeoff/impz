@@ -98,7 +98,7 @@ const releasedData = z.strictObject({ released: z.string(), existed: z.boolean()
 
 const keptCheckpoint = z.strictObject({
   id: z.string(),
-  originImpId: z.string(),
+  originImpID: z.string(),
   pinned: z.boolean(),
 });
 

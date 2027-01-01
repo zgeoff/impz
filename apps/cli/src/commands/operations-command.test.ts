@@ -111,7 +111,7 @@ test('#get prints an operation and its steps', async () => {
   expect(result.stdout.replaceAll(/\d{4}-\S+Z/gv, '<time>').split('\n')).toStrictEqual([
     `operation  ${operation.id}`,
     'kind       imp.create',
-    `imp        ${operation.impId ?? ''}`,
+    `imp        ${operation.impID ?? ''}`,
     'state      succeeded',
     'created    <time>',
     'ended      <time>',
@@ -134,7 +134,7 @@ test('#list prints one row for each operation', async () => {
 
   const [, row] = result.stdout.split('\n');
 
-  expect(row).toStartWith(`${operation.id}  imp.create  ${operation.impId ?? ''}  succeeded  -`);
+  expect(row).toStartWith(`${operation.id}  imp.create  ${operation.impID ?? ''}  succeeded  -`);
 });
 
 test('#cancel stops a create and removes its imp', async () => {

@@ -341,7 +341,7 @@ Its only state is the position of each open stream.
 | a position of another log gives `Reset`                | kept                                                   | `create-event-routes.test.ts`                                  |
 | the words of `reason`, and what `detail` holds         | kept                                                   | `create-event-routes.test.ts`                                  |
 | an event has `ev` and `at`                             | kept                                                   | `create-event-routes.test.ts`                                  |
-| an event has `seq` and `logId`                         | changed: one opaque `position` for the two             | the builder changes the clients' tests                         |
+| an event has `seq` and `logID`                         | changed: one opaque `position` for the two             | the builder changes the clients' tests                         |
 | a part's event has its fields beside the envelope      | changed: in `body`, with the imp beside it             | the builder changes the clients' tests                         |
 | the stream starts with a snapshot                      | changed: a call of its own, so `Reset` has one meaning | the builder writes "it misses no change around a snapshot"     |
 | an event has the view of `imps.get`, for no one caller | kept                                                   | `create-event-routes.test.ts`                                  |

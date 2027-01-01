@@ -40,7 +40,7 @@ test('it refuses a tap of a session that is gone, with what the guest knows of i
     code: 'NOT_FOUND',
     message: expect.stringContaining('no session "main"'),
     data: {
-      bootId: '11111111-1111-4111-8111-111111111111',
+      bootID: '11111111-1111-4111-8111-111111111111',
       coldBoots: [],
       previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
     },

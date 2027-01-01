@@ -1164,7 +1164,7 @@ test('it continues and stops a running command only for the owner and expires it
   expect(guest.requests).toHaveLength(2);
 
   const release = startStubImpdRelease(ctx.stack, ctx.sendToImpd, {
-    withoutFields: { 'exec/ticket': ['impId'] },
+    withoutFields: { 'exec/ticket': ['impID'] },
   });
 
   const legacy = ctx.buildReleaseClient(release.url);

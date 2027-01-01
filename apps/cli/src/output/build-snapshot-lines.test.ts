@@ -7,7 +7,7 @@ test('it gives each imp of a snapshot a line in the shape of an event', () => {
   const otter = buildMockImp({ name: 'quiet-otter' });
 
   const lines = buildSnapshotLines(
-    { imps: [heron, otter], position: { after: 41, logId: 'log-a' } },
+    { imps: [heron, otter], position: { after: 41, logID: 'log-a' } },
     new Date(1_800_000_000_000),
   );
 
@@ -17,7 +17,7 @@ test('it gives each imp of a snapshot a line in the shape of an event', () => {
       v: 1,
       at: new Date(1_800_000_000_000),
       seq: 41,
-      logId: 'log-a',
+      logID: 'log-a',
       ev: 'ImpAdded',
       reason: 'snapshot',
       imp: heron,
@@ -27,7 +27,7 @@ test('it gives each imp of a snapshot a line in the shape of an event', () => {
       v: 1,
       at: new Date(1_800_000_000_000),
       seq: 41,
-      logId: 'log-a',
+      logID: 'log-a',
       ev: 'ImpAdded',
       reason: 'snapshot',
       imp: otter,

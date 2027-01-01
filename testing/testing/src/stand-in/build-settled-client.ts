@@ -134,22 +134,22 @@ const WAITS = { waitSeconds: 25 } as const;
 // throws its code, its message and its operation's ID, whenever it ended.
 export function buildSettledClient(client: Client): SettledClient {
   const waitForEnd = async (changed: Changed<unknown>): Promise<Operation> => {
-    const operationId = changed.operationID;
+    const operationID = changed.operationID;
 
-    invariant(operationId !== null, 'work that runs or failed has an operation');
+    invariant(operationID !== null, 'work that runs or failed has an operation');
 
     if (changed.state !== 'running') {
       throw new ORPCError(changed.error?.code ?? changed.state, {
         message: changed.error?.message,
-        data: { operationId },
+        data: { operationID },
       });
     }
 
     try {
-      return await waitForOperation(client, operationId);
+      return await waitForOperation(client, operationID);
     } catch (error) {
       if (error instanceof OperationError) {
-        throw new ORPCError(error.code, { message: error.message, data: { operationId } });
+        throw new ORPCError(error.code, { message: error.message, data: { operationID } });
       }
 
       throw error;
@@ -168,9 +168,9 @@ export function buildSettledClient(client: Client): SettledClient {
 
     const ended = await waitForEnd(changed);
 
-    invariant(ended.impId !== null, 'a change of an imp names it');
+    invariant(ended.impID !== null, 'a change of an imp names it');
 
-    return readResult(ended.impId, ended);
+    return readResult(ended.impID, ended);
   };
 
   // for work on the host itself, whose operation keeps what it reported

@@ -61,8 +61,8 @@ test('it reads nothing of a sleeping imp the second time', async () => {
   const second = await runBackup();
   const keptAfter = await readKeptCopyPath(imp.id);
   const mark = await runInContainer(['dd', `if=${kept}`, 'bs=1', 'skip=1048576', 'count=1']);
-  const listing = await runLocalRestic('ls', '--quiet', second.snapshotId);
-  const difference = await runLocalRestic('diff', first.snapshotId, second.snapshotId);
+  const listing = await runLocalRestic('ls', '--quiet', second.snapshotID);
+  const difference = await runLocalRestic('diff', first.snapshotID, second.snapshotID);
   const state = await readState(name);
 
   const changed = difference.split('\n').filter((line) => /^[+\-MTU?]+ +\//v.test(line));

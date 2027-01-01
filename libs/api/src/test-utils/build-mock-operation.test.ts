@@ -9,8 +9,8 @@ test('it builds the operation of a create that succeeded', () => {
   expect(operation).toStrictEqual({
     id: expect.any(String),
     kind: 'imp.create',
-    impId: expect.any(String),
-    parentId: null,
+    impID: expect.any(String),
+    parentID: null,
     principal: null,
     retryKey: null,
     state: 'succeeded',

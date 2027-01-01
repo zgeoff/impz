@@ -182,7 +182,7 @@ function buildMissing(
 function toOAuthClient(client: Readonly<ClientView>): OAuthClient {
   return {
     name: client.name,
-    clientId: client.clientID,
+    clientID: client.clientID,
     redirectUris: client.redirectURIs,
     createdAt: new Date(client.createdAt),
   };

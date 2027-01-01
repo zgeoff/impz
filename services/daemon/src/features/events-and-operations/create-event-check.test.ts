@@ -65,7 +65,7 @@ test('it keeps a log interval for each event type', () => {
     v: EVENT_VERSION,
     at: new Date('2026-10-02T12:00:00Z'),
     seq: 12,
-    logId: 'log-a',
+    logID: 'log-a',
     ev: 'CheckpointAdded',
     name: 'Bad',
     checkpoint: { id: 'id-1', createdAt: new Date('2026-10-02T12:00:00Z'), diskMib: 1024 },

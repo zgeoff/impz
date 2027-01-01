@@ -123,8 +123,8 @@ async function openStartedExec(
 
     connected = true;
 
-    if (handle.impId !== undefined) {
-      options.onTarget?.(handle.impId);
+    if (handle.impID !== undefined) {
+      options.onTarget?.(handle.impID);
     }
 
     ignoreRejection(handle.exit, 'readExit reads the same promise');

@@ -9,7 +9,7 @@ test('it builds a default oauth config', () => {
 
   expect(received).toStrictEqual({
     tokenUrl: expect.stringMatching(/^https:\/\/[a-z0-9.-]+\/oauth\/token$/u),
-    clientId: expect.stringMatching(/^[A-Za-z0-9]{16}$/u),
+    clientID: expect.stringMatching(/^[A-Za-z0-9]{16}$/u),
     tokenFormat: 'form',
   });
 
@@ -24,7 +24,7 @@ test('it applies overrides on top of the defaults', () => {
 
   expect(config).toStrictEqual({
     tokenUrl: 'https://auth.example.com/oauth/token',
-    clientId: expect.stringMatching(/^[A-Za-z0-9]{16}$/u),
+    clientID: expect.stringMatching(/^[A-Za-z0-9]{16}$/u),
     tokenFormat: 'json',
   });
 });

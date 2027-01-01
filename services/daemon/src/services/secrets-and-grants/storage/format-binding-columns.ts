@@ -22,7 +22,7 @@ function formatOAuthConfig(oauth: Readonly<OAuthConfig> | null | undefined): str
     ? null
     : JSON.stringify({
         tokenUrl: oauth.tokenUrl,
-        clientId: oauth.clientId,
+        clientId: oauth.clientID,
         tokenFormat: oauth.tokenFormat,
       });
 }
@@ -33,7 +33,7 @@ function formatGithubAppConfig(
   return githubApp === null || githubApp === undefined
     ? null
     : JSON.stringify({
-        clientId: githubApp.clientId,
+        clientId: githubApp.clientID,
         ...(githubApp.permissions !== undefined && {
           permissions: Object.fromEntries(
             Object.entries(githubApp.permissions).toSorted(([left], [right]) =>

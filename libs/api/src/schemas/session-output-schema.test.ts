@@ -56,14 +56,14 @@ test('#ColdBootCauseSchema rejects a cause outside the list', () => {
 });
 
 test('#ColdBootSchema accepts a cold boot', () => {
-  const payload = { bootId: 'boot-1', cause: 'watchdog', at: '2026-01-02T03:04:05.000Z' } as const;
+  const payload = { bootID: 'boot-1', cause: 'watchdog', at: '2026-01-02T03:04:05.000Z' } as const;
 
   expect(ColdBootSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
 test('#ColdBootSchema rejects a cause outside the list', () => {
   const result = ColdBootSchema.safeParse({
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     cause: 'crash',
     at: '2026-01-02T03:04:05.000Z',
   });
@@ -73,7 +73,7 @@ test('#ColdBootSchema rejects a cause outside the list', () => {
 
 test('#ColdBootSchema rejects a time that is not an ISO datetime', () => {
   const result = ColdBootSchema.safeParse({
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     cause: 'watchdog',
     at: 'yesterday',
   });
@@ -83,10 +83,10 @@ test('#ColdBootSchema rejects a time that is not an ISO datetime', () => {
 
 test('#ColdBootsSchema accepts four cold boots', () => {
   const payload = [
-    { bootId: 'boot-4', cause: 'start', at: '2026-01-04T00:00:00.000Z' },
-    { bootId: 'boot-3', cause: 'restore', at: '2026-01-03T00:00:00.000Z' },
-    { bootId: 'boot-2', cause: 'recovery', at: '2026-01-02T00:00:00.000Z' },
-    { bootId: 'boot-1', cause: 'unknown', at: '2026-01-01T00:00:00.000Z' },
+    { bootID: 'boot-4', cause: 'start', at: '2026-01-04T00:00:00.000Z' },
+    { bootID: 'boot-3', cause: 'restore', at: '2026-01-03T00:00:00.000Z' },
+    { bootID: 'boot-2', cause: 'recovery', at: '2026-01-02T00:00:00.000Z' },
+    { bootID: 'boot-1', cause: 'unknown', at: '2026-01-01T00:00:00.000Z' },
   ] as const;
 
   const result = ColdBootsSchema.safeParse(payload);
@@ -96,11 +96,11 @@ test('#ColdBootsSchema accepts four cold boots', () => {
 
 test('#ColdBootsSchema rejects more than four cold boots', () => {
   const result = ColdBootsSchema.safeParse([
-    { bootId: 'boot-5', cause: 'start', at: '2026-01-05T00:00:00.000Z' },
-    { bootId: 'boot-4', cause: 'start', at: '2026-01-04T00:00:00.000Z' },
-    { bootId: 'boot-3', cause: 'restore', at: '2026-01-03T00:00:00.000Z' },
-    { bootId: 'boot-2', cause: 'recovery', at: '2026-01-02T00:00:00.000Z' },
-    { bootId: 'boot-1', cause: 'unknown', at: '2026-01-01T00:00:00.000Z' },
+    { bootID: 'boot-5', cause: 'start', at: '2026-01-05T00:00:00.000Z' },
+    { bootID: 'boot-4', cause: 'start', at: '2026-01-04T00:00:00.000Z' },
+    { bootID: 'boot-3', cause: 'restore', at: '2026-01-03T00:00:00.000Z' },
+    { bootID: 'boot-2', cause: 'recovery', at: '2026-01-02T00:00:00.000Z' },
+    { bootID: 'boot-1', cause: 'unknown', at: '2026-01-01T00:00:00.000Z' },
   ]);
 
   expect(result.error?.issues).toPartiallyContain({ path: [], code: 'too_big' });
@@ -256,13 +256,13 @@ test('#SessionOutputSchema accepts the output of an agent without offsets', () =
 test('#SessionOutputSchema accepts the output of an agent with offsets', () => {
   const payload = {
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
     offset: 1024,
     prelude: 8,
-    coldBoots: [{ bootId: 'boot-2', cause: 'start', at: '2026-01-02T00:00:00.000Z' }],
+    coldBoots: [{ bootID: 'boot-2', cause: 'start', at: '2026-01-02T00:00:00.000Z' }],
     previous: {
       executionGeneration: 'fedcba9876543210fedcba9876543210',
       end: 512,
@@ -280,7 +280,7 @@ test('#SessionOutputSchema accepts the output of an agent with offsets', () => {
 test('#SessionOutputSchema accepts offsets with no previous generation, resume or log', () => {
   const payload = {
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
@@ -303,7 +303,7 @@ test('#SessionOutputSchema rejects an unknown continuity', () => {
 test('#SessionOutputSchema rejects a generation that is not 32 hex digits', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: 'gen-1',
     bufferStart: 0,
     end: 4096,
@@ -321,7 +321,7 @@ test('#SessionOutputSchema rejects a generation that is not 32 hex digits', () =
 test('#SessionOutputSchema rejects a negative buffer start', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: -1,
     end: 4096,
@@ -336,7 +336,7 @@ test('#SessionOutputSchema rejects a negative buffer start', () => {
 test('#SessionOutputSchema rejects a negative end', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: -1,
@@ -351,7 +351,7 @@ test('#SessionOutputSchema rejects a negative end', () => {
 test('#SessionOutputSchema rejects a negative offset', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
@@ -366,7 +366,7 @@ test('#SessionOutputSchema rejects a negative offset', () => {
 test('#SessionOutputSchema rejects a negative prelude', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
@@ -381,13 +381,13 @@ test('#SessionOutputSchema rejects a negative prelude', () => {
 test('#SessionOutputSchema rejects a cold boot with an unknown cause', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
     offset: 1024,
     prelude: 8,
-    coldBoots: [{ bootId: 'boot-2', cause: 'crash', at: '2026-01-02T00:00:00.000Z' }],
+    coldBoots: [{ bootID: 'boot-2', cause: 'crash', at: '2026-01-02T00:00:00.000Z' }],
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -399,7 +399,7 @@ test('#SessionOutputSchema rejects a cold boot with an unknown cause', () => {
 test('#SessionOutputSchema rejects a resume of an unknown kind', () => {
   const result = SessionOutputSchema.safeParse({
     continuity: 'offsets',
-    bootId: 'boot-2',
+    bootID: 'boot-2',
     executionGeneration: '0123456789abcdef0123456789abcdef',
     bufferStart: 0,
     end: 4096,
@@ -417,8 +417,8 @@ test('#SessionOutputSchema rejects a resume of an unknown kind', () => {
 
 test('#NoSessionDataSchema accepts a boot with its cold boots and previous generation', () => {
   const payload = {
-    bootId: 'boot-2',
-    coldBoots: [{ bootId: 'boot-2', cause: 'wake_fallback', at: '2026-01-02T00:00:00.000Z' }],
+    bootID: 'boot-2',
+    coldBoots: [{ bootID: 'boot-2', cause: 'wake_fallback', at: '2026-01-02T00:00:00.000Z' }],
     previous: {
       executionGeneration: '0123456789abcdef0123456789abcdef',
       end: 512,
@@ -433,8 +433,8 @@ test('#NoSessionDataSchema accepts a boot with its cold boots and previous gener
 
 test('#NoSessionDataSchema rejects a previous generation with a negative end', () => {
   const result = NoSessionDataSchema.safeParse({
-    bootId: 'boot-2',
-    coldBoots: [{ bootId: 'boot-2', cause: 'wake_fallback', at: '2026-01-02T00:00:00.000Z' }],
+    bootID: 'boot-2',
+    coldBoots: [{ bootID: 'boot-2', cause: 'wake_fallback', at: '2026-01-02T00:00:00.000Z' }],
     previous: {
       executionGeneration: '0123456789abcdef0123456789abcdef',
       end: -1,

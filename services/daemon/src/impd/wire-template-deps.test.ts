@@ -400,10 +400,10 @@ test('it makes an imp from a template with one stored create, on its disk and wi
   const started = await ctx.client.imps.startCreate({ name: 'copy', image: 'tools' });
   const ended = await waitForOperation(ctx.client, started.id);
 
-  invariant(started.impId !== null);
+  invariant(started.impID !== null);
 
   const creates = await readOperationsOfKind(ctx.db, 'imp.new');
-  const disk = await readFile(buildImpPaths(ctx.dataDir, started.impId).disk, 'utf8');
+  const disk = await readFile(buildImpPaths(ctx.dataDir, started.impID).disk, 'utf8');
 
   expect({
     state: ended.state,
@@ -412,7 +412,7 @@ test('it makes an imp from a template with one stored create, on its disk and wi
     boots: ctx.fake.boots.slice(bootsBefore),
   }).toStrictEqual({
     state: 'succeeded',
-    creates: [dev.id, started.impId],
+    creates: [dev.id, started.impID],
     disk: 'golden',
     boots: [{ hostname: 'copy', isIdentityReset: true }],
   });
