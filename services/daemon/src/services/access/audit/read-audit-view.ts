@@ -1,8 +1,8 @@
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
 import type { LiveCredential } from '../../../platform/db/types';
 import { readAuditFilter } from './read-audit-filter';
 import { requireAuditImp } from './require-audit-imp';
+import type { AuditedImpRef } from './types';
 
 interface AuditImps {
   readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;

@@ -1,5 +1,5 @@
 import type { AuditRefusal } from '@impz/api';
-import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
+import type { AuditedImpRef } from '../../../services/access/audit/types';
 import type { openBrokerTables } from './open-broker-tables';
 
 export type BrokerTables = ReturnType<typeof openBrokerTables>;

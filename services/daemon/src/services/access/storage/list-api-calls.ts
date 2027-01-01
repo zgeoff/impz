@@ -4,7 +4,7 @@ import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpID } from '../../../core/tables/types';
 import { listVisibleRows } from '../../../platform/db/list-visible-rows';
-import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
+import type { AuditedImpRef } from '../audit/types';
 import type { Rows } from '../generated-tables';
 import { resolveAccessTables } from './resolve-access-tables';
 import type { AccessTableSource } from './types';

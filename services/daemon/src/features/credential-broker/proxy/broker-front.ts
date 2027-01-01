@@ -8,16 +8,16 @@ import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
-import type { AuditedImpFields } from '../../../platform/db/list-visible-rows';
-import type { BrokerPeer } from '../../../platform/db/read-broker-peer';
 import { createCountedLimit } from '../../../platform/process/counted-limit';
 import type { CountedLimit } from '../../../platform/process/counted-limit';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { AuditedImpFields } from '../../../services/access/audit/types';
 import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
 import type { NewAuditEntry } from '../audit/types';
 import type { TerminatorKey } from '../tls/terminators';
 import { parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';
+import type { BrokerPeer } from './read-broker-peer';
 import { readConnectHead } from './read-connect-head';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;

@@ -748,6 +748,7 @@
             "services/daemon/src/services/access/auth/require-live-credential.ts"
           ],
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
+          "daemon-access-audit-types": ["services/daemon/src/services/access/audit/types.ts"],
           "daemon-access-internals": [
             "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,run-access-call}.ts",
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
@@ -852,7 +853,7 @@
           "daemon-broker-inputs": [
             "services/daemon/src/host-net/{attribution,leases}/types.ts",
             "services/daemon/src/host-net/net/{derive-slot-address,reach-policy,resolve-tunnel-target}.ts",
-            "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,read-broker-peer,to-imp-owner,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
             "services/daemon/src/platform/process/{counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
@@ -1683,6 +1684,7 @@
             "from": ["daemon-broker"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-access-audit-types",
               "daemon-broker",
               "daemon-broker-inputs",
               "daemon-part-contracts",
@@ -1867,6 +1869,7 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": [
               "daemon-access-contract",
+              "daemon-access-audit-types",
               "daemon-access-entries",
               "daemon-enforcement-contract",
               "daemon-grant-formats",
@@ -2677,13 +2680,10 @@
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. services/access
         "services/daemon/src/platform/caller/types.ts",
-        "services/daemon/src/platform/db/list-visible-rows.ts",
         // services/images
         "services/daemon/src/platform/db/{drop-unnamed-image-pins,remove-image-name,write-image-name}.ts",
         // services/secrets-and-grants
         "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
-        // the credential broker
-        "services/daemon/src/platform/db/{read-broker-peer,write-audit-entry}.ts",
         // core/files
         "services/daemon/src/platform/db/build-imp-disk-holder.ts",
         // core/events
