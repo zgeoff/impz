@@ -451,6 +451,59 @@ test('#removeImpIfPresent waits on a target for a move it can no longer give up,
   });
 });
 
+test('#removeImpIfPresent gives up a move that a target still fetches before it has the imp', async () => {
+  const ctx = await setupTest();
+
+  const fetching = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+
+  const hosts = await createMoveHosts(ctx.stack, {
+    targetHook: async (request, forward) => {
+      if (new URL(request.url).pathname === '/move/set/index') {
+        fetching.resolve();
+
+        await aborted.promise;
+      }
+
+      return forward(request);
+    },
+  });
+
+  const target = hosts.target;
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: TEST_TOKEN,
+    fetch: async (request: Request) => {
+      const response = await target.impd.api.app.handle(request);
+
+      if (new URL(request.url).pathname.endsWith('/abort')) {
+        aborted.resolve();
+      }
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const moving = Promise.allSettled([hosts.runMove('e2e-x-dev')]);
+
+  await fetching.promise;
+  await removeImpIfPresent(client, 'e2e-x-dev');
+
+  const [[sent], imps, open] = await Promise.all([moving, client.imps.list(), client.moves.list()]);
+
+  expect({ sent: sent.status, imps, open }).toStrictEqual({
+    sent: 'rejected',
+    imps: [],
+    open: [],
+  });
+});
+
 test('#removeImpIfPresent fails when impd refuses the removal', async () => {
   const ctx = await setupTest();
 

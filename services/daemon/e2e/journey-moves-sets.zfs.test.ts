@@ -483,6 +483,9 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     { host: HOST_A, name, move: 'sending' },
   ]);
 
-  expect(out).toContain('move aborted; it stays here');
-  expect({ dropped, onTarget }).toStrictEqual({ dropped: 'dropped', onTarget: undefined });
+  expect({ out, dropped, onTarget }).toStrictEqual({
+    out: `${name}: move aborted; it stays here\n`,
+    dropped: 'dropped',
+    onTarget: undefined,
+  });
 });

@@ -66,23 +66,12 @@ function isNotFound(error: unknown): boolean {
   );
 }
 
-function isMoving(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'MOVING';
-}
-
 export async function removeImpIfPresent(client: ImpClient, name: string): Promise<void> {
-  try {
-    await removeImpUnlessGone(client, name);
-  } catch (error) {
-    if (!isMoving(error)) {
-      throw error;
-    }
-
-    // A move runs on in impd after `impz move` stops, and impd refuses to remove an
-    // imp a move holds, so the move ends first.
-    await endOpenMoves(client, (moving) => moving === name);
-    await removeImpUnlessGone(client, name);
-  }
+  // A move runs on in impd after `impz move` stops, and impd refuses to remove an imp a move
+  // holds. A target that still fetches has no imp yet and makes it later, so the move ends first
+  // even when the imp isn't there.
+  await endOpenMoves(client, (moving) => moving === name);
+  await removeImpUnlessGone(client, name);
 }
 
 // A target drops a given-up imp in a later step of its own, and a target that already asks its
@@ -95,7 +84,13 @@ async function endOpenMoves(client: ImpClient, isOwned: (name: string) => boolea
     return moves.filter((open) => isOwned(open.imp.name));
   };
 
-  for (const move of await listOwned()) {
+  const owned = await listOwned();
+
+  if (owned.length === 0) {
+    return;
+  }
+
+  for (const move of owned) {
     await abortUnlessAsking(client, move.ticket);
   }
 
