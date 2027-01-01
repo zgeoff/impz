@@ -692,7 +692,6 @@
           "daemon-mcp": ["services/daemon/src/features/mcp/**"],
           "daemon-route-contract": ["services/daemon/src/api/types.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
-          "daemon-core-wiring": ["services/daemon/src/impd/wire-core.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/api/create-app.test.ts",
             "services/daemon/src/test-utils/features/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
@@ -1658,7 +1657,6 @@
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-parts,open-impd-tables,open-standalone-access-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
-              "services/daemon/src/impd/wire-core.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
@@ -1718,13 +1716,6 @@
               "daemon-session-log-limits"
             ],
             "reason": "The shared loader composes feature settings in configuration validation order."
-          },
-          {
-            "name": "daemon-core-wiring-imports",
-            "from": ["daemon-core-wiring"],
-            "to": ["daemon-parts"],
-            "allow": ["daemon-image-tar-writer"],
-            "reason": "The composition root hands the core the writer of an image's disk. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-move-peer-test-imports",

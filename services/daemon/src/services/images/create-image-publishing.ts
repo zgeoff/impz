@@ -83,11 +83,11 @@ export function createImagePublishing(deps: Readonly<ImagePublishingDeps>) {
       ),
     );
 
-    if (tree.refused !== null) {
-      return tree.refused;
-    }
-
     if (staged.status === 'rejected') {
+      if (tree.refused !== null && staged.reason === TREE_REFUSED) {
+        return tree.refused;
+      }
+
       throw staged.reason;
     }
 
