@@ -601,6 +601,44 @@ test('it says that a removal of over 25 seconds is pending, and the removal goes
   ]);
 });
 
+test('it answers a removal that failed with its code and never says the imp is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_destroy', arguments: { imp: 'dev' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          { type: 'text', text: 'PARKED: The removal needs recovery before it can finish.' },
+        ],
+        isError: true,
+      },
+    },
+  ]);
+});
+
 test("it answers impd's error as an isError result led by its code", async () => {
   const ctx = await setupTest();
 
