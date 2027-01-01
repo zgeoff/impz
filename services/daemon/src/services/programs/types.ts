@@ -126,6 +126,11 @@ export interface PreparedSessions {
   readonly write: (impID: string, session: PreparedSession) => Promise<Refused | null>;
 }
 
+export interface SessionCheckDeps {
+  readonly preparedSessions: PreparedSessions;
+  readonly buildSetUpRefusal: (message: string) => Refused;
+}
+
 interface SessionsRead {
   readonly op: 'exec' | 'session.attach';
   readonly signal: AbortSignal;

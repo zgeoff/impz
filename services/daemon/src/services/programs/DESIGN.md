@@ -1,11 +1,12 @@
 # Running programs in a guest
 
 Commands and SSH use Programs to open streams. Each call names an imp by its ID and brings the check
-of its caller, and Programs answers with a stream or a refusal. The composition root supplies guest
-admission and turns and registers the broker setup and the Sessions listener. Programs owns the open
-and the guest use until the stream closes or ends. It reaches the guest agent through the functions
-in [`build-program-drivers.ts`](../../impd/programs/build-program-drivers.ts), and imports only
-types from the agent client.
+of its caller, and Programs answers with a stream or a refusal. The composition root passes in the
+functions that open a guest and take the imp's turn, and it registers the broker setup and the
+Sessions listener. Programs owns the open and the guest use until the stream closes or ends. It
+reaches the guest agent through the functions in
+[`build-program-drivers.ts`](../../impd/programs/build-program-drivers.ts), and imports only types
+from the agent client.
 
 ## Starts
 

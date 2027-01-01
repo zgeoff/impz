@@ -43,7 +43,7 @@ export function buildProgramDrivers(
 
         return null;
       } catch (error) {
-        return toRefused(error);
+        return toRefused(toAgentRefusal(error));
       }
     },
   };

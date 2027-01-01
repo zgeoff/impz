@@ -1,5 +1,8 @@
+import { withRefusal } from '../../core/fits/with-refusal';
+import { isRefused } from '../../core/tables/refused';
 import { toAgentStart } from '../../services/programs/to-agent-start';
 import type { ExecBackend, OpenProgram } from '../../services/programs/types';
+import { toAgentRefusal } from '../to-agent-refusal';
 
 export function withProgramOverrides(
   open: OpenProgram,
@@ -12,11 +15,19 @@ export function withProgramOverrides(
   return async (id, by, opening) => {
     const start = toAgentStart(opening.start);
 
-    const stream =
-      start.kind === 'attach'
-        ? await agent.openAttach?.(id, start.request)
-        : await agent.openExec?.(id, start.request);
+    const stream = await withRefusal(async () => {
+      const opened =
+        start.kind === 'attach'
+          ? await agent.openAttach?.(id, start.request)
+          : await agent.openExec?.(id, start.request);
 
-    return stream === undefined ? open(id, by, opening) : { ...stream, impID: id, name: id };
+      return opened;
+    }, toAgentRefusal);
+
+    if (stream === undefined) {
+      return open(id, by, opening);
+    }
+
+    return isRefused(stream) ? stream : { ...stream, impID: id, name: id };
   };
 }

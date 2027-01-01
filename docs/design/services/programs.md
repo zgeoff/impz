@@ -21,8 +21,8 @@ const stream = await programs.openProgram(imp.id, by, {
 // => { generation: null, ended, close, … }, or a refusal such as MOVING
 ```
 
-[Current behaviour](../../../services/daemon/src/services/programs/DESIGN.md) says what the service
-does now. The code has the types:
+What the service does now is in
+[Current behaviour](../../../services/daemon/src/services/programs/DESIGN.md).
 [`createPrograms`](../../../services/daemon/src/services/programs/create-programs.ts) makes the
 service, [`ProgramRequest`](../../../services/daemon/src/services/programs/types.ts) is one call,
 and [`OpenProgram`](../../../services/daemon/src/services/programs/types.ts) is what commands and

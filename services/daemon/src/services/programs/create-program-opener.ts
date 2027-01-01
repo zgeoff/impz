@@ -2,14 +2,11 @@ import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { StreamGuest } from '../../vm/agent-client/types';
-import {
-  checkJoinedSession,
-  checkOpenedSession,
-  readPreparedGeneration,
-} from './check-joined-session';
-import type { SessionCheckDeps } from './check-joined-session';
+import { checkJoinedSession } from './check-joined-session';
+import { checkOpenedSession } from './check-opened-session';
 import type { createPrograms } from './create-programs';
 import { mergeEnv } from './merge-env';
+import { readPreparedGeneration } from './read-prepared-generation';
 import { toAgentStart } from './to-agent-start';
 import type {
   AgentStart,
@@ -18,6 +15,7 @@ import type {
   ProgramGuest,
   ProgramGuests,
   ProgramRequest,
+  SessionCheckDeps,
 } from './types';
 
 interface ProgramOpenerDeps extends ProgramDrivers, SessionCheckDeps {
