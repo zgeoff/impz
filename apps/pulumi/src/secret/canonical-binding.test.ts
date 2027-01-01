@@ -109,10 +109,12 @@ test('it expands a github-app binding to the github preset’s rules and env, wi
     githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
-  expect(binding).toMatchObject({
+  expect(binding).toStrictEqual({
     kind: 'github-app',
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
-    githubApp: { clientID: 'Iv1.fakeclient' },
+    rules: expect.toBeArray(),
+    oauth: null,
+    githubApp: { clientID: 'Iv1.fakeclient', permissions: null },
   });
 
   expect(binding.rules.map((rule) => rule.host)).toStrictEqual([
