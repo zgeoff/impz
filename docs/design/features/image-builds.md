@@ -9,7 +9,14 @@ knows uploads, Dockerfiles and progress, and never makes an imp itself.
 ## The call
 
 ```ts
-const upload = await client.images.uploadContext({ name: 'shop-web', body: tar, sizeBytes });
+// client.createImage('shop-web', tar) sends the upload and follows the build, as below
+const sent = await fetch(`${impdURL}/images/build-context?name=shop-web`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${token}`, 'content-length': String(sizeBytes) },
+  body: tar,
+});
+
+const upload = await sent.json();
 // { id: '0199…', expiresAt } or refused: TOO_MANY_REQUESTS { retryAfterS: 60 }, DISK_FULL
 
 for await (const event of client.images.buildStream({ upload: upload.id, logs: true })) {

@@ -451,9 +451,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A table with two owners is refused, and so is a table without an owner:
       `it rejects a second owner of a table` and `it requires every table to have a known owner` in
       `core/tables/open-table-catalog.test.ts`
-- [ ] Three agents who know only the repo make different changes to leases. One adds a procedure
-      with a sibling schema. Each diff stays in the leases folder apart from files that clean
-      regeneration reproduces byte for byte. None changes `create-parts.ts` or a shared page.
+- ~~Three agents who know only the repo make different changes to leases. One adds a procedure with
+  a sibling schema. Each diff stays in the leases folder apart from files that clean regeneration
+  reproduces byte for byte. None changes `create-parts.ts` or a shared page.~~ The owner dropped
+  this on 1 January 2027, to finish the rebuild and try it in use.
 - [ ] In a temporary checkout, remove the leases folder and its registration. Regenerate the
       contract and build the daemon and client. On a fresh database, create, sleep and wake an imp
       through that client. No lease procedure, field, hook code or test fixture survives. Run all

@@ -1,118 +1,10 @@
-# The order of the work
+# The pieces of the work
 
-Assign each of the 140 changes to one agent. Keep impd working after each change. Find here what
-waits for what, who owns which files meanwhile, and where work stops until something is measured.
-Find what each step changes, migrates and deletes, and the way back, in [the route](./route.md). The
-status is in the tracking issue.
-
-```mermaid
-flowchart LR
-  tests["0 to 2: tests, work that waits"] --> frame["3 to 4: turns, the list, leases"]
-  frame --> state["5 to 7: reads, definition, one writer"]
-  frame --> early["folders that can move early"]
-  state --> life["8 to 9: stored restores, stops, removals"]
-  life --> cores["10, 11, 12: memory, files, claims"]
-  cores --> create["13 to 14: one create, a whole life in the core"]
-  create --> net["15 to 16: network, moves"]
-  create --> rest["17: the other folders, the API"]
-  early --> rest
-  net --> rest
-  rest --> clear["18: clear out"]
-```
-
-## For the owner: the first five pieces
-
-Only the first changes what a user of impz sees: it ships the fixes that are waiting.
-
-| Piece                            | What it changes for a user                                           |
-| -------------------------------- | -------------------------------------------------------------------- |
-| 0.1 Empty the queue              | the fixes under way ship in one last release before the freeze       |
-| 1.1 The fake guest               | nothing                                                              |
-| 1.2 One contract for both guests | nothing; a guest agent that breaks its contract fails a check        |
-| 1.3 The kill test                | nothing; each later piece that stores work is tested by killing impd |
-| 1.6 The upgrade test             | nothing; no release ships that loses an imp of the release before    |
-
-Finish the fixes already in flight, then freeze feature work. Prove that leases can change in one
-folder before moving other features.
-
-## What ships together
-
-Everything ships to the hosts as [one release](./route.md#one-release). Merge each piece when it's
-finished, and test its upgrade from `v9.0.0-rc.16` on disposable hosts. Keep the release pull
-request open until stage 5 below has passed.
-
-## The five stages
-
-The core comes first, then the features that still stand on the old code, then the rest. So each
-feature comes off the old code once, onto a core that is finished. The pieces of a stage start when
-the stage before it is done, except the ones named here as free to start.
-
-### Stage 1: the pages
-
-Bring these pages in line with the code and with each other. Tick each "Done when" line that a test
-proves today, and name the test.
-
-### Stage 2: the core
-
-Give each set of files one builder at a time. Three pieces come first, side by side, and each row
-waits for the row above it.
-
-| Order | Pieces                                                                                                              |
-| ----- | ------------------------------------------------------------------------------------------------------------------- |
-| 1     | 15.1a one write check, 10.2b charges by VM, 12.2 claims                                                             |
-| 2     | 13.1 the one create, after 10.2b; 12.6 then 12.7, after 12.2                                                        |
-| 3     | 13.2 disk forks; 13.3 templates and builders; 13.4 then 13.7, both forms of a backup; 13.5 staged moves, after 12.6 |
-| 4     | 14.1 memory forks, then 14.3 the end of the second create                                                           |
-| 5     | 14.4 starts, with 15.3 the hooks of a start; then 14.5 wakes, sleeps and the matching after a restart               |
-| 6     | 14.2 boot templates, then 14.6 only driver code in `vm`                                                             |
-
-10.3 may start any time after 10.2b.
-
-This stage is done when the core alone creates, starts, wakes, sleeps, stops, restores and removes
-an imp.
-
-### Stage 3: the features that exist, off the old code
-
-- Finish the pages of [access](./services/access.md) and [programs](./services/programs.md). Their
-  pieces, 15.1 and 15.4, merged early. Each page lists its remaining work.
-- Take nine features off the old code, side by side with one builder each: 17.32a to 17.32h, and the
-  events and operations of 17.22. Each uses the core's one version of an imp, meets its page and
-  ends with no exception to the import rule. For moves, 17.32e covers only the trust list and the
-  signing key. What 16.1 to 16.4 bring into that folder in stage 4 gets no exception either.
-- Clear `platform` in 17.33. A rule whose owner arrives in stage 4 stays named as an exception until
-  that piece takes it.
-
-When a "Done when" line needs a piece of stage 4, tick it with that piece.
-
-### Stage 4: the other features
-
-Run the lanes side by side. Inside a lane, take the pieces in the order given.
-
-| Lane                | Pieces                                                                         | Waits for another lane                              |
-| ------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------- |
-| Grants and network  | 15.2, 15.2b, 15.6, 15.9, 15.7, 15.8                                            | nothing                                             |
-| Moves               | 16.1, 16.2, 16.3, 16.4                                                         | 16.2 waits for 15.6                                 |
-| Images              | 17.1, 17.2, 17.3, 17.4                                                         | nothing                                             |
-| Copies              | 17.5, 17.6, 17.7                                                               | 17.6 waits for 15.2b; 17.7 waits for 15.2b and 17.1 |
-| Names and exposure  | 17.8b, 17.10, 17.11                                                            | 17.11 waits for 15.2                                |
-| Sign-in             | 17.19, then 17.23 and 17.24                                                    | nothing                                             |
-| Each on its own     | 17.17 idle sleep, 17.18 the watchdog, 17.20 telemetry, 17.21 host upkeep       | nothing                                             |
-| The API, at the end | 17.25, 17.26, 17.30, 17.27, 17.28, 17.31, each with every client in the change | all of the lanes above                              |
-
-For 15.6 and 15.8, compare the firewall's rules on a disposable host that `v9.0.0-rc.16` has filled.
-The suite `chaos` runs only by hand, through the `e2e-chaos` job of the main workflow. Run it for
-17.18.
-
-### Stage 5: clear out, prove and ship
-
-1. Delete the old folders and wiring (17.29), then the old stored forms (18.2). Split a piece that
-   passes 40 files.
-2. Run what [done when](#done-when) asks for, and compare the memory charges with the host's VMs
-   over a day.
-3. Have one agent that has built none of it check the whole result against these pages. Fix what it
-   can prove.
-4. Give the owner the results, the accepted risks, what a user notices and the exact steps for each
-   host. The owner decides when the hosts are upgraded.
+Take the order of what's left, and how far it is, from
+[the tracking issue](https://github.com/zgeoff/impz/issues/1576). Find here what each piece changes,
+the files it owns, what it waits for and the test that proves it. Assign each piece to one agent,
+and keep impd working after each change. Find what each step changes, migrates and deletes, and the
+way back, in [the route](./route.md).
 
 ## Rules for a piece
 
@@ -123,13 +15,14 @@ The suite `chaos` runs only by hand, through the `e2e-chaos` job of the main wor
   `tests="host-image upgrade"` rehearses an upgrade and the way back between two hosts with XFS. The
   job starts from the release in `testing/e2e-harness/release-host.sh`. It then fills a host with
   XFS and one with ZFS, upgrades each and checks what the storage clean-up removes. Rehearse the way
-  back on ZFS by hand until the job covers it.
+  back on ZFS by hand until the job covers it. The suite `chaos` runs only when you ask for it, with
+  `tests="host-image e2e-chaos"`. Run it for 17.18.
 - **Fill a need from today's code.** When a piece needs a function of a service that isn't built
   yet, adapt today's function to the contract's type in `create-parts.ts`, its `trx` and proof
   included. Replace the adapter in the piece that builds the service.
 - **Own your files.** Change only the files that your piece owns, and the shared ones below. Never
   run two pieces whose files overlap at the same time: one waits for the other.
-- **Start when what you wait for is merged,** and when [your stage](#the-five-stages) has begun.
+- **Start when what you wait for is merged.** Find it in the piece's **Waits for** column.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
 - **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
@@ -243,7 +136,7 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | 4.5c.1 Caller access                | Bind placement and host checks to the caller and share the stored principal formats.                                | `api`, `surface`, `platform/db`, `identity/auth`, `imps/imps`                                                                                      | 4.5c           | medium | Check visibility, grants on the caller’s own imp and host management after a credential refresh.                                              |
 | 4.5c.2 Generated empty groups       | Generate row types for a part that declares only one group of tables.                                               | `scripts/generate`                                                                                                                                 | 4.5c           | small  | Both a part with only its own tables and a part with only per-imp tables pass the type check and lint.                                        |
 | 4.5c.3 Public contract checks       | Require optional filters and regenerate all public outputs with the parts.                                          | `scripts/generate`, `package.json`                                                                                                                 | 4.5c.2         | small  | Reject a required filter. Regeneration updates the API and CLI schemas with the contract.                                                     |
-| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
+| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | ~~Three agents change a procedure, a field and a refusal. Each edits only the leases folder.~~ [Dropped](#done-when). Generated files match.  |
 | 4.5e Table cleanup                  | Remove the column checks for legacy tables that no caller declares.                                                 | `core/tables/open-table-catalog.ts`, `core/tables/open-table-core.ts`                                                                              | 4.5d           | small  | Reject a wrong column in a declared table and a physical table with no owner.                                                                 |
 | 4.7 A start and a stop with names   | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                      | 4.3            | small  | The startup steps match the list on the page except for long work (8.2a) and claims (12.1b). A signal at each step ends startup as documented |
 
@@ -421,13 +314,13 @@ Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and f
 | 9.1a Stops and forced lease releases | Store `imp.stop`. For forced stops and sleeps, commit [required hook writes](./core/life.md#the-hooks-around-a-change) with the state and step completion. | `core/life/stop`, `features/leases`, `imps/imps`, `imp-ops/moves` (halt), `vm/runtime` (sleep), `impd` (recovery), `libs/durable` (recovery) | 8.2c, 5.2 | medium | Pass the kill tests for stops and forced sleeps. Retry a missing or failed required write even after the VM is gone. Park after three failed attempts. On recovery, release blocking leases once and keep holds. |
 | 9.1b Watchdog restarts               | Store `imp.restart` before the watchdog stops the VM or takes a snapshot. Capture itself can stop the VM.                                                  | `core/life/restart`, `core/life/stop`, `imps/imps`, `imp-ops/watchdog`, `vm/runtime` (capture and boot), `impd` (recovery)                   | 9.1a      | medium | Pass the restart kill test through capture, stop and child boot. If the old VM survives, record the failure and never launch a second VM.                                                                        |
 | 9.2 Growth, and disks that match     | Store [disk growth](./core/life.md#disk-growth). At startup, compare each settled imp's disk with its row.                                                 | `core/life/grow`, `core/state`, `imps/imps` (resize, wake and recovery), `impd` (recovery), `vm/storage`                                     | 9.1b      | medium | Pass the growth kill test. Correct stale sizes in both directions. Preserve sleeping memory, defer unsafe fits and skip imps with open work or staged moves.                                                     |
-| 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM. Run the [restart test](#where-work-stops).                                      |
+| 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM.                                                                                 |
 
-**After 9.3 merges and passes the [restart trial](#where-work-stops)**, give 11.1a the schema,
-migration list and imp row readers first. When 11.1a lands, hand them to 12.1a. When 12.1a lands,
-return them to 11.1b. Let 10.1 proceed alongside all three. Give overlapping files in
-`core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the host driver to one agent at a
-time. Rebase at each handoff. These handoffs do not add dependencies between pieces.
+**After 9.3 merges**, give 11.1a the schema, migration list and imp row readers first. When 11.1a
+lands, hand them to 12.1a. When 12.1a lands, return them to 11.1b. Let 10.1 proceed alongside all
+three. Give overlapping files in `core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the
+host driver to one agent at a time. Rebase at each handoff. These handoffs do not add dependencies
+between pieces.
 
 Give each migration its [own change](./route.md#stored-state). Test each piece from the preceding
 build. Interrupt each migration and compare the result with a direct upgrade from the preceding
@@ -475,12 +368,6 @@ Then reject nested grants. Test cancellation while queued and during a victim's 
 already under way finish before the next grant. With a test clock, check that impd refuses the
 request and tries no new victim at the limit, and that production passes the limit. The owner
 accepted [the risks of a slow disk and of one that hangs](./core/host-memory.md#accepted-risks).
-
-At the end of v9, compare the charges with the VMs on a host that has run for a day. 10.2b doesn't
-wait for this. Independently match VM IDs to processes. Recompute RAM and pool charges from host and
-guest readings. Check reservation amounts and expiries against timed requests. Use the same
-observations for both calculations. Repeat a sample if the VM changed. Include templates and parked
-survivors. Match outstanding grants to their starts and grows.
 
 | Piece                           | Outcome                                                                                                                                                                            | Files it owns                                                                                                                                                                                                                                              | Waits for      | Size   | Finished when                                                                                                                                       |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -660,20 +547,20 @@ for one feature:
 
 - Use `Imp` and `Ask`, and return each refusal. Delete `ImpRecord`, `ImpTarget` and the errors that
   impd throws for a refusal with their last user.
-- Meet each line of the feature's page that needs no piece of stage 4.
+- Meet each line of the feature's page that waits for no other piece.
 - Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`.
 
-| Piece                                                                    | Outcome                                                                                                                                                                                                                                                     | Files it owns                           | Waits for          | Size   | Finished when                                               |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
-| 17.32a [Commands](./features/commands.md)                                | Commands use only the core and services                                                                                                                                                                                                                     | `features/commands`                     | 17.12, 14.5, 15.1a | medium | The commands page's list; no exception is left              |
-| 17.32b [Guest services](./features/guest-services.md)                    | The same, for guest services                                                                                                                                                                                                                                | `features/guest-services`               | 17.15, 14.5, 15.1a | small  | The guest services page's list; no exception is left        |
-| 17.32c [HTTPS](./features/https.md)                                      | The same, for HTTPS                                                                                                                                                                                                                                         | `features/https`                        | 17.9, 14.5, 15.1a  | small  | The HTTPS page's list; no exception is left                 |
-| 17.32d [Leases](./features/leases.md)                                    | The same, for leases                                                                                                                                                                                                                                        | `features/leases`                       | 4.5e, 14.5, 15.1a  | small  | The leases page's list; no exception is left                |
-| 17.32e [Moves](./features/moves.md)                                      | The trust list and the signing key use only the core and services. 16.1 to 16.4 build the rest.                                                                                                                                                             | `features/moves`                        | 15.5b, 14.5, 15.1a | small  | No exception is left                                        |
-| 17.32f [Sessions](./features/sessions.md)                                | The same as commands, for sessions                                                                                                                                                                                                                          | `features/sessions`                     | 17.13, 14.5, 15.1a | medium | The sessions page's list; no exception is left              |
-| 17.32g [SSH](./features/ssh.md)                                          | The same, for SSH                                                                                                                                                                                                                                           | `features/ssh`                          | 17.14, 14.5, 15.1a | medium | The SSH page's list; no exception is left                   |
-| 17.32h [Tunnels](../../services/daemon/src/features/tunnels/DESIGN.md)   | The same, for tunnels                                                                                                                                                                                                                                       | `features/tunnels`                      | 17.16, 14.5, 15.1a | small  | The list in the feature's `DESIGN.md`; no exception is left |
-| 17.33 [Clear `platform`](./core/features-and-wiring.md#the-bottom-layer) | `platform` holds the database, the logs and the config, and imports no layer above it. Each rule about access, network policy, grants, checkpoints and moves goes to the part that owns it, and a rule whose owner arrives in stage 4 goes with that piece. | `platform`, `.oxlintrc.json` (its zone) | 14.5               | medium | A planted rule about an imp in `platform` fails a check     |
+| Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
+| 17.32a [Commands](./features/commands.md)                                | Commands use only the core and services                                                                                                                                                                                                                           | `features/commands`                     | 17.12, 14.5, 15.1a | medium | The commands page's list; no exception is left              |
+| 17.32b [Guest services](./features/guest-services.md)                    | The same, for guest services                                                                                                                                                                                                                                      | `features/guest-services`               | 17.15, 14.5, 15.1a | small  | The guest services page's list; no exception is left        |
+| 17.32c [HTTPS](./features/https.md)                                      | The same, for HTTPS                                                                                                                                                                                                                                               | `features/https`                        | 17.9, 14.5, 15.1a  | small  | The HTTPS page's list; no exception is left                 |
+| 17.32d [Leases](./features/leases.md)                                    | The same, for leases                                                                                                                                                                                                                                              | `features/leases`                       | 4.5e, 14.5, 15.1a  | small  | The leases page's list; no exception is left                |
+| 17.32e [Moves](./features/moves.md)                                      | The trust list and the signing key use only the core and services. 16.1 to 16.4 build the rest.                                                                                                                                                                   | `features/moves`                        | 15.5b, 14.5, 15.1a | small  | No exception is left                                        |
+| 17.32f [Sessions](./features/sessions.md)                                | The same as commands, for sessions                                                                                                                                                                                                                                | `features/sessions`                     | 17.13, 14.5, 15.1a | medium | The sessions page's list; no exception is left              |
+| 17.32g [SSH](./features/ssh.md)                                          | The same, for SSH                                                                                                                                                                                                                                                 | `features/ssh`                          | 17.14, 14.5, 15.1a | medium | The SSH page's list; no exception is left                   |
+| 17.32h [Tunnels](../../services/daemon/src/features/tunnels/DESIGN.md)   | The same, for tunnels                                                                                                                                                                                                                                             | `features/tunnels`                      | 17.16, 14.5, 15.1a | small  | The list in the feature's `DESIGN.md`; no exception is left |
+| 17.33 [Clear `platform`](./core/features-and-wiring.md#the-bottom-layer) | `platform` holds the database, the logs and the config, and imports no layer above it. Each rule about access, network policy, grants, checkpoints and moves goes to the part that owns it, and a rule whose owner comes with another piece goes with that piece. | `platform`, `.oxlintrc.json` (its zone) | 14.5               | medium | A planted rule about an imp in `platform` fails a check     |
 
 ### 18. Clear out
 
@@ -685,24 +572,8 @@ Build from [route](./route.md).
 
 ## What runs side by side
 
-The dependencies alone allow at most 27 pieces at once. Before assigning a piece, check every entry
-in its **Waits for** column, the holds below and which files other agents own. Two pieces can share
-a starting point and still need different work to finish first.
-
-- After 0.1, start 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1 independently.
-- After 3.1, work on turns alongside the list of parts.
-- After 7.2b, start disk and network together. Both 8.2a and 8.2b need 8.1 and 7.3b.
-- After 9.3, start memory, files and claims in parallel where their files allow it. Files and claims
-  meet at 12.3 and 12.5. Memory joins them at 13.1.
-- After 13.1, start disk forks. Restored backups also need 11.4. Templates and builders need 11.4
-  and 12.2. Staged moves need 12.6.
-
-Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
-46 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
-4.5b, 4.5c, 4.5c.2, 4.5c.3, 4.5d and 4.5e.
-
-Continue with 7.2b, 7.3a, 8.1, 8.2a, 8.2c, 9.1a, 9.1b, 9.2, 9.3, 11.1a, 11.1b, 11.1b.1, 11.1c, 11.3,
-12.3, 12.2, 12.6, 13.5, 14.3, 14.4, 15.3, 17.8b, 17.10, 17.25, 17.26, 17.27, 17.29 and 18.2.
+Before assigning a piece, check every entry in its **Waits for** column and which files other agents
+own. Two pieces can share a starting point and still need different work to finish first.
 
 ### Folders that move early
 
@@ -741,35 +612,6 @@ over.
   tests. An idle listener allows sleep and ends when the imp sleeps. Accept only for its owner and
   recheck the original VM after waiting for the turn.
 
-## Where work stops
-
-For the 4.2 trial, follow [when to stop](./route.md#when-to-stop).
-
-At each of these points, hold the pieces named until the measure is good. Go on with the other
-pieces.
-
-For 9.3, keep one disposable KVM host and its data through a restore, a stop, a watchdog restart and
-a removal. In each case, read the operation ID from the journal and kill impd while the work is
-open. Check that a new impd finishes that operation without another request. Compare each imp's row
-with its VM, disk, leases and memory charge. Check that the removed imp has no row, live resources
-or holds left. Keep files held by others. Leave unheld artifacts for
-[retention](./core/files-and-checkpoints.md#what-removes-files).
-
-| After                  | Measure                                                                                                                  | Until then, hold                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| step 1                 | each test fails on its planted fault, and the noise of the wake comparison is known                                      | 3.1                              |
-| 3.3b                   | a trial host logs no nested wait, and wakes are within 10%                                                               | 3.4                              |
-| 4.2 and 4.5e           | the proof needs no exceptions, the leases edits stay local, the packed client works alone and impd starts without leases | 5.2, 8.2a, 8.2b, all early moves |
-| 7.2b                   | wakes are within 10%, and one file writes the state                                                                      | 8.2a and 8.2b                    |
-| 9.3                    | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record         | 10.1, 11.1a, 12.1a               |
-| 12.7                   | the list of files to remove is right on a disposable host that `v9.0.0-rc.16` has filled                                 | the release                      |
-| 12.2                   | the migration preserves each claim, and stops on a planted open move with its row named                                  | 13.5                             |
-| 14.3                   | wakes and creates are within 10%                                                                                         | 14.4 and 15.2                    |
-| 14.5, before its merge | wakes are within 10%                                                                                                     | its merge, and stage 3           |
-| 15.8                   | the firewall's rules are equal before and after, and wakes are within 10%                                                | the release                      |
-
-Take a measure that fails twice to the owner, as [when to stop](./route.md#when-to-stop) says.
-
 ## Fixes that arrive meanwhile
 
 - **Fix the code that runs.** A fix for something broken lands on `main` first, in the old code if
@@ -792,12 +634,6 @@ Take a measure that fails twice to the owner, as [when to stop](./route.md#when-
 
 ## Designer's calls and assumptions
 
-- The core's whole life comes before the features. A feature that moves onto half a core would move
-  again.
-- A fast wake needs the comparison before 14.5 merges, since that piece moves every step of a wake.
-- Programs come before the broker, although their folder is one of the last. The broker prepares a
-  guest through them.
-- Sessions, guest services, sign-in and telemetry wait for 11.1c, since each may add a table.
 - macOS support has no piece. It is a feature that impd lacks, so it waits for the end of the
   freeze. 14.2 only brings its pages into line with the drivers.
 - The designer assumed that the early folders need no migration. Each agent checks its page's tables
@@ -808,16 +644,21 @@ Take a measure that fails twice to the owner, as [when to stop](./route.md#when-
 ## Done when
 
 - [ ] Every piece is merged, with its test.
-- [ ] Every hold was measured, and its numbers are in the tracking issue.
 - [ ] The list of old paths is empty and deleted. `imps`, `imp-ops`, `network`, `identity` and
       `surface` are gone, `vm` holds only driver code, and `platform` no rule about imps.
-- [ ] Each "Done when" line of these pages and of each `DESIGN.md` is ticked and names its test. Of
-      the controller and plugin pages, only the sketches that type-check count, because building
-      either is [out of scope](./target.md#out-of-scope).
-- [ ] Three agents that know only the repo each change a different feature, and touch only its
-      folder, `create-parts.ts` and generated files.
-- [ ] Killing impd at each point of a restore never loses an imp, and the median wake is at most 10%
-      slower than before step 1.
-- [ ] A rehearsed upgrade from `v9.0.0-rc.16` keeps a running, a sleeping and a stopped imp, with
-      their checkpoints.
+- [ ] Each "Done when" line of these pages and of each `DESIGN.md` is ticked and names its test, or
+      is struck with its reason. Of the controller and plugin pages, only the sketches that
+      type-check count, because building either is [out of scope](./target.md#out-of-scope).
+- [ ] Killing impd at each point of a restore never loses an imp.
+- [ ] In one comparison on real Firecracker, the median wake is at most 10% slower than on
+      `v9.0.0-rc.16`.
+- [ ] On disposable ZFS hosts, a rehearsed upgrade from `v9.0.0-rc.16`, and the way back, keeps a
+      running, a sleeping and a stopped imp, with their checkpoints.
 - [ ] `docs/design/contract/` is gone, since each of its types is in the code.
+
+The owner dropped these trials on 1 January 2027, to finish the rebuild and try it in use:
+
+- three agents that know only the repo, each changing a different feature;
+- a check of the whole result by one agent that built none of it;
+- a comparison of the memory charges with the VMs of a host that has run for a day;
+- the measurements that held back the pieces after them.
