@@ -7,7 +7,7 @@ import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
-import { writeCoreFact } from '../events/write-core-fact';
+import { readCorePart } from '../events/read-core-part';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
@@ -81,7 +81,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
 
   const transactions = createTransactions(db);
 
-  db.log.setCoreWriter((trx, entry, atMs) => writeCoreFact(trx, entry, atMs, options.activity));
+  db.log.setCoreReader((trx, entry) => readCorePart(trx, entry, options.activity));
 
   const claims = createClaims();
   const stream = createEvents(transactions, options.activity);

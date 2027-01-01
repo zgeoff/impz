@@ -5,11 +5,12 @@ import invariant from 'tiny-invariant';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
 import type { EventPosition, Events, StoredEvent } from './events';
+import type { UnplacedEvent } from './to-core-event';
 
 // `toEvent` answers null for a row that is no event of the core's
 export function makeReadEvents(
   transactions: Pick<Transactions, 'read'>,
-  toEvent: (row: StoredRow) => Omit<StoredEvent, 'atMs' | 'position'> | null,
+  toEvent: (row: StoredRow) => UnplacedEvent | null,
 ): Events['read'] {
   return async (after, limit, trx) => {
     const db = transactions.read(trx);

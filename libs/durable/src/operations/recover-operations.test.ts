@@ -331,28 +331,24 @@ test('it ends the operation unknown and reruns nothing when a step with an unkno
 
 test.each<{
   answer: StepResolution;
-  cutState: StepState;
   effects: string[];
   state: OperationState;
   steps: StepState[];
 }>([
   {
     answer: 'rerun',
-    cutState: 'succeeded',
     effects: ['measure', 'cut', 'cut', 'assemble'],
     state: 'succeeded',
     steps: ['succeeded', 'succeeded', 'succeeded'],
   },
   {
     answer: 'succeeded',
-    cutState: 'succeeded',
     effects: ['measure', 'cut', 'assemble'],
     state: 'succeeded',
     steps: ['succeeded', 'succeeded', 'succeeded'],
   },
   {
     answer: 'fail',
-    cutState: 'failed',
     effects: ['measure', 'cut', 'undo cut', 'undo measure'],
     state: 'failed',
     steps: ['succeeded', 'failed', 'queued'],
@@ -430,15 +426,6 @@ test.each<{
       },
     ]);
 
-    const events = await ctx.readEvents(db);
-
-    const cutEvent = expect.objectContaining({
-      kind: 'operation.step',
-      operationId: started.operationId,
-      payload: expect.objectContaining({ step: 'cut', state: row.cutState }),
-    });
-
-    expect(events).toStrictEqual({ kind: 'events', events: expect.arrayContaining([cutEvent]) });
     expect(operation?.result).toBeNull();
   },
 );

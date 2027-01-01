@@ -42,23 +42,24 @@ export function publishAfterCommit(trx: ImpTransaction, publish: Publish) {
   requirePending(trx).afterCommit.add(publish);
 }
 
-// The core logs the fact of an entry under a word of its own, in the same transaction.
-export async function writeCoreEvent(
+// What the core adds to the row of an entry. The core's followers hear of the row after the commit.
+export async function readCorePart(
   db: ImpQueries,
   entry: Readonly<ImpLogEntry>,
-  at: number,
-): Promise<void> {
+): Promise<object | null> {
   const changes = pending.get(db);
 
   if (changes === undefined) {
-    return;
+    return null;
   }
 
-  const isWritten = await changes.log.writeCoreEvent(changes.trx, entry, at);
+  const part = await changes.log.readCorePart(changes.trx, entry);
 
-  if (isWritten) {
+  if (part !== null) {
     changes.afterCommit.add(changes.log.coreEvents.publish);
   }
+
+  return part;
 }
 
 export function requireSameDatabase(trx: ImpTransaction, db: ImpDatabase) {

@@ -609,7 +609,7 @@ test('it rolls the lease deletion and deadline back if the forced stop event fai
 
   ctx.db.sqlite.run(`
     CREATE TRIGGER break_release BEFORE INSERT ON events
-    WHEN new.kind = 'core.event' AND json_extract(new.payload, '$.kind') = 'released'
+    WHEN new.kind = 'ImpChanged' AND json_extract(new.payload, '$.reason') = 'released'
     BEGIN
       SELECT CASE
         WHEN EXISTS (SELECT 1 FROM imp_leases WHERE label = 'job')

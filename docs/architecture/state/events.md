@@ -32,8 +32,9 @@ Use current rows for changes the feed does not record, such as updates to the la
 When impd creates a checkpoint through artifact capture, it publishes the event after the artifact
 is ready, so the checkpoint can exist before its event does. impd also logs observations such as
 governor decisions and guest execs. When a standalone append fails, impd logs a warning and the
-caller carries on. Operation events use sequence numbers from the same log, so the imp events alone
-can have gaps even before pruning.
+caller carries on. Write one row for each fact, which the API and the core both read, and leave the
+steps of operations out of the log: the operation records hold them. Retention and the limit of a
+page count rows, so a second row for a fact would shorten both.
 
 ## Daemon followers
 

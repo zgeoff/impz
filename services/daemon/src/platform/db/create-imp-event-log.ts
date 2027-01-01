@@ -15,21 +15,17 @@ import type { ImpEventsAfter } from './read-imp-events-after';
 import { tailImpEvents } from './tail-imp-events';
 import type { ImpTransaction } from './with-imp-transaction';
 
-// It answers false for an entry that the core has no event for.
-type WriteCoreEvent = (
-  trx: ImpTransaction,
-  entry: Readonly<ImpLogEntry>,
-  at: number,
-) => Promise<boolean>;
+// It answers null for an entry that is no fact of the core's.
+type ReadCorePart = (trx: ImpTransaction, entry: Readonly<ImpLogEntry>) => Promise<object | null>;
 
 export interface ImpEventLog {
   // a writer notifies after each commit; a reader of the table waits on it, and reads again
   readonly changes: ChangeSignal;
   readonly coreEvents: EventBus<void>;
 
-  // The core hands over its writer when it opens, and the newest core on a database takes over.
-  readonly setCoreWriter: (write: WriteCoreEvent) => void;
-  readonly writeCoreEvent: WriteCoreEvent;
+  // The core hands over its reader when it opens, and the newest core on a database takes over.
+  readonly setCoreReader: (read: ReadCorePart) => void;
+  readonly readCorePart: ReadCorePart;
 
   // impd's own followers share one cursor, taken at start, so a new follower may get events
   // committed before it subscribed
@@ -57,18 +53,18 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
 
   const controller = new AbortController();
 
-  const state: { following: Promise<void> | null; writeCoreEvent: WriteCoreEvent } = {
+  const state: { following: Promise<void> | null; readCorePart: ReadCorePart } = {
     following: null,
-    writeCoreEvent: () => Promise.resolve(false),
+    readCorePart: () => Promise.resolve(null),
   };
 
   const log: ImpEventLog = {
     changes,
     coreEvents: createEventBus<void>(),
-    setCoreWriter: (write) => {
-      state.writeCoreEvent = write;
+    setCoreReader: (read) => {
+      state.readCorePart = read;
     },
-    writeCoreEvent: (trx, entry, at) => state.writeCoreEvent(trx, entry, at),
+    readCorePart: (trx, entry) => state.readCorePart(trx, entry),
     subscribe: followers.subscribe,
     now,
     write: async (entry, at) => {

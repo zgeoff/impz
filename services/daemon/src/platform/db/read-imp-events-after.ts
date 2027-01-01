@@ -36,7 +36,8 @@ export async function readImpEventsAfter(
   const events: LoggedImpEvent[] = [];
 
   for (const stored of read.events) {
-    // the work of a durable operation shares the log, and is no imp event
+    // An event of the core's own has no form for the API. The rows of operations come from
+    // v9.0.0-rc.16, which logged each step, and they are gone 7 days after the upgrade.
     if (stored.kind === 'core.event' || stored.kind.startsWith(OPERATION_EVENT_PREFIX)) {
       continue;
     }

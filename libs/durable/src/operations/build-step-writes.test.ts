@@ -13,20 +13,12 @@ test.each([
         ending: 'failed',
         error: { code: 'step_failed', message: 'the jig is missing' },
       },
-      {
-        kind: 'append-event',
-        state: 'failed',
-        error: { code: 'step_failed', message: 'the jig is missing' },
-      },
     ],
   },
   {
     label: 'an effect that ran with no write and no result',
     outcome: { kind: 'effect-ran', hasWrite: false, result: undefined },
-    writes: [
-      { kind: 'end-step', state: 'succeeded', error: null },
-      { kind: 'append-event', state: 'succeeded', error: null },
-    ],
+    writes: [{ kind: 'end-step', state: 'succeeded', error: null }],
   },
   {
     label: 'an effect that ran with a write and a result',
@@ -35,7 +27,6 @@ test.each([
       { kind: 'end-step', state: 'succeeded', error: null },
       { kind: 'run-step-write' },
       { kind: 'save-result', result: { boards: 4 } },
-      { kind: 'append-event', state: 'succeeded', error: null },
     ],
   },
   {
@@ -44,7 +35,6 @@ test.each([
     writes: [
       { kind: 'end-step', state: 'succeeded', error: null },
       { kind: 'save-result', result: null },
-      { kind: 'append-event', state: 'succeeded', error: null },
     ],
   },
   {
@@ -59,11 +49,6 @@ test.each([
       {
         kind: 'set-ending',
         ending: 'failed',
-        error: { code: 'step_failed', message: 'the saw jammed' },
-      },
-      {
-        kind: 'append-event',
-        state: 'failed',
         error: { code: 'step_failed', message: 'the saw jammed' },
       },
     ],
@@ -86,11 +71,6 @@ test.each([
         ending: 'failed',
         error: { code: 'NO_TIMBER', message: 'the rack is empty' },
       },
-      {
-        kind: 'append-event',
-        state: 'failed',
-        error: { code: 'NO_TIMBER', message: 'the rack is empty' },
-      },
     ],
   },
   {
@@ -105,11 +85,6 @@ test.each([
       {
         kind: 'set-ending',
         ending: 'cancelled',
-        error: { code: 'cancelled', message: 'the saw jammed' },
-      },
-      {
-        kind: 'append-event',
-        state: 'failed',
         error: { code: 'cancelled', message: 'the saw jammed' },
       },
     ],
@@ -129,11 +104,6 @@ test.each([
         ending: 'failed',
         error: { code: 'step_failed', message: 'the disk is full' },
       },
-      {
-        kind: 'append-event',
-        state: 'failed',
-        error: { code: 'step_failed', message: 'the disk is full' },
-      },
     ],
   },
   {
@@ -149,11 +119,6 @@ test.each([
       {
         kind: 'set-ending',
         ending: 'cancelled',
-        error: { code: 'cancelled', message: 'the disk is full' },
-      },
-      {
-        kind: 'append-event',
-        state: 'failed',
         error: { code: 'cancelled', message: 'the disk is full' },
       },
     ],

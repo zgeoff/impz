@@ -497,7 +497,7 @@ test('it refuses an address that takes a reserved host label', async () => {
   expect(result).toMatchObject({ code: 'NAME_RESERVED' });
 });
 
-test('it rolls back the settings and both events even if a caller catches a failed event append', async () => {
+test('it rolls back the settings and the event even if a caller catches a failed event append', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp({ name: 'before' }));
 
@@ -506,7 +506,7 @@ test('it rolls back the settings and both events even if a caller catches a fail
   const head = await ctx.db.log.readHead();
 
   ctx.db.sqlite.run(
-    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
+    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN new.kind='ImpChanged' BEGIN SELECT RAISE(ABORT,'event failed'); END",
   );
 
   await expect(

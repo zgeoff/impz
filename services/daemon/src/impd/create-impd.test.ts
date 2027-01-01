@@ -1948,7 +1948,7 @@ test('it parks an unknown operation before reconciling imps at startup', async (
       (line) => line.includes(queued.operationId) || line.includes('firecracker is gone'),
     ),
   }).toStrictEqual({
-    events: ['core.event', 'ImpChanged'],
+    events: ['ImpChanged'],
     operations: stored,
     startup: [
       expect.stringContaining('parked: no operation of kind shelf.build is defined'),

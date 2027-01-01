@@ -1,6 +1,5 @@
 import type { DurableQueries } from '../durable-tables';
 import type { JsonValue } from '../json-value';
-import { appendOperationEvent } from './append-operation-event';
 import type { StepOutput } from './define-operation';
 import { moveOperation } from './move-operation';
 import type { Operation, OperationError } from './read-operation';
@@ -29,14 +28,6 @@ export async function writeOperationEnd(
       error_code: input.error?.code ?? null,
       error_message: input.error?.message ?? null,
     },
-  });
-
-  await appendOperationEvent(db, input.operation, {
-    kind: 'operation.ended',
-    at: input.now,
-    state: input.to,
-    step: null,
-    error: input.error,
   });
 }
 

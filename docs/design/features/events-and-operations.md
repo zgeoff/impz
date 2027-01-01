@@ -300,9 +300,10 @@ const cancelOperation = (deps: EventDeps, caller: Caller, operationID: string) =
 | the same cancel twice          | nothing                                       | the same answer while the steps are undone; `TOO_LATE` once the work has ended |
 | a client that reads too slowly | it waits at its position, and may get `Reset` | nothing                                                                        |
 
-The core cuts the log every hour, at 7 days or 100,000 events. This feature has no table, hook, loop
-or stored work of its own, and adds nothing to an answer of another part. Its only state is the
-position of each open stream.
+The core cuts the log every hour, at 7 days or 100,000 events. It holds one row for each fact and
+none for a step of an operation, so the cut and the limit of a page count facts alone. This feature
+has no table, hook, loop or stored work of its own, and adds nothing to an answer of another part.
+Its only state is the position of each open stream.
 
 ## Behaviour kept and changed
 
@@ -366,6 +367,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] A late cancel is refused with `TOO_LATE`, and the work's outcome stands:
       `#operations.cancel refuses a restore once swap starts and keeps its result private through completion`
       in `features/events-and-operations/create-operation-routes.test.ts`
+- [x] Each fact takes one place in the log and in a page, and the work behind it takes none:
+      `it fills a page with facts, each of them once, and with none of the work behind them` in
+      `features/events-and-operations/create-event-routes.test.ts`
 - [x] Only a host manager cancels work that has no imp:
       `#operations.cancel lets only a host manager cancel a live backup capture` in
       `features/events-and-operations/create-operation-routes.test.ts`

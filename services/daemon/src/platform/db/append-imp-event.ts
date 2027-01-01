@@ -2,27 +2,25 @@ import { appendEvent } from '@impz/durable';
 import { P, match } from 'ts-pattern';
 import type { ImpLogEntry, LoggedCheckpoint, StoredImpLogEntry } from './imp-log-entry';
 import type { ImpRecord } from './list-imps';
-import { writeCoreEvent } from './observe-imp-writes';
+import { readCorePart } from './observe-imp-writes';
 import type { ImpQueries } from './open-database';
 import { toJsonValue } from './to-json-value';
 
-// Run it in the transaction of the change the event describes, so the two commit together.
+// Run it in the transaction of the change the event describes, so the two commit together. One row
+// serves the API and the core, because the cut of the log and the limit of a page count rows.
 export async function appendImpEvent(
   db: ImpQueries,
   entry: Readonly<ImpLogEntry>,
   at: number,
 ): Promise<void> {
-  // The entry goes last, because the event stream sends the seq of the last entry a client can read.
-  // With the core's row last, a client that has read everything stays one seq below the head, and a
-  // prune then resets it.
-  await writeCoreEvent(db, entry, at);
+  const core = await readCorePart(db, entry);
 
   await appendEvent(db, {
     at,
     kind: entry.ev,
     targetId: findTargetId(entry),
     operationId: null,
-    payload: toJsonValue(toStoredEntry(entry)),
+    payload: toJsonValue({ ...toStoredEntry(entry), ...(core !== null && { core }) }),
   });
 }
 

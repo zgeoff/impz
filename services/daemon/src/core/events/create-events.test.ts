@@ -185,7 +185,7 @@ test('it resumes at the next page after one unreadable event', async () => {
   ]);
 });
 
-test('it appends one change for the current event reader and one for the core', async () => {
+test('it serves the API and the core from one row of the log', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp());
 
@@ -198,13 +198,15 @@ test('it appends one change for the current event reader and one for the core', 
 
   await ctx.core.transact((trx) => ctx.core.appendChange(trx, id, 'released', { released: 2 }));
 
-  const legacy = await ctx.db.log.readAfter(previous, 10);
+  const head = await ctx.db.log.readHead();
+  const api = await ctx.db.log.readAfter(previous, 10);
   const core = await ctx.core.events.read(start.next, 10);
 
-  invariant(legacy.kind === 'events' && !isRefused(core));
+  invariant(api.kind === 'events' && !isRefused(core));
 
-  expect({ legacy: legacy.events, core: core.events }).toStrictEqual({
-    legacy: [
+  expect({ rows: head - previous, api: api.events, core: core.events }).toStrictEqual({
+    rows: 1,
+    api: [
       expect.objectContaining({ ev: 'ImpChanged', reason: 'released', detail: { released: 2 } }),
     ],
     core: [expect.objectContaining({ kind: 'released', body: { released: 2 } })],
@@ -311,7 +313,7 @@ test('it logs a decision about host memory, and tells a follower once', async ()
   });
 });
 
-test('it rolls both event formats back when the change fails', async () => {
+test('it rolls the event back when the change fails', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp());
   const previous = await ctx.db.log.readHead();
@@ -329,20 +331,23 @@ test('it rolls both event formats back when the change fails', async () => {
   expect(after).toBe(previous);
 });
 
-test('it rolls the first event back even when the caller catches a failed second insert', async () => {
+test('it rolls the first event back even when the caller catches the failure of a second one', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+
   const previous = await ctx.db.log.readHead();
 
   ctx.db.sqlite.run(
-    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
+    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN json_extract(new.payload, '$.reason')='released' BEGIN SELECT RAISE(ABORT,'event failed'); END",
   );
 
   await expect(
     ctx.core.transact(async (trx) => {
-      await expect(ctx.core.appendChange(trx, toTagged<ImpID>(imp.id), 'held')).rejects.toThrow(
-        'event failed',
-      );
+      await ctx.core.appendChange(trx, id, 'held');
+
+      await expect(ctx.core.appendChange(trx, id, 'released')).rejects.toThrow('event failed');
 
       return null;
     }),
