@@ -1169,7 +1169,7 @@
           {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": ["services/daemon/src/core/uses/run-guest-listener.test.ts"],
             "allow": ["daemon-core-uses", "daemon-driver-types"],
             "reason": "The owner of a use receives guest access and clock writes from the runtime."
           },
