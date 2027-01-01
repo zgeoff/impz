@@ -30,7 +30,7 @@ trap cleanup EXIT
 
 # A route out over IPv6 gives the guests IPv6, so the table holds the rules of both families.
 docker network create --ipv6 --subnet 10.101.0.0/24 --subnet fd00:101::/64 "$host"
-make_xfs "$host"
+make_storage "$host" "${IMP_ZFS_ROOT:-}"
 
 # The domain lets an imp be public. Nothing answers its DNS or its certificate authority.
 start_host() {

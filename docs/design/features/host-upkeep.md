@@ -317,5 +317,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
       `v9.0.0-rc.16`, there and back, with `restore-db.sh`: `testing/e2e-harness/upgrade.sh`, which
       the `upgrade` job of the Main workflow runs
-- [ ] The same test passes from `v9.0.0-rc.16` with `upgrade.sh` on the way there. The test runs
-      `upgrade.sh` only for a refusal, and starts the new image itself.
+- [x] The same test passes from `v9.0.0-rc.16` with `upgrade.sh` on the way there:
+      `testing/e2e-harness/upgrade.sh`, which runs `deploy/upgrade.sh` to its end
