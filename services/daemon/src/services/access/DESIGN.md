@@ -35,6 +35,4 @@ Access also owns the host-wide manage requirement for creating an imp on a priva
 source-imp permission for creating from a template. The create route checks both again inside the
 write transaction.
 
-Access checks whether a call would change a legacy image builder. Reads and removal can still name a
-builder. Access applies the procedure's claim rule and reads legacy move markers where the call uses
-them.
+A claimed imp refuses a call whose procedure says so, in the words of the claim.

@@ -240,7 +240,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
   expect(handler).not.toHaveBeenCalled();
 });
 
-test('it reads the imp a call names once for the access check, the builder refusal and the audit', async () => {
+test('it reads the imp a call names once for the access check and the audit', async () => {
   const ctx = await setupTest();
 
   const procedure = ctx.implementer.imps.sleep.handler((): never => {

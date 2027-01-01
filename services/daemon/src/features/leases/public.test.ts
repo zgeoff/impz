@@ -131,7 +131,7 @@ function setupTest() {
   return startTestImpd(stack);
 }
 
-test('it declares the builder refusal on each procedure that writes', () => {
+test('it declares PRECONDITION_FAILED on each procedure that writes', () => {
   const writes = [
     callerContract.leases.acquire,
     callerContract.leases.renew,
@@ -151,7 +151,7 @@ test('it refuses a hold on a builder', async () => {
   await ctx.impd.imps.createImp({ name: 'imp-build-pine', image: 'base', kind: 'builder' });
 
   await expect(ctx.client.imps.hold({ name: 'imp-build-pine', seconds: 60 })).rejects.toMatchObject(
-    { code: 'PRECONDITION_FAILED' },
+    { code: 'NOT_FOUND' },
   );
 });
 

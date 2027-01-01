@@ -1205,6 +1205,20 @@ test('it shows an image builder in neither a snapshot nor the events after one',
   expect({ imps: after.imps, events: page.events }).toStrictEqual({ imps: [], events: [] });
 });
 
+test('it leaves out an old event of an image builder that had no claim yet', async () => {
+  const ctx = await setupTest();
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const imp = buildMockImpRecord({ name: 'imp-build-old', kind: 'builder' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
+
+  const page = await ctx.client.events.list({ after, logId });
+
+  expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: false });
+});
+
 test('it lists a reset alone for a cursor from another log', async () => {
   const ctx = await setupTest();
 

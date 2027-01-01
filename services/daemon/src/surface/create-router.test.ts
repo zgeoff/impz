@@ -262,9 +262,8 @@ test('#imps.setPolicy refuses a builder', async () => {
   });
 
   await expect(setting).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -283,9 +282,8 @@ test('#imps.fork refuses a builder as its source', async () => {
   const forking = ctx.client.imps.fork({ source: 'imp-build-x', name: 'copy' });
 
   await expect(forking).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -304,9 +302,8 @@ test('#imps.stop refuses a builder', async () => {
   const stopping = ctx.client.imps.stop({ name: 'imp-build-x' });
 
   await expect(stopping).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -325,9 +322,8 @@ test('#checkpoints.create refuses a builder', async () => {
   const checkpointing = ctx.client.checkpoints.create({ name: 'imp-build-x' });
 
   await expect(checkpointing).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -346,9 +342,8 @@ test('#images.add refuses a template of a builder', async () => {
   const adding = ctx.client.images.add({ imp: 'imp-build-x', name: 'tpl' });
 
   await expect(adding).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -367,9 +362,8 @@ test('#moves.send refuses a builder', async () => {
   const sending = ctx.client.moves.send({ name: 'imp-build-x', to: 'cobalt' });
 
   await expect(sending).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 
@@ -421,9 +415,8 @@ test('#imps.remove refuses a builder', async () => {
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
   await expect(ctx.client.imps.remove({ name: 'imp-build-x' })).rejects.toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    message:
-      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
+    code: 'NOT_FOUND',
+    message: 'imp imp-build-x not found',
   });
 });
 

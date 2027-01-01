@@ -2,7 +2,6 @@ import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import {
   buildForbiddenError,
   buildNotFoundError,
@@ -32,15 +31,7 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
     const named = read.named.filter((imp) => imp.text !== '');
 
     for (const imp of named) {
-      const canSeeBuilderRefusal =
-        imp.record !== undefined &&
-        isInventoryBuilder(imp.record) &&
-        (call.onClaimedImp === 'refused' || call.procedure === 'exec.ticket');
-
-      if (
-        imp.record === undefined ||
-        (imp.record.claim?.isHidden === true && !canSeeBuilderRefusal)
-      ) {
+      if (imp.record === undefined || imp.record.claim?.isHidden === true) {
         return buildNotFoundError('imp', imp.text);
       }
 
@@ -66,12 +57,8 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
 
     for (const imp of named) {
       const claim = imp.record?.claim;
-      const builder = imp.record !== undefined && isInventoryBuilder(imp.record);
 
-      if (
-        claim !== undefined &&
-        (call.onClaimedImp === 'refused' || (call.procedure === 'exec.ticket' && builder))
-      ) {
+      if (claim !== undefined && call.onClaimedImp === 'refused') {
         return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }

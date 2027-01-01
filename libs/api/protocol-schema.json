@@ -365,11 +365,7 @@
     "imps.list": {
       "input": {
         "type": "object",
-        "properties": {
-          "builders": {
-            "type": "boolean"
-          }
-        },
+        "properties": {},
         "additionalProperties": false,
         "x-optional": true
       },

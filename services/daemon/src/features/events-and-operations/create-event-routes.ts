@@ -42,8 +42,10 @@ export function createEventRoutes(
       const now = readDecisionMs();
 
       const seen = pickSeenEvent(logged, {
+        // an event from before builders had a claim names them by their kind alone
         isImpSeen: (imp) =>
           imp.claim?.isHidden !== true &&
+          imp.kind !== 'builder' &&
           deps.access.isImpVisible(principal, toImpAttributes(imp), 'read', now),
         isHostManager: () => deps.access.isHostManager(principal, now),
       });
