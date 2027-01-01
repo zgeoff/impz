@@ -1,8 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 import { runChecked } from './run-checked';
+import type { CommandRunner } from './types';
 
 test('#runChecked returns the stdout of a command that exits 0', async () => {
-  const run = mock(() => Promise.resolve({ exitCode: 0, stdout: 'fine\n', stderr: '' }));
+  const run = mock<CommandRunner>(() =>
+    Promise.resolve({ exitCode: 0, stdout: 'fine\n', stderr: '' }),
+  );
 
   const stdout = await runChecked(['zfs', 'list'], { stdin: 'input' }, run);
 
