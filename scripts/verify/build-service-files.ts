@@ -6,7 +6,7 @@ interface ServiceFiles {
 }
 
 // The service-token file and the service-clients file that let the run's service client sign in
-// to the public MCP route at `resource`, as docs/guides/mcp.md#service-clients gives their shape.
+// to the public MCP route at `resource`.
 export function buildServiceFiles(resource: string, digest: string): ServiceFiles {
   return {
     tokens: {

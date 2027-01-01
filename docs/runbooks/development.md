@@ -40,7 +40,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    | Free-space accounting                                                   | `IMP_TEST_SMALL_FS=<mount-path> bun run test:small-fs`                                                                            | Use a small, disposable XFS mount. To create one the way CI does, use `ci:small-fs-tests` with a scratch directory in `RUNNER_TEMP` and sudo. |
    | Homebrew formula or example images                                      | `bun run lint:formula` or `bun run lint:images`                                                                                   | Check the generated Ruby or the pinned base and downloads.                                                                                    |
    | Workflows or Dockerfiles                                                | `actionlint`, `bun run ci:check-workflows`, or the zizmor and hadolint steps in [pull request CI](../../.github/workflows/pr.yml) | Use the CI config and linter pins.                                                                                                            |
-   | NixOS                                                                   | `nix fmt -- --check .` and the [NixOS tests](../guides/nixos.md#test-it)                                                          | Use KVM for the VM test.                                                                                                                      |
+   | NixOS                                                                   | `nix fmt -- --check .` and `nix flake check`                                                                                      | Use KVM for the VM test.                                                                                                                      |
 
 3. For a Go change, run `gofmt -l .` and `go vet ./...` from the changed Go module. Expect gofmt to
    print no filenames and vet to pass. Run `go test ./...` in a changed host module or
@@ -70,7 +70,6 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 
 1. Start the [worktree dev instance](#worktrees). Run `bun run build:dashboard` from the root.
    Expect the build in `apps/dashboard/dist`. Open `/ui/` on the instance. See
-   [dashboard login](../guides/install.md#open-the-dashboard) and
    [caller identity](../architecture/access/authorization.md#caller-identity).
 2. For live UI edits, run `bun run --cwd apps/dashboard dev` with the same `IMP_DEV_PORT_OFFSET`.
    Open `http://localhost:5173/ui/`. Vite forwards API, auth and exec requests to dev impd and
@@ -194,8 +193,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    disposable runner to reproduce the failure because `scripts/run-podman-proof.sh` masks the Docker
    service and socket. Follow the workflow's root setup with `CI=true`. Expect the script to verify
    retained state and test a fresh Podman instance.
-6. For bootstrap changes, run `scripts/test-bootstrap.sh --stub --zfs` as in the bootstrap job. See
-   [the install guide](../guides/install.md#test-it).
+6. For bootstrap changes, run `scripts/test-bootstrap.sh --stub --zfs` as in the bootstrap job.
 
 ### Check the arm64 guest and reproducible builds
 

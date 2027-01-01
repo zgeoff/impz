@@ -9,8 +9,6 @@ could take. impd writes its host ID into the comment of each service it makes, a
 services that carry that ID and the tag `tag:imp-svc`. Tailscale's API has no conditional write, so
 impd still overwrites a service that somebody makes between its last read and its write.
 
-To turn the names on, follow [Per-imp names](../../../../../docs/guides/tailscale.md#per-imp-names).
-
 ## One socket for each imp
 
 tailscaled sends the requests for one name to one Unix socket, so the socket stands for one imp,

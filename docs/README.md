@@ -58,26 +58,6 @@
 - [What the macOS VM experiment tested and how to run it](./design/spikes/vz-save-restore/README.md).
 - [What survived a restore, how long restores took and what remains untested](./design/spikes/vz-save-restore/results.md).
 
-## Guides
-
-- [Set up and check backups, then restore one imp or a whole host](./guides/backups.md).
-- [Run commands from the CLI or TypeScript client, reconnect to sessions and read their logs](./guides/client.md).
-- [Give an imp access to a service through a credential held on the host](./guides/connectors.md).
-- [Choose a host for an imp, list imps across hosts and move an imp](./guides/hosts.md).
-- [Set up wildcard HTTPS on your own domain and check DNS or certificate failures](./guides/https.md).
-- [Pull or build an image, make a template from an imp and roll out a new image version](./guides/images.md).
-- [Verify which imp called your service and rotate the keys your service trusts](./guides/imp-identity.md).
-- [Install a host, connect the CLI, open the dashboard and change host settings](./guides/install.md).
-- [Connect an agent over stdio or HTTP and give it access to the imps it needs](./guides/mcp.md).
-- [Join imps to a private network and check that they can reach each other](./guides/networks.md).
-- [Install the NixOS module, change host settings and enable Tailscale](./guides/nixos.md).
-- [Restart or upgrade a host, clean up storage, limit CPU and inspect events and telemetry](./guides/operations.md).
-- [Declare impz resources and fetch the host's identity trust document with Pulumi](./guides/pulumi.md).
-- [Connect over SSH, copy files and forward a port in either direction](./guides/ssh.md).
-- [Join the host to your tailnet and reach imps there by name](./guides/tailscale.md).
-- [Test a client with a stand-in impd](./guides/testing.md).
-- [Grant scoped access with tokens or tailnet identity rules](./guides/tokens.md).
-
 ## Reference
 
 - [Look up the messages impd and the guest agent exchange](./reference/agent-protocol.md).

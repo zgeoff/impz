@@ -23,7 +23,7 @@ export function createBackups(deps: BackupsDeps) {
     if (service === null) {
       throw new ImpdError('PRECONDITION_FAILED', {
         message:
-          'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
+          'backups are off: set IMP_BACKUP_REPOSITORY and IMP_BACKUP_PASSWORD_FILE, and restart imp-host',
       });
     }
 

@@ -19,7 +19,7 @@ main() {
   ensure_tailscale
   log "$changes change(s) made"
   if [ -n "$authkey_file" ]; then
-    log "delete $authkey_file now; the key is not needed again (docs/guides/install.md#the-tailscale-key)"
+    log "delete $authkey_file now; the key is not needed again"
   fi
   [ -n "$skip_health" ] || health
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Join the tailnet as tag:imp, or IMP_TAILSCALE_TAGS (docs/guides/tailscale.md). Idempotent.
+# Join the tailnet as tag:imp, or IMP_TAILSCALE_TAGS. Idempotent.
 # Runs inside the host container. With saved node state it starts tailscaled
 # from that state first, so a joined node stays on the tailnet without a key
 # (deploy/bootstrap.sh blanks it). Only when the saved node does not reach

@@ -166,7 +166,7 @@ test('#runMigrations refuses a database a newer impd migrated, naming both versi
 
   await expect(runMigrations(db)).rejects.toThrowWithMessage(
     Error,
-    `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
+    `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy with deploy/restore-db.sh`,
   );
 });
 
@@ -221,7 +221,7 @@ test('#runMigrations runs nothing on a database file a newer impd migrated', asy
   // know, so only the message shows that impd refused before Kysely ran
   await expect(runMigrations(db)).rejects.toThrowWithMessage(
     Error,
-    `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
+    `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy with deploy/restore-db.sh`,
   );
 
   const ran = await sql`SELECT name FROM kysely_migration ORDER BY name`.execute(db);

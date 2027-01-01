@@ -4,8 +4,8 @@
 
 # --- deploy/bootstrap/start.sh ---
 
-# Take a fresh Ubuntu 24.04 or 26.04, or Debian 13, server to a running imp host
-# (docs/guides/install.md#bootstrap-a-server). Run as root:
+# Take a fresh Ubuntu 24.04 or 26.04, or Debian 13, server to a running imp host.
+# Run as root:
 #
 #   bootstrap.sh --yes --data-device /dev/nvme1n1
 #   bootstrap.sh --yes --loop-file /srv/imp.xfs                # sized from the free space
@@ -425,7 +425,8 @@ Options:
                               env file's choice. off removes the network.
   --ra-handled                the client that takes the host's router adverts
                               (networkd, NetworkManager, dhcpcd) keeps them
-                              with forwarding on; see docs/guides/install.md#ipv6
+                              with forwarding on (networkd: IPv6AcceptRA=yes;
+                              netplan: accept-ra: true)
   --ksm                       let KSM merge identical guest pages: ksmd runs
                               at boot and IMP_KSM=1. Linux 6.10 or later, not
                               in a container. Off by default: merged pages let
@@ -509,7 +510,7 @@ preflight() {
   fi
   check_data_source
   if [ -z "$authkey" ] && ! tailnet_joined; then
-    warn "no Tailscale key: the host stays local-only (docs/guides/tailscale.md)"
+    warn "no Tailscale key: the host stays local-only; to join a tailnet, pass --tailscale-authkey-file"
   fi
 }
 
@@ -547,7 +548,7 @@ check_docker_host() {
     ! { command -v docker > /dev/null && docker container inspect imp-host > /dev/null 2>&1; }; then
     return 0
   fi
-  die "imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman (docs/guides/operations.md#upgrade); nothing changed"
+  die "imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman; nothing changed"
 }
 
 # check_data_source: XFS needs a device, a loop file, or a mount already on
@@ -1347,9 +1348,9 @@ route_is_ra() { [[ " $1 " == *" proto ra "* ]]; }
 # render_ra_file UPLINK: the sysctl.d file. The key's slash form keeps a
 # dotted interface name (eth0.100) whole.
 render_ra_file() {
-  printf '%s\n' "# Written by deploy/bootstrap.sh (docs/guides/install.md#ipv6). Podman turns on" \
-    "# IPv6 forwarding for imp-host's network; with forwarding on, the kernel" \
-    "# takes router adverts on $1 only with accept_ra=2." \
+  printf '%s\n' "# Written by deploy/bootstrap.sh. Podman turns on IPv6 forwarding for" \
+    "# imp-host's network; with forwarding on, the kernel takes router adverts" \
+    "# on $1 only with accept_ra=2." \
     "net/ipv6/conf/$1/accept_ra = 2"
 }
 
@@ -1386,7 +1387,7 @@ ra_userspace() {
     log "router adverts: $owner takes them on $uplink; IPv6 was on already"
     return
   fi
-  local why="the IPv6 default route on $uplink comes from router adverts that $owner takes. Podman turns on IPv6 forwarding for imp-host's network, and $owner may then drop them, and the route with them. Make it keep router adverts with forwarding on (systemd-networkd: IPv6AcceptRA=yes; netplan: accept-ra: true), then run again with --ipv6 on --ra-handled (docs/guides/install.md#ipv6)"
+  local why="the IPv6 default route on $uplink comes from router adverts that $owner takes. Podman turns on IPv6 forwarding for imp-host's network, and $owner may then drop them, and the route with them. Make it keep router adverts with forwarding on (systemd-networkd: IPv6AcceptRA=yes; netplan: accept-ra: true), then run again with --ipv6 on --ra-handled"
   [ -n "$ipv6_auto" ] || die "$why; or give --ipv6 off"
   warn "$why. ipv6: off"
   return 1
@@ -1524,10 +1525,9 @@ unit_imp_host() {
 #   systemctl daemon-reload && systemctl enable --now imp-host
 #   deploy/upgrade.sh   to a new image
 #
-# /var/lib/imp must be XFS with reflink (docs/guides/install.md).
+# With XFS storage, /var/lib/imp must have reflink.
 [Unit]
 Description=imp host (impd, Firecracker, tailscaled)
-Documentation=https://github.com/zgeoff/impz/blob/main/docs/guides/install.md
 After=network-online.target
 Wants=network-online.target
 # With XFS, /var/lib/imp is a host mount; never start before it is there.
@@ -1557,8 +1557,8 @@ ExecStartPre=/bin/sh -c 'a=; [ -e /dev/zfs ] && a="$$a --device /dev/zfs"; [ -e 
 # it and restarts it on failure.
 # --hostname: restic's backup locks name the host (docs/architecture/storage/backups.md)
 # $IMP_PUBLIC_PORTS, unbraced, is zero or more words from the env file: for
-# public imps, `-p 443:7443 -p 80:7480` (docs/guides/https.md#public-imps);
-# $IMP_HOST_NETWORK too: with IPv6, `--network imp-host`
+# public imps, `-p 443:7443 -p 80:7480`; $IMP_HOST_NETWORK too: with IPv6,
+# `--network imp-host`
 # The arguments come from deploy/imp-host.args.json: edit that, then run
 # bun run render:deploy (the NixOS module reads the same file).
 ExecStart=/usr/bin/podman run --rm --name imp-host --hostname imp-host \
@@ -1597,7 +1597,7 @@ env_template() {
   cat << 'EOF'
 # imp host settings. Copy to /etc/imp/imp-host.env (mode 0600: it holds the
 # Tailscale key and the DNS token). deploy/imp-host.service passes it to the
-# container. See docs/guides/install.md#change-host-settings.
+# container.
 #
 # --env-file format: KEY=value, one per line, no quotes, no expansion. An
 # empty value counts as unset.
@@ -1609,18 +1609,18 @@ env_template() {
 # IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:9.0.0-rc.16
 # x-release-please-end
 
-# A tagged, non-ephemeral auth key (docs/guides/tailscale.md). Without one
-# the host is local-only: the API listens on 127.0.0.1:7070 and no imp is
+# A tagged, non-ephemeral auth key. Without one, a host that has not joined a
+# tailnet is local-only: the API listens on 127.0.0.1:7070 and no imp is
 # reachable from elsewhere.
 TAILSCALE_AUTHKEY=
 IMP_TAILSCALE_HOSTNAME=imp
 
-# HTTPS on your own domain (docs/guides/https.md): every imp at
-# https://<name>.<domain> on the tailnet. The token is a Cloudflare API token
-# with Zone:Read and DNS:Edit on the zone. Set IMP_DNS_API_TOKEN, or put the
-# token alone in a file (root, 0400) and name it in IMP_DNS_API_TOKEN_FILE
-# instead, not both; impd reads the file at each use, so a new token needs
-# no restart. The container sees /etc/imp read-only.
+# HTTPS on your own domain: every imp at https://<name>.<domain> on the
+# tailnet. The token is a Cloudflare API token with Zone:Read and DNS:Edit on
+# the zone. Set IMP_DNS_API_TOKEN, or put the token alone in a file (root,
+# 0400) and name it in IMP_DNS_API_TOKEN_FILE instead, not both; impd reads
+# the file at each use, so a new token needs no restart. The container sees
+# /etc/imp read-only.
 IMP_DOMAIN=
 # To leave the bare domain to another record, such as a tunnel, serve the API
 # and the dashboard one label below it instead: IMP_API_HOST=dash.<IMP_DOMAIN>.
@@ -1630,10 +1630,10 @@ IMP_DNS_API_TOKEN=
 # IMP_DNS_API_TOKEN_FILE=/etc/imp/dns-api-token
 IMP_ACME_EMAIL=
 
-# Public imps (docs/guides/https.md#public-imps): `impz expose <name>` serves
-# an imp to the internet. IMP_PUBLIC_IP is the host's public IPv4, which
-# their records point at. With the systemd unit, IMP_PUBLIC_PORTS publishes
-# the public listeners: -p 443:7443 -p 80:7480.
+# Public imps: `impz expose <name>` serves an imp to the internet.
+# IMP_PUBLIC_IP is the host's public IPv4, which their records point at. With
+# the systemd unit, IMP_PUBLIC_PORTS publishes the public listeners:
+# -p 443:7443 -p 80:7480.
 IMP_PUBLIC_IP=
 IMP_PUBLIC_PORTS=
 
@@ -1665,9 +1665,9 @@ IMP_ZFS_ROOT=
 # impd needs no inbound host port either way.
 IMP_HOST_FIREWALL=own
 
-# Imps' IPv6 (docs/guides/install.md#ipv6). on: imp-host runs on the Podman
-# network imp-host, with the /64 IMP_HOST_SUBNET6 and the bridge br-imphost,
-# behind Podman's NAT66; IMP_HOST_NETWORK is the podman run words for it.
+# Imps' IPv6. on: imp-host runs on the Podman network imp-host, with the /64
+# IMP_HOST_SUBNET6 and the bridge br-imphost, behind Podman's NAT66;
+# IMP_HOST_NETWORK is the podman run words for it.
 # off: Podman's default bridge, IPv4 only. deploy/bootstrap.sh writes all
 # three (--ipv6); empty IMP_HOST_IPV6 means it decides at its first run.
 IMP_HOST_IPV6=
@@ -2019,7 +2019,7 @@ main() {
   ensure_tailscale
   log "$changes change(s) made"
   if [ -n "$authkey_file" ]; then
-    log "delete $authkey_file now; the key is not needed again (docs/guides/install.md#the-tailscale-key)"
+    log "delete $authkey_file now; the key is not needed again"
   fi
   [ -n "$skip_health" ] || health
 }

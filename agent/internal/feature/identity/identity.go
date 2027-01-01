@@ -26,7 +26,6 @@ const stagePrefix = ".imp-hostkeys-"
 type keygenFunc func(prefix string) error
 
 // impd keeps asking, through imp.reset_identity=1, until a boot reports ok.
-// See docs/guides/images.md#identity.
 func Reset(runner proc.Runner, root fsroot.FS, env []string) string {
 	err := resetIdentityAt(root, keygenIn(runner, root, env))
 	// the new files must outlive a crash: impd stops asking after this boot

@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/zgeoff/impz/blob/main/docs/guides/client.md">Client guide</a>
+    <a href="https://github.com/zgeoff/impz/blob/main/docs/README.md">Documentation</a>
   </p>
 </div>
 
@@ -122,20 +122,14 @@ impd knows.
 
 ## Features
 
-- **[Streams](https://github.com/zgeoff/impz/blob/main/docs/guides/client.md#stream-a-command):**
-  exec, consoles and named sessions that outlive the socket and resume where they left off.
-- **[Waking](https://github.com/zgeoff/impz/blob/main/docs/guides/client.md#wake-an-imp):**
-  `requireAwake` wakes, boots or returns an imp, and can wait out an impd restart.
-- **[Events that resume](https://github.com/zgeoff/impz/blob/main/docs/guides/client.md#watch-events):**
-  `watchEvents` resumes from its cursor, across impd restarts.
-- **[Older impd](https://github.com/zgeoff/impz/blob/main/docs/guides/client.md#features):**
-  `checkServer` compares versions. Run `requireFeatures` before a call: it throws when impd lacks a
-  flag the call needs.
-- **[Imp identity](https://github.com/zgeoff/impz/blob/main/docs/guides/imp-identity.md):** a
-  service can prove which imp sent a call.
+- **Streams:** exec, consoles and named sessions that outlive the socket and resume where they left
+  off.
+- **Waking:** `requireAwake` wakes, boots or returns an imp, and can wait out an impd restart.
+- **Events that resume:** `watchEvents` resumes from its cursor, across impd restarts.
+- **Older impd:** `checkServer` compares versions. Run `requireFeatures` before a call: it throws
+  when impd lacks a flag the call needs.
+- **Imp identity:** a service can prove which imp sent a call.
 
 ## Documentation
 
-Read [the client guide](https://github.com/zgeoff/impz/blob/main/docs/guides/client.md) for streams,
-sessions, errors, features and versions, and
-[images](https://github.com/zgeoff/impz/blob/main/docs/guides/images.md) for `createImage`.
+Read the [impz documentation](https://github.com/zgeoff/impz/blob/main/docs/README.md).

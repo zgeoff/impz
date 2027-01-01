@@ -23,7 +23,7 @@ bun add '@impz/pulumi@<version>' @pulumi/pulumi@3.281.0
 ```
 
 Pulumi downloads the matching release plugin for Linux or macOS on amd64 and arm64. On x86-64 NixOS,
-follow the [NixOS plugin setup](../../docs/guides/nixos.md#the-pulumi-plugin).
+build the plugin with `lib.mkPulumiPlugin` from impz's flake.
 
 ## Usage
 
@@ -41,22 +41,17 @@ const key = new Secret('repo-key', {
 const grant = new Grant('builder-repo-key', { imp: 'builder', secret: key.ref });
 ```
 
-After [configuration](#configuration), run `pulumi preview` and then `pulumi up`. For more examples,
-see the [Pulumi guide](../../docs/guides/pulumi.md).
+After [configuration](#configuration), run `pulumi preview` and then `pulumi up`.
 
 ## Features
 
-- **[Secret rotation and rebinds](../../docs/guides/pulumi.md#secrets-and-tokens):** Change a
-  secret's value to rotate it and keep its grants.
-- **[Token replacement](../../docs/guides/pulumi.md#secrets-and-tokens):** Change the scope or imp
-  patterns to replace a token.
-- **[Repository access](../../docs/guides/connectors.md#github-app-secrets):** Set a repository
-  scope on each grant of a GitHub App secret, with the owner of its repositories.
-- **[Networks and templates](../../docs/guides/pulumi.md#networks-and-templates):** Declare
-  memberships and templates for existing imps.
-- **[Images](../../docs/guides/pulumi.md#images-and-aliases):** Pull an OCI image or build one from
-  a local folder.
-- **[Identity](../../docs/guides/pulumi.md#identity):** Fetch the host's identity trust document.
+- **Secret rotation and rebinds:** Change a secret's value to rotate it and keep its grants.
+- **Token replacement:** Change the scope or imp patterns to replace a token.
+- **Repository access:** Set a repository scope on each grant of a GitHub App secret, with the owner
+  of its repositories.
+- **Networks and templates:** Declare memberships and templates for existing imps.
+- **Images:** Pull an OCI image or build one from a local folder.
+- **Identity:** Fetch the host's identity trust document.
 
 ## Configuration
 

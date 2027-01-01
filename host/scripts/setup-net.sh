@@ -44,9 +44,9 @@ rule() {
 subnet=$IMP_SUBNET
 rule nat POSTROUTING -s "$subnet" -o "$out" -j MASQUERADE
 # No imp-to-imp traffic, except between two imps on one network: impd's
-# nftables table marks those packets (docs/guides/networks.md). The ACCEPT
-# goes first in FORWARD: `rule` appends, which would put it under the DROP.
-# It is tagged, so a start removes any other form of it.
+# nftables table marks those packets. The ACCEPT goes first in FORWARD:
+# `rule` appends, which would put it under the DROP. It is tagged, so a start
+# removes any other form of it.
 peer_mark=0x1000000/0x1000000
 peer_rule=(-i imp+ -o imp+ -m mark --mark "$peer_mark" -m comment --comment imp-network -j ACCEPT)
 stale=$(iptables -S FORWARD | grep -- '--comment imp-network' |
@@ -129,12 +129,12 @@ fi
 # sysctl floor that would also bind eth0 and tailscale0.
 rule raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 
-# The credential broker (docs/guides/connectors.md): guests only. It listens
-# on every address, so a packet for its port from anywhere else is dropped
-# in raw PREROUTING, before tailscaled's ts-input chain (inserted first in
-# INPUT later) can accept it. Both rules carry a comment, so a start with
-# another IMP_BROKER_PORT removes the old ones. The ACCEPT goes first in
-# INPUT: `rule` appends, which would put it under the DROP above.
+# The credential broker: guests only. It listens on every address, so a packet
+# for its port from anywhere else is dropped in raw PREROUTING, before
+# tailscaled's ts-input chain (inserted first in INPUT later) can accept it.
+# Both rules carry a comment, so a start with another IMP_BROKER_PORT removes
+# the old ones. The ACCEPT goes first in INPUT: `rule` appends, which would
+# put it under the DROP above.
 # impd's lease drain opens a connection to the broker over loopback, to know it
 # has accepted every connection that queued before
 # (docs/architecture/network/guest-networking.md#lease-ownership-and-reuse). An ACCEPT in raw
@@ -218,11 +218,10 @@ for port in "${host_tcp_ports[@]}"; do
   fi
 done
 
-# Tailnet identity (docs/guides/tokens.md) names a peer by its source
-# address, so only tailscale0 may bring in Tailscale's ranges. tailscaled's
-# own ts-input chain drops the rest in INPUT; this does it in raw, before
-# any chain, for IPv4 and IPv6. Loopback stays: a connection to impd's own
-# tailnet address comes in on lo.
+# Tailnet identity names a peer by its source address, so only tailscale0 may
+# bring in Tailscale's ranges. tailscaled's own ts-input chain drops the rest
+# in INPUT; this does it in raw, before any chain, for IPv4 and IPv6. Loopback
+# stays: a connection to impd's own tailnet address comes in on lo.
 rule raw PREROUTING -s 100.64.0.0/10 ! -i tailscale0 -m addrtype ! --src-type LOCAL -j DROP
 if ip6tables -t raw -S PREROUTING > /dev/null 2>&1; then
   ip6tables -t raw -C PREROUTING -s fd7a:115c:a1e0::/48 ! -i tailscale0 -m addrtype ! --src-type LOCAL -j DROP 2> /dev/null ||

@@ -42,5 +42,3 @@ directory, readable by impd alone, so a restart keeps the host identity that cli
 and their channels live in memory. A configured listener that fails to open leaves impd running. The
 log and the `SSH_OFF` health warning give the reason. During shutdown, impd closes SSH connections
 before putting imps to sleep.
-
-For client setup, see the [SSH guide](../../../../../docs/guides/ssh.md).

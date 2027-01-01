@@ -7,10 +7,9 @@
 #   systemctl daemon-reload && systemctl enable --now imp-host
 #   deploy/upgrade.sh   to a new image
 #
-# /var/lib/imp must be XFS with reflink (docs/guides/install.md).
+# With XFS storage, /var/lib/imp must have reflink.
 [Unit]
 Description=imp host (impd, Firecracker, tailscaled)
-Documentation=https://github.com/zgeoff/impz/blob/main/docs/guides/install.md
 After=network-online.target
 Wants=network-online.target
 # With XFS, /var/lib/imp is a host mount; never start before it is there.
@@ -40,8 +39,8 @@ ExecStartPre=/bin/sh -c 'a=; [ -e /dev/zfs ] && a="$$a --device /dev/zfs"; [ -e 
 # it and restarts it on failure.
 # --hostname: restic's backup locks name the host (docs/architecture/storage/backups.md)
 # $IMP_PUBLIC_PORTS, unbraced, is zero or more words from the env file: for
-# public imps, `-p 443:7443 -p 80:7480` (docs/guides/https.md#public-imps);
-# $IMP_HOST_NETWORK too: with IPv6, `--network imp-host`
+# public imps, `-p 443:7443 -p 80:7480`; $IMP_HOST_NETWORK too: with IPv6,
+# `--network imp-host`
 # The arguments come from deploy/imp-host.args.json: edit that, then run
 # bun run render:deploy (the NixOS module reads the same file).
 ExecStart=/usr/bin/podman run --rm --name imp-host --hostname imp-host \

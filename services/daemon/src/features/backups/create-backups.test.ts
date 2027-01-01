@@ -88,7 +88,7 @@ test('it tells the caller of each backup call what to set on a host with backups
     reason: {
       code: 'PRECONDITION_FAILED',
       message:
-        'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
+        'backups are off: set IMP_BACKUP_REPOSITORY and IMP_BACKUP_PASSWORD_FILE, and restart imp-host',
     },
   };
 

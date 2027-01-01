@@ -45,7 +45,8 @@ Options:
                               env file's choice. off removes the network.
   --ra-handled                the client that takes the host's router adverts
                               (networkd, NetworkManager, dhcpcd) keeps them
-                              with forwarding on; see docs/guides/install.md#ipv6
+                              with forwarding on (networkd: IPv6AcceptRA=yes;
+                              netplan: accept-ra: true)
   --ksm                       let KSM merge identical guest pages: ksmd runs
                               at boot and IMP_KSM=1. Linux 6.10 or later, not
                               in a container. Off by default: merged pages let
@@ -129,7 +130,7 @@ preflight() {
   fi
   check_data_source
   if [ -z "$authkey" ] && ! tailnet_joined; then
-    warn "no Tailscale key: the host stays local-only (docs/guides/tailscale.md)"
+    warn "no Tailscale key: the host stays local-only; to join a tailnet, pass --tailscale-authkey-file"
   fi
 }
 
@@ -167,7 +168,7 @@ check_docker_host() {
     ! { command -v docker > /dev/null && docker container inspect imp-host > /dev/null 2>&1; }; then
     return 0
   fi
-  die "imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman (docs/guides/operations.md#upgrade); nothing changed"
+  die "imp-host runs under Docker, from an older release: run deploy/upgrade.sh of this release, which moves the host to Podman; nothing changed"
 }
 
 # check_data_source: XFS needs a device, a loop file, or a mount already on
