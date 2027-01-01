@@ -3,7 +3,7 @@ import {
   BLOCKED_RANGES6,
   DOCUMENTATION_RANGES6,
   REFUSED_RANGES4,
-} from '../../host-net/net/refused-ranges4';
+} from '../../services/network-policy/refused-ranges4';
 import { probeUnshare } from '../../test-utils/host-net/probe-unshare';
 import { runInNetns } from '../../test-utils/host-net/run-in-netns';
 import { buildStubPublicNetwork } from '../../test-utils/network/build-stub-public-network';

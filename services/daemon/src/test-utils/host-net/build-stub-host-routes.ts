@@ -1,10 +1,6 @@
-import type { Uplinks } from '../../host-net/net/read-uplinks';
+import type { HostRoutes } from '../../services/network-policy/create-reach-policy';
 
-interface StubHostRoutesOptions {
-  readonly connected4?: readonly string[];
-  readonly connected6?: readonly string[];
-  readonly uplinks?: Uplinks;
-}
+type StubHostRoutesOptions = Partial<HostRoutes>;
 
 export function buildStubHostRoutes(options: Readonly<StubHostRoutesOptions> = {}) {
   const state: { failure: string | null } = { failure: null };
@@ -14,7 +10,7 @@ export function buildStubHostRoutes(options: Readonly<StubHostRoutesOptions> = {
     deps: {
       readConnected4: (): Promise<readonly string[]> => Promise.resolve(options.connected4 ?? []),
       readConnected6: (): Promise<readonly string[]> => Promise.resolve(options.connected6 ?? []),
-      readUplinks: (): Promise<Uplinks> =>
+      readUplinks: (): Promise<HostRoutes['uplinks']> =>
         state.failure === null
           ? Promise.resolve(uplinks)
           : Promise.reject(new Error(state.failure)),

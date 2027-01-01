@@ -8,13 +8,13 @@ import type { GuestNetwork } from '../../../core/life/leases/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
-import type { ReachPolicy } from '../../../host-net/net/reach-policy';
+import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { ReachPolicy } from '../../../services/network-policy/create-reach-policy';
 import {
   requireUplinkRoute,
   resolveTunnelTarget,
-} from '../../../host-net/net/resolve-tunnel-target';
-import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+} from '../../../services/network-policy/resolve-tunnel-target';
 import type {
   Completed,
   OutgoingRequest,

@@ -41,7 +41,7 @@ firewall leaves the broker's port to the host's own rules, and impd withdraws ea
 await control.send({ v: 1, op: 'slot.bind', leaseId, peer: { pid: 4121, pidVersion: 9 } });
 // { ok: true }
 
-// host-net/forwarder. Send one JSON object per line on net/control.sock.
+// Send one JSON object per line on net/control.sock.
 type ForwarderRequest = { v: 1 } & (
   | { op: 'sync'; epoch: number; leases: readonly SlotLease[]; grants: readonly AddressGrant[] }
   | { op: 'slot.add'; lease: SlotLease }
