@@ -7,7 +7,6 @@ import { ignoreRejection, toTagged } from '@zgeoff/std';
 import type { Refused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
-import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
 import {
@@ -72,7 +71,6 @@ interface BrokerProxyDeps {
   readonly identity: Identity | null;
 
   // each connection and each audit row belongs to the open lease of its source
-  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
   readonly findLease: GuestNetwork['findLease'];
 }
 
@@ -232,7 +230,6 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
     listen: async (port) => {
       const front = await startBrokerFront(port, {
-        attribution: deps.attribution,
         findLease: deps.findLease,
         readPeer: async (impId) => {
           const peer = await deps.readImp(toTagged<ImpID>(impId));

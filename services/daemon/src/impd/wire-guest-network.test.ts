@@ -436,6 +436,22 @@ test('#setupSlot builds a claiming namespace closed, and #openLease loads the op
   ]);
 });
 
+test.each([['10.66.0.30'], ['::ffff:10.66.0.30'], ['fd00:1::a42:1e']])(
+  '#findLease returns no lease for %s while the lease of that address is claiming',
+  async (outsideIp) => {
+    const ctx = await setupTest();
+
+    await ctx.network.setupSlot({
+      slot: 7,
+      impId: 'imp-a',
+      link: ctx.slotLink(7),
+      state: 'claiming',
+    });
+
+    expect(ctx.network.findLease({ outsideIp })).toBeNull();
+  },
+);
+
 test('#openLease throws for a lease that is gone', async () => {
   const ctx = await setupTest();
 

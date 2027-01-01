@@ -5,7 +5,6 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { AuditRefusal, EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
-import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
 import { createCountedLimit } from '../../../platform/process/counted-limit';
@@ -36,8 +35,6 @@ interface TunnelPeer extends AuditedImpFields {
 }
 
 export interface BrokerFrontDeps {
-  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
-
   // 'open' leases only
   readonly findLease: GuestNetwork['findLease'];
 
@@ -90,7 +87,7 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
     fence.noteAccepted(socket.remoteAddress, socket.remotePort);
     socket.on('error', () => {});
 
-    const lease = deps.attribution.attributeConnection(socket);
+    const lease = deps.findLease({ outsideIp: socket.remoteAddress });
 
     if (lease === null) {
       socket.destroy();

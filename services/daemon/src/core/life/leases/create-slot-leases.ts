@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
+import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
 import type { BackgroundWork } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
@@ -442,25 +443,22 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
         await driver.shutLease(saved.lease);
       }),
 
-    findLease: (by) => {
-      const isHeldBy = (lease: SlotLease): boolean =>
-        match(by)
-          .with({ slot: P.number }, (found) => lease.slot === found.slot)
-          .with(
-            { outsideIp: P.string },
-            (found) => lease.outsideIp === found.outsideIp || lease.outsideIp6 === found.outsideIp,
-          )
-          .with({ leaseId: P.string }, (found) => lease.leaseId === found.leaseId)
-          .exhaustive();
+    findLease: (by) =>
+      match(by)
+        .with({ slot: P.number }, (found) =>
+          [...openLeases.values()].find((lease) => lease.slot === found.slot),
+        )
+        .with({ leaseId: P.string }, (found) => openLeases.get(found.leaseId))
+        .with({ outsideIp: P.any }, (found) => {
+          const source = parseSourceAddress(found.outsideIp ?? '');
 
-      for (const lease of openLeases.values()) {
-        if (isHeldBy(lease)) {
-          return lease;
-        }
-      }
-
-      return null;
-    },
+          return source === null
+            ? null
+            : [...openLeases.values()].find(
+                (lease) => lease.outsideIp === source || lease.outsideIp6 === source,
+              );
+        })
+        .exhaustive() ?? null,
 
     dialGuest: (lease, port) =>
       new Promise((resolve, reject) => {

@@ -14,7 +14,6 @@ import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
-import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
 import type { GuestNetwork } from '../host-net/leases/types';
 import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -92,8 +91,6 @@ export async function createImpdFirewall(
 
   // the broker and the resolver admit a source only through its open lease, with namespaces on or
   // off
-  const attribution = createGuestAttribution(() => parts.leaseView.network);
-
   const findLease: GuestNetwork['findLease'] = (by) =>
     parts.leaseView.network?.findLease(by) ?? null;
 
@@ -162,7 +159,6 @@ export async function createImpdFirewall(
     reach,
     resolveUpstream,
     timer: deps.tickerTimer,
-    attribution,
     findLease,
     ...deps.broker,
 
@@ -194,7 +190,7 @@ export async function createImpdFirewall(
     testRegistry,
     isGranted: secrets.isGranted,
     closeTunnels: broker.closeTunnels,
-    attribution,
+    findLease,
     enforcement: createNftablesDriver({
       flushConnections: (address) => runConntrackFlush(address, deps.runCommand),
       flushPair: (first, second) => runPairFlush(first, second, deps.runCommand),

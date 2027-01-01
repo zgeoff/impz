@@ -997,7 +997,6 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
     now: Date.now,
-    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,

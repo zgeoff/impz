@@ -6,9 +6,8 @@ import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import { ignoreRejection } from '@zgeoff/std';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { HostNetConfig } from '../../host-net/host-net-config';
-import type { SlotLease } from '../../host-net/leases/types';
+import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
@@ -92,7 +91,7 @@ export interface EgressDeps {
 
   // the resolver reads no query of a source with no open lease, and keys its per-guest state by
   // the lease
-  readonly attribution: GuestAttribution;
+  readonly findLease: GuestNetwork['findLease'];
 }
 
 export interface EgressService {
@@ -367,7 +366,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const startDNS = async (): Promise<void> => {
     const handle = createQueryHandler({
-      attribution: deps.attribution,
+      findLease: deps.findLease,
       ipv6: ipv6 !== null,
       resolveLocal: (slot, query) =>
         resolveNetworkName(
@@ -387,7 +386,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     state.handle = handle;
 
-    state.server = await startResolverServer(deps.config.egressDnsPort, deps.attribution, handle, {
+    state.server = await startResolverServer(deps.config.egressDnsPort, deps.findLease, handle, {
       now,
     });
 

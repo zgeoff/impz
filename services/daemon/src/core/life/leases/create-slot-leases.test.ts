@@ -136,7 +136,12 @@ test('#setupSlot refuses a slot that the lease of another imp holds', async () =
   await expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
 });
 
-test('#findLease skips a lease that is retiring', async () => {
+test.each([
+  [{ slot: 1 }],
+  [{ outsideIp: '10.66.0.6' }],
+  [{ outsideIp: '::ffff:10.66.0.6' }],
+  [{ outsideIp: 'fd00:1::a42:6' }],
+])('#findLease skips a lease that is retiring, by %p', async (by) => {
   const ctx = await setupTest();
 
   const lease = await ctx.network.setupSlot({
@@ -153,9 +158,7 @@ test('#findLease skips a lease that is retiring', async () => {
 
   await ctx.network.releaseSlot(lease).catch(() => {});
 
-  const found = ctx.network.findLease({ slot: 1 });
-
-  expect(found).toBeNull();
+  expect(ctx.network.findLease(by)).toBeNull();
 });
 
 test('#findLease returns an open lease by slot, address and lease ID', async () => {
@@ -175,7 +178,11 @@ test('#findLease returns an open lease by slot, address and lease ID', async () 
   expect([bySlot, byAddress, byLeaseID]).toStrictEqual([lease, lease, lease]);
 });
 
-test('#findLease returns an open lease by its IPv6 outside address', async () => {
+test.each([
+  ['::ffff:10.66.0.6', 'an IPv4-mapped IPv6 address'],
+  ['fd00:1::a42:6', 'an IPv6 address'],
+  ['FD00:0001:0:0:0:0:A42:6', 'an IPv6 address in long form'],
+])('#findLease returns the open lease of %s, %s', async (outsideIp) => {
   const ctx = await setupTest();
 
   const lease = await ctx.network.setupSlot({
@@ -185,15 +192,20 @@ test('#findLease returns an open lease by its IPv6 outside address', async () =>
     state: 'open',
   });
 
-  expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:6' })).toStrictEqual(lease);
+  expect(ctx.network.findLease({ outsideIp })).toStrictEqual(lease);
 });
 
-test('#findLease returns no lease for an IPv6 address that no lease holds', async () => {
+test.each([
+  [undefined, 'no address'],
+  ['not-an-address', 'a name'],
+  ['10.66.0.10', 'an address with no lease'],
+  ['fd00:1::a42:a', 'an IPv6 address with no lease'],
+])('#findLease returns no lease for %p, %s', async (outsideIp) => {
   const ctx = await setupTest();
 
   await ctx.network.setupSlot({ slot: 1, impId: 'imp-a', link: ctx.slotLink(1), state: 'open' });
 
-  expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:a' })).toBeNull();
+  expect(ctx.network.findLease({ outsideIp })).toBeNull();
 });
 
 test('#setupSlot refuses a claiming lease, because a host tap cannot close the guest network', async () => {
