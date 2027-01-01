@@ -7,7 +7,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
-import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
@@ -47,14 +46,14 @@ import { readLegacyVmPids } from './read-legacy-vm-pids';
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // A closure here keeps the daemon in setupTest's scope alive until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const next = { wrap: (db: ImpDatabase) => db };
 
   const ctx = await startTestImpd(stack, { wrapDatabase: (db) => next.wrap(db), ...options });
 
-  // Restarts impd, which dies in the counted write of its start, and starts the next one. The dead
-  // start never ends, so nothing can stop it, and the next one takes another port for its DNS.
+  // The next start must reclaim the same ports even when the interrupted start never returns.
   const restartTwice = async (cut: RestartCut) => {
     const killer = buildOperationKiller({
       stopAt: cut.stop,
@@ -68,9 +67,7 @@ async function setupTest(options: TestImpdOptions = {}) {
 
     await killer.stopped;
 
-    await ctx.restartImpd(undefined, {
-      env: { IMP_EGRESS_DNS_PORT: String(claimFreePorts(1).take()) },
-    });
+    await ctx.restartImpd();
   };
 
   const interruptSleep = async () => {

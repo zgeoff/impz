@@ -14,7 +14,9 @@ import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { buildOperationKiller } from '../test-utils/build-operation-killer';
 import { formatRunPrefix } from './platform/format-run-prefix';
 import { readRunOwner } from './platform/read-run-owner';
 import { startTestImpd } from './start-test-impd';
@@ -204,6 +206,39 @@ test('it has its data dir removed by the stack', async () => {
   await ctx.stack.disposeAsync();
 
   expect(existsSync(ctx.dataDir)).toBeFalse();
+});
+
+test('it releases the resolver when the stack closes during an interrupted restart', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const port = claimFreePorts(1).take();
+  const env = { IMP_EGRESS_DNS_PORT: String(port) };
+  const killer = buildOperationKiller({ everyTable: true, stopAt: 1, moment: 'before-commit' });
+  const next = { wrap: (db: Parameters<typeof killer.wrap>[0]) => db };
+
+  const harness = await startTestImpd(stack, { env, wrapDatabase: (db) => next.wrap(db) });
+
+  await harness.createTestImage('ubuntu');
+
+  await createReadyImp(harness.client, { name: 'maple' });
+
+  next.wrap = killer.wrap;
+
+  ignoreRejection(harness.restartImpd(), 'the interrupted start never finishes');
+
+  await killer.stopped;
+
+  await stack.disposeAsync();
+
+  const replacement = new AsyncDisposableStack();
+
+  onTestFinished(() => replacement.disposeAsync());
+
+  const started = await startTestImpd(replacement, { env });
+
+  expect(started.impd.isStarted()).toBeTrue();
 });
 
 test('it names its own data dir with the PID and PID namespace of the test process', async () => {

@@ -64,8 +64,14 @@ import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
 import { wireImpdRuntime } from './wire-impd-runtime';
 
-export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
+export function createImpd(
+  config: Config,
+  boundaries: Readonly<ImpdBoundaries>,
+  onStarting?: (stop: ReturnType<typeof createImpdLifecycle>['stop']) => void,
+) {
   const lifecycle = createImpdLifecycle(boundaries);
+
+  onStarting?.(lifecycle.stop);
 
   return lifecycle.start(() => startImpdParts(config, boundaries, lifecycle));
 }
