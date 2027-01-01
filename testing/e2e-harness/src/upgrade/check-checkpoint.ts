@@ -69,52 +69,77 @@ export function readCreate(db: Database, name: string, state: string) {
     db
       .query(`
  SELECT operations.id, target_id FROM operations JOIN imps ON imps.id = target_id
- WHERE imps.name = ? AND operations.kind = 'imp.create' AND operations.state = ? AND (? != 'running' OR operations.current_step = 'boot')`)
+ WHERE imps.name = ? AND operations.kind IN ('imp.create', 'imp.new') AND operations.state = ? AND (? != 'running' OR operations.current_step = 'boot')`)
       .all(name, state, state),
   )[0];
 }
 
+// v9.0.0-rc.16 stores a create as imp.create, and a later release as imp.new with its own steps.
 export function checkSteps(
   db: Database,
   operationID: string,
   bootState: 'running' | 'succeeded' = 'succeeded',
 ): void {
   const rows = db
-    .query(
-      'SELECT position,name,state FROM operation_steps WHERE operation_id = ? ORDER BY position',
-    )
-    .all(operationID);
+    .query(`
+ SELECT operations.kind || ' ' || position || ' ' || operation_steps.name || ' ' || operation_steps.state
+ FROM operation_steps JOIN operations ON operations.id = operation_id
+ WHERE operation_id = ? ORDER BY position`)
+    .values(operationID);
 
-  const steps = z.tuple([
-    z.object({ position: z.literal(0), name: z.literal('network'), state: z.literal('succeeded') }),
-    z.object({ position: z.literal(1), name: z.literal('disk'), state: z.literal('succeeded') }),
-    z.object({ position: z.literal(2), name: z.literal('boot'), state: z.literal(bootState) }),
-  ]);
+  const steps = z
+    .array(z.tuple([z.string()]))
+    .parse(rows)
+    .flat()
+    .join(', ');
 
-  if (!steps.safeParse(rows).success) {
+  const finishState = bootState === 'running' ? 'queued' : 'succeeded';
+
+  const shapes = [
+    `imp.create 0 network succeeded, imp.create 1 disk succeeded, imp.create 2 boot ${bootState}`,
+    `imp.new 0 disk succeeded, imp.new 1 boot ${bootState}, imp.new 2 finish ${finishState}`,
+  ];
+
+  if (!shapes.includes(steps)) {
     throw new Error('Changed create steps');
   }
 }
 
-// A create of the candidate is stored under its own kind, with its own steps.
 export function checkNewCreate(db: Database, name: string): void {
-  const rows = db
-    .query(`
- SELECT operation_steps.position, operation_steps.name, operation_steps.state FROM operation_steps
- JOIN operations ON operations.id = operation_id JOIN imps ON imps.id = target_id
- WHERE imps.name = ? AND operations.kind = 'imp.new' AND operations.state = 'succeeded'
- ORDER BY operation_steps.position`)
-    .all(name);
+  const id = readCreate(db, name, 'succeeded').id;
 
-  const steps = z.tuple([
-    z.object({ position: z.literal(0), name: z.literal('disk'), state: z.literal('succeeded') }),
-    z.object({ position: z.literal(1), name: z.literal('boot'), state: z.literal('succeeded') }),
-    z.object({ position: z.literal(2), name: z.literal('finish'), state: z.literal('succeeded') }),
-  ]);
-
-  if (!steps.safeParse(rows).success) {
-    throw new Error('Changed steps of a new create');
+  if (db.query("SELECT id FROM operations WHERE id = ? AND kind = 'imp.new'").get(id) === null) {
+    throw new Error('The candidate stored a create under the kind of v9.0.0-rc.16');
   }
+
+  checkSteps(db, id);
+}
+
+// The ticket of the move that the imp has under way.
+export function readOpenTicket(db: Database, name: string) {
+  const query = hasPhases(db)
+    ? "SELECT id, imp_id FROM send_tickets WHERE imp_name = ? AND phase IN ('preparing', 'offered')"
+    : `SELECT id, imp_id FROM move_send_tickets LEFT JOIN move_send_outcomes ON id = ticket_id
+ WHERE imp_name = ? AND outcome IS NULL AND done_at IS NULL`;
+
+  return z
+    .tuple([z.object({ id: z.string(), imp_id: z.string() })])
+    .parse(db.query(query).all(name))[0];
+}
+
+// Every ticket that the host sent, as a failed rehearsal prints it.
+export function readSentTickets(db: Database): unknown[] {
+  const query = hasPhases(db)
+    ? 'SELECT id, imp_id, phase FROM send_tickets'
+    : `SELECT id, imp_id, phase, outcome, done_at FROM move_send_tickets
+ LEFT JOIN move_send_outcomes ON id = ticket_id`;
+
+  return db.query(query).all();
+}
+
+// v9.0.0-rc.16 keeps the end of a move beside its ticket, and a later release in the ticket's phase.
+function hasPhases(db: Database): boolean {
+  return db.query("SELECT 1 FROM sqlite_schema WHERE name = 'send_tickets'").get() !== null;
 }
 
 // A ticket issued after the copy still rules out restoring the saved sender.
@@ -124,9 +149,11 @@ export function checkHandover(
   impID: string,
   ticketID: string,
 ): void {
+  const savedTickets = hasPhases(saved) ? 'send_tickets' : 'move_send_tickets';
+
   if (
     saved.query('SELECT id FROM imps WHERE id = ?').get(impID) === null ||
-    saved.query('SELECT id FROM move_send_tickets WHERE imp_id = ?').get(impID) !== null
+    saved.query(`SELECT id FROM ${savedTickets} WHERE imp_id = ?`).get(impID) !== null
   ) {
     throw new Error('Expected the copy to predate the move');
   }
@@ -135,10 +162,7 @@ export function checkHandover(
     throw new Error('The sender kept the moved imp');
   }
 
-  const hasPhases =
-    current.query("SELECT 1 FROM sqlite_schema WHERE name = 'send_tickets'").get() !== null;
-
-  const handoverQuery = hasPhases
+  const handoverQuery = hasPhases(current)
     ? "SELECT id FROM send_tickets WHERE id = ? AND imp_id = ? AND phase = 'removed'"
     : `SELECT id FROM move_send_tickets JOIN move_send_outcomes ON id = ticket_id
  WHERE id = ? AND imp_id = ? AND outcome = 'moved' AND done_at IS NOT NULL`;

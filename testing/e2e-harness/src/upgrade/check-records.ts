@@ -9,6 +9,8 @@ import {
   checkNewCreate,
   checkSteps,
   readCreate,
+  readOpenTicket,
+  readSentTickets,
 } from './check-checkpoint';
 import { checkImages, removeAlias } from './check-images';
 
@@ -69,7 +71,7 @@ const offered = Bun.file(join(directory, 'offered.json'));
 const interrupted = Bun.file(join(directory, 'interrupted.json'));
 const building = Bun.file(join(directory, 'building.json'));
 
-// The release marks a builder by its kind, and the candidate by its claim.
+// v9.0.0-rc.16 marks a builder by its kind, and a later release by its claim.
 function readBuilders() {
   const claims = current
     .query("SELECT name FROM pragma_table_info('imps') WHERE name = 'claim_feature'")
@@ -102,14 +104,7 @@ if (phase === 'diagnose') {
       .all(),
   );
 
-  console.error(
-    'Observed handovers',
-    current
-      .query(
-        `SELECT id, imp_id, phase, outcome, done_at FROM move_send_tickets LEFT JOIN move_send_outcomes ON id=ticket_id`,
-      )
-      .all(),
-  );
+  console.error('Observed handovers', readSentTickets(current));
 }
 
 const creation = readCreate(saved, 'active', 'succeeded');
@@ -167,15 +162,7 @@ if (phase === 'candidate') {
 }
 
 if (phase === 'offered') {
-  const [ticket] = z.tuple([z.object({ id: z.string(), imp_id: z.string() })]).parse(
-    current
-      .query(`
- SELECT id, imp_id FROM move_send_tickets LEFT JOIN move_send_outcomes ON id = ticket_id
- WHERE imp_name = 'halted' AND outcome IS NULL AND done_at IS NULL`)
-      .all(),
-  );
-
-  await Bun.write(offered, JSON.stringify(ticket));
+  await Bun.write(offered, JSON.stringify(readOpenTicket(current, 'halted')));
 }
 
 if (phase === 'settled') {

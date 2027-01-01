@@ -204,35 +204,51 @@ list_host() {
   docker exec "$sender" find /var/lib/imp/db-copies
 }
 
-# Runs the candidate's upgrade.sh on the sender while the release runs there. Docker stands in for
-# the Podman of a host, under the container name that the script expects.
+# Runs deploy/upgrade.sh on the sender, with its host files in <folder>. Docker stands in for the
+# Podman and the systemd of a host, under the container name that the script expects.
+run_script() (
+  files=$1
+  mkdir "$files"
+  printf 'IMP_HOST_IMAGE=%s\nIMP_STORAGE_BACKEND=%s\nIMP_ZFS_ROOT=%s\n' \
+    "$candidate" "$storage" "${datasets[$sender]:-}" > "$files/imp-host.env"
+  export IMP_HOST_ENV_FILE="$files/imp-host.env" IMP_HOST_UNIT_FILE="$files/imp-host.service"
+  export IMP_HOST_SECCOMP_FILE="$files/imp-host.seccomp.json"
+  export IMP_DOCKER_PROXY_UNIT_FILE="$files/imp-docker-proxy.service"
+  podman() {
+    local -a arguments=("${@/#imp-host/$sender}")
+    case "$1 $2" in
+      'container exists') docker container inspect "$sender" > /dev/null ;;
+      'pull -q') ;;
+      *) docker "${arguments[@]/#\/var\/lib\/imp:/$root/$sender:}" ;;
+    esac
+  }
+  systemctl() {
+    echo "$*" >> "$files/systemctl-calls"
+    case "$1" in
+      stop) stop_sender ;;
+      restart)
+        # the name that the later checks read the copy by
+        sudo sh -c 'cp -p "$1"/imp-*.sqlite "$1/rehearsal.sqlite"' sh "$root/$sender/db-copies"
+        check_records baseline
+        start_host "$sender" "$candidate"
+        ;;
+    esac
+  }
+  curl() { docker exec "$sender" curl "$@"; }
+  # shellcheck disable=SC2032,SC2033 # sudo runs the programs, never these functions
+  mount() { sudo mount "$@"; }
+  # shellcheck disable=SC2032,SC2033,SC2329
+  umount() { sudo umount "$@"; }
+  # shellcheck source=deploy/upgrade.sh
+  source deploy/upgrade.sh
+)
+
 check_script_refused() {
-  local line=$1 host=$root/host docker
-  docker=$(command -v docker)
-  mkdir "$host"
-  cat > "$host/docker" << STUB
-#!/bin/bash
-exec $docker "\${@/#imp-host/$sender}"
-STUB
-  cat > "$host/podman" << STUB
-#!/bin/bash
-case "\$1 \$2" in
-  'container exists') exit 1 ;;
-  'pull -q') ;;
-  *) exec $docker "\$@" ;;
-esac
-STUB
-  cat > "$host/systemctl" << STUB
-#!/bin/bash
-echo "\$*" >> "$host/systemctl-calls"
-STUB
-  chmod +x "$host/docker" "$host/podman" "$host/systemctl"
-  echo "IMP_HOST_IMAGE=$candidate" > "$host/imp-host.env"
+  local line=$1 files=$root/refused
   list_host > "$root/before"
-  if PATH="$host:$PATH" IMP_HOST_ENV_FILE="$host/imp-host.env" \
-    IMP_HOST_UNIT_FILE="$host/imp-host.service" IMP_HOST_SECCOMP_FILE="$host/imp-host.seccomp.json" \
-    IMP_DOCKER_PROXY_UNIT_FILE="$host/imp-docker-proxy.service" \
-    bash deploy/upgrade.sh > "$root/upgrade.log" 2>&1; then
+  # Inside an if, bash would ignore the set -e of the script, so it runs as a job.
+  run_script "$files" > "$root/upgrade.log" 2>&1 &
+  if wait "$!"; then
     echo "::error::upgrade.sh went on while a move was open"
     return 1
   fi
@@ -240,7 +256,7 @@ STUB
   grep -F "$line" "$root/upgrade.log" > /dev/null
   list_host > "$root/after"
   cmp "$root/before" "$root/after"
-  if [ -e "$host/systemctl-calls" ] || [ -e "$host/imp-host.service" ]; then
+  if [ -e "$files/systemctl-calls" ] || [ -e "$files/imp-host.service" ]; then
     echo "::error::upgrade.sh changed the host before it refused"
     return 1
   fi
@@ -289,20 +305,8 @@ list_images | tee "$root/images"
 jq -e 'map([.source, .pinned, .aliases]) ==
   [["imp", false, []], ["oci", true, ["stable"]], ["oci", false, ["canary"]]]' "$root/images" > /dev/null
 
-echo "Sleep the last running guest and take the upgrade copy"
-impz sleep active > /dev/null
-began=$(date +%s)
-impz system copy-database rehearsal | jq -e \
-  '.integrity == "ok" and .path == "/var/lib/imp/db-copies/rehearsal.sqlite"' > /dev/null
-stop_sender
-# Record the legacy database with the candidate's SQLite before it migrates the host.
-docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
-  bash /usr/local/share/imp/deploy/lib/record-upgrade-copy.sh \
-  /var/lib/imp/db-copies/rehearsal.sqlite "$began" "${candidate#sha256:}"
-check_records baseline
-
-echo "Upgrade and exercise retained guests and checkpoint bytes"
-start_host "$sender" "$candidate"
+echo "Upgrade through upgrade.sh, and exercise retained guests and checkpoint bytes"
+run_script "$root/host"
 check_state resting "$resting" sleeping
 check_state active "$active" sleeping
 check_guests

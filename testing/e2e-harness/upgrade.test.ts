@@ -38,6 +38,13 @@ function setupTest() {
     { mode: 0o755 },
   );
 
+  mkdirSync(join(tempDirectory, 'deploy'));
+
+  writeFileSync(
+    join(tempDirectory, 'deploy/upgrade.sh'),
+    'podman exec imp-host impz sleep active\nsystemctl stop imp-host\nsystemctl restart imp-host\n',
+  );
+
   createStubBin(stubDirectory, 'git', {
     answers: [{ args: ['rev-parse', 'HEAD'], stdout: 'local\n' }],
   });
@@ -88,7 +95,6 @@ case "$*" in
   'exec '*" impz checkpoints create "*) echo '{"id":"point"}' ;;
   'exec '*" impz checkpoints list "*) echo '[{"id":"point","label":"saved"}]' ;;
   'exec '*" impz checkpoints restore "*) touch "$TMPDIR/restored" ;;
-  'exec '*" impz system copy-database "*) echo '{"integrity":"ok","path":"/var/lib/imp/db-copies/rehearsal.sqlite"}' ;;
   'exec '*boot_id) echo 1667fa74-198e-4001-a1d6-ff41705b22d0 ;;
   'exec '*" -- cat /dev/shm/fork-marker") echo resident ;;
   'exec '*" -- cat /var/lib/rehearsal-marker")
