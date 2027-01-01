@@ -669,7 +669,7 @@ test('#operations.list gives the end of a checkpoint to the readers of its imp',
   const hidden = await stranger.operations.list();
 
   expect(listed.find((entry) => entry.id === taken.operationID)).toStrictEqual({
-    id: taken.operationID,
+    id: expect.any(String),
     kind: 'files.capture',
     impID: imp.id,
     parentID: null,
