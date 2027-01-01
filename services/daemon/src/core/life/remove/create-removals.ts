@@ -4,7 +4,8 @@ import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import type { ClaimToken } from '../../write-imp/claim';
-import type { RemovalCalls, StoredRemovals, createParkedRemovals } from './create-parked-removals';
+import type { StoredRemovals, createParkedRemovals } from './create-parked-removals';
+import type { RemovalCalls } from './types';
 
 interface RemovalsDeps extends RemovalCalls {
   readonly stored: Pick<ReturnType<typeof createParkedRemovals>, 'connect'>;

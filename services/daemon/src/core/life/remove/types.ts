@@ -2,6 +2,7 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { CpuCgroups, MemoryWarm } from '../../../vm/runtime';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { DiskOperations } from '../../drivers/disk/types';
 import type { VmDriver } from '../../drivers/vm/types';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import type { UseTracker } from '../../uses/create-use-tracker';
@@ -28,4 +29,19 @@ export interface DiskRemovalCalls {
 
 export interface ImpRemovalCalls extends VMRemovalCalls, DiskRemovalCalls {
   readonly guestNetwork: Pick<SlotLeases, 'leaveSlot'>;
+}
+
+export interface ParkedEntry {
+  readonly id: string;
+  readonly kind: string;
+  readonly params: unknown;
+  readonly targetId: string | null;
+  readonly canRetry: boolean;
+  readonly impIds: readonly string[];
+}
+
+export interface RemovalCalls extends ImpRemovalCalls {
+  readonly now: () => number;
+  readonly listParked: () => readonly ParkedEntry[];
+  readonly disk: Pick<DiskOperations, 'dropStage'>;
 }
