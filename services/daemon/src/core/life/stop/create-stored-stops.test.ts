@@ -328,8 +328,8 @@ test('it accepts cancellation before the final stop starts and records nothing i
     readParts: () => ctx.impd.parts,
     startTimer: () => () => {},
     findRunner: () => runner,
-    observeStop: ctx.impd.imps.observeStop,
-    readGuest: ctx.impd.imps.readStopGuest,
+    observeStop: () => Promise.reject(new Error('A queued stop reaches no VM.')),
+    readGuest: () => Promise.reject(new Error('A queued stop reaches no guest.')),
   });
 
   const queued = await withImpTransaction(ctx.db, (trx, now) =>

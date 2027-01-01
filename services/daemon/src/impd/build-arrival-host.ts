@@ -5,15 +5,15 @@ import { toCreateParams } from '../core/create/to-create-params';
 import type { RunCreateRequest } from '../core/create/types';
 import type { ImpCopy } from '../core/definition/export-imp';
 import { parseCopy } from '../core/definition/parse-copy';
-import { readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
 import type { ClaimToken } from '../core/rows/types';
 import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import { writeMovedBootRows } from '../core/state/list-cold-boots';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -31,7 +31,7 @@ import { makeRemoveClaimedImp } from './make-remove-claimed-imp';
 import { readMoveFacts } from './read-move-facts';
 
 type ArrivedInput = ReturnType<typeof buildArrivedInput> & {
-  readonly onInserted: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+  readonly onInserted: (trx: ImpTransaction, imp: StoredImp) => Promise<void>;
 };
 
 export interface ArrivalParts {
@@ -40,7 +40,7 @@ export interface ArrivalParts {
   readonly imps: {
     readonly withImpId: <T>(
       id: string,
-      action: (imp: HeldRecord | undefined) => Promise<T>,
+      action: (imp: HeldImp | undefined) => Promise<T>,
       options: Readonly<{ token: ClaimToken }>,
     ) => Promise<T>;
     readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
@@ -76,7 +76,7 @@ export function buildArrivalHost(
 ): ArrivalHost {
   const writeParts = async (
     connection: ImpTransaction,
-    created: ImpRecord,
+    created: StoredImp,
     copy: ImpCopy<'same'>,
     arrived: ArrivedImp,
   ): Promise<void> => {
@@ -186,7 +186,7 @@ export function buildArrivalHost(
 
   return {
     readImp: async (id) => {
-      const found = await readImpById(parts.db, id);
+      const found = await readStoredImp(parts.db, id);
 
       return found ?? null;
     },

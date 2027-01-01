@@ -1,11 +1,11 @@
-import type { BackupRestore, GuestArch, ImpState } from '@impz/api';
+import type { BackupRestore, GuestArch } from '@impz/api';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/host-part';
 import type { CopyParts, ImpCopy, Left } from '../../core/definition/types';
 import type { Files, Hold, Holder, SavedFiles } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Json, Log, Trx } from '../../core/tables/types';
-import type { Definition } from '../../core/write-imp/imp';
+import type { Definition, Imp } from '../../core/write-imp/imp';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
 import type { BackupStateFile } from './create-backup-state';
 import type { LegacyImp } from './legacy-manifest';
@@ -257,18 +257,10 @@ export interface RestoredFilesDeps extends Pick<BackupPorts, 'writeChangedBlocks
 }
 
 // an imp that is on this host, as far as a backup or a restore asks about it
-export interface HostImp extends NamedImp {
-  readonly id: string;
-  readonly state: ImpState;
-  readonly error: string | null;
-  readonly isBackedUp: boolean;
-
-  // whether nothing can write its disk now, because it has no VM
-  readonly isAtRest: boolean;
-
-  // whether its claim keeps it from callers, as while a move brings it here
-  readonly isHidden: boolean;
-}
+export type HostImp = Pick<
+  Imp,
+  'claim' | 'error' | 'id' | 'isBackedUp' | 'name' | 'project' | 'servicePorts' | 'state' | 'vmID'
+>;
 
 interface SavedCheckpoint {
   readonly id: string;

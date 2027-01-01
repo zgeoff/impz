@@ -49,6 +49,7 @@ import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startLongWork } from './start-long-work';
 import { TABLES_ONLY_OWNERS } from './tables-only-owners';
+import { toImpFieldSnapshot } from './to-imp-field-snapshot';
 import { wireCore } from './wire-core';
 import { wireImageBuilders } from './wire-image-builders';
 
@@ -283,8 +284,7 @@ async function startImpdParts(
       writeNewPolicy: firewall.writeNewPolicy,
     },
     countSessions: (imp) =>
-      sessions?.countSessions({ ...imp, vmID: imp.vmId, sleepVMID: imp.sleepVMID }) ??
-      Promise.resolve(undefined),
+      sessions?.countSessions(toImpFieldSnapshot(imp)) ?? Promise.resolve(undefined),
     readLegacySessions: sessions?.readLegacySessions ?? (() => []),
     forget: made.activity?.forget ?? (() => {}),
   });

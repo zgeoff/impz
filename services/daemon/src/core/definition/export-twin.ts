@@ -1,11 +1,11 @@
 import type { EgressPolicy } from '@impz/api';
-import type { ImpRecord } from '../rows/list-imps';
+import type { StoredImp } from '../write-imp/stored-imp';
 import { exportImp } from './export-imp';
 import { toImpDefinition } from './to-imp-definition';
 import type { Left } from './types';
 
 export function exportTwin(
-  imp: ImpRecord,
+  imp: StoredImp,
   policy: EgressPolicy & { readonly networks: readonly string[] },
   left: readonly Left[],
 ) {

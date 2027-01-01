@@ -7,8 +7,8 @@ import type { PartAccess } from '../api/types';
 import { GROW_KIND } from '../core/events/constants';
 import type { ImpEventLog } from '../core/events/create-imp-event-log';
 import { LIFE_KINDS } from '../core/make-caller-runner';
-import type { ImpRecord } from '../core/rows/list-imps';
-import type { Imp as StoredImp } from '../core/write-imp/imp';
+import type { Imp as CoreImp } from '../core/write-imp/imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import { startTimerAt } from '../platform/process/start-timer-at';
 import { createCallerChecks } from '../services/access/create-caller-checks';
 import { listCallerImps } from '../services/access/list-caller-imps';
@@ -29,16 +29,16 @@ export interface EventAndOperationWiring {
     readonly beginner: Pick<WorkJournalSources, 'readWork' | 'waitForWork'>;
   };
   readonly imps: {
-    readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
+    readonly listImps: (include: (imp: StoredImp) => boolean) => Promise<StoredImp[]>;
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
   };
-  readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'readRecordApi'>;
+  readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'showThen'>;
 }
 
 interface EventAndOperationCore extends WorkJournalCore {
   readonly readCredential: PartAccess['readCredential'];
   readonly imps: {
-    readonly listImps: (which: 'shown' | 'all') => Promise<readonly StoredImp[]>;
+    readonly listImps: (which: 'shown' | 'all') => Promise<readonly CoreImp[]>;
   };
 }
 
@@ -66,7 +66,7 @@ export function wireEventAndOperationDeps(
 
       return shown;
     },
-    readThen: views.readRecordApi,
+    readThen: views.showThen,
   };
 
   return {

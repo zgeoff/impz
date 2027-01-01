@@ -1,13 +1,13 @@
 import { formatImpRef } from '@impz/api';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
 import type { Config } from '../config';
-import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import type { Captures } from '../core/types';
 import type { CallAsk } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
@@ -34,9 +34,9 @@ interface CheckpointHost {
   readonly now: () => number;
   readonly files: CheckpointDeps['files'];
   readonly begin: CheckpointDeps['begin'];
-  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly startRestore: (imp: HeldRecord, source: RestoreSource, ask: CallAsk) => Promise<unknown>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldImp) => Promise<T>) => Promise<T>;
+  readonly captureDisk: Captures['captureDisk'];
+  readonly startRestore: (imp: HeldImp, source: RestoreSource, ask: CallAsk) => Promise<unknown>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 
@@ -81,7 +81,7 @@ export function buildCheckpointDeps(
 
       return host.withImp(ask, (held) =>
         work({
-          imp: { ...held, vmID: held.vmId },
+          imp: held,
           capture: (request) =>
             refuseCancelled(
               host.captureDisk(held, {

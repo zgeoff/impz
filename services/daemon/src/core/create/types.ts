@@ -16,6 +16,7 @@ import type { ImpRecord } from '../rows/list-imps';
 import type { ServicePorts } from '../rows/service-ports-schema';
 import type { HeldRecord } from '../turns/types';
 import type { Claim, ClaimToken } from '../write-imp/claim';
+import type { StoredImp } from '../write-imp/stored-imp';
 import type { HttpsHosts } from './find-https-label';
 
 export type CreateParams = Record<string, JsonValue>;
@@ -102,7 +103,7 @@ export interface CreateImpInput {
   readonly checkCreate?: CheckCreate;
 
   // runs last in the transaction that writes the imp's row, so what it writes commits with the row
-  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+  readonly onInserted?: (trx: ImpTransaction, imp: StoredImp) => Promise<void>;
 }
 
 interface NewImpPolicy {

@@ -1,20 +1,17 @@
-import { toTagged } from '@zgeoff/std';
-import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
-import type { NewImps } from '../core/create/create-new-imps';
 import { toCreateParams } from '../core/create/to-create-params';
 import type { CopyParts, Left } from '../core/definition/types';
-import type { MatchTurns } from '../core/life/match/types';
-import type { ImpRecord } from '../core/rows/list-imps';
+import type { Imps } from '../core/life/create-imps';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { ImpID, Trx } from '../core/tables/types';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import type { Captures } from '../core/types';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildImpdLog } from './build-impd-log';
 import { buildRestoredInput } from './build-restored-input';
 import type { BackupImp, BackupServiceDeps, HeldBackupImp } from './create-parts';
 import { readBackupImp } from './read-backup-imp';
 import { readRestoredImage } from './read-restored-image';
-import { toBackupHostImp } from './to-backup-host-imp';
 
 type BackupImps = BackupServiceDeps['imps'];
 
@@ -63,14 +60,14 @@ interface ImpParts {
   readonly readLeft: (path: 'kept', id: ImpID, trx: Trx) => Promise<readonly Left[]>;
 }
 
-interface HostImps extends Pick<MatchTurns, 'tryWithImp'> {
+interface HostImps extends Pick<Imps, 'tryWithImp'> {
   readonly readCpuHost: () => { readonly hostCpus: number };
 
   // refuses a name that clashes with the API host, before anything is written
   readonly requireFreeName: (
     name: string,
     project: string | null,
-    servicePorts: ImpRecord['servicePorts'],
+    servicePorts: StoredImp['servicePorts'],
   ) => void;
 }
 
@@ -79,8 +76,8 @@ interface BackupImpsDeps extends ImpParts {
   readonly now: () => number;
   readonly transactions: Pick<Transactions, 'read'>;
   readonly imps: HostImps;
-  readonly creates: Pick<NewImps, 'requireCreatable' | 'runCreate'>;
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+  readonly creates: Pick<Imps['creates'], 'requireCreatable' | 'runCreate'>;
+  readonly captureDisk: Captures['captureDisk'];
 }
 
 // What backups does with the imps of this host: it copies those that are here, and makes those that
@@ -91,7 +88,7 @@ export function buildBackupImps(deps: BackupImpsDeps): BackupImps {
   return {
     tryWithImp: (id, action) =>
       imps.tryWithImp(id, (held) => {
-        const imp = held === undefined ? undefined : toHeldImp(deps, held);
+        const imp = held === undefined ? undefined : toHeldBackupImp(deps, held);
 
         return action(imp);
       }),
@@ -118,18 +115,19 @@ export function buildBackupImps(deps: BackupImpsDeps): BackupImps {
   };
 }
 
-function toHeldImp(deps: BackupImpsDeps, held: HeldRecord): HeldBackupImp {
+function toHeldBackupImp(deps: BackupImpsDeps, held: HeldImp): HeldBackupImp {
+  const id = held.id;
+
   return {
-    imp: toBackupHostImp(held),
+    imp: held,
 
     readSaved: async (trx) => {
       const queries = deps.transactions.read(trx);
-      const id = toTagged<ImpID>(held.id);
 
       return readBackupImp(queries, held, {
         grants: await deps.grants.readCopied('kept', id, trx),
         'network-policy': await deps.policies.readCopied('kept', id, trx),
-        checkpoints: await deps.checkpoints.readCopied('kept', queries, held.id),
+        checkpoints: await deps.checkpoints.readCopied('kept', queries, id),
         left: await deps.readLeft('kept', id, trx),
       });
     },
@@ -157,7 +155,7 @@ async function createImp(
   const input = restored.input;
   const refused: Refused[number][] = [];
 
-  const writeParts = async (trx: ImpTransaction, created: ImpRecord) => {
+  const writeParts = async (trx: ImpTransaction, created: StoredImp) => {
     for (const checkpoint of files.checkpoints) {
       await deps.checkpoints.writeCopied(trx, created.id, checkpoint, deps.db.log.now());
     }

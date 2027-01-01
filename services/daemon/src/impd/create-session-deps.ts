@@ -1,13 +1,13 @@
 import { callerContract, formatImpRef } from '@impz/api';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
-import { toSettledResult, toTagged } from '@zgeoff/std';
+import { toSettledResult } from '@zgeoff/std';
 import type { AgentDial } from '../core/drivers/vm/types';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { SnapshotMetaSchema, encodeSeenSession } from '../core/life/saved-memory/snapshot-meta';
-import type { ImpRecord } from '../core/rows/list-imps';
 import { buildRefused } from '../core/tables/refused';
-import type { ImpID, Trx } from '../core/tables/types';
+import type { Trx } from '../core/tables/types';
+import type { Imp } from '../core/write-imp/imp';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
 import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -31,7 +31,7 @@ interface SessionParts extends Pick<SessionsDeps, 'limits' | 'startTimer' | 'wit
   readonly programs: Pick<Programs, 'onSessionOpened'>;
   readonly dataDir: string;
   readonly createLog: SessionsDeps['store']['createLog'] | undefined;
-  readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
+  readonly dialImp: (imp: Pick<Imp, 'name' | 'vmID'>) => AgentDial;
 }
 
 const LIST_TIMEOUT_MS = 1000;
@@ -61,7 +61,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
     limits: parts.limits,
     startTimer: parts.startTimer,
     withRoom: parts.withRoom,
-    dialImp: (imp) => parts.dialImp({ name: imp.name, vmId: imp.vmID }),
+    dialImp: parts.dialImp,
     lookAtGuest: async (imp) => {
       const guest = await runtime.openGuest(
         { id: imp.id, by: 'impd', reference: formatImpRef(imp) },
@@ -71,12 +71,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
       const seen = guest.imp;
 
       return {
-        imp: {
-          id: toTagged<ImpID>(seen.id),
-          name: seen.name,
-          state: seen.state,
-          vmID: seen.vmId,
-        },
+        imp: { id: seen.id, name: seen.name, state: seen.state, vmID: seen.vmID },
         dial: guest.available ? guest.dial : null,
         isGone: !guest.available && guest.isGone,
         end: guest.end,
@@ -120,7 +115,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
       const guest = opened.value;
 
       return {
-        vmID: guest.imp.vmId,
+        vmID: guest.imp.vmID,
         dial: guest.dial,
         end: guest.end,
       };

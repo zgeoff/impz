@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { GuestArch } from '@impz/api';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
 import type { Captures } from '../core/types';
 import type { CallAsk } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -23,7 +23,7 @@ interface TemplateSources {
   readonly imps: {
     readonly withImp: <T>(
       ask: CallAsk,
-      work: (imp: HeldRecord) => Promise<T>,
+      work: (imp: HeldImp) => Promise<T>,
       options: TurnOptions,
     ) => Promise<T>;
   };

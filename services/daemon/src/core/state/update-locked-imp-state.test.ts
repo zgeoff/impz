@@ -11,6 +11,7 @@ import type { ImpRecord } from '../rows/list-imps';
 import { withImpTransaction } from '../rows/with-imp-transaction';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';
+import { RECORD } from '../write-imp/constants';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 async function setupTest() {
@@ -35,7 +36,7 @@ test('it moves a creating imp to stopped', async () => {
   const stopped = await ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
-    return updateLockedImpState(ctx.db, locked, { kind: 'stopped' });
+    return updateLockedImpState(ctx.db, locked[RECORD], { kind: 'stopped' });
   });
 
   expect(stopped.state).toBe('stopped');
@@ -55,7 +56,7 @@ test('it refuses a move the lifecycle table does not list', async () => {
   const refusal = ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
-    return updateLockedImpState(ctx.db, locked, {
+    return updateLockedImpState(ctx.db, locked[RECORD], {
       kind: 'sleeping',
       how: 'vm-gone',
       sleptAt: new Date(1),
@@ -83,7 +84,7 @@ test('it refuses a record kept past the callback that held its lock', async () =
 
   invariant(kept);
 
-  const refusal = updateLockedImpState(ctx.db, kept, { kind: 'stopped' });
+  const refusal = updateLockedImpState(ctx.db, kept[RECORD], { kind: 'stopped' });
 
   await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
 });
@@ -147,7 +148,7 @@ test('it refuses a row whose id changed during another imp’s turn', async () =
   const refusal = ctx.turns.withImpId(first.id, (held) => {
     invariant(held);
 
-    return updateLockedImpState(ctx.db, { ...held, id: second.id }, { kind: 'stopped' });
+    return updateLockedImpState(ctx.db, { ...held[RECORD], id: second.id }, { kind: 'stopped' });
   });
 
   await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
@@ -176,7 +177,7 @@ test('it refuses a record passed outside the owning turn while its caller still 
   const owner = ctx.turns.withImpId(imp.id, (held) => {
     invariant(held);
 
-    entered.resolve(held);
+    entered.resolve(held[RECORD]);
 
     return resume.promise;
   });
@@ -230,7 +231,7 @@ test('it rolls back a detached write that gets the database after its turn expir
 
     await entered.promise;
 
-    const write = updateLockedImpState(ctx.db, held, { kind: 'stopped' });
+    const write = updateLockedImpState(ctx.db, held[RECORD], { kind: 'stopped' });
 
     return { owner, write };
   });
@@ -268,13 +269,13 @@ test.each(['before', 'after'] as const)(
     const owner = ctx.turns.withImpId(imp.id, async (held) => {
       invariant(held);
 
-      const write = updateLockedImpState(db, held, { kind: 'stopped' });
+      const write = updateLockedImpState(db, held[RECORD], { kind: 'stopped' });
 
       await gate.reached;
 
       expired.resolve(
         waitFor(() => {
-          expect(isHeldRecord(held)).toBeFalse();
+          expect(isHeldRecord(held[RECORD])).toBeFalse();
         }),
       );
 

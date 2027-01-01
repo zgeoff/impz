@@ -1,6 +1,5 @@
 import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import { readOpenOperations } from '@impz/durable';
-import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import type { createClaims } from '../claims/create-claims';
@@ -11,11 +10,12 @@ import { readAddressRefusal } from '../rows/read-address-refusal';
 import { ClaimViewSchema, toClaimKey } from '../rows/to-imp-claim';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
-import type { ImpID, Trx } from '../tables/types';
+import type { Trx } from '../tables/types';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';
 import type { Ask } from './ask';
 import type { Claim } from './claim';
+import { RECORD } from './constants';
 import type { Imp, ImpChange, WritableImp } from './imp';
 import type { ImpWriter } from './imp-writer';
 import { readCoreImp } from './read-core-imp';
@@ -270,7 +270,6 @@ export function createImpWriter(
       return writeImp(trx, ask, change);
     },
     writeServicePorts: (trx, imp, servicePorts) => writeImp(trx, imp, { servicePorts }),
-    claimImp: (trx, held, by, claim) =>
-      writeImp(trx, { id: toTagged<ImpID>(held.id), by }, { claim }, held),
+    claimImp: (trx, held, by, claim) => writeImp(trx, { id: held.id, by }, { claim }, held[RECORD]),
   };
 }

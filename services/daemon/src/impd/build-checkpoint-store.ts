@@ -1,11 +1,10 @@
 import invariant from 'tiny-invariant';
 import { buildConflictError } from '../core/errors/build-not-found-error';
-import { appendImpEvent } from '../core/events/append-imp-event';
+import { appendEventAboutImp } from '../core/events/append-event-about-imp';
 import type { LoggedCheckpoint } from '../core/events/imp-log-entry';
 import { writeArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import type { ArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import { buildCheckpointReader } from '../core/files/build-checkpoint-reader';
-import { readImpById } from '../core/rows/list-imps';
 import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 
 // The rows that checkpoints reads and writes through one connection
@@ -24,11 +23,7 @@ export function buildCheckpointStore(db: ImpQueries) {
       ev: 'CheckpointAdded' | 'CheckpointRemoved',
       checkpoint: Readonly<LoggedCheckpoint>,
     ): Promise<void> => {
-      const imp = await readImpById(db, checkpoint.impId);
-
-      if (imp !== undefined) {
-        await appendImpEvent(db, { ev, name: imp.name, checkpoint, imp }, atMs);
-      }
+      await appendEventAboutImp(db, checkpoint.impId, { ev, checkpoint }, atMs);
     },
   };
 }

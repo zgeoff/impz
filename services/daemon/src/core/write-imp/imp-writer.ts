@@ -1,6 +1,6 @@
 import type { Refused } from '../tables/refused';
 import type { Trx } from '../tables/types';
-import type { HeldRecord } from '../turns/types';
+import type { HeldImp } from '../turns/types';
 import type { Ask, Check } from './ask';
 import type { Claim, ClaimToken } from './claim';
 import type { ImpChange, WritableImp } from './imp';
@@ -20,7 +20,7 @@ type Only<Shape, Input> = Input &
 export interface ImpWriter {
   readonly claimImp: (
     trx: Trx,
-    held: HeldRecord,
+    held: HeldImp,
     by: Check | 'impd',
     claim: Claim,
   ) => Promise<WritableImp | Refused>;

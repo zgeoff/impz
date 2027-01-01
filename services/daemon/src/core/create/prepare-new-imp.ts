@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { toSettledResult } from '@zgeoff/std';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { resolveMaxMemoryMib } from '../host-memory/elastic/resolve-max-memory-mib';
 import { ImpClashError } from '../rows/imp-clash-error';
 import type { ImpRecord } from '../rows/list-imps';
@@ -13,6 +14,10 @@ import { requireProjectImpName } from './require-project-imp-name';
 import { resolveDiskBytes } from './resolve-disk-bytes';
 import type { CreateImpInput, NewImpDeps } from './types';
 
+interface NewImpInput extends Omit<CreateImpInput, 'onInserted'> {
+  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+}
+
 interface PreparedImp {
   readonly id: string;
   readonly writeRecord: () => Promise<ImpRecord>;
@@ -21,7 +26,7 @@ interface PreparedImp {
 // Refuses a create that can't work, before anything of the imp exists
 export async function prepareNewImp(
   context: NewImpDeps,
-  input: CreateImpInput,
+  input: NewImpInput,
   claimColumns?: ImpClaimColumns,
 ): Promise<PreparedImp> {
   const image = input.image;
@@ -99,7 +104,7 @@ export async function requireCreatable(
   }
 }
 
-function requireValidInput(context: NewImpDeps, input: CreateImpInput): void {
+function requireValidInput(context: NewImpDeps, input: Omit<CreateImpInput, 'onInserted'>): void {
   if (input.name !== undefined) {
     requireProjectImpName(input.name, input.project ?? null);
   }

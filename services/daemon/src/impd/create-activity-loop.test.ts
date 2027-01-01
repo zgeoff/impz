@@ -21,6 +21,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import { seedLoopbackImp } from '../test-utils/core/seed-loopback-imp';
 import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
@@ -309,7 +310,7 @@ test('it shows the inner container of an awake imp as its agent last reported it
     stack: ctx.stack,
   });
 
-  const record = await readImpByName(ctx.db, 'dev');
+  const record = await readStoredImp(ctx.db, imp.id);
 
   invariant(record);
 
@@ -333,7 +334,7 @@ test('it shows no inner container once the agent stops answering', async () => {
     stack: ctx.stack,
   });
 
-  const record = await readImpByName(ctx.db, 'dev');
+  const record = await readStoredImp(ctx.db, imp.id);
 
   invariant(record);
 
@@ -357,7 +358,7 @@ test('it shows no inner container from before a sleep once the imp wakes', async
     stack: ctx.stack,
   });
 
-  const record = await readImpByName(ctx.db, 'dev');
+  const record = await readStoredImp(ctx.db, imp.id);
 
   invariant(record);
 
@@ -396,7 +397,7 @@ test('it shows no inner container for an agent from before 0.14.0', async () => 
     { stack: ctx.stack },
   );
 
-  const record = await readImpByName(ctx.db, 'dev');
+  const record = await readStoredImp(ctx.db, imp.id);
 
   invariant(record);
 

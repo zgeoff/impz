@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
+import { toStoredImp } from '../core/write-imp/to-stored-imp';
 import { buildMockImpRecord } from '../test-utils/core/build-mock-imp-record';
 import { buildMockCheckpointRecord } from '../test-utils/features/build-mock-checkpoint-record';
 import { toLoggedEvent } from './to-logged-event';
@@ -60,10 +61,11 @@ test('it reads the views of the imp that the event logged', async () => {
   );
 
   const views = [await event.imp?.readFull(), event.imp?.showThen(1_800_000_000_000)];
+  const logged = toStoredImp(imp);
 
   expect({ views, asked }).toStrictEqual({
     views: [live, past],
-    asked: [imp, [imp, 1_800_000_000_000]],
+    asked: [logged, [logged, 1_800_000_000_000]],
   });
 });
 

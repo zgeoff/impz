@@ -10,11 +10,11 @@ import type { AgentDial } from './drivers/vm/types';
 import type { LifeContextDeps } from './life/create-life-context';
 import type { StartHookCalls, StartPart } from './life/hooks/types';
 import type { StopPart } from './life/stop/types';
-import type { ImpRecord } from './rows/list-imps';
 import type { Turns } from './turns/create-turns';
-import type { HeldRecord } from './turns/types';
+import type { HeldImp } from './turns/types';
 import type { UseTracker } from './uses/create-use-tracker';
 import type { Activity } from './write-imp/read-core-imp';
+import type { StoredImp } from './write-imp/stored-imp';
 
 export interface ImpActivity {
   readonly turns: Turns;
@@ -43,12 +43,22 @@ export interface CaptureDeps extends Pick<
   readonly findMemory: () => Pick<MemoryCapture, 'write'> & ReturnType<OperationDeps['findMemory']>;
 }
 
+type CaptureDisk = ReturnType<typeof createSyncedDiskCapture>;
+
+type CapturePaused = ReturnType<typeof createPausedCapture>;
+
 export interface Captures {
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly capturePaused: ReturnType<typeof createPausedCapture>;
+  readonly captureDisk: (
+    imp: HeldImp,
+    request: Parameters<CaptureDisk>[1],
+  ) => ReturnType<CaptureDisk>;
+  readonly capturePaused: (
+    imp: HeldImp,
+    request: Parameters<CapturePaused>[1],
+  ) => ReturnType<CapturePaused>;
 
   // For memory that a person looks into, of a guest that may hang. Returns the ID of the memory.
-  readonly captureDiagnosis: (imp: HeldRecord, request: HeldCaptureRequest) => Promise<string>;
+  readonly captureDiagnosis: (imp: HeldImp, request: HeldCaptureRequest) => Promise<string>;
 }
 
 export interface LifeShares extends Pick<LifeContextDeps, 'readLegacySessions'> {
@@ -56,7 +66,7 @@ export interface LifeShares extends Pick<LifeContextDeps, 'readLegacySessions'> 
   readonly startParts: readonly StartPart[];
   readonly stopParts: readonly StopPart[];
   readonly egress: NewImpEgress;
-  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+  readonly countSessions: (imp: StoredImp) => Promise<number | undefined>;
 
   // hears of each imp that is gone
   readonly forget: (id: string) => void;

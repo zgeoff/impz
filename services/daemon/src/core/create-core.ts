@@ -12,7 +12,6 @@ import { createCaptures } from './create-captures';
 import { createCoreReconcilers } from './create-core-reconcilers';
 import { createHostMemory } from './create-host-memory';
 import type { HostMemory, MemoryReadings, MemorySettings } from './create-host-memory';
-import type { NewImps } from './create/create-new-imps';
 import { createBeginner } from './events/create-beginner';
 import type { Beginner } from './events/create-beginner';
 import { createImpdOperations } from './events/create-impd-operations';
@@ -29,8 +28,10 @@ import { createPluggedSizes } from './host-memory/elastic/plugged-sizes';
 import { createSwapActivity } from './host-memory/elastic/swap-activity';
 import { ENFORCE_INTERVAL_MS } from './host-memory/ram-governor';
 import { collectParkedWork } from './life/collect-parked-work';
+import { createImps } from './life/create-imps';
+import type { Imps } from './life/create-imps';
 import { createLife } from './life/create-life';
-import type { Imps, LifeDeps } from './life/create-life';
+import type { Life, LifeDeps } from './life/create-life';
 import { createLifeContext } from './life/create-life-context';
 import type { LifeContextDeps, LifeDrivers, LifeSettings } from './life/create-life-context';
 import { createLifeOperations } from './life/create-life-operations';
@@ -102,7 +103,7 @@ interface CoreLoop {
 
 export interface Core extends HostMemory {
   readonly imps: Imps;
-  readonly creates: NewImps;
+  readonly creates: Imps['creates'];
   readonly boots: Boots;
   readonly loads: MemoryLoads;
   readonly captures: Captures;
@@ -228,7 +229,7 @@ export function createCore(deps: Readonly<CoreDeps>): Core {
 
   const fileKinds = [artifactCreate.definition.kind];
 
-  const imps: Imps = createLife({
+  const imps: Life = createLife({
     ...context,
     ...life,
     turns: deps.activity.turns,
@@ -283,10 +284,12 @@ export function createCore(deps: Readonly<CoreDeps>): Core {
     secretFiles: parts.secretFiles,
   });
 
+  const storedImps = createImps(imps);
+
   return {
     ...hostMemory,
-    imps,
-    creates: imps.creates,
+    imps: storedImps,
+    creates: storedImps.creates,
     boots: life.boots,
     loads: life.loads,
     captures: captures.createCalls(imps, parts.diskBudget),

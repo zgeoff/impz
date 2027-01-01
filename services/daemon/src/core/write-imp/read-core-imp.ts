@@ -1,4 +1,3 @@
-import { toTagged } from '@zgeoff/std';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpDefinition } from '../definition/to-imp-definition';
 import { listImps, readImpById } from '../rows/list-imps';
@@ -7,6 +6,7 @@ import { toClaimKey } from '../rows/to-imp-claim';
 import { toImpRecord } from '../rows/to-imp-record';
 import type { ImpID } from '../tables/types';
 import type { ColdBoot, Imp } from './imp';
+import { toStoredImp } from './to-stored-imp';
 
 export interface Activity {
   readonly isBusy: (id: string) => boolean;
@@ -95,26 +95,20 @@ export async function readColdBoots(db: ImpQueries, ids: readonly string[]) {
 }
 
 export function buildCoreImp(row: ImpRecord, boots: readonly ColdBoot[], activity: Activity): Imp {
+  const stored = toStoredImp(row);
+
+  const {
+    imageFilesID: _files,
+    ip: _ip,
+    sleepVMID: _sleepVMID,
+    awakeSinceMs: _awakeSinceMs,
+    isBuilder: _isBuilder,
+    ...imp
+  } = stored;
+
   return {
-    id: toTagged<ImpID>(row.id),
-    ...toImpDefinition(row, boots),
-    state: row.state,
-    error: row.error,
-    vmID: row.vmId,
-    slot: row.slot,
-    claim: row.claim ?? null,
-    lastActiveAtMs: row.lastActiveAt.getTime(),
-    lastRequestAtMs: row.lastRequestAt?.getTime() ?? null,
-    awakeUntilMs: row.holdUntil?.getTime() ?? null,
-    createdAtMs: row.createdAt.getTime(),
-    madeWith:
-      row.firecrackerVersion === null ? null : { firecrackerVersion: row.firecrackerVersion },
-    diskChangedAtMs: row.diskChangedAtMs,
-    hasHostFaultHold: row.hasOopsHold,
-    hostFaultBootID: row.oopsBootId,
-    sleptAtMs: row.sleptAt?.getTime() ?? null,
-    wakes: row.wakeCount,
-    awakeMs: row.awakeMs,
+    ...imp,
+    ...toImpDefinition(stored, boots),
     isBusy: activity.isBusy(row.id),
     uses: activity.uses(row.id),
   };

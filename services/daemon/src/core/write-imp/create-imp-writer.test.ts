@@ -13,6 +13,7 @@ import { buildRefused, isRefused } from '../tables/refused';
 import type { TableRows } from '../tables/table-rows';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
+import { toHeldImp } from '../turns/to-held-imp';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -175,7 +176,7 @@ test('it expires write proofs as a claim starts, changes token, and becomes remo
 
         invariant(!isRefused(free));
 
-        const claimed = await ctx.core.imps.claimImp(trx, held, 'impd', {
+        const claimed = await ctx.core.imps.claimImp(trx, toHeldImp(held), 'impd', {
           token: first,
           ownerMay: 'keep',
           isHidden: false,

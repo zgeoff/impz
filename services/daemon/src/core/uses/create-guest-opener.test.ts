@@ -387,7 +387,7 @@ test.each([
 
           answers.push({
             snapshot: { state: snapshot.state, vmID: snapshot.vmID },
-            held: { state: held.state, vmID: held.vmId },
+            held: { state: held.state, vmID: held.vmID },
             refusal: isRefused(result) ? result : null,
           });
         },
@@ -713,7 +713,7 @@ test('#openGuest wakes the guest again when an idle sleep got there first', asyn
   expect(refusal).toBeNull();
   expect(pending).toBe(1);
   expect(guest.imp.state).toBe('running');
-  expect(guest.imp.vmId).not.toBe(imp.vmId);
+  expect(guest.imp.vmID).not.toBe(imp.vmId);
   expect(guest.wokeMs).not.toBeNull();
   expect(ctx.imps.tracker.count(imp.id)).toBe(1);
 });
@@ -802,7 +802,7 @@ test('#openGuest releases a use with its VM and ignores a duplicate close after 
   first.end();
 
   expect(afterStop).toBe(0);
-  expect(next.imp.vmId).not.toBe(first.imp.vmId);
+  expect(next.imp.vmID).not.toBe(first.imp.vmID);
   expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(1);
 });
 
@@ -934,7 +934,7 @@ test('#openGuest never queues an uncounted observation behind a busy turn', asyn
     ctx.imps.openGuest(ask, { countAs: null, mode: 'now' }),
   );
 
-  expect(found.imp.id).toBe(imp.id);
+  expect<string>(found.imp.id).toBe(imp.id);
   expect(found.available).toBeFalse();
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });

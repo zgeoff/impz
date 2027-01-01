@@ -19,7 +19,7 @@ import { buildImpOverBudgetError } from '../host-memory/ram-budget-error';
 import { readImpByName } from '../rows/list-imps';
 import { buildRefused } from '../tables/refused';
 import type { CallAsk, Check } from '../write-imp/ask';
-import type { Imps } from './create-life';
+import type { Imps } from './create-imps';
 import { listSlotLeases } from './leases/list-slot-leases';
 
 async function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {

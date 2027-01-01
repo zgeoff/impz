@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
-import type { Imps } from '../core/life/create-life';
+import type { Imps } from '../core/life/create-imps';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { Ticker } from '../platform/process/ticker';

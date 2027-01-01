@@ -6,6 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
+import { toStoredImp } from '../../core/write-imp/to-stored-imp';
 import { buildImpSeeder } from '../../test-utils/platform/build-imp-seeder';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
@@ -106,7 +107,7 @@ test('it refuses an imp that left the reader’s project after the work on it en
   const ctx = await setupTest();
   const imp = await seedProjectImp(ctx, { name: 'ash', project: 'garden' });
 
-  const original = ctx.toSeenImp(imp);
+  const original = ctx.toSeenImp(toStoredImp(imp));
 
   const caller = ctx.buildCaller(
     buildMockPrincipal({
@@ -145,7 +146,7 @@ test('it lists no copy for a caller that may grant secrets', async () => {
   );
 
   const [shown] = await ctx.views.readCallerImps({ caller, nowMs: ctx.now() }, [
-    ctx.toSeenImp(imp),
+    ctx.toSeenImp(toStoredImp(imp)),
   ]);
 
   expect(shown?.allowedActions).toStrictEqual(['use', 'sleep', 'stop', 'update', 'remove']);

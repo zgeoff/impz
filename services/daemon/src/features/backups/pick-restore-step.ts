@@ -4,7 +4,7 @@ import type { HostImp, LeftOutImp, RestorableImp } from './types';
 
 type NamedImp = Pick<RestorableImp, 'id' | 'name' | 'project'>;
 
-type CopiedImp = Pick<HostImp, 'id' | 'name' | 'project' | 'isBackedUp'>;
+type CopiedImp = NamedImp & Pick<HostImp, 'isBackedUp'>;
 
 // What one snapshot says about the imp a restore names. Every disk entry records its imp's ID and
 // project; a manifest from before projects leaves the project out, which reads as none, because no

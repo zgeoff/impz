@@ -410,7 +410,7 @@ test('it ends the open agent connections of a source after a fork', async () => 
 
   await ctx.fake.startGuestAgent(source.id, () => {}, stack);
 
-  const connection = await ctx.imps.dialImp(source).connect(1024);
+  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
@@ -442,7 +442,7 @@ test('it ends the open agent connections of a source when the disk clone fails a
 
   await ctx.fake.startGuestAgent(source.id, () => {}, stack);
 
-  const connection = await ctx.imps.dialImp(source).connect(1024);
+  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
 
   failures.isCloneFailing = true;
 
@@ -506,7 +506,7 @@ test('it ends the open agent connections of a source when the commit fails after
 
   await ctx.fake.startGuestAgent(source.id, () => {}, stack);
 
-  const connection = await ctx.imps.dialImp(source).connect(1024);
+  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
 
   await expect(
     ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
@@ -536,7 +536,7 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   await ctx.fake.startGuestAgent(source.id, () => {}, stack);
 
-  const connection = await ctx.imps.dialImp(source).connect(1024);
+  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
 
   // the pause has landed and the snapshot has not begun: a folder lies where its marker goes
   const hold = ctx.fake.holdCall('pause', 'after');

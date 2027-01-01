@@ -3,13 +3,13 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
-import { readImpById } from '../core/rows/list-imps';
 import { toClaimKey } from '../core/rows/to-imp-claim';
 import { publishJoined } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
-import { toHeldRecord } from '../core/turns/to-held-record';
-import type { HeldRecord } from '../core/turns/types';
+import type { HeldImp } from '../core/turns/types';
+import { readHeldImp } from '../core/write-imp/read-held-imp';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { toLegacyPrincipal } from '../services/access/principal/to-legacy-principal';
@@ -55,7 +55,7 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
     toLegacyPrincipal,
     listImps: () => core.imps.listImps('all'),
     withImp: async (caller, ask, work) => {
-      const imp = await readImpById(core.db, ask.id);
+      const imp = await readStoredImp(core.db, ask.id);
 
       if (!imp) {
         return buildRefused('NOT_FOUND', 'The imp no longer exists.');
@@ -66,14 +66,9 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
           toCallerError(error, { principal: caller.principal, nowMs: core.db.log.now() }),
         );
 
-      const start = async (held: HeldRecord) => {
-        const updated = await readImpById(core.db, ask.id);
-
-        invariant(updated, 'The imp disappeared during its turn.');
-
-        const started = await toSettledResult(
-          core.turns.requireRunningImp(toHeldRecord(held, updated)),
-        );
+      const start = async (held: HeldImp) => {
+        const current = await readHeldImp(core.db, held);
+        const started = await toSettledResult(core.turns.requireRunningImp(current));
 
         return started.status === 'fulfilled' ? null : toRefused(started.reason);
       };

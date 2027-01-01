@@ -4,8 +4,8 @@ import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { readColdVMFit } from '../core/life/start/read-cold-vm-fit';
-import { listImps } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
+import { listStoredImps } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { readShares } from '../platform/process/read-shares';
@@ -34,8 +34,8 @@ interface UpkeepSources {
   readonly storage: Pick<ImpdImages, 'images'> & Pick<ImpdStorage, 'diskBudget'>;
   readonly cleanUp: Work['cleanUp'];
   readonly imps: Omit<Facts['imps'], 'listImps'> & {
-    readonly countSessions: (imp: ImpRecord) => ReturnType<HostImp['countSessions']>;
-    readonly readBootStatus: (imp: ImpRecord) => ReturnType<HostImp['readBootStatus']>;
+    readonly countSessions: (imp: StoredImp) => ReturnType<HostImp['countSessions']>;
+    readonly readBootStatus: (imp: StoredImp) => ReturnType<HostImp['readBootStatus']>;
     readonly bootTemplates?: { readonly readReadyCount: () => Promise<number> } | null | undefined;
   };
   readonly governed: {
@@ -119,17 +119,17 @@ export function wireHostUpkeepDeps(
 }
 
 async function listHostImps(db: ImpDatabase, imps: UpkeepSources['imps']): Promise<HostImp[]> {
-  const records = await listImps(db);
+  const listed = await listStoredImps(db);
 
-  return records.map((record) => ({
-    id: record.id,
-    name: record.name,
-    state: record.state,
-    memoryMib: record.memoryMib,
-    maxMemoryMib: record.maxMemoryMib,
-    diskBytes: record.diskBytes,
-    countSessions: () => imps.countSessions(record),
-    readBootStatus: () => imps.readBootStatus(record),
+  return listed.map((imp) => ({
+    id: imp.id,
+    name: imp.name,
+    state: imp.state,
+    memoryMib: imp.memoryMib,
+    maxMemoryMib: imp.maxMemoryMib,
+    diskBytes: imp.diskBytes,
+    countSessions: () => imps.countSessions(imp),
+    readBootStatus: () => imps.readBootStatus(imp),
   }));
 }
 

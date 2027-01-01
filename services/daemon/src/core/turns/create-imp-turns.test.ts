@@ -121,7 +121,7 @@ test('#withImpId runs on an imp that is not moving', async () => {
 
   const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.id));
 
-  expect(seen).toBe(imp.id);
+  expect<string | undefined>(seen).toBe(imp.id);
 });
 
 test('#tryWithImp refuses an imp whose move is in flight', async () => {
@@ -152,7 +152,9 @@ test('#tryWithImp runs on an imp that is not moving', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const result = await ctx.turns.tryWithImp(imp.id, (locked) => Promise.resolve(locked?.id));
+  const result = await ctx.turns.tryWithImp(imp.id, (locked) =>
+    Promise.resolve<string | undefined>(locked?.id),
+  );
 
   expect(result).toStrictEqual({ ran: true, value: imp.id });
 });

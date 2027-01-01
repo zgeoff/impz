@@ -205,7 +205,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const createCopy = async (held: HeldImp): Promise<DiskCopy> => {
     const imp = held.imp;
-    const revision = imp.isAtRest ? await deps.store.readDiskRevision(imp.id) : null;
+
+    // with no VM, nothing can write its disk now
+    const isAtRest = imp.state !== 'running' && imp.vmID === null;
+    const revision = isAtRest ? await deps.store.readDiskRevision(imp.id) : null;
 
     const kept = await readKept(imp, revision);
 
@@ -296,7 +299,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const host = await readHost();
 
-    const shown = host.imps.filter((imp) => !imp.isHidden);
+    // a claim hides an imp while a move brings it here
+    const shown = host.imps.filter((imp) => imp.claim?.isHidden !== true);
 
     const archived = new Map<string, CopiedImp>();
 

@@ -11,11 +11,11 @@ import { readGuestLink } from '../core/life/leases/read-guest-link';
 import { readSlotLease } from '../core/life/leases/read-slot-lease';
 import { SnapshotMetaSchema, encodeSnapshotMeta } from '../core/life/saved-memory/snapshot-meta';
 import type { SleepMemory, SleepMemoryRecord } from '../core/life/saved-memory/types';
-import { readImpById } from '../core/rows/list-imps';
-import type { ImpRecord } from '../core/rows/list-imps';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { HostFacts, Trx } from '../core/tables/types';
+import type { Imp } from '../core/write-imp/imp';
+import { readStoredImp } from '../core/write-imp/read-stored-imp';
 import { readTapMac } from '../drivers/network/create-tap-devices';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import type { PolicyStore } from '../services/network-policy/types';
@@ -24,6 +24,8 @@ import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { DepartedMemory } from './assemble-moves';
 import { collectMemoryMismatches } from './collect-memory-mismatches';
 import { pickGatewayTapMismatch } from './pick-gateway-tap-mismatch';
+
+type LeavingImp = Pick<Imp, 'id' | 'name' | 'project' | 'slot'>;
 
 export interface DepartingMemoryDeps {
   readonly db: ImpDatabase;
@@ -42,7 +44,7 @@ export interface DepartingMemoryDeps {
 export function createDepartingMemory(deps: DepartingMemoryDeps) {
   // The tap that carries the guest's gateway MAC: the one in its namespace when its lease has one,
   // and the slot's host tap otherwise.
-  const readGatewayMismatch = async (imp: ImpRecord): Promise<string | null> => {
+  const readGatewayMismatch = async (imp: LeavingImp): Promise<string | null> => {
     const lease = await readSlotLease(deps.db, { impId: imp.id });
 
     if (lease?.attachment.kind === 'netns') {
@@ -83,7 +85,7 @@ export function createDepartingMemory(deps: DepartingMemoryDeps) {
       return link;
     }
 
-    const imp = await readImpById(deps.db, impID);
+    const imp = await readStoredImp(deps.db, impID);
 
     invariant(imp, `the imp ${impID} is here while its memory is on offer`);
 
@@ -113,7 +115,7 @@ export function createDepartingMemory(deps: DepartingMemoryDeps) {
     };
   };
 
-  const checkNetworks = async (imp: ImpRecord, trx?: Trx): Promise<Refused | null> => {
+  const checkNetworks = async (imp: LeavingImp, trx?: Trx): Promise<Refused | null> => {
     const networks = await deps.policies.readNetworks(imp.id, trx);
 
     return networks.length > 0
@@ -128,7 +130,10 @@ export function createDepartingMemory(deps: DepartingMemoryDeps) {
     checkNetworks,
 
     // Finds the memory that a move takes, or why the target can't wake it
-    checkMemory: async (imp: ImpRecord, there: HostFacts): Promise<SleepMemoryRecord | Refused> => {
+    checkMemory: async (
+      imp: LeavingImp,
+      there: HostFacts,
+    ): Promise<SleepMemoryRecord | Refused> => {
       const name = formatImpRef(imp);
 
       const saved = await deps.sleepMemory.read(imp.id);

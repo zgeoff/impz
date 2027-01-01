@@ -4,12 +4,12 @@ import { toTagged } from '@zgeoff/std';
 import type { HugePages, VmDriver } from '../core/drivers/vm/types';
 import type { VmHandle } from '../core/drivers/vm/vm-handle';
 import type { AdmissionRequest } from '../core/host-memory/memory-admission';
-import { readVmInventory } from '../core/host-memory/read-vm-inventory';
+import { readHostInventory } from '../core/host-memory/read-host-inventory';
 import { readRemovalVms, readVmHolds, readVmLaunch } from '../core/life/match/read-held-vm-ids';
 import { REMOVE_KIND } from '../core/life/remove/read-open-removals';
-import type { ImpRecord } from '../core/rows/list-imps';
-import { listImps } from '../core/rows/list-imps';
 import type { ImpID } from '../core/tables/types';
+import { listStoredImps } from '../core/write-imp/read-stored-imp';
+import type { StoredImp } from '../core/write-imp/stored-imp';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { probeRecordedProcessGone } from '../platform/process/probe-recorded-process-gone';
@@ -32,8 +32,11 @@ interface ReadingSources {
   >;
   readonly readVmStartTicks: (pid: number) => number | null;
   readonly listParked?: OperationRunner<ImpTransaction>['listParked'];
-  readonly findImpHandle: (imp: ImpRecord) => VmHandle | null;
-  readonly getPoolChargeMib: (imp: ImpRecord, pages: HugePages | null | undefined) => number;
+  readonly findImpHandle: (imp: Readonly<{ vmId: string | null }>) => VmHandle | null;
+  readonly getPoolChargeMib: (
+    imp: Pick<StoredImp, 'maxMemoryMib' | 'memoryMib'>,
+    pages: HugePages | null | undefined,
+  ) => number;
 }
 
 export function createMemoryReadings(sources: ReadingSources) {
@@ -192,11 +195,11 @@ export function createMemoryReadings(sources: ReadingSources) {
   };
 
   const listAwake = async () => {
-    const listed = await listImps(db);
+    const listed = await listStoredImps(db);
     const removals = await readRemovals();
 
     return listed.flatMap((imp) => {
-      const handle = imp.state === 'running' ? sources.findImpHandle(imp) : null;
+      const handle = imp.state === 'running' ? sources.findImpHandle({ vmId: imp.vmID }) : null;
       const paths = buildImpPaths(dataDir, imp.id);
       const hugePages = handle && readVmIdentity(paths)?.hugePages;
       const removing = removals.get(imp.id);
@@ -214,11 +217,11 @@ export function createMemoryReadings(sources: ReadingSources) {
         attributes: toImpAttributes(imp),
         handle: vm.handle,
         temporaryIDs,
-        isSleepable: imp.claim === undefined && !removals.has(imp.id),
+        isSleepable: imp.claim === null && !removals.has(imp.id),
         isSurvivor: vm.isSurvivor,
         unmeasuredMib: imp.maxMemoryMib,
-        lastActiveAt: imp.lastActiveAt.getTime(),
-        holdUntil: imp.holdUntil?.getTime() ?? null,
+        lastActiveAt: imp.lastActiveAtMs,
+        holdUntil: imp.awakeUntilMs,
         hugePagesMib: sources.getPoolChargeMib(imp, vm.hugePages),
       }));
     });
@@ -264,10 +267,9 @@ export function createMemoryReadings(sources: ReadingSources) {
       return exited;
     },
     readInventory: () =>
-      readVmInventory({
+      readHostInventory(db, {
         host,
         listVMs: readFoundVMs,
-        listImps: () => listImps(db),
         readRemovals: async () => {
           const removals = await readRemovals();
 
