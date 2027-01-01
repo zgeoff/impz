@@ -7,7 +7,6 @@ import {
   buildForbiddenError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from './constants';
 import { createImageFileCheck } from './create-image-file-check';
 import { createImageHolds } from './create-image-holds';
@@ -34,7 +33,7 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
     try {
       await eviction.runEviction();
     } catch (error) {
-      getImpdLogger('image').error('image eviction: {error}', { error: getErrorMessage(error) });
+      deps.log.error('image eviction: {error}', { error: getErrorMessage(error) });
     }
   };
 

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { toSettledResult } from '@zgeoff/std';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { loadGuestImage } from './load-guest-image';
 import { PIN_INSPECT_FORMAT } from './pick-repo-digest';
 
@@ -14,6 +15,7 @@ test('it pulls the ref for the platform, tags it and gives its registry digest',
     ref: 'busybox:1.37',
     platform: 'linux/amd64',
     signal: new AbortController().signal,
+    log: buildImpdLog('image'),
   });
 
   expect(digest).toBe(`busybox@sha256:${'b'.repeat(64)}`);
@@ -37,6 +39,7 @@ test('it refuses a ref whose pull in the builder fails as BAD_REQUEST', async ()
       ref: 'busybox:9',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -56,6 +59,7 @@ test('it keeps the last 4000 characters of a long pull failure', async () => {
       ref: 'busybox:9',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -79,6 +83,7 @@ test("it refuses a ref the registry denies to the builder's engine", async () =>
       ref: 'private/x:1',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -103,6 +108,7 @@ test("it refuses a ref whose registry the builder's engine cannot reach", async 
       ref: 'localhost:5320/x:1',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -123,6 +129,7 @@ test('it fails when the inspect after the pull exits non-zero', async () => {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toThrowWithMessage(
     Error,
@@ -142,6 +149,7 @@ test('it refuses an image the builder pulled for another platform', async () => 
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -161,6 +169,7 @@ test('it fails when the tag in the builder exits non-zero', async () => {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   ).rejects.toThrowWithMessage(Error, 'docker tag in the builder: no space left on device');
 });
@@ -184,6 +193,7 @@ test('it pulls again when the pull in the builder fails to copy a blob, and give
     ref: 'busybox:1.37',
     platform: 'linux/amd64',
     signal: new AbortController().signal,
+    log: buildImpdLog('image'),
   });
 
   expect({
@@ -213,6 +223,7 @@ test('it refuses as BAD_REQUEST with the third failure a pull that fails to copy
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
       signal: new AbortController().signal,
+      log: buildImpdLog('image'),
     }),
   );
 
@@ -245,6 +256,7 @@ test('it refuses after one pull a pull that the registry denies in words that na
     ref: 'busybox:1.37',
     platform: 'linux/amd64',
     signal: new AbortController().signal,
+    log: buildImpdLog('image'),
   });
 
   await expect(failed).rejects.toMatchObject({ code: 'BAD_REQUEST' });

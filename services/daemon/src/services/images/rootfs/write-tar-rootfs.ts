@@ -1,9 +1,9 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonValue } from '@impz/durable';
-import type { CommandRunner } from '../../../platform/process/command-runner';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
+import type { CommandRunner } from '@impz/shared/commands/types';
 import { buildImageRuntimeConfig } from '../derive-image-name';
+import type { StartTimer } from '../types';
 import { createTarStarter } from './create-tar-starter';
 import { planRootfs } from './plan-rootfs';
 import type { SpawnTar } from './types';
@@ -15,6 +15,7 @@ import type { TreeLimits } from './write-streamed-tar';
 interface WriteTarRootfsOptions {
   readonly run: CommandRunner;
   readonly spawn: SpawnTar;
+  readonly startTimer: StartTimer;
   readonly config?: JsonValue | null;
 }
 
@@ -40,7 +41,7 @@ export async function writeTarRootfs(
       run,
       startTar: createTarStarter(options.spawn),
       countTreeBytes: () => Promise.resolve(0),
-      startTimer: startRealTimer,
+      startTimer: options.startTimer,
       runExport: async (onStdout, signal) => {
         for await (const chunk of Bun.file(tarPath).stream()) {
           signal.throwIfAborted();

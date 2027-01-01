@@ -1,6 +1,6 @@
 import { buildExitError } from '@impz/shared/commands/build-exit-error';
+import type { CommandRunner } from '@impz/shared/commands/types';
 import * as z from 'zod';
-import type { CommandRunner } from '../../../platform/process/command-runner';
 
 const OciConfigSchema = z.object({
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/v),

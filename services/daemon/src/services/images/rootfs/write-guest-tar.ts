@@ -1,7 +1,6 @@
 import * as z from 'zod';
-import type { StartTimer } from '../../../platform/process/start-timer';
 import { GUEST_BUILD_TAG } from '../constants';
-import type { GuestExec } from '../types';
+import type { GuestExec, StartTimer } from '../types';
 import type { TarUsage } from './types';
 import { writeStreamedTar } from './write-streamed-tar';
 import type { TreeLimits, WriteStreamedTarOptions } from './write-streamed-tar';

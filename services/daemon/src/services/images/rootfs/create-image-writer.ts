@@ -1,13 +1,13 @@
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GuestArch } from '@impz/api';
+import type { CommandRunner, StreamedRunner } from '@impz/shared/commands/types';
 import type { Clock } from '@zgeoff/std';
 import type { DiskBudget, WithRoomCredit } from '../../../core/files/disk-budget';
 import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import type { CommandRunner, StreamedRunner } from '../../../platform/process/command-runner';
 import { buildImageTarsDir } from '../../../vm/storage/build-imp-paths';
 import type { ImageRecord } from '../storage/create-image';
 import { readHeldImage } from '../storage/read-held-image';

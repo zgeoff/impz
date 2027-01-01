@@ -1,6 +1,5 @@
 import { formatBytes, getErrorMessage } from '@impz/shared';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { listEvictableImages } from '../storage/list-evictable-images';
 import { removeImageName } from '../storage/remove-image-name';
@@ -16,7 +15,7 @@ export interface ImageEviction {
 
 export type ImageEvictionDeps = Pick<
   ImagesDeps,
-  'config' | 'db' | 'storage' | 'readRetention' | 'clock'
+  'config' | 'db' | 'storage' | 'readRetention' | 'clock' | 'log'
 >;
 
 // A pass is bounded, so an image that retention cannot remove never keeps it from ending.
@@ -27,7 +26,7 @@ const MAX_EVICTIONS = 1000;
 const REPORT_MARGIN_PERCENT = 1;
 
 export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
-  const logger = getImpdLogger('image');
+  const log = deps.log;
   const report = { isMade: false };
 
   const keptNames = new Set([deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]);
@@ -39,7 +38,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
     report.isMade = true;
 
-    logger.warning(
+    log.warn(
       'image eviction: the disk is {usedPercent}% full, over the high mark of {highPercent}%, and no image is left that may be removed; unpin an image, or remove imps or checkpoints, to free space',
       {
         usedPercent: String(
@@ -88,7 +87,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
       await deps.readRetention()();
 
-      logger.info('image eviction: removed {name} ({size}, last used {lastUsedAt})', {
+      log.info('image eviction: removed {name} ({size}, last used {lastUsedAt})', {
         name: image.names.join(', '),
         size: formatBytes(image.sizeBytes),
         lastUsedAt: new Date(image.lastUsedAt).toISOString(),
@@ -96,7 +95,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
       return 'removed';
     } catch (error) {
-      logger.warning('image eviction: could not remove {name}: {error}', {
+      log.warn('image eviction: could not remove {name}: {error}', {
         name: image.names.join(', '),
         error: getErrorMessage(error),
       });

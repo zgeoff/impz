@@ -2,7 +2,7 @@ import type { GuestArch } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
-import type { FilesID } from '../../core/tables/types';
+import type { FilesID, Log } from '../../core/tables/types';
 import type { ClaimToken } from '../../core/write-imp/claim';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
@@ -13,6 +13,9 @@ import type { ImageRecord } from './storage/image-record';
 
 // what a backup keeps of an image, under one of its names
 export type SavedImage = z.infer<typeof SavedImagesSchema>[number];
+
+// runs `fire` once after the time, and returns the call that cancels it
+export type StartTimer = (fire: () => void, durationMs: number) => () => void;
 
 interface ImageHold<Holder extends string> {
   readonly holder: Holder;
@@ -214,4 +217,5 @@ export interface ImagesDeps {
   readonly readRetention: () => () => Promise<void>;
   readonly requirePin: RequireImagePin;
   readonly clock: Pick<Clock, 'now'>;
+  readonly log: Log;
 }

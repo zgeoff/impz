@@ -3,13 +3,12 @@ import { toSettledResult } from '@zgeoff/std';
 import type { FilesID } from '../../core/tables/types';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { writePublishedImage } from './storage/write-published-image';
 import type { ImageHolds, ImageHoldsDeps, ImagesDeps } from './types';
 
 export function createImageHolds<Holder extends string>(
   holds: Readonly<ImageHoldsDeps<Holder>>,
-  deps: Pick<ImagesDeps, 'db' | 'config'>,
+  deps: Pick<ImagesDeps, 'config' | 'db' | 'log'>,
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
@@ -26,7 +25,7 @@ export function createImageHolds<Holder extends string>(
     if (cleanup.status === 'rejected') {
       failed.add(id);
 
-      getImpdLogger('image').warning('could not release unpublished image files {id}: {error}', {
+      deps.log.warn('could not release unpublished image files {id}: {error}', {
         id,
         error: getErrorMessage(cleanup.reason),
       });

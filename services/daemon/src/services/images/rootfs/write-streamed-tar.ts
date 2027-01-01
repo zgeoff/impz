@@ -1,8 +1,8 @@
 import { dirname } from 'node:path';
 import { buildExitError } from '@impz/shared/commands/build-exit-error';
+import type { CommandResult, CommandRunner } from '@impz/shared/commands/types';
 import { ignoreRejection } from '@zgeoff/std';
-import type { CommandResult, CommandRunner } from '../../../platform/process/command-runner';
-import type { StartTimer } from '../../../platform/process/start-timer';
+import type { StartTimer } from '../types';
 import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import type { TarUsageCounter } from './create-tar-usage-counter';

@@ -4,9 +4,9 @@ import { getErrorMessage } from '@impz/shared';
 import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import type { Clock } from '@zgeoff/std';
 import type { LiveGuard } from '../../../api/types';
+import type { Log } from '../../../core/tables/types';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { deriveImageName } from '../derive-image-name';
 import { checkReferenceRegistry } from '../pull/check-reference-registry';
@@ -60,6 +60,7 @@ interface ImageAddsDeps {
   readonly readBuilders: () => Builders | null;
 
   readonly clock: Pick<Clock, 'now'>;
+  readonly log: Log;
 
   readonly builderImagePullMs?: number | undefined;
 
@@ -100,7 +101,12 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
       await check();
 
-      const pulled = await loadGuestImage(exec, { ref: explicitRef, platform, signal });
+      const pulled = await loadGuestImage(exec, {
+        ref: explicitRef,
+        platform,
+        signal,
+        log: deps.log,
+      });
 
       if (pulled !== null) {
         options.onResolved?.(pulled);
@@ -114,7 +120,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
       const manifestDigest =
         pulled === null
           ? null
-          : await readPlatformManifestDigest(exec, { pulled, platform, signal });
+          : await readPlatformManifestDigest(exec, { pulled, platform, signal, log: deps.log });
 
       const image = await writer.writeGuestImage(
         exec,
@@ -125,7 +131,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
       const imageMs = Math.round(deps.clock.now() - started) - pullMs;
 
-      getImpdLogger('image').info(
+      deps.log.info(
         'image add {imageName}: {ref} for {platform}{resolved}, digest {digest}; pull={pullMs}ms image={imageMs}ms',
         {
           imageName,
