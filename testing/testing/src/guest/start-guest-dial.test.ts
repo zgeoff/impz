@@ -1,6 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { PassThrough } from 'node:stream';
-import { TUNNEL_CLOSE_LOST } from '@impz/api';
+import { Duplex, PassThrough } from 'node:stream';
+import { TUNNEL_CLOSE_LOST, TUNNEL_WINDOW_BYTES } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -72,6 +72,65 @@ test('it refuses a dial with the error that the handler throws', async () => {
     kind: 'failed',
     code: 'DIAL_FAILED',
     message: expect.toInclude('dial tcp 127.0.0.1:5432: connection refused'),
+  });
+});
+
+test('it takes no more from the client while the server reads nothing, and the rest once it reads', async () => {
+  const ctx = await setupTest();
+
+  const taking = Promise.withResolvers<void>();
+
+  const server = Duplex.from(async function* countUpload(upload: AsyncIterable<Uint8Array>) {
+    await taking.promise;
+
+    const taken = await Array.fromAsync(upload);
+
+    yield Buffer.from(`got ${String(Buffer.concat(taken).byteLength)}`);
+  });
+
+  ctx.guest.dial = () => server;
+
+  const received: Uint8Array[] = [];
+  const ended = Promise.withResolvers<ForwardTunnelEnd>();
+
+  const tunnel = openForwardTunnel({
+    baseUrl: ctx.impd.url,
+    token: TEST_TOKEN,
+    name: 'box',
+    port: 5432,
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+    onOpened: () => {
+      tunnel.send(new Uint8Array(4 * TUNNEL_WINDOW_BYTES));
+      tunnel.sendEof();
+    },
+    onData: (bytes) => {
+      received.push(bytes);
+    },
+    onEof: () => {},
+    onEnd: ended.resolve,
+  });
+
+  await waitFor(() => {
+    expect(server.writableNeedDrain).toBeTrue();
+  });
+
+  // a guest that read on would hold most of the upload here within some 50 ms
+  const filling = waitFor(
+    () => {
+      expect(server.writableLength).toBeGreaterThan(TUNNEL_WINDOW_BYTES);
+    },
+    { timeoutMs: 300 },
+  );
+
+  await expect(filling).rejects.toThrow();
+
+  taking.resolve();
+
+  const end = await ended.promise;
+
+  expect({ end, reply: Buffer.concat(received).toString() }).toStrictEqual({
+    end: { kind: 'done' },
+    reply: `got ${String(4 * TUNNEL_WINDOW_BYTES)}`,
   });
 });
 

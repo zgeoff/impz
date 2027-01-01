@@ -185,6 +185,26 @@ test('it drops the attached client with no exit when the handler drops, and keep
   });
 });
 
+test('it detaches a client that falls 2 MiB behind the output, and keeps the session', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = async (run) => {
+    run.stdout.write(new Uint8Array(2 * 1024 * 1024 + 1));
+
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+
+  await expect(exec.exit).rejects.toThrow('detached from the session (slow)');
+
+  const listed = await ctx.impd.client.sessions.list({ name: 'box' });
+
+  expect(listed).toMatchObject([{ name: 'main', state: 'running', attached: false }]);
+});
+
 test('it keeps a new session of a name when the killed one before it exits late', async () => {
   const ctx = await setupTest();
 

@@ -60,6 +60,9 @@ const MAX_SESSIONS = 16;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 const KILL_GRACE_MS = 2000;
 
+// viewer.go's maxQueued: a client this far behind the output is detached
+const MAX_QUEUED_BYTES = 2 * 1024 * 1024;
+
 // session.go's tapWait
 const TAP_WAIT_MS = 5000;
 const SIGHUP = 1;
@@ -160,9 +163,14 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     session.ring.write(bytes);
 
     const frame = encodeFrame(FRAME_TYPES.stdout, bytes);
+    const viewer = session.viewer;
 
-    if (session.viewer !== null) {
-      writeFrame(session.viewer, frame);
+    if (viewer !== null && viewer.writableLength + bytes.byteLength > MAX_QUEUED_BYTES) {
+      session.viewer = null;
+
+      sendDetached(viewer, 'slow');
+    } else if (viewer !== null) {
+      writeFrame(viewer, frame);
     }
 
     for (const tap of session.taps) {
@@ -258,9 +266,9 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
 
     const last = records.read(session.name);
 
-    session.viewer?.end(
-      encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason: 'taken_over' }),
-    );
+    if (session.viewer !== null) {
+      sendDetached(session.viewer, 'taken_over');
+    }
 
     attached.add(socket);
 
@@ -525,6 +533,10 @@ function isHeldForTap(session: Session): boolean {
     !session.isTapless &&
     session.ring.end() - session.tapped + READ_BYTES > RING_BYTES
   );
+}
+
+function sendDetached(viewer: Socket, reason: 'slow' | 'taken_over'): void {
+  viewer.end(encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason }));
 }
 
 function sendStart(

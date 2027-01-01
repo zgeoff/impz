@@ -67,6 +67,11 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
       endOnceRelayed();
     });
 
+    // impd sends no more while the server reads nothing, as the agent's copy blocks on its write
+    server.on('drain', () => {
+      socket.resume();
+    });
+
     // a server that goes before its output has ended resets the connection
     server.once('close', () => {
       if (!state.isOutputOver) {
@@ -130,7 +135,11 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
     readFrame: (frame) => {
       if (frame.type === FRAME_TYPES.stdin) {
         // a copy, because the frame's bytes belong to the decoder's buffer
-        state.server?.write(new Uint8Array(frame.payload));
+        const isTaken = state.server?.write(new Uint8Array(frame.payload));
+
+        if (isTaken === false) {
+          socket.pause();
+        }
       } else if (frame.type === FRAME_TYPES.stdinEof) {
         state.isInputOver = true;
         state.server?.end();
