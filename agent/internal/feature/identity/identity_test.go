@@ -162,6 +162,16 @@ func TestResetHostKeysKeepsTheOldKeysWhenKeygenMakesNone(t *testing.T) {
 	assert.Check(t, cmp.Equal(readFile(t, filepath.Join(root, "etc/ssh/ssh_host_ed25519_key")), "old"))
 }
 
+func TestResetHostKeysMakesNoKeysForAnImageThatHoldsNone(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"etc/ssh/ssh_config": "c"})
+
+	err := resetHostKeys(openRoot(t, root), fakeKeygen(root, "ssh_host_ed25519_key"))
+
+	assert.NilError(t, err)
+	assert.Check(t, cmp.DeepEqual(listSSH(t, root), []string{"ssh_config"}))
+}
+
 func TestResetHostKeysDoesNothingWithoutEtcSSH(t *testing.T) {
 	root := t.TempDir()
 

@@ -19,7 +19,10 @@ import (
 	"github.com/zgeoff/impz/agent/internal/proto"
 )
 
-const keygenTimeout = 30 * time.Second
+// impd gives a booting guest 15 s to answer, and one claimed from a boot
+// template 10 s. A keygen that takes longer than this fails the reset, which
+// the next boot tries again, and not the boot.
+const keygenTimeout = 5 * time.Second
 
 const stagePrefix = ".imp-hostkeys-"
 
@@ -99,6 +102,10 @@ func resetHostKeys(root fsroot.FS, keygen keygenFunc) error {
 		return err
 	}
 	removeStaleStages(root, dir)
+	// an image that holds no key has none to share
+	if shared, err := listHostKeys(root, dir); err != nil || len(shared) == 0 {
+		return err
+	}
 	if keygen == nil {
 		log.Printf("identity: no ssh-keygen; ssh host keys kept")
 		return nil
