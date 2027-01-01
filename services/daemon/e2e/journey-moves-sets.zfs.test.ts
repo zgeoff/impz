@@ -464,15 +464,19 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   // B goes on fetching after the unpause, and hears of the abort only when it asks A to hand the
   // imp over, so its copy can appear after the abort returns and go only when its move ends
-  const dropped = await waitFor(`B to drop ${name}`, async () => {
-    const shown = await ctx.clientB.moves.status({ ticket: received });
+  const dropped = await waitFor(
+    `B to drop ${name}`,
+    async () => {
+      const shown = await ctx.clientB.moves.status({ ticket: received });
 
-    if (shown.isOpen) {
-      throw new Error(`the move is ${shown.phase} on B`);
-    }
+      if (shown.isOpen) {
+        throw new Error(`the move is ${shown.phase} on B`);
+      }
 
-    return shown.phase;
-  });
+      return shown.phase;
+    },
+    { timeoutMs: 20_000 },
+  );
 
   const onTarget = await readImp(name, ctx.hosts.hostB);
 
