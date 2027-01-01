@@ -118,8 +118,12 @@ export function buildProtocolSchema(): ProtocolSchema {
 
 type ProcedureSchema = z.infer<typeof ProcedureSchemaSchema>;
 
-// the calls of a part that keep their published place among those of another group
-const POLICY_PATHS: readonly string[] = ['imps.policy', 'imps.setPolicy'];
+// the calls of a part that keep their published place among those of another group, each list with
+// the call that it comes before
+const SHARED_GROUP_CALLS: readonly (readonly [before: string, paths: readonly string[]])[] = [
+  ['imps.hold', ['imps.fork']],
+  ['imps.expose', ['imps.policy', 'imps.setPolicy']],
+];
 
 function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const registered = new Map<string, unknown>(Object.entries(impContract));
@@ -129,6 +133,7 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
     [
       'tokens',
       [
+        'imps',
         'operations',
         'moves',
         'checkpoints',
@@ -182,8 +187,13 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   }
 
   const procedures = collectProcedures(Object.fromEntries(groups), []);
-  const paths = Object.keys(procedures).filter((path) => !POLICY_PATHS.includes(path));
-  const ordered = paths.toSpliced(paths.indexOf('imps.expose'), 0, ...POLICY_PATHS);
+  let ordered = Object.keys(procedures);
+
+  for (const [before, moved] of SHARED_GROUP_CALLS) {
+    const rest = ordered.filter((path) => !moved.includes(path));
+
+    ordered = rest.toSpliced(rest.indexOf(before), 0, ...moved);
+  }
 
   return Object.fromEntries(
     ordered.flatMap((path) => {
