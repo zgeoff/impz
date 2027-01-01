@@ -14,7 +14,6 @@ interface OpenOptions<T extends Guest> {
   readonly observe: () => { readonly isFree: () => boolean; readonly end: () => void };
   readonly read: () => Promise<{ readonly imp: T; readonly isRunning: boolean }>;
   readonly admit?: (guest: T) => void;
-  readonly check?: ((guest: T) => void) | undefined;
   readonly takeTurn: (
     action: (imp: T) => void,
   ) => Promise<{ readonly imp: T; readonly wokeMs: number | null }>;
@@ -41,7 +40,6 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
 
   const bind = (imp: T) => {
     signal?.throwIfAborted();
-    options.check?.(imp);
 
     if (use !== undefined) {
       use.bind(imp.vmId);

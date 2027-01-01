@@ -218,15 +218,6 @@ An add isn't stored work: a caller whose add was cut adds again.
   only for a data folder that moved to another kind of host, where the boot itself fails and says
   so.
 
-## Build steps
-
-1. Put names, pins and image rows behind `Images`, over today's tables, changing nothing.
-2. Make helpers through `createImp` with a claim. Stop reading the builder kind at
-   [conversion](../plan.md#12-claims). Leave its column in place until step 18.
-3. Write disks through `createFiles` and `publishImage`. Delete the call from storage into image
-   code.
-4. Turn alias tags into rows, and stop holding files for imps whose disk doesn't need them.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

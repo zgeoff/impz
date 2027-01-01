@@ -2,10 +2,9 @@ import { SystemInfoSchema, publicParts } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
 import type { PublicPart } from '@impz/api/public';
 import { isOneOf } from '@zgeoff/std';
-import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ApiPart } from '../../api/types';
-import { readShares } from '../../platform/process/read-shares';
+import type { ReadShares } from './types';
 
 const HOST_SECTIONS = [
   'ksm',
@@ -29,7 +28,7 @@ type HostReaders = {
 
 export function buildHostAnswers(
   parts: readonly ApiPart[],
-  clock: Pick<Clock, 'now' | 'schedule'>,
+  readShares: ReadShares,
   declarations: Readonly<Record<string, PublicPart>> = publicParts,
 ) {
   const flags: Record<string, boolean> = {};
@@ -67,7 +66,6 @@ export function buildHostAnswers(
     ]);
 
     const shares = await readShares(
-      clock,
       [...readers].map(([name, read]) => ({
         name,
         read: async () => {

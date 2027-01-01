@@ -94,7 +94,7 @@ test('it leaves a waiting request with no answer at a drop', async () => {
   await ctx.dashboardImpd.logIn();
 
   const held = ctx.dashboardImpd.harness.fake.hold('sleep');
-  const sleeping = ctx.client.imps.sleep({ name: 'web' });
+  const sleeping = ctx.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
   await held.reached;
 

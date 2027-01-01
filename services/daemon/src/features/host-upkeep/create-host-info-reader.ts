@@ -1,11 +1,9 @@
 import { SYSTEM_FEATURES } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { requireAnswer } from '../../platform/process/require-answer';
 import { buildHostAnswers } from './build-host-answers';
 import { countBootStatuses } from './count-boot-statuses';
 import { readHostInfo } from './read-host-info';
-import type { HostFacts, HostInfoDeps } from './types';
+import type { HostFacts, HostImp, HostInfoDeps } from './types';
 
 const GUEST_INFO: NonNullable<SystemInfo['guest']> = { scratchDir: '/tmp', isClearedOnBoot: false };
 
@@ -13,7 +11,7 @@ export function createHostInfoReader(deps: HostInfoDeps) {
   const facts = deps.facts;
   const config = facts.config;
   const imps = facts.imps;
-  const answers = buildHostAnswers(deps.parts, deps.clock);
+  const answers = buildHostAnswers(deps.parts, deps.readShares);
 
   const readFlags = (): typeof SYSTEM_FEATURES => ({
     ...SYSTEM_FEATURES,
@@ -21,9 +19,9 @@ export function createHostInfoReader(deps: HostInfoDeps) {
   });
 
   const readInfo = async (): Promise<SystemInfo> => {
-    const [records, usage, tailscale, storage] = await requireAnswer(deps.clock, 'host facts', () =>
+    const [records, usage, tailscale, storage] = await deps.requireAnswer('host facts', () =>
       Promise.all([
-        imps.listImpRecords(),
+        imps.listImps(),
         facts.memory.readUsage(),
         facts.readTailscale(),
         facts.readDiskStatus(),
@@ -38,8 +36,8 @@ export function createHostInfoReader(deps: HostInfoDeps) {
     );
 
     const [sessionCount, bootStatus, sections] = await Promise.all([
-      requireAnswer(deps.clock, 'sessions', () => countAllSessions(records, imps.countSessions)),
-      requireAnswer(deps.clock, 'boot', () => countBootStatuses(records, imps.readBootStatus)),
+      deps.requireAnswer('sessions', () => countAllSessions(records)),
+      deps.requireAnswer('boot', () => countBootStatuses(records, (imp) => imp.readBootStatus())),
       answers.readInfo({
         defaults: async () => {
           const image = await facts.findDefaultImage();
@@ -95,18 +93,15 @@ export function createHostInfoReader(deps: HostInfoDeps) {
   return { readFlags, readInfo };
 }
 
-async function countAllSessions(
-  imps: readonly ImpRecord[],
-  count: (imp: ImpRecord) => Promise<number | undefined>,
-): Promise<number> {
-  const counts = await Promise.all(imps.map((imp) => count(imp)));
+async function countAllSessions(imps: readonly HostImp[]): Promise<number> {
+  const counts = await Promise.all(imps.map((imp) => imp.countSessions()));
 
   return counts.reduce<number>((sum, each) => sum + (each ?? 0), 0);
 }
 
 async function readKsmInfo(
   facts: HostFacts,
-  running: readonly ImpRecord[],
+  running: readonly HostImp[],
   headroomMib: number,
 ): Promise<SystemInfo['ksm']> {
   if (facts.config.ksm === null || facts.readKsmStats === null) {

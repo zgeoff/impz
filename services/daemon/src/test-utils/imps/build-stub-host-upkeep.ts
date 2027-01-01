@@ -16,9 +16,7 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
       systemFiles: { guestKernel: { version: null, sha256: '' }, systemDrive: { sha256: '' } },
       storageKind: 'xfs',
       imps: {
-        listImpRecords: refuseCall,
-        countSessions: refuseCall,
-        readBootStatus: refuseCall,
+        listImps: refuseCall,
         readCpuHost: refuseCall,
         readRebootReason: refuseCall,
         isUnmergeable: refuseCall,
@@ -27,6 +25,7 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
       hardware: {
         isHugePages: false,
         host: { readKernel: refuseCall, readCpuInfo: refuseCall, hugePages: null },
+        parseCpuModel: refuseCall,
         readBootTemplateCount: null,
       },
       readDiskStatus: refuseCall,
@@ -41,7 +40,9 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
     requireLive: refuseCall,
     parts: [],
     listParked: refuseCall,
-    clock: { now: refuseCall, schedule: refuseCall },
+    readShares: refuseCall,
+    requireAnswer: refuseCall,
+    clock: { now: refuseCall },
   };
 }
 

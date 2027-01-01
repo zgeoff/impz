@@ -125,7 +125,7 @@ test('it destroys a server that the handler gives after the imp has gone to slee
 
   await dialed.promise;
 
-  await ctx.impd.client.imps.sleep({ name: 'box' });
+  await ctx.impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   await ending;
 

@@ -166,12 +166,11 @@ One queue runs these changes, so a close always ends before the next open. `afte
 when the connections have ended, and the core gives the slot to nobody until then. An imp that keeps
 its slot keeps its port open meanwhile, and a request waits for the imp's turn.
 
-It adds its part to three answers that many parts give together:
+It adds its part to two answers that many parts give together:
 
 - `listAddresses` gives, of kind `local`, `http://<label>.imp.localhost:<port>` for the imp and for
   each service that has a port. Of kind `tailnet`, it gives the imp's own port at the host's tailnet
   name.
-- `impFields` gives the imp's own port and its plain URL, under the names that they have now.
 - `readHostInfo` gives the `proxy` section.
 
 It has no tables and no part of a copy. A loop syncs the ports with the imps every 30 seconds, to
@@ -254,7 +253,11 @@ a crash needs no repair.
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`, except the one in `services/daemon/e2e/`.
 
-- [ ] "it opens a running imp with no transaction" counts the statements of one request.
+- ~~"it opens a running imp with no transaction" counts the statements of one request.~~ Struck,
+  because each opening [writes when the imp was last used](../core/holding-an-imp.md), at its start
+  and at its end. A request goes on when that write fails:
+  `it serves a response even when the request activity write fails` in
+  `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] The proxy itself adds no statement to that request:
       `it runs no statement of its own for a request to a running imp it knows` in
       `services/wake-proxy/create-wake-proxy.test.ts`
@@ -270,8 +273,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `services/wake-proxy/create-imp-sender.test.ts`
 - [x] `it keeps an imp’s port open while its lease is replaced` passes in
       `services/wake-proxy/create-wake-proxy.test.ts`. In `imps/imps/imp-commands.test.ts`,
-      `it lets the egress rules, connections and broker state go when it releases a lease, and keeps the port of the imp`
-      passes too, and there the imp wakes with a lease in place of the old one.
+      `it lets the egress rules and connections go when it releases a lease, and keeps the port and the certificate of the imp`
+      passes too.
 - [x] `it names a taken port in host info` passes, and the 30-second loop opens the port once it is
       free, in `services/wake-proxy/create-wake-proxy.test.ts`
 - [x] The proxy's closing ends every connection:
@@ -289,7 +292,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] "it gives the URLs of each service that has a port":
       `it gives a service with a port a URL of its own, and leaves the imp’s as it was` in
       `features/guest-services/create-service-api.test.ts`
-- [ ] This part gives the imp's own port and its plain URL through `impFields`.
+- ~~This part gives the imp's own port and its plain URL through `impFields`.~~ Struck, because the
+  [imps API](../features/imps-api.md) builds both from the imp's own row and the proxy's ports, in
+  `features/imps-api/create-base-views.ts`. So an answer has them even when a part's share is late.
 - [x] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
       was closed before the sleep. It never hangs:
       `it relays a message on an open WebSocket after a requested sleep and a wake` in

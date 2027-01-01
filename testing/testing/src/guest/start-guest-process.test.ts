@@ -227,11 +227,12 @@ test.each([
   {
     name: 'sleeps',
     end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
-      ctx.impd.client.imps.sleep({ name: 'box' }),
+      ctx.impd.client.imps.sleep({ name: 'box', waitSeconds: 25 }),
   },
   {
     name: 'stops',
-    end: (ctx: Awaited<ReturnType<typeof setupTest>>) => ctx.impd.client.imps.stop({ name: 'box' }),
+    end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
+      ctx.impd.client.imps.stop({ name: 'box', waitSeconds: 25 }),
   },
   {
     name: 'is destroyed',
@@ -269,7 +270,7 @@ test.each(['sleep', 'stop'] as const)('it runs an exec after a %s', async (endin
 
   await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
-  await ctx.impd.client.imps[ending]({ name: 'box' });
+  await ctx.impd.client.imps[ending]({ name: 'box', waitSeconds: 25 });
 
   const result = await ctx.impd.client.run('box', ['true']);
   const imp = await ctx.impd.client.imps.get({ name: 'box' });

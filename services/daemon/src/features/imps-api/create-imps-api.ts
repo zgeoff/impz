@@ -22,6 +22,19 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
     return views.readCallerImp(sight, imp, reference);
   };
 
+  // answers with the operation of the work, which goes on when the call's wait is over
+  const answerLife = async (
+    call: Call,
+    reference: string,
+    work: (ask: ImpAsk) => Promise<SeenImp>,
+  ) => {
+    const sight = { caller: call.caller, nowMs: deps.clock.now() };
+
+    const begun = await deps.begin(call.caller.principal.id, () => work({ call, reference }));
+
+    return call.answer(begun, (imp) => views.readCallerImp(sight, imp, reference));
+  };
+
   const showImp: NonNullable<ApiPart['showImp']> = async (imp, sight) => {
     const seen = await commands.readImp({ call: { imp }, reference: imp.id });
 
@@ -64,16 +77,16 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
         return {};
       },
 
-      start: (input, call) => showAfter(call, input.name, commands.startImp),
+      start: (input, call) => answerLife(call, input.name, commands.startImp),
 
       stop: (input, call) =>
-        showAfter(call, input.name, (ask) => commands.stopImp(ask, input.force ?? false)),
+        answerLife(call, input.name, (ask) => commands.stopImp(ask, input.force ?? false)),
 
       sleep: (input, call) =>
-        showAfter(call, input.name, (ask) => commands.sleepImp(ask, input.force ?? false)),
+        answerLife(call, input.name, (ask) => commands.sleepImp(ask, input.force ?? false)),
 
       wake: (input, call) =>
-        showAfter(call, input.name, (ask) => commands.wakeImp(ask, input.restartError)),
+        answerLife(call, input.name, (ask) => commands.wakeImp(ask, input.restartError)),
 
       resizeDisk: (input, call) =>
         showAfter(call, input.name, (ask) => commands.resizeDisk(ask, input.diskMib)),

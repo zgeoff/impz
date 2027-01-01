@@ -5,15 +5,14 @@ import { toCreateAnswer } from '../api/to-create-answer';
 import type { LiveCredential } from '../api/types';
 import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
-import type { ImpCreation } from '../core/create/types';
+import type { CheckCreate, ImpCreation } from '../core/create/types';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import type { TargetCaller } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
-import { buildTargetCaller } from '../services/access/build-target-caller';
+import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
 import { requireCreateAccess } from '../services/access/require-create-access';
@@ -30,8 +29,7 @@ interface CheckedInput extends Omit<Parameters<CreateImp>[0], 'retryKey' | 'imag
   readonly image: CallerImage;
   readonly isBackedUp: boolean | undefined;
   readonly owner: ReturnType<typeof toImpOwner>;
-  readonly caller: TargetCaller<LiveCredential>;
-  readonly checkSources: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
+  readonly checkCreate: CheckCreate;
 }
 
 export interface CallerCreateDeps {
@@ -78,8 +76,11 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
           networks,
           isBackedUp: backup,
           owner: toImpOwner(principal),
-          caller: buildTargetCaller(principal),
-          checkSources: (queries, live) => requireAccess(queries, live, image),
+          checkCreate: async (queries) => {
+            const live = await requireLiveCredential(queries, principal, deps.now());
+
+            await requireAccess(queries, live, image);
+          },
         };
       },
     });

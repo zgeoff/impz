@@ -3,14 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
-import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import type { TestGuestOptions } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import invariant from 'tiny-invariant';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
@@ -21,8 +19,6 @@ async function setupTest(guest?: TestGuestOptions) {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token', ...(guest && { guest }) });
 
-  const db = harness.db;
-  const dataDir = harness.dataDir;
   const url = harness.url;
   const mcp = createMcpServer({ version: '1.2.3', clock: harness.clock, killGraceMs: 50 });
 
@@ -33,9 +29,7 @@ async function setupTest(guest?: TestGuestOptions) {
   return {
     createTestImage: harness.createTestImage,
     impd: harness.impd,
-    db,
-    dataDir,
-    stack,
+    db: harness.db,
     url,
     rootClient: createImpClient({ url, token: 'root-token' }),
     mcp,
@@ -77,7 +71,7 @@ test('it reads back an edited line after the guest wakes, starting at that line'
   await call(1, 'imp_write', { content: 'first\nsecond\n' });
   await call(2, 'imp_edit', { old: 'second', new: 'été' });
 
-  await ctx.rootClient.imps.sleep({ name: 'dev' });
+  await ctx.rootClient.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   await call(3, 'imp_read', { startLine: 2 });
 
@@ -149,26 +143,13 @@ test('it reports a directory through imp_write', async () => {
 });
 
 test('it writes a file with the path as one argument of the write script', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -215,26 +196,13 @@ test('it writes a file with the path as one argument of the write script', async
 });
 
 test('it reads a file with head, asking for one byte past maxBytes', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/root/-odd dir/$(x) file.txt', new TextEncoder().encode('héllo\n'));
 
@@ -273,23 +241,14 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
 });
 
 test('it reads a file of an imp in a project by its project and name', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
 
-  const guest = buildStubExecGuest();
+  const ctx = await setupTest({ exec: guest.exec });
 
-  const seeded = await seedProjectImp(
+  await seedProjectImp(
     { db: ctx.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
     { name: 'pr-142', project: 'shop', isRunning: true },
   );
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, seeded.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/etc/hosts', new TextEncoder().encode('127.0.0.1 localhost\n'));
 
@@ -321,26 +280,13 @@ test('it reads a file of an imp in a project by its project and name', async () 
 });
 
 test('it writes bytes given as base64', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -375,26 +321,13 @@ test('it writes bytes given as base64', async () => {
 });
 
 test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/bin.dat', new Uint8Array([0, 255, 254, 10]));
 
@@ -431,26 +364,13 @@ test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
 });
 
 test('it reads bytes that are not UTF-8 as base64', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/bin.dat', new Uint8Array([0, 255, 254, 10]));
 
@@ -485,26 +405,13 @@ test('it reads bytes that are not UTF-8 as base64', async () => {
 });
 
 test('it refuses base64 content that does not decode, before anything runs', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -539,26 +446,13 @@ test('it refuses base64 content that does not decode, before anything runs', asy
 });
 
 test('it reads a file exactly maxBytes long', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/big', new Uint8Array(100).fill(97));
 
@@ -590,26 +484,13 @@ test('it reads a file exactly maxBytes long', async () => {
 });
 
 test('it gives the next offset when a line exceeds maxBytes', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/big', new Uint8Array(100).fill(97));
 
@@ -646,26 +527,13 @@ test('it gives the next offset when a line exceeds maxBytes', async () => {
 });
 
 test("it answers a read that fails in the guest with an isError result holding the command's stderr", async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -700,26 +568,13 @@ test("it answers a read that fails in the guest with an isError result holding t
 });
 
 test("it answers a write that fails in the guest with an isError result holding the command's stderr", async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -757,26 +612,13 @@ test("it answers a write that fails in the guest with an isError result holding 
 });
 
 test('it refuses a relative path before anything runs', async () => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -816,30 +658,17 @@ test.each([
   ['a sleeping', 'sleep'],
   ['a stopped', 'stop'],
 ] as const)('it reads a file of %s imp', async (_state, transition) => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/etc/hostname', new TextEncoder().encode('box\n'));
 
-  await ctx.rootClient.imps[transition]({ name: 'dev' });
+  await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -872,30 +701,17 @@ test.each([
   ['a sleeping', 'sleep'],
   ['a stopped', 'stop'],
 ] as const)('it leaves %s imp running after a read', async (_state, transition) => {
-  const ctx = await setupTest();
+  const guest = createStubShell();
+
+  const ctx = await setupTest({ exec: guest.exec });
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   guest.files.set('/etc/hostname', new TextEncoder().encode('box\n'));
 
-  await ctx.rootClient.imps[transition]({ name: 'dev' });
+  await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({

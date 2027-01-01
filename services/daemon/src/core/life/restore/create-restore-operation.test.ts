@@ -394,7 +394,7 @@ test('it opens while a restore goes on: the API answers, and a call on that imp 
 
   const listed = await client.imps.list();
 
-  const stopping = client.imps.stop({ name: ctx.target.name });
+  const stopping = client.imps.stop({ name: ctx.target.name, waitSeconds: 25 });
 
   await waitFor(() => {
     expect(ctx.harness.imps.countTurnQueue(ctx.imp.id)).toBe(2);

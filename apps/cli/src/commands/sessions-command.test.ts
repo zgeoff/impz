@@ -537,7 +537,7 @@ test('it lists the detached session of a sleeping imp without waking it', async 
 
   main.close();
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const result = await runCLIInProcess({ args: ['sessions', 'list', 'box'], env: ctx.env });
   const imp = await ctx.client.imps.get({ name: 'box' });
@@ -728,8 +728,8 @@ test('it writes the whole log of a session that ran through a sleep of its imp',
     expect(logs.map((log) => log.logEnd)).toStrictEqual([prefix.length]);
   });
 
-  await ctx.client.imps.sleep({ name: 'box' });
-  await ctx.client.imps.wake({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
+  await ctx.client.imps.wake({ name: 'box', waitSeconds: 25 });
 
   picked.resolve();
 
@@ -808,7 +808,7 @@ test('it reads the log of a stopped imp from an offset without starting the imp'
     expect(logs.map((log) => log.state)).toStrictEqual(['ended']);
   });
 
-  await ctx.client.imps.stop({ name: 'box' });
+  await ctx.client.imps.stop({ name: 'box', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['sessions', 'read-log', 'box', 'out', '--from', '6'],

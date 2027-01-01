@@ -1,13 +1,12 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
-import type { AgentDial } from '../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../core/drivers/vm/vm-handle';
+import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { Imp } from '../core/write-imp/imp';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { requireWithin } from '../platform/process/require-within';
 import { sendActivity, sendPing } from '../vm/agent-client/send-agent-request';
@@ -19,11 +18,7 @@ interface ActivityLoopDeps {
   readonly now: () => number;
   readonly db: ImpDatabase;
   readonly imps: {
-    readonly readAgent: (target: ImpTarget) => Promise<{
-      readonly imp: ImpRecord;
-      readonly dial: AgentDial | null;
-      readonly isGone?: boolean;
-    }>;
+    readonly openGuest: OpenImpGuest;
     readonly observeGuest: (id: string) => {
       readonly isFree: () => boolean;
       readonly findRepair: () => Promise<void> | null;
@@ -64,7 +59,13 @@ export function createActivityLoop(
     observe: imps.observeGuest,
     waitForRepair: (repair, remainingMs) =>
       requireWithin(repair, remainingMs, () => new Error('guest activity deadline expired')),
-    openGuest: (imp) => imps.readAgent({ kind: 'resolved', imp }),
+    openGuest: async (imp) => {
+      const guest = await imps.openGuest({ kind: 'resolved', imp }, { countAs: null, mode: 'now' });
+
+      return guest.available
+        ? { imp: guest.imp, dial: guest.dial }
+        : { imp: guest.imp, dial: null, isGone: guest.isGone };
+    },
     readCurrent: (id) => readImpById(deps.db, id),
     repairImp: imps.repairImp,
     readCpuMs: async (imp) => {

@@ -80,15 +80,14 @@ async function setupTest() {
       {
         clients: {
           access: { ...checks, recordCall: () => {} },
-          settleOpen: answerUnexpected,
           openProgram: answerUnexpected,
           checkStoredImp: ssh.backend.checkStoredImp,
         },
         runtime: {
           openGuest: answerUnexpected,
-          openDial: answerUnexpected,
-          openListener: answerUnexpected,
-          openAccept: answerUnexpected,
+          findPaths: () => {
+            throw new Error('Unexpected read of the files of an imp.');
+          },
         },
         keys: { tokens, authorizedKeys: keysFile, revocations, hostId: 'test' },
       },

@@ -91,9 +91,9 @@ test('it counts no wake from memory among the cold boots of a sleeping imp', asy
 
   await createReadyImp(ctx.box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web' });
-  await ctx.box.client.imps.wake({ name: 'web' });
-  await ctx.box.client.imps.sleep({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
+  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
+  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -114,11 +114,11 @@ test('it says why and when a wake booted cold', async () => {
 
   await createReadyImp(ctx.box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
   ctx.box.fake.queue('load', 'fail');
 
-  await ctx.box.client.imps.wake({ name: 'web' });
+  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -139,11 +139,11 @@ test('it prints why a wake booted cold as JSON', async () => {
 
   await createReadyImp(ctx.box.client, { name: 'web' });
 
-  await ctx.box.client.imps.sleep({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web', waitSeconds: 25 });
 
   ctx.box.fake.queue('load', 'fail');
 
-  await ctx.box.client.imps.wake({ name: 'web' });
+  await ctx.box.client.imps.wake({ name: 'web', waitSeconds: 25 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web'],
@@ -272,8 +272,8 @@ test('it explains the imp in the project, not the imp of that name with no proje
   await createReadyImp(ctx.box.client, { name: 'pr-142', project: 'shop' });
   await createReadyImp(ctx.box.client, { name: 'pr-142' });
 
-  await ctx.box.client.imps.sleep({ name: 'pr-142' });
-  await ctx.box.client.imps.wake({ name: 'pr-142' });
+  await ctx.box.client.imps.sleep({ name: 'pr-142', waitSeconds: 25 });
+  await ctx.box.client.imps.wake({ name: 'pr-142', waitSeconds: 25 });
   await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare' });
 
   const kept = await ctx.box.client.checkpoints.create({ name: 'shop/pr-142', label: 'in-shop' });

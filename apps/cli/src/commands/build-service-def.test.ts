@@ -397,7 +397,7 @@ test('#servicesCommand reports a list that a sleeping imp’s last sleep never r
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['services', 'list', 'box'],
@@ -418,7 +418,7 @@ test('#servicesCommand says when a sleeping imp’s last sleep recorded no list'
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['services', 'list', 'box', '--human'],
@@ -579,7 +579,7 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
     expect(output.stdout).toBe('before\n');
   });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   // the follow looks again on impd's clock, which moves only when the test moves it
   await waitFor(() => {
@@ -592,7 +592,7 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
 
   ctx.writeLog(0, 'after\n');
 
-  await ctx.client.imps.wake({ name: 'box' });
+  await ctx.client.imps.wake({ name: 'box', waitSeconds: 25 });
 
   await waitFor(() => {
     ctx.advance(500);
@@ -625,7 +625,7 @@ test('#servicesCommand says that a sleeping imp’s table is from when it went t
   await createReadyImp(ctx.client, { name: 'box' });
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd', '-f'] } });
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['services', 'list', 'box', '--human'],
@@ -808,8 +808,8 @@ test('#servicesCommand lists a fresh process for a saved service after cold boot
 
   const before = await ctx.client.services.list({ name: 'box' });
 
-  await ctx.client.imps.stop({ name: 'box' });
-  await ctx.client.imps.start({ name: 'box' });
+  await ctx.client.imps.stop({ name: 'box', waitSeconds: 25 });
+  await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
   const after = await ctx.client.services.list({ name: 'box' });
 

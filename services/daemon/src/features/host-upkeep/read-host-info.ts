@@ -1,5 +1,4 @@
 import type { SystemInfo } from '@impz/api';
-import { UNKNOWN_CPU, parseCpuInfo } from '../../vm/sleep/cpu-identity';
 import type { HardwareSources } from './types';
 
 export async function readHostInfo(
@@ -15,7 +14,7 @@ export async function readHostInfo(
 
   return {
     kernel: sources.host.readKernel(),
-    cpuModel: cpuInfo === null ? UNKNOWN_CPU : parseCpuInfo(cpuInfo).cpuModel,
+    cpuModel: sources.parseCpuModel(cpuInfo ?? ''),
     isNested: cpuInfo !== null && isNestedCpu(cpuInfo),
     hugePages: sources.isHugePages ? '2M' : 'off',
     hugePool: hugePool ?? null,

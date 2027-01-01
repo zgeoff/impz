@@ -23,6 +23,7 @@ function setupTest() {
       id,
       vmID: vm.id,
       dial: { connect: () => Promise.reject(new Error('unexpected connection')) },
+      wokeMs: null,
       end: endUse,
     }),
   );

@@ -4,9 +4,9 @@ import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { runMigrations } from '../platform/db/run-migrations';
 import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
-import { seedImp } from '../test-utils/platform/seed-imp';
+import { runReleasedMigrations } from '../test-utils/platform/run-released-migrations';
+import { runSql } from '../test-utils/platform/run-sql';
 import { seedOperation } from '../test-utils/platform/seed-operation';
 import { requireCompatibleHostDatabase } from './open-host-database';
 
@@ -37,9 +37,16 @@ test.each([
 
     const db = createUnmigratedDatabase(ctx.source);
 
-    await runMigrations(db);
+    await runReleasedMigrations(db);
 
-    const imp = await seedImp({ db }, { name: 'web' });
+    const imp = { id: Bun.randomUUIDv7() };
+
+    await runSql(
+      db,
+      `INSERT INTO imps (id, name, state, kind, slot, ip, vcpus, memory_mib, created_at, last_active_at)
+       VALUES (?, 'web', 'creating', 'user', 1, '10.66.0.2', 1, 256, 1, 1)`,
+      [imp.id],
+    );
 
     const id = await seedOperation(db, {
       kind: row.kind,
@@ -79,7 +86,7 @@ test('it takes a released database whose creates have ended', async () => {
 
   const db = createUnmigratedDatabase(ctx.path);
 
-  await runMigrations(db);
+  await runReleasedMigrations(db);
 
   await seedOperation(db, {
     kind: 'imp.create',

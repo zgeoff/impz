@@ -3,13 +3,12 @@
 The [host ID](../../../services/daemon/src/services/host-identity/DESIGN.md) survives a restart and
 stays out of a database copy. At startup, impd reads
 [the ID and issuer](../../../services/daemon/src/services/host-identity/read-value.ts) before it
-opens the database. In step 15.5b, protect the ID against interrupted writes and move the signing
-key and trust list to [moves](../features/moves.md).
+opens the database. The signing key and the trust list belong to [moves](../features/moves.md).
 
 `HostFacts`, which say whether memory can wake here, are the core's. See
 [drivers](../core/drivers.md).
 
-## Rules for 15.5b
+## Rules
 
 - The ID never changes. It is half of every owner stored on an imp, so a new one would leave each
   imp without its owner.
@@ -48,12 +47,7 @@ key and trust list to [moves](../features/moves.md).
 
 - The file keeps its path in `tailnet-names/`, though that feature doesn't own it. Moving it would
   risk every stored owner for a tidier folder.
-- Move the signing key and trust list to moves, their only user.
-
-## Build steps
-
-1. In 15.5b, move the key and the trust list from `identity/trust` to `features/moves/trust`.
-2. In a separate commit, check the ID when it is read and write it whole.
+- The signing key and the trust list belong to moves, their only user.
 
 ## Done when
 

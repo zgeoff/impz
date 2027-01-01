@@ -1,23 +1,15 @@
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpdDeps } from './impd-deps';
 import type { WakeProxyAssembly } from './types';
 
-interface ProxyUse {
-  readonly mode: 'wake';
-  readonly countAs: 'proxy';
-  readonly isRequest: true;
-  readonly signal: AbortSignal;
-}
-
-export interface ProxyDrivers
+interface ProxyDrivers
   extends Pick<ImpdDeps, 'proxyPorts'>, Pick<WakeProxyAssembly, 'readTailnetHost'> {
   readonly peers: ForwardedPeers;
   readonly openGuest: (
-    target: CheckedTarget,
-    use: ProxyUse,
+    ...opening: Parameters<OpenImpGuest>
   ) => ReturnType<WakeProxyAssembly['openGuest']>;
 }
 

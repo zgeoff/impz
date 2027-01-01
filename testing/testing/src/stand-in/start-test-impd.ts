@@ -65,6 +65,8 @@ import { TEST_TOKEN } from '../test-token';
 import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import { buildProgramOpens } from './build-program-opens';
+import { buildSettledClient } from './build-settled-client';
+import type { SettledClient } from './build-settled-client';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -850,13 +852,14 @@ export async function startTestImpd(
   const sendRequest = (url: string, init: RequestInit) =>
     current.impd.api.app.handle(new Request(url, init));
 
-  const buildClient = (token: string): RouterContractClient<ImpContract> =>
+  const buildRawClient = (token: string): RouterContractClient<ImpContract> =>
     createImpClient({
       url: 'http://impd.test',
       token,
       fetch: (request) => current.impd.api.app.handle(request),
     });
 
+  const buildClient = (token: string): SettledClient => buildSettledClient(buildRawClient(token));
   const client = buildClient(options.rootToken ?? TEST_TOKEN);
 
   // takes any input, to send what the contract refuses
@@ -956,6 +959,9 @@ export async function startTestImpd(
     }),
     client,
     buildClient,
+
+    // as a program outside the tests has it: a start, a sleep or a stop answers with its operation
+    buildRawClient,
     uncheckedClient,
     get url(): string {
       return `http://127.0.0.1:${String(current.impd.app.server?.port)}`;

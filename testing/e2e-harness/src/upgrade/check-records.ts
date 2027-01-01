@@ -10,7 +10,7 @@ import {
   checkSteps,
   readCreate,
 } from './check-checkpoint';
-import { checkImages } from './check-images';
+import { checkImages, removeAlias } from './check-images';
 
 const [directory, impID, checkpointID, phase] = z
   .tuple([
@@ -34,8 +34,7 @@ const saved = new Database(join(directory, 'db-copies', 'rehearsal.sqlite'), { r
 const current = new Database(join(directory, 'db', 'imp.sqlite'), { readonly: true });
 
 function checkFault(
-  sql: string,
-  id: string,
+  plantFault: (db: Database) => boolean,
   diagnostic: string,
   check: (db: Database) => void,
 ): void {
@@ -44,7 +43,7 @@ function checkFault(
   try {
     damaged.run('PRAGMA foreign_keys = OFF');
 
-    if (damaged.query(sql).run(id).changes !== 1) {
+    if (!plantFault(damaged)) {
       throw new Error('Could not plant the fault');
     }
 
@@ -127,21 +126,28 @@ console.log(`The host kept the pinned checkpoint of the imp and of a removed one
 
 if (phase === 'baseline') {
   checkFault(
-    "DELETE FROM artifact_tags WHERE scope = 'images' AND name = ?",
-    'stable',
+    (db) => removeAlias(db, 'stable'),
     'Lost alias stable of web',
     (db) => {
       checkImages(saved, db);
     },
   );
 
-  checkFault('DELETE FROM artifacts WHERE id = ?', checkpointID, 'Lost checkpoint', (db) => {
-    checkCheckpoint(db, impID, checkpointID);
-  });
+  checkFault(
+    (db) => db.query('DELETE FROM artifacts WHERE id = ?').run(checkpointID).changes === 1,
+    'Lost checkpoint',
+    (db) => {
+      checkCheckpoint(db, impID, checkpointID);
+    },
+  );
 
   checkFault(
-    "UPDATE operation_steps SET name = 'renamed' WHERE operation_id = ? AND name = 'boot'",
-    creation.id,
+    (db) =>
+      db
+        .query(
+          "UPDATE operation_steps SET name = 'renamed' WHERE operation_id = ? AND name = 'boot'",
+        )
+        .run(creation.id).changes === 1,
     'Changed create steps',
     (db) => {
       checkSteps(db, creation.id);

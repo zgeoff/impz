@@ -4,6 +4,7 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { ImpClient } from '../config/create-imp-client';
+import { changeImp } from './change-imp';
 import { pickCreatedName } from './pick-created-name';
 import { readImp } from './read-imp';
 import { removeOwnedImp } from './remove-owned-imp';
@@ -65,13 +66,12 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
 
       if (isNew) {
         await sleepImp(subject);
-
-        await subject.client.imps.wake({ name: subject.name });
+        await changeImp(subject.client, 'wake', subject.name);
       }
 
       await sleepBeforeWake(subject);
 
-      return () => subject.client.imps.wake({ name: subject.name });
+      return () => changeImp(subject.client, 'wake', subject.name);
     },
   },
   {
@@ -80,13 +80,11 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
     reason: 'woke',
     arrange: async (subject) => {
       await bringAwake(subject);
-
-      await subject.client.imps.stop({ name: subject.name, force: true });
-      await subject.client.imps.start({ name: subject.name });
-
+      await changeImp(subject.client, 'stop', subject.name);
+      await changeImp(subject.client, 'start', subject.name);
       await sleepBeforeWake(subject);
 
-      return () => subject.client.imps.wake({ name: subject.name });
+      return () => changeImp(subject.client, 'wake', subject.name);
     },
   },
   {
@@ -109,7 +107,7 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
       await bringAwake(subject);
       await waitOwned(subject);
 
-      return () => subject.client.imps.sleep({ name: subject.name, force: true });
+      return () => changeImp(subject.client, 'sleep', subject.name);
     },
   },
 ];
@@ -182,8 +180,8 @@ async function bringAwake(subject: BenchSubject): Promise<boolean> {
 
   await match(imp.state)
     .with('running', () => Promise.resolve())
-    .with('sleeping', () => subject.client.imps.wake({ name: subject.name }))
-    .with('stopped', () => subject.client.imps.start({ name: subject.name }))
+    .with('sleeping', () => changeImp(subject.client, 'wake', subject.name))
+    .with('stopped', () => changeImp(subject.client, 'start', subject.name))
     .with('creating', 'error', (state) => {
       throw new Error(`${subject.name} is ${state}`);
     })
@@ -214,8 +212,7 @@ async function readOwnedImp(subject: BenchSubject): Promise<Imp | null> {
 
 async function sleepImp(subject: BenchSubject): Promise<void> {
   await waitOwned(subject);
-
-  await subject.client.imps.sleep({ name: subject.name, force: true });
+  await changeImp(subject.client, 'sleep', subject.name);
 }
 
 // a wait gives another run time to replace the imp, so the bench reads it again

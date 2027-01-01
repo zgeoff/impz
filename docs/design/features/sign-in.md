@@ -86,8 +86,10 @@ const tables = core.openLibraryTables({
   migrations that impd wrote for them, and one for its own table of ended sessions.
 - No table of the library names an imp. A grant's limits are patterns on imp names, so a removed imp
   leaves nothing here.
-- impd keeps these tables in a backup's copy of the database, so clients stay signed in after a
-  restore.
+- impd keeps these tables in a backup's copy of the database, so clients stay signed in on a host
+  that starts on that copy. `backups.restore` reads no table of the library, so on a new host each
+  client that signed in through the browser does so again. An API token comes back with the
+  [backup](./backups.md).
 
 ## A dashboard session
 
@@ -325,5 +327,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `impd/create-impd.test.ts`
 - [x] `it keeps a client signed in when impd starts on a backup's copy of the database` in
       `features/sign-in/oauth/create-auth-procedures.test.ts`
-- [ ] `it keeps a client signed in after a backup is restored`: `backups.restore` brings back tokens
-      and secrets, and no table of the library
+- ~~`it keeps a client signed in after a backup is restored`~~ Struck, because sign-in has no
+  `hostPart`, so `backups.restore` brings back nothing of it. On the host that made the backup, a
+  restore leaves the sign-ins as they are. On a new host each client that signed in through the
+  browser does so again, which its user sees at once. The line above holds the case that keeps them,
+  a host that starts on the backup's copy

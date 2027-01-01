@@ -46,8 +46,10 @@ const operation = await imp.imps.create({ name: 'dev', memoryMib: 2048 }); // re
 await waitForOperation(imp, operation.id); // returns once the imp runs, and throws if it fails
 const checkpoint = await imp.checkpoints.create({ name: 'dev', label: 'clean' });
 await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id }); // from the checkpoint's disk
-await imp.imps.sleep({ name: 'dev' });
-await imp.imps.sleep({ name: 'shop/pr-142' }); // an imp in a project; a name input also takes an ID
+const slept = await imp.imps.sleep({ name: 'dev' }); // returns once the work is stored
+if (slept.operationID !== null) await waitForOperation(imp, slept.operationID);
+// slept.result is the imp when the work ends within the wait, and null when it still runs
+await imp.imps.sleep({ name: 'shop/pr-142', waitSeconds: 25 }); // an imp in a project; a name input also takes an ID
 ```
 
 Run commands, stream them, or open a shell. Without `stdin`, `run` closes stdin at once:
@@ -92,10 +94,11 @@ await readWithoutIdleLimit(request); // fetch, with Bun's 360 s idle limit lifte
 Handle errors:
 
 ```ts
-const [error, started] = await safe(imp.imps.start({ name: 'dev' }));
+const [error, started] = await safe(imp.imps.start({ name: 'dev', waitSeconds: 25 }));
 if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
-  console.error(error.data.requestedMib);
+  console.error(error.data.requestedMib); // impd refused the start
 }
+if (started?.error) console.error(started.error.code, started.error.message); // the start failed
 // OperationError (waitForOperation), ORPCError, ExecError, NoSessionError, InvalidStateError, InvalidResumeError,
 // UnknownProcedureError (an older impd) and MissingFeatureError (requireFeatures)
 if (readErrorStatus(error) === 401) {

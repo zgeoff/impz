@@ -11,6 +11,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -24,7 +25,7 @@ import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
-import type { ImpService } from '../imps/imps/imp-service';
+import type { ImpdDeps } from '../impd/impd-deps';
 import { readImpByName } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
@@ -48,7 +49,6 @@ import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../test-utils/vm/seed-sleep-meta';
-import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
@@ -60,7 +60,7 @@ interface SetupOptions {
   readonly host?: Partial<HostResources>;
   readonly beforeVmState?: () => Promise<void>;
   readonly createStorage?: (dataDir: string) => StorageBackend;
-  readonly openBuilderExec?: ImpService['openBuilderExec'];
+  readonly openBuilderExec?: NonNullable<ImpdDeps['agent']>['openBuilderExec'];
 
   // a listener for peer calls, on an address that impd takes them from
   readonly listener?: PeerListener;
@@ -2061,7 +2061,7 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
     }),
   );
 
-  await dashboard.imps.stop({ name: 'dev' });
+  await dashboard.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   // each audit row lands after its call's answer
   const calls = await waitFor(async () => {
@@ -2274,7 +2274,7 @@ test('it gives the client the other fields on every imp when snapshot measuremen
 
   invariant(running);
 
-  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, running.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, running.id).vsockSocket, {
     inner: { up: true, restarts: 1 },
   });
 

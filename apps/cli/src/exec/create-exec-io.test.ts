@@ -2126,7 +2126,7 @@ test('it wakes a sleeping imp to attach, and shows the output the session had', 
 
   main.close();
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const terminal = buildStubTerminal();
 
@@ -2193,7 +2193,7 @@ test('it attaches again after the imp sleeps, and sends later keys to the same p
 
   const before = await ctx.client.sessions.list({ name: 'box' });
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(ctx.output.join('')).toInclude('attached again to session main');

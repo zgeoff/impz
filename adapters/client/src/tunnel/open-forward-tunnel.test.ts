@@ -7,11 +7,13 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES } from '@impz/api';
-import { readVmIdentity, startStubDialAgent, writeVmIdentity } from '@impz/daemon/test-utils';
+import { readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { buildStubDialHandler } from '@impz/testing/stand-in/vm/build-stub-dial-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -52,10 +54,8 @@ test('it relays bytes and the eof both ways to the port in the imp', async () =>
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  const agent = await startStubDialAgent(paths.vsockSocket, (asked) => `got ${asked}`);
-
-  onTestFinished(() => {
-    agent.close();
+  await startTestGuest(paths.vsockSocket, {
+    dial: buildStubDialHandler((asked) => `got ${asked}`),
   });
 
   const replies: string[] = [];
@@ -270,10 +270,8 @@ test('it ends as failed when the caller fails to take the data', async () => {
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  const agent = await startStubDialAgent(paths.vsockSocket, (asked) => `got ${asked}`);
-
-  onTestFinished(() => {
-    agent.close();
+  await startTestGuest(paths.vsockSocket, {
+    dial: buildStubDialHandler((asked) => `got ${asked}`),
   });
 
   const ended = Promise.withResolvers<ForwardTunnelEnd>();

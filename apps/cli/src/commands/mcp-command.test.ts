@@ -3,10 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
+import { readImpByName } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -258,7 +260,7 @@ test('it runs a command in the guest over stdio', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'agent-a' });
 
@@ -266,13 +268,9 @@ test('it runs a command in the guest over stdio', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   const subprocess = Bun.spawn(['bun', ctx.main, 'mcp', '--prefix', 'agent-'], {
@@ -336,7 +334,7 @@ test('it runs a command, reads the rest of its output and stops it over stdio', 
   await ctx.createTestImage('ubuntu');
 
   const talked = Promise.withResolvers<void>();
-  const guest = buildStubExecGuest({ wait: () => talked.promise });
+  const guest = createStubShell({ wait: () => talked.promise });
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -344,13 +342,9 @@ test('it runs a command, reads the rest of its output and stops it over stdio', 
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   const subprocess = Bun.spawn(['bun', ctx.main, 'mcp', '--allow', 'box'], {
@@ -442,7 +436,7 @@ test('it stops a command still running in the guest when the client goes away', 
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -450,13 +444,9 @@ test('it stops a command still running in the guest when the client goes away', 
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   const subprocess = Bun.spawn(['bun', ctx.main, 'mcp', '--allow', 'box'], {

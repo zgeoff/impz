@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readValue } from './read-value';
+import { readHostIdentity } from '../../impd/create-parts';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-host-id-'));
@@ -24,13 +24,17 @@ function setupTest() {
 
 test('it makes a random 32-hex-digit ID on first use', () => {
   const ctx = setupTest();
+  const identity = readHostIdentity(ctx.dataDir);
 
-  expect(readValue(ctx.dataDir).hostID).toMatch(/^[\da-f]{32}$/v);
+  expect(identity).toStrictEqual({
+    hostID: expect.stringMatching(/^[\da-f]{32}$/v),
+    issuer: `host:${identity.hostID}`,
+  });
 });
 
 test('it keeps a new ID in the data dir, readable by its owner only', () => {
   const ctx = setupTest();
-  const id = readValue(ctx.dataDir).hostID;
+  const id = readHostIdentity(ctx.dataDir).hostID;
   const path = join(ctx.dataDir, 'tailnet-names', 'host-id');
 
   expect(readFileSync(path, 'utf8')).toBe(`${id}\n`);
@@ -39,9 +43,9 @@ test('it keeps a new ID in the data dir, readable by its owner only', () => {
 
 test('it reads back the same ID on a later call', () => {
   const ctx = setupTest();
-  const first = readValue(ctx.dataDir);
+  const first = readHostIdentity(ctx.dataDir);
 
-  expect(readValue(ctx.dataDir)).toStrictEqual(first);
+  expect(readHostIdentity(ctx.dataDir)).toStrictEqual(first);
 });
 
 test('it reads an ID a restart finds on disk without its surrounding whitespace', () => {
@@ -54,7 +58,7 @@ test('it reads an ID a restart finds on disk without its surrounding whitespace'
     '  0123456789abcdef0123456789abcdef\n\n',
   );
 
-  expect(readValue(ctx.dataDir)).toStrictEqual({
+  expect(readHostIdentity(ctx.dataDir)).toStrictEqual({
     hostID: '0123456789abcdef0123456789abcdef',
     issuer: 'host:0123456789abcdef0123456789abcdef',
   });
@@ -70,7 +74,7 @@ test('it returns an ID already in the data dir unchanged', () => {
     'fedcba9876543210fedcba9876543210\n',
   );
 
-  expect(readValue(ctx.dataDir)).toStrictEqual({
+  expect(readHostIdentity(ctx.dataDir)).toStrictEqual({
     hostID: 'fedcba9876543210fedcba9876543210',
     issuer: 'host:fedcba9876543210fedcba9876543210',
   });
@@ -88,7 +92,7 @@ test.each([
   mkdirSync(join(ctx.dataDir, 'tailnet-names'));
   writeFileSync(path, ` ${contents}\n`);
 
-  expect(() => readValue(ctx.dataDir)).toThrow(path);
+  expect(() => readHostIdentity(ctx.dataDir)).toThrow(path);
   expect(readFileSync(path, 'utf8')).toBe(` ${contents}\n`);
 });
 
@@ -119,17 +123,17 @@ test.each([
           kill();
         };
       }
-      const { readValue } = await import(modulePath);
-      readValue(dataDir);
+      const { readHostIdentity } = await import(modulePath);
+      readHostIdentity(dataDir);
     `,
     '--',
     cut.at,
     ctx.dataDir,
-    join(import.meta.dir, 'read-value.ts'),
+    join(import.meta.dir, '../../impd/create-parts.ts'),
   ]);
 
   const published = existsSync(path) ? readFileSync(path, 'utf8') : null;
-  const restarted = readValue(ctx.dataDir);
+  const restarted = readHostIdentity(ctx.dataDir);
 
   expect({ signal: killed.signalCode, published, restarted }).toStrictEqual({
     signal: 'SIGKILL',

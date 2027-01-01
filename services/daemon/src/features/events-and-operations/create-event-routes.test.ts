@@ -9,6 +9,7 @@ import { readQueuedText } from '@impz/shared/test-utils/read-queued-text';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -31,7 +32,6 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedImpName } from '../../test-utils/platform/seed-imp-name';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 
 async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
   const stack = new AsyncDisposableStack();
@@ -1793,7 +1793,7 @@ test('it keeps inner status on snapshots and never gives a previous VM the new g
 
   const inner = { up: true, restarts: 7 };
 
-  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, { inner });
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, { inner });
 
   await ctx.client.sessions.list({ name: imp.name });
 
@@ -1828,7 +1828,7 @@ test('it preserves the original inner status when a caller receives a view after
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const first = await startStubInnerAgent(paths.vsockSocket, { inner: { up: true, restarts: 4 } });
+  const first = await startTestGuest(paths.vsockSocket, { inner: { up: true, restarts: 4 } });
 
   await ctx.impd.idle.runCheck();
 
@@ -1842,7 +1842,7 @@ test('it preserves the original inner status when a caller receives a view after
 
   await ctx.client.imps.wake({ name: imp.name });
 
-  await startStubInnerAgent(paths.vsockSocket, { inner: { up: false, restarts: 8 } });
+  await startTestGuest(paths.vsockSocket, { inner: { up: false, restarts: 8 } });
 
   await ctx.impd.idle.runCheck();
 

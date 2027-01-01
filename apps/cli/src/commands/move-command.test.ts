@@ -117,7 +117,7 @@ test('it moves a stopped imp with the one send call', async () => {
   await createUbuntuImage(ctx.targetHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.stop({ name: 'dev' });
+  await ctx.from.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
@@ -282,7 +282,7 @@ test('it aborts the open move of an imp by the name of the imp', async () => {
   await createUbuntuImage(ctx.sourceHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.stop({ name: 'dev' });
+  await ctx.from.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   const asked = Promise.withResolvers<void>();
 
@@ -399,7 +399,7 @@ test.each([
   await createUbuntuImage(ctx.targetHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.stop({ name: 'dev' });
+  await ctx.from.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),

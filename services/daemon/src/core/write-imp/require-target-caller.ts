@@ -11,18 +11,12 @@ interface CallerContext {
   readonly requireCheck: RequireCheck;
 }
 
-// The caller as it was read, for an action that decides again. A target with a check of its own
-// needs no second decision, so it answers undefined, as impd's own work does.
-export async function requireTargetCaller<Live>(
+export async function requireTargetCaller(
   context: Readonly<CallerContext>,
-  target: Readonly<CheckedTarget<Live>>,
+  target: Readonly<CheckedTarget>,
   imp: ImpRecord,
-): Promise<Live | undefined> {
-  if (target.by !== undefined) {
-    await context.requireCheck(toTagged<ImpID>(imp.id), target.by, formatImpTarget(target));
-
-    return undefined;
-  }
-
-  return target.caller?.requireLive(context.db, context.now());
+): Promise<void> {
+  await (target.by === undefined
+    ? target.caller?.requireLive(context.db, context.now())
+    : context.requireCheck(toTagged<ImpID>(imp.id), target.by, formatImpTarget(target)));
 }

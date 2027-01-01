@@ -11,13 +11,14 @@ import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { CheckedTarget, WorkCaller } from '../../core/write-imp/ask';
+import { buildWorkCaller } from '../../core/write-imp/build-work-caller';
 import type { ClaimToken } from '../../core/write-imp/claim';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
@@ -58,18 +59,18 @@ export interface ImpCommands {
 
   // the imp a caller's reference names, read once for the call that carries it
   readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
-  readonly startImp: (name: ImpTarget) => Promise<ImpRecord>;
+  readonly startImp: (name: CheckedTarget) => Promise<ImpRecord>;
 
-  readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<ImpRecord>;
-  readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
+  readonly stopImp: (name: CheckedTarget, force?: boolean) => Promise<ImpRecord>;
+  readonly destroyImp: (name: CheckedTarget, options?: DestroyOptions) => Promise<void>;
 
   readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
 
-  readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<ImpRecord>;
+  readonly sleepImp: (name: CheckedTarget, force?: boolean) => Promise<ImpRecord>;
 
-  readonly wakeImp: (name: ImpTarget, restartError?: boolean) => Promise<ImpRecord>;
+  readonly wakeImp: (name: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
 
-  readonly resizeDisk: (name: ImpTarget, diskMib: number) => Promise<ImpRecord>;
+  readonly resizeDisk: (name: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
@@ -83,9 +84,9 @@ interface ImpCommandParts {
   readonly startGrow: (
     imp: HeldRecord,
     targetBytes: number,
-    caller: ImpTarget['caller'],
+    caller: WorkCaller | undefined,
   ) => Promise<ImpRecord>;
-  readonly remove: (imp: HeldRecord, caller?: ImpTarget['caller']) => Promise<void>;
+  readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
@@ -134,8 +135,9 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         requireTransition(imp.state, 'stopped', 'stop');
 
         const how = force ? 'forced' : 'asked';
+        const caller = buildWorkCaller(context, name, imp);
 
-        const stopped = await ops.stopImpVm(imp, how, { caller: name.caller });
+        const stopped = await ops.stopImpVm(imp, how, { caller });
 
         return stopped;
       }),
@@ -148,7 +150,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
-          await parts.remove(imp, name.caller);
+          await parts.remove(imp, buildWorkCaller(context, name, imp));
         },
         { removal: 'ordinary' },
       );
@@ -174,7 +176,9 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'sleeping', 'sleep');
 
-        const how = force ? { how: 'forced' as const, caller: name.caller } : 'asked';
+        const how = force
+          ? { how: 'forced' as const, caller: buildWorkCaller(context, name, imp) }
+          : 'asked';
 
         const asleep = await ops.sleepImpVm(imp, how, 'requested');
 
@@ -227,7 +231,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         // The disk is sparse. Only admission checks the reserve, never replay.
         await context.diskBudget.requireRoom(0);
 
-        return parts.startGrow(imp, diskBytes, name.caller);
+        return parts.startGrow(imp, diskBytes, buildWorkCaller(context, name, imp));
       }),
 
     updateImp: (name, change) => updateImp({ context, turns }, name, change),

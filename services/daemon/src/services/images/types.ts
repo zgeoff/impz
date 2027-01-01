@@ -3,8 +3,11 @@ import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
 import type { FilesID } from '../../core/tables/types';
+import type { ClaimToken } from '../../core/write-imp/claim';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import type { SavedImagesSchema } from './saved-images-schema';
 import type { ImageRecord } from './storage/image-record';
 
@@ -154,6 +157,14 @@ interface BuilderRequest {
   readonly imageName: string;
 }
 
+export interface BuilderExecBackend {
+  readonly openBuilderExec: (
+    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
+    request: AgentExecRequest,
+    token: ClaimToken,
+  ) => Promise<ExecStream>;
+}
+
 export interface Builders {
   readonly withBuilder: <T>(
     request: Readonly<BuilderRequest>,
@@ -169,6 +180,12 @@ export interface BuilderTestRegistry {
   // Called for each builder, so the registry's certificate may change while impd runs.
   readonly readCA: () => Promise<string>;
 }
+
+// refuses a caller who may not add the image that it asked for under that name
+export type RequireImageAdd = (
+  live: LiveCredential,
+  image: Readonly<{ name: string; ref: string }>,
+) => void;
 
 // refuses a caller who may not pin the image, and returns the ref prefix that limits the rest
 export type RequireImagePin = (

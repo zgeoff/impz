@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createImpClient } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -336,9 +336,121 @@ test.each([
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  const imp = await ctx.buildCaller(principal).imps.sleep({ name: row.refer(seeded.id) });
+  const answer = await ctx
+    .buildCaller(principal)
+    .imps.sleep({ name: row.refer(seeded.id), waitSeconds: 25 });
 
-  expect(imp.state).toBe('sleeping');
+  expect(answer.result?.state).toBe('sleeping');
+});
+
+test.each([
+  { action: 'start', before: ['stop'], step: 'boot', state: 'running' },
+  { action: 'wake', before: ['sleep'], step: 'wake', state: 'running' },
+  { action: 'sleep', before: [], step: 'sleep', state: 'sleeping' },
+  { action: 'stop', before: [], step: 'stop', state: 'stopped' },
+] as const)('it answers a $action with its operation before the work ends', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  for (const action of row.before) {
+    await ctx.client.imps[action]({ name: 'dev' });
+  }
+
+  const held = ctx.fake.hold(row.step);
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps[row.action]({ name: 'dev' });
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, answer.operationID ?? '');
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([ended.state, imp.state]).toStrictEqual(['succeeded', row.state]);
+});
+
+test.each([
+  { action: 'start', before: ['stop'], state: 'running' },
+  { action: 'wake', before: ['sleep'], state: 'running' },
+  { action: 'sleep', before: [], state: 'sleeping' },
+  { action: 'stop', before: [], state: 'stopped' },
+] as const)('it answers a $action with the imp when the work ends within the wait', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  for (const action of row.before) {
+    await ctx.client.imps[action]({ name: 'dev' });
+  }
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps[row.action]({ name: 'dev', waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: expect.objectContaining({ name: 'dev', state: row.state }),
+    error: null,
+  });
+});
+
+test('#imps.stop answers with no operation for an imp that is stopped already', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.stop({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: null,
+    state: 'succeeded',
+    result: expect.objectContaining({ name: 'dev', state: 'stopped' }),
+    error: null,
+  });
+});
+
+test('#imps.start answers with the failure of a boot that began', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  ctx.fake.queue('boot', 'fail');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.start({ name: 'dev', waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'failed',
+    result: null,
+    error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
+  });
 });
 
 test('#imps.remove records the destroy of a project imp and a later call on it by its project and name', async () => {
@@ -601,7 +713,7 @@ test.each([
   const caller = ctx.buildCaller(buildMockPrincipal(row.overrides));
   const held = Promise.withResolvers<void>();
   const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
-  const waiting = caller.imps.stop({ name: seeded.id });
+  const waiting = caller.imps.stop({ name: seeded.id, waitSeconds: 25 });
 
   await waitFor(() => {
     expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
@@ -613,7 +725,7 @@ test.each([
 
   const stopped = await waiting;
 
-  expect(stopped.state).toBe('stopped');
+  expect(stopped.result?.state).toBe('stopped');
 });
 
 test('#imps.update refuses a move to another project by a token removed while it waited on the lock, and changes nothing', async () => {

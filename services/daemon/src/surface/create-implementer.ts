@@ -1,6 +1,6 @@
 import { ImpSchema } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
-import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
+import { ORPCError, Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
 import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -37,6 +37,7 @@ interface ImplementerDeps {
   >;
   readonly clock: RouterDeps['clock'];
   readonly now: () => number;
+  readonly logFailure: (failure: unknown) => void;
 }
 
 type Contract = ProcedureContract<Schema<unknown, unknown>, Schema<unknown, unknown>, ErrorMap>;
@@ -267,6 +268,30 @@ function createProcedureCall(
   const waitSeconds =
     isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
 
+  const toApiError = (error: unknown) =>
+    toORPCError(
+      deps.access.toCallerError(error, { principal: context.principal, nowMs: deps.now() }),
+    );
+
+  const answerOptions = {
+    clock: deps.clock,
+    calledAtMs: deps.clock.now(),
+    waitSeconds,
+    showFailure: (error: unknown) => {
+      const shown = toInternalError(toApiError(error));
+
+      return { code: shown.code, message: shown.message };
+    },
+    logFailure: (error: unknown) => {
+      const failure = toApiError(error);
+
+      // an expected failure, which the caller reads in the operation
+      if (!(failure instanceof ORPCError)) {
+        deps.logFailure(failure);
+      }
+    },
+  };
+
   const common: AnyCall = {
     caller: deps.access.buildCaller({ principal: context.principal, ended }),
     holder: context.principal.id.sub,
@@ -274,7 +299,7 @@ function createProcedureCall(
       rules.whenCallerLeaves === 'ends' && call.signal
         ? AbortSignal.any([ended, call.signal])
         : ended,
-    answer: (begun, show) => answerChange({ clock: deps.clock, waitSeconds }, begun, show),
+    answer: (begun, show) => answerChange(answerOptions, begun, show),
     showImp: async (id) => {
       invariant(readView, 'No part shows an imp.');
 

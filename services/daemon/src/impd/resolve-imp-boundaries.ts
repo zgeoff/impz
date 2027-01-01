@@ -24,8 +24,5 @@ export function resolveImpBoundaries(
     sleepTiming: boundaries.sleepTiming ?? { now: () => performance.now(), sleep: Bun.sleep },
     kernelOops: faults.kernelOops,
     readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
-    ...(boundaries.execStartTimer !== undefined && {
-      execStartTimer: boundaries.execStartTimer,
-    }),
   };
 }

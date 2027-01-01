@@ -4,6 +4,7 @@ import type { Config } from '../config';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StreamedRunner } from '../platform/process/command-runner';
+import { requireImageAdd } from '../services/access/principal/require-image-add';
 import { requireImagePin } from '../services/access/principal/require-image-pin';
 import { createImageAdds } from '../services/images/adds/create-image-adds';
 import type { ImageAdds } from '../services/images/adds/create-image-adds';
@@ -59,9 +60,16 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     clock,
   });
 
-  const requireNewName = images.requireNewName;
-  const probeImageFiles = images.probeImageFiles;
-  const adds = createImageAdds({ ...deps, clock, requireNewName, probeImageFiles }, writer);
+  const adds = createImageAdds(
+    {
+      ...deps,
+      clock,
+      requireNewName: images.requireNewName,
+      probeImageFiles: images.probeImageFiles,
+      requireAdd: requireImageAdd,
+    },
+    writer,
+  );
 
   return {
     ...images,

@@ -44,7 +44,7 @@ test('it removes the imp from the target once a move has committed it there', as
     diskMib: 1,
   });
 
-  await ctx.clients.source.imps.stop({ name: 'e2e-x-dev' });
+  await ctx.clients.source.imps.stop({ name: 'e2e-x-dev', waitSeconds: 25 });
 
   const cleanup = new AsyncDisposableStack();
 
@@ -71,7 +71,7 @@ test('it removes the imp from the target when the removal on the source fails', 
     diskMib: 1,
   });
 
-  await ctx.clients.source.imps.stop({ name: 'e2e-x-dev' });
+  await ctx.clients.source.imps.stop({ name: 'e2e-x-dev', waitSeconds: 25 });
   await ctx.hosts.runMove('e2e-x-dev');
 
   const sendStrangerRequest = (request: Request) => ctx.hosts.source.impd.api.app.handle(request);

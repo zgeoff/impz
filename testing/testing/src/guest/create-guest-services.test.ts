@@ -182,10 +182,10 @@ test('it keeps a process through sleep and starts a new one on boot', async () =
   const ctx = await setupTest();
 
   await ctx.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.imps.sleep({ name: 'box' });
-  await ctx.client.imps.wake({ name: 'box' });
-  await ctx.client.imps.stop({ name: 'box' });
-  await ctx.client.imps.start({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
+  await ctx.client.imps.wake({ name: 'box', waitSeconds: 25 });
+  await ctx.client.imps.stop({ name: 'box', waitSeconds: 25 });
+  await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
   expect(ctx.runs.map((run) => run.closed.aborted)).toStrictEqual([true, false]);
 });

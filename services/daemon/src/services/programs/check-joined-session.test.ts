@@ -3,6 +3,7 @@ import type { Socket } from 'node:net';
 import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
@@ -12,7 +13,6 @@ import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createTestPreparedSessions } from '../../test-utils/vm/create-test-prepared-sessions';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
@@ -37,7 +37,7 @@ test('it refuses to start a session that requires the broker without a grant', a
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -63,7 +63,7 @@ test('it passes an attach that requires the broker to a session started with it'
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -105,7 +105,7 @@ test('it refuses an attach that requires the broker to a session started without
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -141,9 +141,9 @@ test('it keeps the viewer during metadata checks and attaches after the grant wa
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, {
+  const agent = await startTestGuest(paths.vsockSocket, {
     stack: ctx.stack,
-    release: 'before-checked-attach',
+    lacks: ['session.attach-checked'],
   });
 
   const identity = readVmIdentity(paths);
@@ -206,7 +206,7 @@ test('it refuses a direct attach to an unprepared generation without replacing i
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -226,7 +226,7 @@ test('it refuses a direct attach to an unprepared generation without replacing i
 
   other.close();
 
-  const otherRun = agent.readRun('other');
+  const otherRun = agent.readSession('other');
 
   invariant(otherRun);
 
@@ -234,7 +234,7 @@ test('it refuses a direct attach to an unprepared generation without replacing i
 
   onTestFinished(plain.close);
 
-  const run = agent.readRun('main');
+  const run = agent.readSession('main');
 
   invariant(run);
 
@@ -278,7 +278,7 @@ test('it finishes attaching to the checked generation before a same-name program
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -299,7 +299,7 @@ test('it finishes attaching to the checked generation before a same-name program
   started.close();
 
   await waitFor(() => {
-    expect(agent.readRun('main')?.isAttached).toBeFalse();
+    expect(agent.readSession('main')?.isAttached).toBeFalse();
   });
 
   ctx.gate.arm('prepared_sessions');
@@ -308,7 +308,7 @@ test('it finishes attaching to the checked generation before a same-name program
 
   await ctx.gate.reached;
 
-  agent.exitRun('main', { code: 0, signal: 0 });
+  agent.exitProgram('main', { code: 0, signal: 0 });
 
   const replacing = ctx.imps.openExec(imp.name, { argv: ['other'], tty: true, session: 'main' });
 
@@ -331,9 +331,12 @@ test('it finishes attaching to the checked generation before a same-name program
   });
 });
 
-test.each([undefined, 'before-checked-attach'] as const)(
-  'it returns the boot and previous generation for a required attach after exit on agent %p',
-  async (release) => {
+test.each([
+  { agent: 'a current agent', lacks: [] },
+  { agent: 'an agent from before checked attaches', lacks: ['session.attach-checked'] },
+])(
+  'it returns the boot and previous generation for a required attach after exit on $agent',
+  async (row) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('base');
@@ -342,9 +345,9 @@ test.each([undefined, 'before-checked-attach'] as const)(
 
     const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-    const agent = await startStubSessionAgent(paths.vsockSocket, {
+    const agent = await startTestGuest(paths.vsockSocket, {
       stack: ctx.stack,
-      ...(release === undefined ? {} : { release }),
+      lacks: row.lacks,
     });
 
     const identity = readVmIdentity(paths);
@@ -358,7 +361,7 @@ test.each([undefined, 'before-checked-attach'] as const)(
     invariant(started.output?.continuity === 'offsets');
 
     agent.writeOutput('main', Buffer.from('done'));
-    agent.exitRun('main', { code: 3, signal: 0 });
+    agent.exitProgram('main', { code: 3, signal: 0 });
 
     await expect(
       ctx.imps.openAttach(imp.name, { session: 'main', require: ['broker'] }),
@@ -382,7 +385,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -403,7 +406,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
   started.close();
 
   await waitFor(() => {
-    expect(agent.readRun('main')?.isAttached).toBeFalse();
+    expect(agent.readSession('main')?.isAttached).toBeFalse();
   });
 
   ctx.gate.arm('prepared_sessions');
@@ -412,7 +415,7 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
 
   await ctx.gate.reached;
 
-  agent.exitRun('main', { code: 0, signal: 0 });
+  agent.exitProgram('main', { code: 0, signal: 0 });
 
   const replacement = await openExecStream(dialStubAgent(paths.vsockSocket), {
     argv: ['other'],
@@ -563,7 +566,7 @@ test.each([{}, { wake: true }])(
 
     const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-    const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+    const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
     const identity = readVmIdentity(paths);
 
@@ -579,7 +582,7 @@ test.each([{}, { wake: true }])(
     invariant(started.output?.continuity === 'offsets');
 
     await waitFor(() => {
-      expect(agent.readRun('main')?.isAttached).toBeFalse();
+      expect(agent.readSession('main')?.isAttached).toBeFalse();
     });
 
     await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
@@ -684,7 +687,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -721,7 +724,7 @@ test('it passes an attach that requires the broker after an impd restart', async
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -765,7 +768,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -793,7 +796,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
     await restarted.imps.requireRunningImp(halted);
   });
 
-  agent.clearRuns();
+  await agent.reboot();
 
   const booted = readVmIdentity(paths);
 
@@ -826,7 +829,7 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -846,15 +849,15 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
 
   first.close();
 
-  const run = agent.readRun('main');
+  const run = agent.readSession('main');
 
   invariant(run);
 
   await waitFor(() => {
-    expect(agent.readRun('main')?.isAttached).toBeFalse();
+    expect(agent.readSession('main')?.isAttached).toBeFalse();
   });
 
-  agent.exitRun('main', { code: 0, signal: 0 });
+  agent.exitProgram('main', { code: 0, signal: 0 });
 
   const other = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -888,7 +891,7 @@ test('it refuses a resume of an exited run started without the requirement befor
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const agent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const identity = readVmIdentity(paths);
 
@@ -903,15 +906,15 @@ test('it refuses a resume of an exited run started without the requirement befor
 
   plain.close();
 
-  const run = agent.readRun('job');
+  const run = agent.readSession('job');
 
   invariant(run);
 
   await waitFor(() => {
-    expect(agent.readRun('job')?.isAttached).toBeFalse();
+    expect(agent.readSession('job')?.isAttached).toBeFalse();
   });
 
-  agent.exitRun('job', { code: 0, signal: 0 });
+  agent.exitProgram('job', { code: 0, signal: 0 });
 
   await expect(
     ctx.imps.openExec('dev', {

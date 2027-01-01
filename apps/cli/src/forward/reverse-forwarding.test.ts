@@ -306,7 +306,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
 
   invariant(listen);
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   listen.end();
 
@@ -316,7 +316,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
 
   const listensWhileAsleep = agent.listens.length;
 
-  await ctx.client.imps.start({ name: 'box' });
+  await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(writeNotice).toHaveBeenCalledTimes(2);
@@ -485,7 +485,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
 
   invariant(listen);
 
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   listen.end();
 
@@ -509,7 +509,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
   const reader = events[Symbol.asyncIterator]();
   const seen: unknown[] = [];
 
-  await ctx.client.imps.start({ name: 'box' });
+  await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
   await waitFor(async () => {
     const next = await reader.next();
@@ -675,7 +675,7 @@ test.each([{ target: '/tmp/app.sock' }, { target: 9021 }])(
       forwarding.stop();
     });
 
-    const slept = await ctx.client.imps.sleep({ name: 'box' });
+    const slept = await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
     await waitFor(() => {
       expect(watched).toHaveBeenCalledWith('sleeping');
@@ -683,7 +683,7 @@ test.each([{ target: '/tmp/app.sock' }, { target: 9021 }])(
 
     const waiting = await ctx.client.imps.get({ name: 'box' });
 
-    await ctx.client.imps.start({ name: 'box' });
+    await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
     await waitFor(() => {
       expect(writeNotice).toHaveBeenLastCalledWith(
@@ -696,7 +696,7 @@ test.each([{ target: '/tmp/app.sock' }, { target: 9021 }])(
     const reply = await text(stream);
 
     expect(waiting.state).toBe('sleeping');
-    expect(waiting.resources?.wakeCount).toBe(slept.resources?.wakeCount);
+    expect(waiting.resources?.wakeCount).toBe(slept.result?.resources?.wakeCount);
     expect(writeNotice).toHaveBeenCalledTimes(2);
     expect(reply).toBe('from the laptop');
   },

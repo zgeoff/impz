@@ -12,7 +12,6 @@ import {
   createImp,
   readImpByName,
   startStubImpdRelease,
-  startStubInnerAgent,
 } from '@impz/daemon/test-utils';
 import { seedServicePort } from '@impz/daemon/test-utils/platform/seed-service-port';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
@@ -22,6 +21,7 @@ import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -194,11 +194,11 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
   await createImage(laptop.db, laptopImage);
   await createReadyImp(laptop.client, { name: 'dev' });
 
-  await laptop.client.imps.sleep({ name: 'dev' });
+  await laptop.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   await createReadyImp(laptop.client, { name: 'old' });
 
-  await laptop.client.imps.stop({ name: 'old' });
+  await laptop.client.imps.stop({ name: 'old', waitSeconds: 25 });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -543,7 +543,7 @@ test('#list marks an awake imp whose inner container is down', async () => {
 
   const imp = await createReadyImp(box.client, { name: 'web' });
 
-  await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });
@@ -920,7 +920,7 @@ test.each([['start'], ['wake']])(
 
     await createReadyImp(box.client, { name: 'dev' });
 
-    await box.client.imps.stop({ name: 'dev' });
+    await box.client.imps.stop({ name: 'dev', waitSeconds: 25 });
 
     const result = await runCLIInProcess({
       args: [verb, 'dev'],
@@ -936,6 +936,61 @@ test.each([['start'], ['wake']])(
     });
   },
 );
+
+test('#sleep waits for a sleep that outlasts its call, and prints the sleeping imp', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const held = box.fake.hold('sleep');
+
+  const running = runCLIInProcess({
+    args: ['sleep', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  await held.reached;
+
+  box.advance(25_000);
+  held.release();
+
+  const result = await running;
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({ name: 'dev', state: 'sleeping' }),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#start fails with the code and message of a boot that failed', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  await box.client.imps.stop({ name: 'dev', waitSeconds: 25 });
+
+  box.fake.queue('boot', 'fail');
+
+  const result = await runCLIInProcess({
+    args: ['start', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.toInclude('Internal server error'),
+    code: 4,
+  });
+});
 
 test('#stop prints the stopped imp as impd returns it', async () => {
   const ctx = await setupTest();

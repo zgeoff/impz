@@ -18,6 +18,8 @@ import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import { REMOVE_KIND } from '../life/remove/read-open-removals';
 import { createImpRepair } from '../repair/create-imp-repair';
+import { buildRefused } from '../tables/refused';
+import type { Refused } from '../tables/refused';
 import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
 import { requireTargetCaller } from '../write-imp/require-target-caller';
@@ -51,6 +53,11 @@ interface WithImpOptions {
   readonly startsGuest?: boolean;
 }
 
+interface ParkedWork {
+  readonly operationID: string;
+  readonly why: string;
+}
+
 export interface ImpTurns {
   readonly stopAdmission: () => void;
   readonly requireAdmission: () => void;
@@ -61,11 +68,9 @@ export interface ImpTurns {
   readonly readImpForView: (target: ImpTarget) => Promise<ImpRecord>;
   readonly findImp: (target: CheckedTarget) => Promise<ImpRecord>;
 
-  // `live` is the caller as the turn's credential check read it, for an action that decides again;
-  // undefined when the target names no caller, or carries the call's own check
-  readonly withImp: <T, Live>(
-    target: CheckedTarget<Live>,
-    action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
+  readonly withImp: <T>(
+    target: CheckedTarget,
+    action: (imp: HeldRecord) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
@@ -102,6 +107,19 @@ export interface ImpTurns {
     mode: 'now' | 'wait' | 'wake',
   ) => ReturnType<ReturnType<typeof createTurns>['observe']>;
   readonly isTaken: (id: string) => boolean;
+
+  // the parked work on the imp; null for an imp with none
+  readonly findParked: (id: string) => ParkedWork | null;
+
+  // the refusal that parked work gives everyone who wants the imp
+  readonly readParked: (id: string) => Refused | null;
+
+  // runs the action only when the imp runs and its turn is free; `vmID` also asks for that VM
+  readonly tryWhileRunning: (
+    id: string,
+    action: () => Promise<void>,
+    vmID?: string,
+  ) => Promise<boolean>;
 
   readonly countQueued: (id: string) => number;
 
@@ -155,6 +173,12 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
         data: { operationId: parked.id, why: parked.why },
       });
     }
+  };
+
+  const findParked = (id: string): ParkedWork | null => {
+    const parked = context.listParked().find((entry) => entry.impIds.includes(id));
+
+    return parked === undefined ? null : { operationID: parked.id, why: parked.why };
   };
 
   const readUnderTurn = async (
@@ -259,6 +283,34 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       { signal: options.signal },
     );
 
+  const tryWithImp: ImpTurns['tryWithImp'] = async (id, action, options = {}) => {
+    const result = await turns.tryWithImp(id, async () => {
+      if (context.isCut(id)) {
+        return UNAVAILABLE;
+      }
+
+      const imp = await readUnderTurn(id, options).catch((error: unknown): typeof UNAVAILABLE => {
+        if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
+          return UNAVAILABLE;
+        }
+
+        throw error;
+      });
+
+      if (imp === UNAVAILABLE) {
+        return UNAVAILABLE;
+      }
+
+      return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
+    });
+
+    if (!result.ran) {
+      return result;
+    }
+
+    return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
+  };
+
   return {
     requireAdmission: turns.requireAdmission,
     stopAdmission: () => {
@@ -317,9 +369,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       return imp;
     },
     findImp: readAvailable,
-    withImp: async <T, Live>(
-      target: CheckedTarget<Live>,
-      action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
+    withImp: async <T>(
+      target: CheckedTarget,
+      action: (imp: HeldRecord) => Promise<T>,
       options: WithImpOptions = {},
     ) => {
       turns.requireOutsideTransaction();
@@ -340,12 +392,12 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           throw buildNotFoundError('imp', formatImpTarget(target));
         }
 
-        // The call's one credential check: after the wait for the turn, and after the fresh read
-        // with its repair, which is impd's own and runs whole either way.
-        const live = await requireTargetCaller(context, target, imp);
+        // The turn's credential check: after the wait for the turn, and after the fresh read with its
+        // repair, which is impd's own and runs whole either way.
+        await requireTargetCaller(context, target, imp);
 
         try {
-          return await runAbout(imp, (locked) => action(locked, live), options.token);
+          return await runAbout(imp, action, options.token);
         } catch (error) {
           if (options.removal !== 'ordinary' && options.isSettings !== true) {
             requireAvailable(imp.id);
@@ -366,32 +418,30 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
         return runAbout(imp, action, token);
       }),
 
-    tryWithImp: async (id, action, options = {}) => {
-      const result = await turns.tryWithImp(id, async () => {
-        if (context.isCut(id)) {
-          return UNAVAILABLE;
+    tryWithImp,
+    tryWhileRunning: async (id, action, vmID) => {
+      const result = await tryWithImp(id, async (imp) => {
+        if (imp?.state !== 'running' || (vmID !== undefined && vmID !== imp.vmId)) {
+          return false;
         }
 
-        const imp = await readUnderTurn(id, options).catch((error: unknown): typeof UNAVAILABLE => {
-          if (error instanceof ImpClaimError || isImpdError(error, 'PARKED')) {
-            return UNAVAILABLE;
-          }
+        await action();
 
-          throw error;
-        });
-
-        if (imp === UNAVAILABLE) {
-          return UNAVAILABLE;
-        }
-
-        return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
+        return true;
       });
 
-      if (!result.ran) {
-        return result;
-      }
+      return result.ran && result.value;
+    },
+    findParked,
+    readParked: (id) => {
+      const parked = findParked(id);
 
-      return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
+      return parked === null
+        ? null
+        : buildRefused(
+            'PARKED',
+            `Operation ${parked.operationID} is parked: ${parked.why}. Only remove works on this imp.`,
+          );
     },
     observeActivity: (id) => turns.observe(id, true),
     observeTurn: (id, mode) => {

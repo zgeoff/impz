@@ -47,6 +47,7 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import { writeFileDurably, writeToDisk } from '../platform/process/write-file-durably';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
@@ -58,6 +59,8 @@ import type { TokenStore } from '../services/access/auth/token-store';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
+import { readValue } from '../services/host-identity/read-value';
+import type { HostIdentity } from '../services/host-identity/read-value';
 import { createImagesPart } from '../services/images/create-images-part';
 import type { ImagesPartDeps } from '../services/images/create-images-part';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
@@ -81,7 +84,6 @@ import { createProgramAccess } from './create-program-access';
 import { createSessionDeps } from './create-session-deps';
 import type { SessionsAssembly } from './create-sessions-link';
 import { createSshDeps } from './create-ssh-deps';
-import type { SshRuntime } from './create-ssh-deps';
 import { createTunnelDeps } from './create-tunnel-deps';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -121,7 +123,6 @@ export { createTemplates } from '../features/templates/create-templates';
 export type { TemplateDeps } from '../features/templates/types';
 export type { HeldImp } from '../features/watchdog/types';
 export { createAccess } from '../services/access/create-access';
-export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
 export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
@@ -205,8 +206,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
-  readonly imps: SshRuntime &
-    EventAndOperationWiring['imps'] &
+  readonly imps: EventAndOperationWiring['imps'] &
     ImpsAPIWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly views: WiredImpViews;
@@ -472,7 +472,7 @@ export function createParts(
       createSsh({
         ...createSshDeps(core, host, {
           clients: programAccess,
-          runtime: wiring.imps,
+          runtime: core.programRuntime,
           keys: {
             ...wiring.access,
             authorizedKeys: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,
@@ -531,4 +531,8 @@ export function createParts(
     audit,
     revocations,
   };
+}
+
+export function readHostIdentity(dataDir: string): HostIdentity {
+  return readValue(dataDir, { writeFileDurably, writeToDisk });
 }

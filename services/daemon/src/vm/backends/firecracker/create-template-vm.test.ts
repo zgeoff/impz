@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -17,7 +18,6 @@ import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { buildStubFirecrackerArgv } from '../../../test-utils/vm/start-stub-firecracker';
-import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import { createTemplateVm } from './create-template-vm';
 import { createFirecrackerClient } from './firecracker-client';
@@ -177,7 +177,7 @@ test('#buildTemplateVm releases the jail of a build before its files go to root,
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
   });
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   const calls = readFileSync(ctx.logPath, 'utf8').trim().split('\n');
@@ -230,7 +230,7 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
   });
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   expect(stub.plans).toStrictEqual([
@@ -286,7 +286,7 @@ test('#buildTemplateVm keeps a group record of the build VM while it runs, and r
 
   const during = readGroupRecord(paths);
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   expect(during).toStrictEqual({
@@ -332,7 +332,7 @@ test('#buildTemplateVm configures the VM through the client factory it is given'
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
   });
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   expect(sockets).toStrictEqual([plan.paths.apiSocket]);
@@ -427,7 +427,7 @@ test('#buildTemplateVm boots a 2M build on 2 MiB pages and snapshots only the bl
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
   });
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   const calls = readFileSync(ctx.logPath, 'utf8').trim().split('\n');

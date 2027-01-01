@@ -37,20 +37,7 @@ export { buildQueryGate } from './platform/build-query-gate';
 export { readInBackground } from '@impz/shared/test-utils/read-in-background';
 export { wireGuestServiceDeps } from '../impd/wire-guest-service-deps';
 export { runEventPrune } from './platform/run-event-prune';
-
-export {
-  STUB_BOOT_ID,
-  STUB_FLOOD_BYTES,
-  STUB_GENERATION,
-  buildStubExecAgent,
-} from './vm/build-stub-exec-agent';
-
-export { buildStubExecGuest } from './vm/build-stub-exec-guest';
 export { buildStubExecReplies } from './vm/build-stub-exec-replies';
-export { buildStubForwardAgent } from './vm/build-stub-forward-agent';
-export { startStubDialAgent } from './vm/start-stub-dial-agent';
-export { startStubExecAgent } from './vm/start-stub-exec-agent';
-export { startStubInnerAgent } from './vm/start-stub-inner-agent';
 export { readCheckpointById } from '../features/checkpoints/checkpoint-record';
 export { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';

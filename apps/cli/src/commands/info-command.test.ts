@@ -4,15 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SystemInfoSchema } from '@impz/api';
-import {
-  buildImagePaths,
-  buildMockNewImage,
-  createImage,
-  startStubInnerAgent,
-} from '@impz/daemon/test-utils';
+import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { writeHostConfig } from '../config/read-host-config';
 import { readJsonOutput } from '../test-utils/read-json-output';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -42,7 +38,7 @@ test('it shows an awake imp’s inner container as down, with its restarts and l
 
   const imp = await createReadyImp(box.client, { name: 'web' });
 
-  await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });

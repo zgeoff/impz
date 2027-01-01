@@ -2,6 +2,7 @@ export { procedure } from './procedure';
 export type { AnswerLimit, ProcedureAccess, ProcedureRules } from './procedure-rules';
 export type { PublicError, PublicPart, PublicProcedure, PublicProcedures } from './public-part';
 export { ApiCallSchema } from '../schemas/api-call-schema';
+export { buildChangedSchema } from '../schemas/build-changed-schema';
 export { CheckpointLabelSchema } from '../schemas/checkpoint-label-schema';
 export { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
 
@@ -113,3 +114,4 @@ export {
 } from '../schemas/token-schema';
 
 export { VcpusSchema } from '../schemas/vcpus-schema';
+export { WaitSecondsSchema } from '../schemas/wait-seconds-schema';

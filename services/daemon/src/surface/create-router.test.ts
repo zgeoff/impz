@@ -6,6 +6,7 @@ import { createImpClient, waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Procedure, call as callProcedure, walkProcedureContractsSync } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
@@ -27,9 +28,7 @@ import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
-import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 
 async function setupTest() {
@@ -578,7 +577,7 @@ test('#imps.stop records the imp’s ID in the audit log', async () => {
 
   const created = await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
-  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.client.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   const row = await waitFor(async () => {
     const found = await ctx.db
@@ -1053,7 +1052,7 @@ test('it lists a token limited to dev-* only the API calls on its imps', async (
     fetch: ctx.sendToImpd,
   });
 
-  await dev.imps.stop({ name: 'dev-a' });
+  await dev.imps.stop({ name: 'dev-a', waitSeconds: 25 });
 
   const calls = await waitFor(async () => {
     const listed = await listApiCalls(ctx.db, null, 100, null);
@@ -1178,8 +1177,8 @@ test('it streams a limited token the events of its imps only', async () => {
     return event;
   });
 
-  await ctx.client.imps.stop({ name: 'prod' });
-  await ctx.client.imps.stop({ name: 'dev-a' });
+  await ctx.client.imps.stop({ name: 'prod', waitSeconds: 25 });
+  await ctx.client.imps.stop({ name: 'dev-a', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(seen).toSatisfyAny(
@@ -1374,13 +1373,8 @@ test('it opens an exec socket for a tailnet identity from impd’s own page', as
 
   const created = await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, created.id).vsockSocket,
-    buildStubExecGuest(),
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
+    stack: ctx.stack,
   });
 
   const outcome = await tryExecSocket(ctx.port, '', 'dev-a', {

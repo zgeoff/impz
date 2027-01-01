@@ -1,10 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import {
-  buildStubExecGuest,
   buildStubImpdReleaseFetch,
   readImpByName,
-  startStubExecAgent,
   startStubImpdRelease,
   startStubServiceAgent,
 } from '@impz/daemon/test-utils';
@@ -13,6 +11,8 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -123,7 +123,7 @@ test('it lists the imps with their state', async () => {
   await createReadyImp(ctx.rootClient, { name: 'dev' });
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -205,7 +205,7 @@ test('it filters by project, name and state and returns the qualified reference'
   await createReadyImp(ctx.rootClient, { name: 'sample', project: 'garden' });
   await createReadyImp(ctx.rootClient, { name: 'sample-off', project: 'tools' });
 
-  await ctx.rootClient.imps.sleep({ name: 'tools/sample-off' });
+  await ctx.rootClient.imps.sleep({ name: 'tools/sample-off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -282,7 +282,7 @@ test.each([
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.rootClient, { name: 'prod' });
   await createReadyImp(ctx.rootClient, { name: 'agent-one' });
@@ -291,13 +291,9 @@ test.each([
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   await ctx.mcp.receive(
@@ -691,7 +687,7 @@ test('it forks a sleeping imp from a checkpoint', async () => {
   await createReadyImp(ctx.rootClient, { name: 'asleep' });
 
   await ctx.rootClient.checkpoints.create({ name: 'asleep', label: 'before' });
-  await ctx.rootClient.imps.sleep({ name: 'asleep' });
+  await ctx.rootClient.imps.sleep({ name: 'asleep', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -734,7 +730,7 @@ test('it forks a stopped imp as it is now', async () => {
 
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1438,7 +1434,7 @@ test('it answers a memory fork of a stopped imp with the refusal code', async ()
 
   await createReadyImp(ctx.rootClient, { name: 'off' });
 
-  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off', waitSeconds: 25 });
   await ctx.callFork({ source: 'off', name: 'off-live', mode: 'memory' });
 
   expect(ctx.sent).toStrictEqual([

@@ -9,6 +9,7 @@ import type {
 import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
 import type { AnySchema, InferSchemaInput } from '@orpc/contract';
 import type * as z from 'zod';
+import type { Begun } from '../core/events/types';
 import type { CheckFit } from '../core/fits/types';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
@@ -209,11 +210,6 @@ export interface OpenCall {
   readonly setCookie: (cookie: string) => void;
 }
 
-export interface Begun<T> {
-  readonly operationID: string | null;
-  readonly ended: Promise<T | Refused>;
-}
-
 export interface Changed<T> {
   readonly operationID: string | null;
   readonly state: 'running' | 'parked' | 'succeeded' | 'failed' | 'cancelled';
@@ -226,9 +222,11 @@ export interface AnyCall {
   readonly holder: string;
   readonly signal: AbortSignal;
   readonly showImp: (id: ImpID) => Promise<ImpView>;
+
+  // Answers a change, and waits for its end for as long as the input's `waitSeconds` says.
   readonly answer: <T, Result>(
     begun: Begun<T> | Refused,
-    show: (value: T) => Promise<Result>,
+    show: (value: T) => Promise<Result | Refused>,
   ) => Promise<Changed<Result> | Refused>;
 }
 

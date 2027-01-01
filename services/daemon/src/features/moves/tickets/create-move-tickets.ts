@@ -1,5 +1,6 @@
 import type { Refused } from '../../../core/tables/refused';
 import type { PeerDeps } from '../peers/send-to-peer';
+import { TOLD_MS } from './constants';
 import { createChangeWatch } from './create-change-watch';
 import type { ChangeWatch } from './create-change-watch';
 import { createOfferFiles } from './create-offer-files';
@@ -101,12 +102,6 @@ export function createMoveTickets(input: MoveTicketsDeps): MoveTickets {
   };
 }
 
-const DAY_MS = 86_400_000;
-
-// An ended ticket is the record of a hand-over. A host may go back to a database copy of the week
-// before, which must still find it.
-const KEPT_MS = 30 * DAY_MS;
-
 function makeRemoveEnded(
   deps: Pick<TicketDeps, 'tables' | 'transact' | 'nowMs'> &
     Pick<SenderDeps, 'buildHolder'> & {
@@ -133,9 +128,13 @@ function makeRemoveEnded(
         await deps.files.dropFiles(trx, { holder: deps.buildHolder(row.id) });
       }
 
-      const keptSinceMs = deps.nowMs() - KEPT_MS;
+      const keptSinceMs = deps.nowMs() - TOLD_MS;
 
-      for (const row of sent.filter((each) => each.changedAtMs < keptSinceMs)) {
+      // A host may go back to a database copy of any age, and only the ticket of an imp that was
+      // handed over says that the copy would bring back an imp which another host runs.
+      for (const row of sent.filter(
+        (each) => each.phase === 'aborted' && each.changedAtMs < keptSinceMs,
+      )) {
         await tables.remove(trx, 'send_tickets', { id: row.id });
       }
 

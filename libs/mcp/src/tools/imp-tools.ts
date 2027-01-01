@@ -13,6 +13,7 @@ import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
 import { PageInput, formatPage } from './format-page';
+import { runSleep } from './run-sleep';
 import { waitForCreate } from './wait-for-create';
 
 export const ImpNameInput = ImpRefSchema.describe(
@@ -167,7 +168,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     name: 'imp_sleep',
     scope: 'exec',
     description:
-      'Saves a running computer to disk and returns its state. Use it to release RAM while keeping your processes. The next command, file operation or HTTP request wakes it automatically.',
+      'Saves a running computer to disk and returns its state. Use it to release RAM while keeping your processes. The next command, file operation or HTTP request wakes it automatically. A save that takes over 50 seconds returns pending and goes on, so check it with imp_inspect.',
     input: NameOnly,
     annotations: {
       title: 'Sleep an imp',
@@ -179,9 +180,9 @@ export const IMP_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const imp = await context.client.imps.sleep({ name: input.imp });
+      const text = await runSleep(context, input.imp);
 
-      return { text: `${input.imp} is ${imp.state}.` };
+      return { text };
     },
   }),
   defineTool({

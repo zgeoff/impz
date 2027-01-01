@@ -268,15 +268,6 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 
 - the names of the row's states, and the layout of folders and datasets
 
-## Build steps
-
-1. Put `Files` over the store of saved files that exists, changing nothing for a caller.
-2. Migrate tags to labelled holds. Keep the old readers and writers working.
-3. Add storage for arrivals in a separate migration. Then finish `Files` and `openHolds`, write the
-   `arriving` row and name each stage for its work.
-4. Move callers to `openHolds` one at a time. Replace each use of the storage gate with a hold or a
-   stage. Delete the gate with the last one.
-
 ## Done when
 
 Look beside each tick for the check. Unticked items remain open. Each path starts in
@@ -298,11 +289,11 @@ Look beside each tick for the check. Unticked items remain open. Each path start
 - [x] A `createFiles` that is killed just before or just after the rename leaves no row and no file:
       `it recovers a saved-file writer killed at $cut when impd starts` in
       `impd/create-impd-files.test.ts` and
-      `it reclaims the files of a $form killed at $cut and keeps the source` in
+      `it reclaims the files of a write killed at $cut and keeps the source` in
       `vm/storage/zfs/zfs-backend.zfs.test.ts`
 - [x] The same holds on ZFS for a kill while the rename runs, and for one between the rename and the
       mount of files that `write` wrote:
-      `it reclaims the files of a $form killed at $cut and keeps the source` in
+      `it reclaims the files of a write killed at $cut and keeps the source` in
       `vm/storage/zfs/zfs-backend.zfs.test.ts`
 - [x] A synced capture whose freeze ended first is refused, and a failed clone thaws the guest:
       `it discards a copy with $proof thaw proof after $elapsedMs ms` in

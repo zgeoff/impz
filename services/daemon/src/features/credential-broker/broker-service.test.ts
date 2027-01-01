@@ -38,6 +38,7 @@ import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
@@ -3064,6 +3065,49 @@ test.each([
     expect(authorization).toBe('Bearer ghs_second');
   },
 );
+
+test('it installs the broker CA within the first wake of a granted imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
+
+  await seedGrant(ctx, 'dev', 'gh');
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+
+  expect(ctx.installs).toHaveLength(1);
+});
+
+test('it wakes the imp, and logs why, when the row of its broker CA cannot be written', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
+
+  await seedGrant(ctx, 'dev', 'gh');
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  await runSql(
+    ctx.db,
+    `CREATE TRIGGER refuse_trust_row BEFORE INSERT ON broker_trust
+    BEGIN SELECT RAISE(ABORT, 'trust rows refused'); END`,
+  );
+
+  const lines = captureImpdLogs();
+
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+
+  expect(woken.state).toBe('running');
+
+  expect(lines).toContain(
+    'WARNING impd.imps imp=dev the broker CA is installed, and its row is not written: trust rows refused',
+  );
+});
 
 test('it cancels refresh work before closing the listener', async () => {
   const ctx = await setupTest();

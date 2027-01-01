@@ -161,12 +161,12 @@ test('it ends a forward when its imp sleeps, and listens again for a forward ope
 
   await before.listening;
 
-  await ctx.impd.client.imps.sleep({ name: 'box' });
+  await ctx.impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const ended = await before.ended;
   const asleep = await Promise.allSettled([guest.connect(4000)]);
 
-  await ctx.impd.client.imps.wake({ name: 'box' });
+  await ctx.impd.client.imps.wake({ name: 'box', waitSeconds: 25 });
   await ctx.openPortForward('box', 4000).listening;
 
   const stream = await guest.connect(4000);

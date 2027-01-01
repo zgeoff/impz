@@ -120,8 +120,9 @@
             "key": "ms",
             "files": [
               "services/daemon/src/core/life/start/create-boots.test.ts",
-              "services/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
-              "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts"
+              "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
+              "testing/testing/src/guest/create-test-guests.ts",
+              "testing/testing/src/stand-in/vm/start-test-guest.test.ts"
             ]
           },
           // the key of the manifest that stored backups hold
@@ -330,7 +331,7 @@
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-target-check": [
-            "services/daemon/src/core/write-imp/{ask,require-target-caller}.ts"
+            "services/daemon/src/core/write-imp/{ask,build-work-caller,require-target-caller}.ts"
           ],
           // the imp as an update leaves it, which the access check and the write both read
           "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
@@ -339,6 +340,10 @@
           ],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
+          "daemon-use-dependencies": [
+            "services/daemon/src/core/state/list-cold-boots.ts",
+            "services/daemon/src/core/tables/refused.ts"
+          ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
           "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
@@ -446,6 +451,8 @@
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
           "daemon-sleep-dependencies": [
             "services/daemon/src/core/capture/memory-capture-params.ts",
+            "services/daemon/src/core/host-memory/memory-admission.ts",
+            "services/daemon/src/core/turns/create-imp-turns.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session,send-agent-request}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
@@ -552,12 +559,12 @@
           "daemon-image-inputs": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
+            "services/daemon/src/core/uses/{create-guest-opener,open-counted-stream}.ts",
             "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,start-real-timer,start-timer,types}.ts",
-            "services/daemon/src/services/access/principal/require-allowed.ts",
-            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
+            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream,with-connect-failure}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"
           ],
@@ -618,14 +625,6 @@
             "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
-          "daemon-host-upkeep": ["services/daemon/src/features/host-upkeep/**"],
-          "daemon-host-upkeep-contracts": [
-            "services/daemon/src/api/types.ts",
-            "services/daemon/src/platform/db/{list-imps,types}.ts",
-            "services/daemon/src/platform/process/{read-shares,require-answer}.ts",
-            "services/daemon/src/vm/host/host-resources.ts",
-            "services/daemon/src/vm/sleep/cpu-identity.ts"
-          ],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
           "daemon-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
@@ -754,7 +753,7 @@
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,check-access,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
-            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
+            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
@@ -772,7 +771,7 @@
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
-            "services/daemon/src/core/events/events.ts",
+            "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
           ],
@@ -784,8 +783,6 @@
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
-          "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
-          "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
           "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/surface/create-app.test.ts",
@@ -1116,9 +1113,19 @@
           {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
-            "ignore": ["services/daemon/src/core/uses/run-guest-listener.test.ts"],
-            "allow": ["daemon-core-uses", "daemon-driver-types"],
-            "reason": "The owner of a use receives guest access and clock writes from the runtime."
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-uses",
+              "daemon-driver-types",
+              "daemon-claim-checks",
+              "daemon-turn-entry",
+              "daemon-held-record",
+              "daemon-target-check",
+              "daemon-turn-reads",
+              "daemon-use-dependencies",
+              "daemon-vm-contract"
+            ],
+            "reason": "A use opens the guest under the imp's turn. Pass the start of the imp and the VM driver in."
           },
           {
             "name": "daemon-layer-core-repair",
@@ -1135,6 +1142,7 @@
               "daemon-turn-reads",
               "daemon-core-repair",
               "daemon-claim-checks",
+              "daemon-memory-input",
               "daemon-target-check"
             ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
@@ -1205,7 +1213,8 @@
               "daemon-platform",
               "daemon-stop-input",
               "daemon-state-input",
-              "daemon-claim-contract"
+              "daemon-claim-contract",
+              "daemon-target-check"
             ],
             "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
@@ -1221,7 +1230,8 @@
               "daemon-state-writer",
               "daemon-core-restart",
               "daemon-core-restore",
-              "daemon-disk-contract"
+              "daemon-disk-contract",
+              "daemon-target-check"
             ],
             "reason": "Inject the host operations for removal at the composition root."
           },
@@ -1237,7 +1247,8 @@
               "daemon-driver-types",
               "daemon-held-record",
               "daemon-stop-input",
-              "daemon-state-input"
+              "daemon-state-input",
+              "daemon-target-check"
             ],
             "reason": "Pass disk and VM calls to growth under its imp turn."
           },
@@ -1485,7 +1496,6 @@
               "daemon-imp-change",
               "daemon-operation-starter-format",
               "daemon-imps-dependencies",
-              "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-network-contract",
@@ -1551,7 +1561,7 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,imps-api,leases,mcp}/*.test.ts",
+              "services/daemon/src/features/{commands,host-upkeep,imps-api,leases,mcp}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
@@ -1559,13 +1569,12 @@
               "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
-              "services/daemon/src/features/host-upkeep/**",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/moves/**/*.test.ts",
-              "services/daemon/src/services/host-identity/**",
+              "services/daemon/src/services/host-identity/*.test.ts",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
               "services/daemon/src/services/network-policy/**",
@@ -1703,13 +1712,6 @@
               "daemon-imp-operation-kinds"
             ],
             "reason": "Events and operations read the shared log and journal, and use the existing access and recovery descriptions."
-          },
-          {
-            "name": "daemon-host-upkeep-dependencies",
-            "from": ["daemon-host-upkeep"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-host-upkeep", "daemon-host-upkeep-contracts"],
-            "reason": "Host upkeep joins what the other parts report about the host. The composition root supplies the readings, the clean-up, the database copy and the check of a new imp."
           },
           {
             "name": "daemon-session-logs-imports",
@@ -2068,12 +2070,6 @@
               "daemon-image-record"
             ],
             "reason": "A run also takes the capture, the held imp and the room on the disk, by their types."
-          },
-          {
-            "name": "daemon-layer-host-identity",
-            "from": ["daemon-host-identity"],
-            "allow": ["daemon-host-identity", "daemon-durable-files"],
-            "reason": "Host identity needs only the platform's durable file writer."
           },
           {
             "name": "daemon-layer-grant-formats",

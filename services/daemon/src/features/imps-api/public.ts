@@ -14,6 +14,8 @@ import {
   PortSchema,
   ProjectNameSchema,
   VcpusSchema,
+  WaitSecondsSchema,
+  buildChangedSchema,
   procedure,
 } from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
@@ -57,7 +59,9 @@ const MANAGE = {
 const USE = { ...MANAGE, access: { ...ON_IMP, scope: 'exec' } } as const;
 const START = { ...USE, may: ['start'] } as const;
 const STOP = { ...USE, may: ['stop'] } as const;
-const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
+const WAITS = { waitSeconds: WaitSecondsSchema } as const;
+const ForceInputSchema = ImpRefInputSchema.extend({ force: z.boolean().optional(), ...WAITS });
+const ChangedImpSchema = buildChangedSchema(ImpSchema);
 
 const AddressListSchema = z.object({
   addresses: z.array(ImpAddressSchema).readonly(),
@@ -114,13 +118,15 @@ export const PUBLIC = {
         .input(z.strictObject({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
         .output(EmptySchema),
 
-      start: procedure(START).input(ImpRefInputSchema).output('imp'),
-      stop: procedure(STOP).input(ForceInputSchema).output('imp'),
-      sleep: procedure(STOP).input(ForceInputSchema).output('imp'),
+      // These four answer once their work is stored, and impd goes on with it. With `waitSeconds` they
+      // wait for its end.
+      start: procedure(START).input(ImpRefInputSchema.extend(WAITS)).output(ChangedImpSchema),
+      stop: procedure(STOP).input(ForceInputSchema).output(ChangedImpSchema),
+      sleep: procedure(STOP).input(ForceInputSchema).output(ChangedImpSchema),
 
       wake: procedure(START)
-        .input(z.strictObject({ name: ImpRefSchema, restartError: z.boolean().optional() }))
-        .output('imp'),
+        .input(ImpRefInputSchema.extend({ restartError: z.boolean().optional(), ...WAITS }))
+        .output(ChangedImpSchema),
 
       // a bigger disk spends the host's disk budget, as a create does
       resizeDisk: procedure({ ...MANAGE, refusals: [...REFUSALS, 'VM_ALIVE'] })

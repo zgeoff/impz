@@ -1,14 +1,18 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { Check } from '../../core/write-imp/ask';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -16,15 +20,37 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
+import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { createJails } from '../../vm/backends/firecracker/create-jails';
 
-function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
+async function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return startTestImpd(stack, { boundaries });
+  const chrootBase = mkdtempSync(join(tmpdir(), 'imp-commands-jail-'));
+
+  stack.defer(() => {
+    rmSync(chrootBase, { recursive: true, force: true });
+  });
+
+  const processes = buildStubUidProcesses();
+  const mounts = buildStubMounts();
+
+  const jails = createJails({
+    jailerBin: 'jailer',
+    firecrackerBin: '/usr/local/bin/firecracker',
+    chrootBase,
+    run: mounts.run,
+    readMounts: mounts.readMounts,
+    ...processes.deps,
+  });
+
+  const harness = await startTestImpd(stack, { boundaries, jails });
+
+  return Object.assign(harness, { chrootBase, processes });
 }
 
 test('it logs the create of an imp named like an area under the imps area, with the imp', async () => {
@@ -78,11 +104,13 @@ test('it removes the jail of a stopped imp that holds no VM when it destroys the
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  const removedBefore = ctx.fake.removedJails.length;
+  const jail = join(ctx.chrootBase, 'firecracker', created.id);
+
+  mkdirSync(join(jail, 'root'), { recursive: true });
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.fake.removedJails.slice(removedBefore)).toStrictEqual([created.id]);
+  expect(existsSync(jail)).toBeFalse();
 });
 
 test('it keeps the imp’s id through a sleep and a wake', async () => {
@@ -355,7 +383,7 @@ test('it lets the egress rules and connections go when it releases a lease, and 
 
   onTestFinished(() => agentStack.disposeAsync());
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: agentStack,
   });
 
@@ -420,6 +448,183 @@ test.each([
     });
   },
 );
+
+test('#updateImp refuses a caller whose rights end after the turn checked them, and changes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const before = await readImpByName(ctx.db, 'dev');
+
+  const refused = buildRefused('FORBIDDEN', 'this caller may not manage the imp');
+  const answers = [null, refused];
+
+  const check: Check = () => {
+    const [answer = null] = answers.splice(0, 1);
+
+    return Promise.resolve(answer);
+  };
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'dev', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect([after, answers]).toStrictEqual([before, []]);
+});
+
+test('#updateImp runs its second check in the transaction that writes the settings', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pr-142--shop' });
+  await ctx.imps.createImp({ name: 'pr-142' });
+
+  const before = await readImpByName(ctx.db, 'pr-142');
+
+  const ports = [before?.httpPort, 9999];
+
+  // what the second check writes goes with the settings, which the other imp's host label refuses
+  const check: Check = async (trx, imp) => {
+    const queries = ctx.impd.tableCore.readLegacyQueries(trx);
+
+    await runSql(queries, 'UPDATE imps SET http_port = ? WHERE id = ?', [ports.shift(), imp.id]);
+
+    return null;
+  };
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'pr-142', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const after = await readImpByName(ctx.db, 'pr-142');
+
+  expect([after, ports]).toStrictEqual([before, []]);
+});
+
+test('it lets only the removal claim owner remove its stopped imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await ctx.client.imps.stop({ name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('handed-over');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'remove',
+        isHidden: true,
+        refusal: buildRefused('MOVED', 'Another host owns this imp.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'MOVED' });
+
+  await ctx.imps.destroyImpId(imp.id, token);
+
+  const left = await core.imps.listImps('all');
+
+  expect(left).toStrictEqual([]);
+});
+
+test('it removes the imp once a create under way when its destroy was issued has booted', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const gate = ctx.fake.hold('boot');
+  const creating = ctx.imps.createImp({ name: 'dev' });
+
+  await gate.reached;
+
+  const found = await readImpByName(ctx.db, 'dev');
+
+  invariant(found);
+
+  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(found.id)).toBe(2);
+  });
+
+  gate.release();
+
+  const created = await creating;
+
+  await destroying;
+
+  const left = await readImpByName(ctx.db, 'dev');
+
+  expect(created.state).toBe('running');
+  expect(left).toBeUndefined();
+  expect(ctx.fake.alive.size).toBe(0);
+});
+
+test('it removes a running imp whose VM takes long to exit on the first call', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.processes.ownRoot(join(ctx.chrootBase, 'firecracker', imp.id, 'root'), 900_001);
+  ctx.processes.start(900_001, 4242);
+
+  // Firecracker takes this long to free many GiB of guest memory, past the
+  // scans in which a process that still runs counts as surviving its kills.
+  ctx.processes.exitSlowly(4242, 200);
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const left = await readImpByName(ctx.db, 'dev');
+
+  expect(left).toBeUndefined();
+});
+
+test('it lists the imps while a removal waits for its VM to exit', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.processes.ownRoot(join(ctx.chrootBase, 'firecracker', imp.id, 'root'), 900_001);
+  ctx.processes.start(900_001, 4242);
+  ctx.processes.exitSlowly(4242, 200);
+
+  const pause = ctx.processes.holdPause(100);
+  const removing = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await Promise.race([pause.reached, removing]);
+
+  const listed = await ctx.imps.listImps();
+
+  pause.release();
+
+  await removing;
+
+  expect(listed).toPartiallyContain({ name: 'dev', state: 'running' });
+});
 
 test('#createImp keeps one name in two projects at two host labels', async () => {
   const ctx = await setupTest();

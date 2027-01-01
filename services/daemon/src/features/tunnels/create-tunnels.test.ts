@@ -996,6 +996,7 @@ test.each([
           id,
           vmID: 'vm-1',
           dial: { connect: () => Promise.reject(new Error('unexpected connection')) },
+          wokeMs: null,
           end: () => {},
         }),
       guest: {

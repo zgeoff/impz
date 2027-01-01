@@ -1,9 +1,22 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import type { Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
+import {
+  ActivitySchema,
+  FRAME_TYPES,
+  PingSchema,
+  RequestSchema,
+  decodeMessageFrame,
+  encodeJsonFrame,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
 import { openForwardTunnel, openReverseForward } from '@impz/client';
 import type { ReverseRelay } from '@impz/client';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -11,8 +24,14 @@ import { readImpByName } from '../platform/db/list-imps';
 import { seedLoopbackImp } from '../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../test-utils/network/start-stub-header-echo';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 
-async function setupTest(env: Readonly<Record<string, string>> = {}) {
+// The agent of each guest answers as an idle one, and each server in an imp sends back what it
+// reads. A test that stands in for the agent itself passes no guest.
+async function setupTest(
+  env: Readonly<Record<string, string>> = {},
+  options?: Pick<TestImpdOptions, 'guest'>,
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -23,9 +42,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
     frozenClockMs: Date.UTC(2026, 0, 1),
     env,
     boundaries: { host: { readCpuTicks: () => Promise.resolve(cpu.readTicks()) } },
-
-    // each server in an imp sends back what it reads
-    guest: { dial: () => new PassThrough() },
+    ...(options ?? { guest: { dial: () => new PassThrough() } }),
   });
 
   await harness.createTestImage('ubuntu');
@@ -56,7 +73,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
   };
 
   // assigned, not spread: a spread reads the harness's parts once
-  return Object.assign(harness, { cpu, openWebSocket });
+  return Object.assign(harness, { stack, cpu, openWebSocket });
 }
 
 test('it keeps an idle imp awake before its awake deadline', async () => {
@@ -282,36 +299,245 @@ test('it sleeps an idle imp once its proxied WebSocket has closed', async () => 
   expect(checked?.state).toBe('sleeping');
 });
 
-test('it refuses a listener client after a forced sleep and wake replaces its VM', async () => {
-  const ctx = await setupTest();
-  const imp = await ctx.impd.imps.createImp({ name: 'marsh' });
+test('it shows the inner container of an awake imp as its agent last reported it', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const target = { kind: 'name', name: imp.name } as const;
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
+    stack: ctx.stack,
+  });
 
-  const listener = await ctx.impd.imps.openListener(
-    imp.name,
-    { network: 'tcp', port: 3000 },
-    null,
-    target,
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  await ctx.impd.idle.runCheck();
+
+  const shown = await ctx.imps.toApi(record);
+
+  expect(shown.inner).toStrictEqual({
+    up: false,
+    restarts: 3,
+    lastError: 'start inner init: exit status 1',
+  });
+});
+
+test('it shows no inner container once the agent stops answering', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: false, restarts: 3 },
+    stack: ctx.stack,
+  });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  await ctx.impd.idle.runCheck();
+
+  agent.close();
+
+  await ctx.impd.idle.runCheck();
+
+  const shown = await ctx.imps.toApi(record);
+
+  expect(shown).not.toContainKey('inner');
+});
+
+test('it shows no inner container from before a sleep once the imp wakes', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: false, restarts: 3 },
+    stack: ctx.stack,
+  });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  await ctx.impd.idle.runCheck();
+
+  agent.close();
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  const awake = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const shown = await ctx.imps.toApi(awake);
+
+  expect(shown.state).toBe('running');
+  expect(shown).not.toContainKey('inner');
+});
+
+test('it shows no inner container for an agent from before 0.14.0', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket, request) => {
+      const isPing = decodeMessageFrame(RequestSchema, request).op === 'ping';
+
+      // plain JSON: the schema's encoder writes boot_steps and sessions, which 0.13.0 never sent
+      const answer = isPing
+        ? { ok: true, version: '0.13.0' }
+        : { tcp_established: 0, exec_sessions: 0, load1: 0 };
+
+      socket.end(encodeJsonFrame(FRAME_TYPES.response, answer));
+    },
+    { stack: ctx.stack },
   );
 
-  onTestFinished(listener.close);
+  const record = await readImpByName(ctx.db, 'dev');
 
-  await ctx.impd.imps.sleepImp(target);
-  await ctx.impd.imps.wakeImp(target);
+  invariant(record);
 
+  await ctx.impd.idle.runCheck();
+
+  const shown = await ctx.imps.toApi(record);
+
+  expect(shown).not.toContainKey('inner');
+});
+
+test('it asks for activity and inner status together without opening a use or changing timestamps', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'linden' });
   const before = await readImpByName(ctx.db, imp.name);
 
-  ctx.advance(1000);
+  invariant(before);
 
-  const accepted = ctx.impd.imps.openAccept(target, listener.id, 1, 'tunnel');
+  const sockets = new Map<string, Socket>();
 
-  await expect(accepted).rejects.toThrow('the listener is gone from this guest');
+  const uses: number[] = [];
+
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket, request) => {
+      const operation = decodeMessageFrame(RequestSchema, request).op;
+
+      uses.push(ctx.imps.tracker.count(imp.id));
+      sockets.set(operation, socket);
+
+      if (sockets.size === 2) {
+        sockets.get('ping')?.end();
+        sockets.get('activity')?.end(encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {}));
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  ctx.advance(2000);
+
+  await ctx.impd.idle.runCheck();
 
   const after = await readImpByName(ctx.db, imp.name);
 
-  expect(after?.lastActiveAt).toStrictEqual(before?.lastActiveAt);
-  expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
+  expect(agent.received).toHaveLength(2);
+  expect(uses).toStrictEqual([0, 0]);
+
+  expect(ctx.impd.activity?.readLast(imp.id, before.vmId)).toStrictEqual({
+    tcpConnections: 0,
+    sessions: [],
+    inner: null,
+  });
+
+  expect(after?.lastActiveAt).toStrictEqual(before.lastActiveAt);
+  expect(after?.lastRequestAt).toStrictEqual(before.lastRequestAt);
+});
+
+test('it waits the full idle interval after TCP activity even when only the ping still answers', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'linden' });
+
+  const state = { answering: true };
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket, request) => {
+      const operation = decodeMessageFrame(RequestSchema, request).op;
+
+      if (operation === 'ping') {
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, PingSchema, { ok: true, inner: { up: true } }),
+        );
+      } else if (state.answering) {
+        socket.end(encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, { tcpEstablished: 1 }));
+      } else {
+        socket.end();
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  const timeoutMs = ctx.config.idleTimeoutS * 1000;
+
+  ctx.advance(timeoutMs);
+
+  await ctx.impd.idle.runCheck();
+
+  state.answering = false;
+
+  ctx.advance(timeoutMs - 1);
+
+  await ctx.impd.idle.runCheck();
+
+  const awake = await readImpByName(ctx.db, imp.name);
+
+  invariant(awake);
+
+  const last = ctx.impd.activity?.readLast(imp.id, awake.vmId);
+
+  ctx.advance(1);
+
+  await ctx.impd.idle.runCheck();
+
+  const asleep = await readImpByName(ctx.db, imp.name);
+
+  expect(awake.state).toBe('running');
+  expect(last).toBeNull();
+  expect(asleep?.state).toBe('sleeping');
+});
+
+test('it keeps a guest answer across a healthy status read without losing a lifecycle interruption', async () => {
+  const ctx = await setupTest({}, {});
+  const imp = await ctx.imps.createImp({ name: 'cedar' });
+
+  const pending = Promise.withResolvers<Socket>();
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket, request) => {
+      if (decodeMessageFrame(RequestSchema, request).op === 'ping') {
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
+            ok: true,
+            inner: { up: true, restarts: 2 },
+          }),
+        );
+      } else {
+        pending.resolve(socket);
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  const pass = ctx.impd.idle.runCheck();
+
+  const socket = await pending.promise;
+
+  await ctx.client.imps.get({ name: imp.name });
+
+  socket.end(encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {}));
+
+  await pass;
+
+  const shown = await ctx.client.imps.get({ name: imp.name });
+
+  expect(shown.inner).toStrictEqual({ up: true, restarts: 2 });
 });
 
 test('it measures CPU from the sample time even when the second reading arrives late', async () => {

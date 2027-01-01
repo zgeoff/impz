@@ -7,6 +7,8 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -21,9 +23,7 @@ import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
 import { createMcp } from './create-mcp';
 
 interface SetupOptions extends Pick<TestImpdOptions, 'cloneDisk'> {
@@ -89,18 +89,14 @@ async function setupTest(options: SetupOptions) {
     };
   };
 
-  const startGuest = async (name: string, guest: ReturnType<typeof buildStubExecGuest>) => {
+  const startGuest = async (name: string, guest: ReturnType<typeof createStubShell>) => {
     const record = await readImpByName(harness.db, name);
 
     invariant(record);
 
-    const agent = await startStubExecAgent(
-      buildTestVmPaths(harness.dataDir, record.id).vsockSocket,
-      guest,
-    );
-
-    stack.defer(() => {
-      agent.close();
+    await startTestGuest(buildTestVmPaths(harness.dataDir, record.id).vsockSocket, {
+      exec: guest.exec,
+      stack,
     });
   };
 
@@ -199,7 +195,7 @@ test('it runs a command in an imp its token may touch', async () => {
 
   await createReadyImp(ctx.client, { name: 'agent-a' });
 
-  await ctx.startGuest('agent-a', buildStubExecGuest());
+  await ctx.startGuest('agent-a', createStubShell());
 
   const made = await ctx.client.tokens.create({
     name: 'agent',
@@ -290,7 +286,7 @@ test.each([
 
     await ctx.createTestImage('ubuntu');
 
-    const guest = buildStubExecGuest();
+    const guest = createStubShell();
 
     await createReadyImp(ctx.client, { name: 'box' });
 
@@ -394,7 +390,7 @@ test('it hides a command from another caller', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -435,7 +431,7 @@ test('it answers COMMAND_LOST after a restart, and for another caller’s comman
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -492,7 +488,7 @@ test('it runs a command, reads the rest of its output and stops it', async () =>
   await ctx.createTestImage('ubuntu');
 
   const talked = Promise.withResolvers<void>();
-  const guest = buildStubExecGuest({ wait: () => talked.promise });
+  const guest = createStubShell({ wait: () => talked.promise });
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -547,7 +543,7 @@ test('it ends the streamed call and running command of a token that is removed',
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -784,7 +780,7 @@ test('it ends a running command when impd stops', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'box' });
 
@@ -832,7 +828,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
   await ctx.createTestImage('ubuntu');
 
   const done = Promise.withResolvers<void>();
-  const guest = buildStubExecGuest({ wait: () => done.promise });
+  const guest = createStubShell({ wait: () => done.promise });
 
   ctx.stack.defer(() => {
     done.resolve();
@@ -895,7 +891,7 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
   await ctx.createTestImage('ubuntu');
 
   const done = Promise.withResolvers<void>();
-  const guest = buildStubExecGuest({ wait: () => done.promise });
+  const guest = createStubShell({ wait: () => done.promise });
 
   ctx.stack.defer(() => {
     done.resolve();

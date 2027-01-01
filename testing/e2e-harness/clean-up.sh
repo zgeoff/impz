@@ -100,7 +100,7 @@ impz stop halted > /dev/null
 
 count_templates() {
   in_host sqlite3 -readonly -cmd '.timeout 2000' /var/lib/imp/db/imp.sqlite \
-    "SELECT count(*) FROM artifact_tags WHERE scope = 'boot'"
+    "SELECT count(*) FROM artifacts WHERE kind = 'boot-template' AND state = 'ready'"
 }
 deadline=$((SECONDS + 120))
 until [ "$(count_templates)" -gt 0 ]; do
