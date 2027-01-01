@@ -3,8 +3,11 @@ import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
 import type { FilesID } from '../../core/tables/types';
+import type { ClaimToken } from '../../core/write-imp/claim';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import type { SavedImagesSchema } from './saved-images-schema';
 import type { ImageRecord } from './storage/image-record';
 
@@ -152,6 +155,14 @@ export type EngineRun = (argv: readonly string[], signal: AbortSignal) => Promis
 interface BuilderRequest {
   readonly signal: AbortSignal;
   readonly imageName: string;
+}
+
+export interface BuilderExecBackend {
+  readonly openBuilderExec: (
+    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
+    request: AgentExecRequest,
+    token: ClaimToken,
+  ) => Promise<ExecStream>;
 }
 
 export interface Builders {

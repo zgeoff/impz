@@ -5,20 +5,26 @@ import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../../core/claims/imp-claim-error';
 import { toCreateParams } from '../../../core/create/to-create-params';
 import type { RunCreateRequest } from '../../../core/create/types';
+import type { OpenImpGuest } from '../../../core/uses/create-guest-opener';
 import type { Claim, ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
 import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
-import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
 import { BUILDER_IMAGE } from '../constants';
 import type { ImageRecord } from '../storage/image-record';
-import type { BuilderTestRegistry, Builders, GuestExec, Images } from '../types';
+import type {
+  BuilderExecBackend,
+  BuilderTestRegistry,
+  Builders,
+  GuestExec,
+  Images,
+} from '../types';
 import { createGuestExec } from './create-guest-exec';
+import { makeBuilderExec } from './make-builder-exec';
 
 const REMOVE_RETRY_MS = 30_000;
 
@@ -34,13 +40,8 @@ interface BuilderImp {
   readonly priorityName: string;
 }
 
-interface BuilderImps {
+interface BuilderImps extends BuilderExecBackend {
   readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
-  readonly openBuilderExec: (
-    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
-    request: AgentExecRequest,
-    token: ClaimToken,
-  ) => Promise<ExecStream>;
 }
 
 export interface BuildersDeps {
@@ -248,12 +249,14 @@ export function createBuilders(deps: BuildersDeps): Builders {
 }
 
 interface BuilderWiring extends Pick<BuildersDeps, 'db'> {
-  readonly agent?: Partial<Pick<BuilderImps, 'openBuilderExec'>>;
+  readonly agent?: Partial<BuilderExecBackend>;
   readonly reconcilerTimer?: StartTimer;
 }
 
 interface BuilderRuntime extends Pick<BuildersDeps, 'testRegistry'> {
-  readonly governed: Pick<BuildersDeps, 'imps' | 'creates'>;
+  readonly governed: Pick<BuildersDeps, 'creates'> & {
+    readonly imps: Pick<BuilderImps, 'destroyImpId'> & { readonly openGuest: OpenImpGuest };
+  };
   readonly images: Pick<Images, 'resolveImage'> & {
     readonly ensureBuilderImage: BuildersDeps['ensureImage'];
   };
@@ -266,11 +269,17 @@ export function wireBuilders(
   deps: BuilderWiring,
   runtime: BuilderRuntime,
 ): Builders {
+  const imps = runtime.governed.imps;
+
   return createBuilders({
     ...runtime,
     config,
     db: deps.db,
-    imps: { ...runtime.governed.imps, ...deps.agent },
+    imps: {
+      destroyImpId: imps.destroyImpId,
+      openBuilderExec: makeBuilderExec({ openGuest: imps.openGuest, startTimer: startRealTimer }),
+      ...deps.agent,
+    },
     creates: runtime.governed.creates,
     ensureImage: runtime.images.ensureBuilderImage,
     ...(deps.reconcilerTimer !== undefined && { startTimer: deps.reconcilerTimer }),

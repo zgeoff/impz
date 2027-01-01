@@ -9,7 +9,7 @@ import type { SleepAttempts } from '../core/life/sleep/create-sleep-attempts';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
 import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
-import type { UseRequest } from '../core/uses/types';
+import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TryResult } from '../platform/process/keyed-mutex';
@@ -21,17 +21,18 @@ import type { ExecBackend, ProgramRuntime } from '../services/programs/types';
 import type { assembleTelemetry } from './assemble-telemetry';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';
-import type { makeGuestOpener } from './make-guest-opener';
+
+// opens the guest of any imp, and finds the files that say what its agent can do
+export interface GuestRuntime extends Pick<ProgramRuntime, 'findPaths'> {
+  readonly openGuest: OpenImpGuest;
+}
 
 export interface CommandDrivers {
-  readonly programRuntime: ProgramRuntime;
+  readonly programRuntime: ProgramRuntime & GuestRuntime;
   readonly agent?: Partial<ExecBackend> | undefined;
   readonly createAudit?: ((access: AccessTables) => ApiAudit) | undefined;
   readonly now?: (() => number) | undefined;
 }
-
-export type GuestRuntime = Parameters<typeof makeGuestOpener<UseRequest>>[0]['runtime'] &
-  Pick<ProgramRuntime, 'findPaths'>;
 
 export interface GuestServiceDrivers {
   readonly runtime: GuestRuntime;

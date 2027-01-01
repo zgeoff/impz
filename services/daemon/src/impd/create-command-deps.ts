@@ -45,7 +45,7 @@ export function createCommandDeps(core: CommandCore, clients: ProgramAccess): Co
     access: clients.access,
     nowMs: now,
     openProgram: clients.openProgram,
-    openGuest: makeGuestOpener({ runtime, now, toRefusal: toFileRefusal }),
+    openGuest: makeGuestOpener({ openGuest: runtime.openGuest, now, toRefusal: toFileRefusal }),
     writeFile: (guest, path, content) =>
       sendFile(guest, async (dial) => {
         await sendFilesWrite(dial, path, new TextEncoder().encode(content));

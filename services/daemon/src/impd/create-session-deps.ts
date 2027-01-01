@@ -98,7 +98,7 @@ export function createSessionDeps(
 
       return {
         vmID: guest.imp.vmId,
-        dial: assembly.dialImp({ name: guest.imp.name, vmID: guest.imp.vmId }),
+        dial: guest.dial,
         end: guest.end,
       };
     },

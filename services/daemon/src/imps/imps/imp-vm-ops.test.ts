@@ -586,9 +586,9 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const text = new TextEncoder().encode('sketch');
 
-  const before = await ctx.imps.openGuest(target);
+  const before = await ctx.imps.openGuest(target, { countAs: null, mode: 'wake' });
 
-  await sendFilesWrite(ctx.imps.dialImp(before.imp), 'notes/draft', text);
+  await sendFilesWrite(before.dial, 'notes/draft', text);
 
   before.end();
 
@@ -624,8 +624,8 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
 
   const retried = await ctx.client.imps.wake({ name: 'a' });
-  const after = await ctx.imps.openGuest(target);
-  const removed = await sendFilesRemove(ctx.imps.dialImp(after.imp), 'notes/draft');
+  const after = await ctx.imps.openGuest(target, { countAs: null, mode: 'wake' });
+  const removed = await sendFilesRemove(after.dial, 'notes/draft');
 
   after.end();
 
