@@ -126,8 +126,7 @@ const beforeStop = async (imp: Imp, stop: StopNotice): Promise<Rows | null> =>
 - A pinned checkpoint outlives its imp. One without a pin goes with its imp. impd never removes the
   checkpoint of a living imp by itself, so a pin matters only once the checkpoint was removed or its
   imp is gone.
-- **Kept** means pinned, with no hold for its imp any more. `listKept` finds these in
-  `checkpoint_pins`.
+- **Kept** means pinned, with no hold for any imp. `listKept` finds these in `checkpoint_pins`.
 
 ## Procedures
 

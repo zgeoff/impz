@@ -1559,7 +1559,40 @@ test('#restoreBackup downloads a checkpoint whose files go just before it holds 
   expect(readFileSync(checkpoint, 'utf8')).toBe('before');
 });
 
-test('#restoreBackup gives the checkpoints of a copy beside its imp IDs of their own', async () => {
+test('#restoreBackup gives a copy beside its imp the original’s checkpoints, downloading none of them', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const imp = await ctx.imps.createImp({ name: 'maple', start: false });
+
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: imp.id }));
+
+  await backups.runBackup();
+
+  const downloadsBefore = ctx.restic.restores.length;
+
+  await backups.restoreBackup({ name: 'maple', as: 'copy' });
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  invariant(copy);
+
+  const own = await listCheckpoints(ctx.db, imp.id);
+  const copied = await listCheckpoints(ctx.db, copy.id);
+
+  expect({
+    downloads: ctx.restic.restores.slice(downloadsBefore),
+    own: own.map((each) => each.id),
+    copied: copied.map((each) => each.id),
+  }).toStrictEqual({ downloads: [], own: ['cp-one'], copied: ['cp-one'] });
+});
+
+test('#restoreBackup keeps the checkpoints of a copy beside its imp once the original is removed', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -1579,13 +1612,13 @@ test('#restoreBackup gives the checkpoints of a copy beside its imp IDs of their
 
   invariant(copy);
 
-  const own = await listCheckpoints(ctx.db, imp.id);
-  const copied = await listCheckpoints(ctx.db, copy.id);
+  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
 
-  expect({
-    own: own.map((each) => each.id),
-    copied: copied.map((each) => each.id),
-  }).toStrictEqual({ own: ['cp-one'], copied: [expect.not.toBeOneOf(['cp-one'])] });
+  await runArtifactRetention(ctx);
+
+  const checkpoints = await listCheckpoints(ctx.db, copy.id);
+
+  expect(checkpoints.map((each) => each.id)).toStrictEqual(['cp-one']);
 });
 
 test('#restoreBackup keeps the imp’s ID and guest identity when the original is gone', async () => {
@@ -3107,12 +3140,24 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
   const copy = await readImpByName(ctx.db, 'copy');
-  const checkpoints = await listCheckpoints(ctx.db, dev.id);
 
-  expect(ctx.restic.restores).toContain(`imps/${dev.id}/checkpoints/cp-one`);
-  expect(copy).toBeUndefined();
-  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-one']);
-  expect(readdirSync(join(ctx.dataDir, 'backup', 'restore'))).toStrictEqual([]);
+  const holds = await ctx.db
+    .selectFrom('file_holds')
+    .select('holder')
+    .where('artifact_id', '=', 'cp-one')
+    .execute();
+
+  expect({
+    downloads: ctx.restic.restores,
+    copy,
+    holders: holds.map((hold) => hold.holder),
+    workDir: readdirSync(join(ctx.dataDir, 'backup', 'restore')),
+  }).toStrictEqual({
+    downloads: [`imps/${dev.id}/disk`],
+    copy: undefined,
+    holders: [`checkpoints:${dev.id}`],
+    workDir: [],
+  });
 });
 
 test('#restoreBackup brings an imp back without its image when the backup holds no copy of it', async () => {
@@ -4202,12 +4247,13 @@ test('#restoreBackup restores one file at a time and leaves none behind', async 
   await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await runArtifactRetention(ctx);
 
   const before = ctx.restic.restores.length;
 
-  await backups.restoreBackup({ name: 'dev', as: 'copy' });
+  await backups.restoreBackup({ name: 'dev' });
 
   expect(ctx.restic.restores.slice(before)).toStrictEqual([
     `imps/${dev.id}/checkpoints/cp-one`,
@@ -4569,7 +4615,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   const grantsAfter = await ctx.db.selectFrom('grants').selectAll().execute();
   const checkpointsAfter = await ctx.db.selectFrom('checkpoints').selectAll().execute();
 
-  expect(ctx.restic.restores).toContain(`imps/${dev.id}/checkpoints/cp-one`);
+  expect(ctx.restic.restores).toStrictEqual([`imps/${dev.id}/disk`]);
   expect(impsAfter).toStrictEqual(impsBefore);
   expect(secretsAfter).toStrictEqual(secretsBefore);
   expect(grantsAfter).toStrictEqual(grantsBefore);

@@ -24,40 +24,49 @@ const FILE_COLUMNS = [
   'artifacts.created_at',
 ] as const;
 
+// The holders that are imps: the prefix with an imp's ID after it, and none that starts with `except`
+interface ImpHolders {
+  readonly prefix: string;
+  readonly except: string;
+}
+
 // Reads the saved disks of imps through one connection. Whoever keeps them for an imp holds them
 // under a prefix of its own, with the imp's ID after it.
 export function buildCheckpointReader(db: ImpQueries) {
   return {
-    // Those that their imp still holds, newest first. Saved files can outlive that hold, because
-    // others hold them too.
+    // Those that an imp holds, newest first. Files that several imps hold come once for each.
     listHeld: async (
-      holderPrefix: string,
+      holders: ImpHolders,
       wanted: Readonly<{ id: string } | { impID: string }>,
     ): Promise<SavedCheckpoint[]> => {
-      const held = selectHeld(db, holderPrefix).select([...FILE_COLUMNS, 'file_holds.label']);
+      const held = selectHeld(db, holders).select([
+        ...FILE_COLUMNS,
+        'file_holds.holder',
+        'file_holds.label',
+      ]);
 
       const rows = await (
         'id' in wanted
           ? held.where('artifacts.id', '=', wanted.id)
-          : held.where('artifacts.origin_imp_id', '=', wanted.impID)
+          : held.where('file_holds.holder', '=', `${holders.prefix}${wanted.impID}`)
       )
         .orderBy('artifacts.created_at', 'desc')
         .orderBy('artifacts.id', 'desc')
         .execute();
 
-      return rows.map((row) => toSavedCheckpoint(row));
+      return rows.map((row) => toSavedCheckpoint(row, row.holder.slice(holders.prefix.length)));
     },
 
-    // those of the IDs that their imp holds no longer, newest first
+    // those of the IDs that no imp holds, newest first
     listUnheld: async (
-      holderPrefix: string,
+      holders: ImpHolders,
       ids: readonly string[],
     ): Promise<{ checkpoint: SavedCheckpoint; digest: string | null }[]> => {
       if (ids.length === 0) {
         return [];
       }
 
-      const held = selectHeld(db, holderPrefix).select('artifacts.id');
+      const held = selectHeld(db, holders).select('artifacts.id');
 
       const rows = await db
         .selectFrom('artifacts')
@@ -70,7 +79,7 @@ export function buildCheckpointReader(db: ImpQueries) {
         .execute();
 
       return rows.map((row) => ({
-        checkpoint: toSavedCheckpoint({ ...row, label: null }),
+        checkpoint: toSavedCheckpoint({ ...row, label: null }, row.origin_imp_id ?? ''),
         digest: row.digest,
       }));
     },
@@ -119,22 +128,18 @@ export function buildCheckpointReader(db: ImpQueries) {
   };
 }
 
-function selectHeld(db: ImpQueries, holderPrefix: string) {
+function selectHeld(db: ImpQueries, holders: ImpHolders) {
   return db
     .selectFrom('artifacts')
     .innerJoin('file_holds', 'file_holds.artifact_id', 'artifacts.id')
     .where('artifacts.kind', '=', 'checkpoint')
     .where('artifacts.state', '=', 'ready')
-    .where((eb) => {
-      const origin = eb.ref('artifacts.origin_imp_id');
-
-      return eb('file_holds.holder', '=', eb(eb.val(holderPrefix), '||', origin));
-    });
+    .where('file_holds.holder', 'like', `${holders.prefix}%`)
+    .where('file_holds.holder', 'not like', `${holders.except}%`);
 }
 
 interface SavedCheckpointRow {
   readonly id: string;
-  readonly origin_imp_id: string | null;
   readonly storage_key: string;
   readonly meta: string | null;
   readonly size_bytes: number;
@@ -142,10 +147,10 @@ interface SavedCheckpointRow {
   readonly label: string | null;
 }
 
-function toSavedCheckpoint(row: Readonly<SavedCheckpointRow>): SavedCheckpoint {
+function toSavedCheckpoint(row: Readonly<SavedCheckpointRow>, impID: string): SavedCheckpoint {
   return {
     id: row.id,
-    impId: row.origin_imp_id ?? '',
+    impId: impID,
     label: row.label,
     createdAt: new Date(row.created_at),
     sizeBytes: row.size_bytes,

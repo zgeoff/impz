@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
-import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
+import {
+  buildCheckpointStore,
+  buildCopiedCheckpointStore,
+} from '../../impd/build-checkpoint-store';
 import { createImp } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
@@ -9,6 +13,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
+import { checkpointCopies } from './checkpoint-copies';
 import {
   listCheckpointFiles,
   listCheckpoints,
@@ -63,6 +68,55 @@ test('#listKeptCheckpoints leaves out a pinned checkpoint that its imp still has
   const listed = await listKeptCheckpoints(ctx.store, ['cp-kept', 'cp-held']);
 
   expect(listed).toStrictEqual([{ checkpoint: kept, isPinned: true, digest: null }]);
+});
+
+test('#listKeptCheckpoints leaves out a pinned checkpoint that a copy of its imp still has', async () => {
+  const ctx = await setupTest();
+  const copy = await createImp(ctx.db, buildMockNewImp());
+
+  const shared = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-shared', impId: 'gone', label: null }),
+  );
+
+  await withImpTransaction(ctx.db, (trx, atMs) =>
+    checkpointCopies.writeCopied(buildCopiedCheckpointStore(trx), copy.id, shared, atMs),
+  );
+
+  await seedCheckpointForkHeld(ctx, { checkpointId: shared.id, impId: 'gone', forkId: 'fork' });
+
+  const listed = await listKeptCheckpoints(ctx.store, ['cp-shared']);
+
+  expect(listed).toStrictEqual([]);
+});
+
+test('#listCheckpoints lists files that two imps hold for each, under its own label', async () => {
+  const ctx = await setupTest();
+  const copy = await createImp(ctx.db, buildMockNewImp());
+
+  const shared = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-shared', impId: 'ash', label: 'clean' }),
+  );
+
+  await withImpTransaction(ctx.db, (trx, atMs) =>
+    checkpointCopies.writeCopied(
+      buildCopiedCheckpointStore(trx),
+      copy.id,
+      { id: shared.id, label: 'other' },
+      atMs,
+    ),
+  );
+
+  await seedCheckpointPin(ctx.db, shared, 'token:ci');
+
+  const own = await listCheckpoints(ctx.store, 'ash');
+  const copied = await listCheckpoints(ctx.store, copy.id);
+
+  expect({ own, copied }).toStrictEqual({
+    own: [shared],
+    copied: [{ ...shared, impId: copy.id, label: 'other' }],
+  });
 });
 
 test('#listCheckpointFiles lists what an imp or a pin keeps, and not what only a fork holds', async () => {

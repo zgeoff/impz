@@ -22,7 +22,9 @@ test.each([
     .where('id', '=', saved.id)
     .execute();
 
-  const held = await buildCheckpointReader(database.db).listHeld('checkpoints:', { id: saved.id });
+  const holders = { prefix: 'checkpoints:', except: 'checkpoints:pin:' };
+
+  const held = await buildCheckpointReader(database.db).listHeld(holders, { id: saved.id });
 
   expect(held).toStrictEqual([{ ...saved, diskBytes: 16_384 }]);
 });

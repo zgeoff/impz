@@ -38,11 +38,12 @@ export function buildCopiedCheckpointStore(trx: ImpTransaction) {
   return {
     ...buildCheckpointStore(trx),
     giveFiles: async (id: string, impID: string, hold: ArtifactHold): Promise<void> => {
-      // a checkpoint belongs to the imp that its row names, whatever imp's disk it holds
+      // a backup from before checkpoints kept the imp they were taken of names none
       await trx
         .updateTable('artifacts')
         .set({ origin_imp_id: impID })
         .where('id', '=', id)
+        .where('origin_imp_id', 'is', null)
         .execute();
 
       const held = await writeArtifactHold(trx, id, hold);
