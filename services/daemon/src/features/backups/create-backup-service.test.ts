@@ -1205,6 +1205,33 @@ test('#runBackup tags the snapshot with the run and each imp, then forgets', asy
   expect(ctx.restic.calls).toStrictEqual(['unlock', 'backup', 'forget']);
 });
 
+test('#runBackup leaves an image builder out of the backup and out of the list of backups', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
+
+  const run = await backups.runBackup();
+  const status = await backups.readStatus();
+  const copies = await ctx.impd.files.listFiles({ kind: 'backup' });
+
+  expect({
+    ran: { imps: run.imps, skipped: run.skipped, excluded: run.excluded },
+    listed: status.points.map((point) => point.imps),
+    copies: copies.length,
+  }).toStrictEqual({
+    ran: { imps: ['dev'], skipped: [], excluded: [] },
+    listed: [['dev']],
+    copies: 1,
+  });
+});
+
 test('#runBackup records each imp’s settings, checkpoints and image in the manifest', async () => {
   const ctx = await setupTest();
 

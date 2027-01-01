@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { parseCopy } from '../../core/definition/parse-copy';
-import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { isRefused } from '../../core/tables/refused';
+import type { Definition } from '../../core/write-imp/imp';
 import { BackupManifestSchema } from '../../features/backups/backup-manifest';
 import type { BackupManifest } from '../../features/backups/backup-manifest';
 import { ABSENT_IMAGE, NOT_BACKED_UP_REASON } from '../../features/backups/constants';
@@ -105,4 +105,20 @@ function toLegacyImp(
       usedBytes: file.usedBytes,
     })),
   };
+}
+
+function toCopyFields(definition: Definition) {
+  const {
+    imageName,
+    imageDigest,
+    cpuLimit,
+    cpuWeight,
+    isBackedUp,
+    needsNewIdentity,
+    needsDiskGrow,
+    coldBoots,
+    ...fields
+  } = definition;
+
+  return { ...fields, clonedDigest: imageDigest };
 }

@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildStubKernelOopsWatch } from '@impz/testing/stand-in/build-stub-kernel-oops-watch';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -29,7 +30,6 @@ import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { seedSleepMemory } from '../../../test-utils/vm/seed-sleep-memory';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import { NO_KERNEL_OOPS } from '../../../vm/host/create-kernel-oops-watch';
 import { buildClaimToken } from '../../claims/build-claim-token';
 import type { VmDriver } from '../../drivers/vm/types';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
@@ -1790,13 +1790,12 @@ test.each([
     growFilesystem: disk.growFilesystem,
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readFlag: () => (owners.size > 0 ? 'set' : 'clear'),
           readOopsSeenAt: () => (owners.size > 0 ? 1100 : null),
           readCurrentBootId: () => 'host-5',
           readOopsOwners: () => owners,
-        },
+        }),
       },
     },
   });
@@ -1949,12 +1948,11 @@ test('it commits a named wake fault before undo returns to the caller that remov
   const ctx = await setupTest({
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readOopsSeenAt: () => Number.POSITIVE_INFINITY,
           readCurrentBootId: () => 'host-4',
           readOopsOwners: () => new Set(['v_affected']),
-        },
+        }),
       },
     },
   });
@@ -1989,11 +1987,10 @@ test('it leaves a later wake free when the old wake owned the fault on the same 
   const ctx = await setupTest({
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readOopsSeenAt: () => Number.POSITIVE_INFINITY,
           readOopsOwners: () => new Set(['v_previous']),
-        },
+        }),
       },
     },
   });
@@ -2041,12 +2038,11 @@ test.each([
     frozenClockMs: 1000,
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readOopsSeenAt: () => 1100,
           readCurrentBootId: () => 'host-4',
           readOopsOwners: () => new Set([scenario.vmID]),
-        },
+        }),
       },
     },
   });
@@ -2091,12 +2087,11 @@ test.each([
     frozenClockMs: 1000,
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readOopsSeenAt: () => 1100,
           readCurrentBootId: () => 'host-6',
           readOopsOwners: () => new Set(['v_earlier']),
-        },
+        }),
       },
     },
   });
@@ -2150,12 +2145,11 @@ test('#writeVmEnd holds a recovered failed launch that never reached its row', a
     frozenClockMs: 1000,
     boundaries: {
       imps: {
-        kernelOops: {
-          ...NO_KERNEL_OOPS,
+        kernelOops: buildStubKernelOopsWatch({
           readOopsSeenAt: () => 1100,
           readCurrentBootId: () => 'host-4',
           readOopsOwners: () => new Set(['v_unpublished']),
-        },
+        }),
       },
     },
   });

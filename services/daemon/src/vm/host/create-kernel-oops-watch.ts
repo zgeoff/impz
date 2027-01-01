@@ -22,14 +22,6 @@ export interface KernelOopsWatch {
   ) => ReadonlySet<string> | null;
 }
 
-export const NO_KERNEL_OOPS: KernelOopsWatch = {
-  readFlag: () => 'clear',
-  isOopsed: () => false,
-  readOopsSeenAt: () => null,
-  readCurrentBootId: () => null,
-  readOopsOwners: () => null,
-};
-
 interface KernelLog {
   readonly kmsgPath: string;
   readonly pidNamespacePath: string;

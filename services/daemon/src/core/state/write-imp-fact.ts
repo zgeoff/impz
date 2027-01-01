@@ -52,7 +52,6 @@ export async function writeReboot(
     .updateTable('imps')
     .set({
       oops_hold: 0,
-      oops_boot_id: null,
       host_fault_boot_id: null,
       ...(imp.error === KERNEL_OOPS_TRIGGER && { error: null }),
     })
@@ -159,7 +158,6 @@ export async function writeImpFact(
 
   if (change.oopsBootId !== undefined) {
     values.oops_hold = 1;
-    values.oops_boot_id = change.oopsBootId;
     values.host_fault_boot_id = change.oopsBootId;
   }
 

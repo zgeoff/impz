@@ -1,18 +1,16 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
-import {
-  listColdBoots,
-  readNextBootCause,
-  writeNextBootCause,
-} from '../../core/state/list-cold-boots';
+import { listColdBoots } from '../../core/state/list-cold-boots';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { readNextBootCause } from '../../test-utils/platform/read-next-boot-cause';
 import { removeImp } from '../../test-utils/platform/remove-imp';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import {
   JAIL_UIDS,
@@ -566,14 +564,15 @@ test('#createImp writes no row for an imp whose host label is taken', async () =
 
 test('#commitImpFact leaves the imp as it was when its event fails to write', async () => {
   const ctx = await setupTest();
-  const image = await createImage(ctx.db, buildMockNewImage());
+  const running = await seedRunningImp(ctx);
 
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await writeNextBootCause(ctx.db, imp.id, 'restore');
+  const imp = await seedImpFact(ctx.db, running.id, {
+    kind: 'stopped',
+    how: 'vm-gone',
+    fault: null,
+    oom: false,
+    awakeUntil: new Date(50),
+  });
 
   await sql`
     CREATE TRIGGER fail_point BEFORE INSERT ON events
@@ -601,15 +600,12 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
   const pending = await readNextBootCause(ctx.db, imp.id);
 
   expect(boots).toBeEmpty();
-  expect(pending).toBe('restore');
+  expect(pending).toBe('recovery');
 });
 
 test('#commitImpFact rolls back the kernel hold and VM end when its event fails', async () => {
   const ctx = await setupTest();
   const running = await seedRunningImp(ctx);
-
-  await writeNextBootCause(ctx.db, running.id, 'restore');
-
   const head = await ctx.db.log.readHead();
 
   await sql`CREATE TRIGGER fail_lost BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'lost event'); END`.execute(
@@ -632,7 +628,7 @@ test('#commitImpFact rolls back the kernel hold and VM end when its event fails'
 
   expect({ after, pending, events }).toStrictEqual({
     after: running,
-    pending: 'restore',
+    pending: null,
     events: head,
   });
 });

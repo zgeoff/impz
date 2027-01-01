@@ -725,7 +725,7 @@
           "daemon-mcp": ["services/daemon/src/features/mcp/**"],
           "daemon-route-contract": ["services/daemon/src/api/types.ts"],
           "daemon-definition-readers": [
-            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
+            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,host-part,parse-copy,to-imp-definition,types}.ts"
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
