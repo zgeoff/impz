@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import type { ImpID } from '../../../core/tables/types';
-import { createTestBrokerCore } from '../../../test-utils/network/create-test-broker-core';
-import { listInstalledCertificates } from '../../../test-utils/network/list-installed-certificates';
+import { createTestBrokerCore } from '../../../test-utils/features/create-test-broker-core';
+import { listInstalledCertificates } from '../../../test-utils/features/list-installed-certificates';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedRunningImp } from '../../../test-utils/platform/seed-running-imp';

@@ -3,8 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { updateEnv } from '@zgeoff/testing';
-import { buildStubNft } from '../../test-utils/network/build-stub-nft';
-import { createStubNftBin } from '../../test-utils/network/create-stub-nft-bin';
+import { buildStubNft } from '../../test-utils/drivers/build-stub-nft';
+import { createStubNftBin } from '../../test-utils/drivers/create-stub-nft-bin';
 import {
   NftKilledError,
   createNftRunner,

@@ -2,8 +2,8 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStubFetch } from '../../test-utils/network/build-stub-fetch';
-import { startStubBrokerTlsUpstream } from '../../test-utils/network/start-stub-broker-tls-upstream';
+import { startStubBrokerTlsUpstream } from '../../test-utils/features/start-stub-broker-tls-upstream';
+import { buildStubFetch } from '../../test-utils/platform/build-stub-fetch';
 import { createSendWithCA } from './send-with-ca';
 
 async function setupTest() {

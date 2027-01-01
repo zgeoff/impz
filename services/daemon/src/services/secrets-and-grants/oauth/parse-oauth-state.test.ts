@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
+import { buildStubBrokerJwt } from '../../../test-utils/services/build-stub-broker-jwt';
 import {
   buildPendingState,
   findIdClaims,

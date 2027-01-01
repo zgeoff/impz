@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readRequestFacts } from '../../../api/read-request-facts';
 import { findHostName } from '../../../platform/http/find-host-name';
-import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
+import { buildStubTailscale } from '../../../test-utils/services/build-stub-tailscale';
 import { createKnownHosts, isAllowedAmbientRequest } from './is-allowed-ambient-request';
 
 function setupTest() {

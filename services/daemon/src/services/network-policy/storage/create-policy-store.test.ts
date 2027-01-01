@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';
-import { seedNetworkPolicy } from '../../../test-utils/network/seed-network-policy';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { removeImp } from '../../../test-utils/platform/remove-imp';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImp } from '../../../test-utils/platform/seed-imp';
+import { createTestPolicyCore } from '../../../test-utils/services/create-test-policy-core';
+import { seedNetworkPolicy } from '../../../test-utils/services/seed-network-policy';
 
 async function setupTest() {
   const database = await createTestDatabase();

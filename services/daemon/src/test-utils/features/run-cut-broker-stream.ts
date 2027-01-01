@@ -4,8 +4,8 @@ import { createForwarder } from '../../features/credential-broker/tls/create-for
 import { buildImpdLog } from '../../impd/build-impd-log';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { setupLogging } from '../../platform/process/setup-logging';
-import { buildMockCredential } from './build-mock-credential';
-import { startStubCutStream } from './start-stub-cut-stream';
+import { buildMockCredential } from '../services/build-mock-credential';
+import { startStubCutStream } from '../services/start-stub-cut-stream';
 
 setupLogging(['imp']);
 

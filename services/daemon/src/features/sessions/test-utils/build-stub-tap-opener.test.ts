@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { buildMockSessionOutput } from '../imps/build-mock-session-output';
-import { buildStubTapStream } from '../imps/build-stub-tap-stream';
-import { dialStubAgent } from '../vm/dial-stub-agent';
+import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
+import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
+import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { buildStubTapOpener } from './build-stub-tap-opener';
 
 test('it answers each tap with the next answer the test queued', async () => {

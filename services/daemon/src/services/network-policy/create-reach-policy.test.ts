@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import { parseSubnet } from '../../core/drivers/network/derive-slot-address';
-import { buildStubHostRoutes } from '../../test-utils/network/build-stub-host-routes';
+import { buildStubHostRoutes } from '../../test-utils/services/build-stub-host-routes';
 import { NO_HOST_ROUTES, createReachPolicy } from './create-reach-policy';
 
 test('it builds the ranges each imp and each public imp is refused', () => {

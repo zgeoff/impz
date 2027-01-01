@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockGuestLink } from '../../test-utils/network/build-mock-guest-link';
+import { buildMockGuestLink } from '../../test-utils/drivers/build-mock-guest-link';
 import { buildNetnsRuleset } from './build-netns-ruleset';
 
 test.each([

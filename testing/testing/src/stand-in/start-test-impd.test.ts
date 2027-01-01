@@ -9,7 +9,7 @@ import { listImps } from '@impz/daemon/host/core/imp-rows';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
-import { buildStubFetch } from '@impz/daemon/test-utils/network/build-stub-fetch';
+import { buildStubFetch } from '@impz/daemon/test-utils/platform/build-stub-fetch';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';

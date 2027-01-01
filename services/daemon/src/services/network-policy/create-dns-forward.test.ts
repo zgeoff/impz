@@ -7,8 +7,8 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
 import invariant from 'tiny-invariant';
 import { startRealTimer } from '../../platform/process/start-real-timer';
-import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
-import { startStubDnsUpstream } from '../../test-utils/network/start-stub-dns-upstream';
+import { buildMockDnsQuery } from '../../test-utils/services/build-mock-dns-query';
+import { startStubDnsUpstream } from '../../test-utils/services/start-stub-dns-upstream';
 import { createDnsForward } from './create-dns-forward';
 
 test('it returns the upstream answer under the id the guest chose', async () => {

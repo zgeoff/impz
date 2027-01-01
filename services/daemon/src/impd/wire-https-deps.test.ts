@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
+import { buildStubTailscale } from '../test-utils/services/build-stub-tailscale';
 import { wireHttpsDeps } from './wire-https-deps';
 
 test.each([

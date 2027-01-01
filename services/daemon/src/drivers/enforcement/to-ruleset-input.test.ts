@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockForwarderPolicy } from '../../test-utils/network/build-mock-forwarder-policy';
+import { buildMockForwarderPolicy } from '../../test-utils/drivers/build-mock-forwarder-policy';
 import { toRulesetInput } from './to-ruleset-input';
 
 test('it names the tap, the addresses and the grants of each lease', () => {

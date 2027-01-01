@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildRefused } from '../../tables/refused';
 import { createStartHooks } from './create-start-hooks';

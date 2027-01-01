@@ -29,7 +29,6 @@ import { createCallerChecks } from '../../services/access/create-caller-checks';
 import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
 import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
-import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -41,6 +40,7 @@ import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
 import { buildStubSshBackend } from './test-utils/build-stub-ssh-backend';
 import { sendSshRequest } from './test-utils/send-ssh-request';
+import { startStubSilentTcpProxy } from './test-utils/start-stub-silent-tcp-proxy';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ssh-'));

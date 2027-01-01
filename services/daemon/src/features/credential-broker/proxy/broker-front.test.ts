@@ -15,11 +15,11 @@ import { buildImpdLog } from '../../../impd/build-impd-log';
 import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
 import { REFUSED_RANGES4 } from '../../../services/network-policy/refused-ranges4';
 import { resolveTunnelTarget } from '../../../services/network-policy/resolve-tunnel-target';
-import { createStubGuestNetwork } from '../../../test-utils/network/create-stub-guest-network';
-import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
-import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
-import { startStubEchoServer } from '../../../test-utils/network/start-stub-echo-server';
+import { createStubGuestNetwork } from '../../../test-utils/core/create-stub-guest-network';
+import { startStubBrokerGuestSocket } from '../../../test-utils/features/start-stub-broker-guest-socket';
+import { startStubBrokerReplyTarget } from '../../../test-utils/features/start-stub-broker-reply-target';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { startStubEchoServer } from '../../../test-utils/services/start-stub-echo-server';
 import { startBrokerFront } from './broker-front';
 import type { BrokerFrontDeps } from './broker-front';
 

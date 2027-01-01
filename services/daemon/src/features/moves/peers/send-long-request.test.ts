@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { startStubSilentOrigin } from '../../../test-utils/network/start-stub-silent-origin';
+import { startStubSilentOrigin } from '../../../test-utils/features/start-stub-silent-origin';
 import { sendLongRequest } from './send-long-request';
 
 function setupTest() {

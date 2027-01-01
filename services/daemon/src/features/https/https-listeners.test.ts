@@ -5,10 +5,10 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpAddress } from '../../core/rows/list-imps';
 import { buildHttpsTools } from '../../impd/build-https-tools';
-import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
-import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
-import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
+import { createMockCertificate } from '../../test-utils/features/create-mock-certificate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { startStubHeaderEcho } from '../../test-utils/services/start-stub-header-echo';
+import { startTestWakeProxy } from '../../test-utils/services/start-test-wake-proxy';
 import { createHttpsListeners } from './https-listeners';
 
 async function setupTest() {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildStubBrokerJwt } from './build-stub-broker-jwt';
+import { buildStubBrokerJwt } from '../services/build-stub-broker-jwt';
 import { parseStubJwtSegment } from './parse-stub-jwt-segment';
 
 test('it reads the header of a token', () => {

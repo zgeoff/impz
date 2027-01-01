@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { openTestBrokerTables } from '../../../test-utils/network/open-test-broker-tables';
+import { openTestBrokerTables } from '../../../test-utils/features/open-test-broker-tables';
 import { buildMockNewAuditEntry } from '../../../test-utils/platform/build-mock-new-audit-entry';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { listAuditEntries } from './list-audit-entries';

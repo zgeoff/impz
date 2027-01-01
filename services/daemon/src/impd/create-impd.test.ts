@@ -47,6 +47,7 @@ import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-fi
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
+import { startStubBrokerGuestSocket } from '../test-utils/features/start-stub-broker-guest-socket';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -56,8 +57,6 @@ import { readAttachedNics } from '../test-utils/imps/read-attached-nics';
 import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
 import { waitForOutcome } from '../test-utils/imps/wait-for-outcome';
-import { buildMockDnsQuery } from '../test-utils/network/build-mock-dns-query';
-import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-broker-guest-socket';
 import { buildKillPoints } from '../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
@@ -71,6 +70,7 @@ import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migrati
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
+import { buildMockDnsQuery } from '../test-utils/services/build-mock-dns-query';
 import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';

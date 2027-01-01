@@ -32,6 +32,7 @@ import { ImpdError } from '../platform/errors/impd-error';
 import { claimPeerListener } from '../test-utils/api/claim-peer-listener';
 import type { PeerListener } from '../test-utils/api/claim-peer-listener';
 import { tryImpdSocket } from '../test-utils/api/try-impd-socket';
+import { createStubCloudflareApi } from '../test-utils/features/create-stub-cloudflare-api';
 import {
   buildTrustedRecord,
   createStubPeerHost,
@@ -40,7 +41,6 @@ import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
-import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { listApiCalls } from '../test-utils/services/list-api-calls';

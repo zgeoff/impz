@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
+import { buildStubFetch } from '../../../test-utils/platform/build-stub-fetch';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { createFirecrackerClient } from './firecracker-client';
 

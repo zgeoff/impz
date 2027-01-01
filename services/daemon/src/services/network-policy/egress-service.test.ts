@@ -17,17 +17,17 @@ import { readImpByName } from '../../core/rows/list-imps';
 import { buildRefused } from '../../core/tables/refused';
 import { resolveIpv6Plan } from '../../drivers/network/resolve-ipv6-plan';
 import type { ImpdDeps } from '../../impd/impd-deps';
-import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
-import { buildStubHostRoutes } from '../../test-utils/network/build-stub-host-routes';
-import { buildStubNft } from '../../test-utils/network/build-stub-nft';
-import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
-import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
+import { buildStubNft } from '../../test-utils/drivers/build-stub-nft';
+import { startStubBrokerGuestSocket } from '../../test-utils/features/start-stub-broker-guest-socket';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { buildMockDnsQuery } from '../../test-utils/services/build-mock-dns-query';
+import { buildStubHostRoutes } from '../../test-utils/services/build-stub-host-routes';
 import { seedGrant } from '../../test-utils/services/seed-grant';
+import { startStubEchoServer } from '../../test-utils/services/start-stub-echo-server';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {

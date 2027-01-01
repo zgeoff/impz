@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parseSubnet } from '../../core/drivers/network/derive-slot-address';
-import { buildMockNetworkMember } from '../../test-utils/network/build-mock-network-member';
+import { buildMockNetworkMember } from '../../test-utils/services/build-mock-network-member';
 import { resolveNetworkName } from './resolve-network-name';
 
 test('it answers a peer by its name under the network', () => {

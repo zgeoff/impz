@@ -3,8 +3,8 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { buildStubFetch, requestUrl } from '../../test-utils/network/build-stub-fetch';
-import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
+import { createStubTailscaleApi } from '../../test-utils/features/create-stub-tailscale-api';
+import { buildStubFetch, requestUrl } from '../../test-utils/platform/build-stub-fetch';
 import { createServicesApi } from './services-api';
 
 test('it asks for a token by client credentials, with the services scope only', async () => {

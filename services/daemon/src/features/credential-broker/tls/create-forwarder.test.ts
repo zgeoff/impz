@@ -11,10 +11,10 @@ import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
 import { buildImpdLog } from '../../../impd/build-impd-log';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
-import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
-import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
-import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-stub-broker-tls-upstream';
-import { startStubCutStream } from '../../../test-utils/network/start-stub-cut-stream';
+import { collectIdentityLines } from '../../../test-utils/features/collect-identity-lines';
+import { startStubBrokerTlsUpstream } from '../../../test-utils/features/start-stub-broker-tls-upstream';
+import { buildMockCredential } from '../../../test-utils/services/build-mock-credential';
+import { startStubCutStream } from '../../../test-utils/services/start-stub-cut-stream';
 import type { NewAuditEntry } from '../audit/types';
 import { loadOrCreateIdentity } from '../identity/load-or-create-identity';
 import { loadOrCreateBrokerCa } from './broker-ca';
@@ -540,7 +540,7 @@ test('it logs one impd.broker line that names the imp, and nothing unhandled, wh
   const child = Bun.spawn(
     [
       process.execPath,
-      join(import.meta.dir, '../../../test-utils/network/run-cut-broker-stream.ts'),
+      join(import.meta.dir, '../../../test-utils/features/run-cut-broker-stream.ts'),
     ],
     { stdout: 'pipe', stderr: 'pipe' },
   );

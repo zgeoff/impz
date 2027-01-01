@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { CommandResult } from '../../platform/process/command-runner';
-import { buildMockGuestLink } from '../../test-utils/network/build-mock-guest-link';
+import { buildMockGuestLink } from '../../test-utils/drivers/build-mock-guest-link';
 import { createNetnsDevices } from './create-netns-devices';
 
 function setupTest(routes: readonly string[]) {

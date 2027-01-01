@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
-import { buildMockForwarderPolicy } from '../../test-utils/network/build-mock-forwarder-policy';
-import { buildStubNft } from '../../test-utils/network/build-stub-nft';
+import { buildMockForwarderPolicy } from '../../test-utils/drivers/build-mock-forwarder-policy';
+import { buildStubNft } from '../../test-utils/drivers/build-stub-nft';
 import { NftKilledError } from './create-nft-writer';
 import type { NftRunner } from './create-nft-writer';
 import { createNftablesDriver } from './create-nftables-driver';
