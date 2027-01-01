@@ -1267,7 +1267,13 @@ test('it accepts a public policy once the routes are back', async () => {
     policy: { mode: 'public', allow: [] },
   });
 
-  expect(refusal?.code).toBe('POLICY_NOT_IN_FORCE');
+  expect(refusal).toStrictEqual({
+    kind: 'refused',
+    code: 'POLICY_NOT_IN_FORCE',
+    message:
+      'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
+  });
+
   expect(answer.policy).toStrictEqual({ mode: 'public', allow: [] });
   expect(ctx.impd.egress.checkPolicy({ mode: 'public', allow: [] })).toBeNull();
 });
