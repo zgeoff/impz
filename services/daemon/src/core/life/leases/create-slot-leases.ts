@@ -443,25 +443,22 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
         await driver.shutLease(saved.lease);
       }),
 
-    findLease: (by) => {
-      const leases = [...openLeases.values()];
+    findLease: (by) =>
+      match(by)
+        .with({ slot: P.number }, (found) =>
+          [...openLeases.values()].find((lease) => lease.slot === found.slot),
+        )
+        .with({ leaseId: P.string }, (found) => openLeases.get(found.leaseId))
+        .with({ outsideIp: P.any }, (found) => {
+          const source = parseSourceAddress(found.outsideIp ?? '');
 
-      return (
-        match(by)
-          .with({ slot: P.number }, (found) => leases.find((lease) => lease.slot === found.slot))
-          .with({ leaseId: P.string }, (found) =>
-            leases.find((lease) => lease.leaseId === found.leaseId),
-          )
-          .with({ outsideIp: P.any }, (found) => {
-            const source = parseSourceAddress(found.outsideIp ?? '');
-
-            return source === null
-              ? null
-              : leases.find((lease) => lease.outsideIp === source || lease.outsideIp6 === source);
-          })
-          .exhaustive() ?? null
-      );
-    },
+          return source === null
+            ? null
+            : [...openLeases.values()].find(
+                (lease) => lease.outsideIp === source || lease.outsideIp6 === source,
+              );
+        })
+        .exhaustive() ?? null,
 
     dialGuest: (lease, port) =>
       new Promise((resolve, reject) => {
