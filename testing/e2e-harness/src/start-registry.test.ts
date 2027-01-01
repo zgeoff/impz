@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -33,7 +33,24 @@ async function setupTest() {
 
   cleanup.defer(() => stack.disposeAsync());
 
-  return { stack, directoryPath: directory };
+  // The timeout kills the command itself. A wrapper would leave its sleeping child running.
+  const writeDocker = async (lines: readonly string[]) => {
+    const docker = join(directory, 'docker');
+
+    await writeFile(
+      docker,
+      ['#!/bin/bash', 'echo "docker $*" >> "$0.calls"', ...lines].join('\n'),
+      {
+        mode: 0o755,
+      },
+    );
+
+    updateEnv('PATH', `${directory}:${process.env['PATH'] ?? ''}`);
+
+    return docker;
+  };
+
+  return { stack, directoryPath: directory, writeDocker };
 }
 
 test('#parseManifestRequests reads the repository’s manifest references in order', () => {
@@ -525,16 +542,12 @@ test('#createMovedTag removes the tag it made when a later step fails', async ()
 test('#startRegistry fails a removal that never exits at its limit, and still removes the network', async () => {
   const ctx = await setupTest();
 
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\n${[
-      'case "$1 $2" in',
-      '  "container inspect"|"network inspect") exit 1 ;;',
-      '  "rm --force") exec sleep 30 ;;',
-      'esac',
-    ].join('\n')}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
+  const docker = await ctx.writeDocker([
+    'case "$1 $2" in',
+    '  "container inspect"|"network inspect") exit 1 ;;',
+    '  "rm --force") exec sleep 30 ;;',
+    'esac',
+  ]);
 
   await startRegistry(
     ctx.stack,
@@ -550,9 +563,12 @@ test('#startRegistry fails a removal that never exits at its limit, and still re
     { removalTimeoutMs: 1000 },
   );
 
-  await expect(ctx.stack.disposeAsync()).rejects.toBeInstanceOf(CommandTimeoutError);
+  await expect(ctx.stack.disposeAsync()).rejects.toThrowWithMessage(
+    CommandTimeoutError,
+    `${docker} rm --force --volumes e2e-reg-registry-1 ran past its limit of 1000 ms and was killed`,
+  );
 
-  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+  const calls = await readFile(`${docker}.calls`, 'utf8');
 
   expect(calls.split('\n').at(-2)).toBe('docker network rm imp-dev-registry');
 });
@@ -560,19 +576,15 @@ test('#startRegistry fails a removal that never exits at its limit, and still re
 test('#createMovedTag fails a removal that never exits at its limit, and still removes the other tag', async () => {
   const ctx = await setupTest();
 
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\n${[
-      'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
-      `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
-      `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
-      `  build*mutable-new) echo sha256:new ;;`,
-      `  'rmi imp-e2e-registry.test:49153/e2e/mutable:kept') exec sleep 30 ;;`,
-      'esac',
-    ].join('\n')}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
+  const docker = await ctx.writeDocker([
+    'case "$*" in',
+    `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
+    `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
+    `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
+    `  build*mutable-new) echo sha256:new ;;`,
+    `  'rmi imp-e2e-registry.test:49153/e2e/mutable:kept') exec sleep 30 ;;`,
+    'esac',
+  ]);
 
   const registry = {
     address: 'imp-e2e-registry.test:49153',
@@ -583,9 +595,12 @@ test('#createMovedTag fails a removal that never exits at its limit, and still r
 
   await createMovedTag(ctx.stack, registry, ctx.directoryPath, 'e2e/mutable');
 
-  await expect(ctx.stack.disposeAsync()).rejects.toBeInstanceOf(CommandTimeoutError);
+  await expect(ctx.stack.disposeAsync()).rejects.toThrowWithMessage(
+    CommandTimeoutError,
+    `${docker} rmi imp-e2e-registry.test:49153/e2e/mutable:kept ran past its limit of 1000 ms and was killed`,
+  );
 
-  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+  const calls = await readFile(`${docker}.calls`, 'utf8');
 
   expect(calls.split('\n').at(-2)).toBe('docker rmi imp-e2e-registry.test:49153/e2e/mutable:1');
 });
