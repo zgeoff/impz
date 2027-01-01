@@ -132,7 +132,7 @@ job, because it builds the host image that job boots.
 ## Boundaries
 
 - Start a stand-in server, a local test server in place of the remote one, for each of these
-  requests, which MSW (Mock Service Worker) never sees:
+  requests, which MSW (Mock Service Worker) never answers:
   - a `fetch` to loopback or to a unix socket;
   - a request from a `node:http` client;
   - a WebSocket.
