@@ -57,36 +57,6 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
   // before the fixture unmounts its datasets and destroys the tree of clones.
   fixture.stack.defer(storage.stop);
 
-  if ((second ?? cut) === 'memory removed before dropStage') {
-    const journal = await openSharedDatabase(path);
-
-    try {
-      const [work] = await readOperationsOfKind(journal, RESTORE_KIND);
-
-      invariant(work);
-
-      expect(work.steps.find((step) => step.name === 'clear')?.state).toBe('running');
-
-      const memory = storage.resolveImpPaths(seed.imp).snapshotDir;
-
-      expect(existsSync(memory)).toBeFalse();
-
-      if (resource.root === null) {
-        const previous = join(resource.dataDir, 'staging', `old-${work.id}`, 'disk.ext4');
-
-        expect(readFileSync(previous, 'utf8')).toBe('winter');
-      } else {
-        const guid = await createZfsCommands(fixture.command).readGUID(
-          `${resource.root}/staging/old-${work.id}`,
-        );
-
-        expect(guid).not.toBeNull();
-      }
-    } finally {
-      await journal.destroy();
-    }
-  }
-
   if (second !== undefined && trial.terminal === true) {
     const journal = await openSharedDatabase(path);
 

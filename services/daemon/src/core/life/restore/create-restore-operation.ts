@@ -1,7 +1,7 @@
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationRunner, OperationStep, UndoContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
@@ -211,6 +211,12 @@ export function createRestoreOperation() {
 
           const swappedAt = calls.now();
 
+          // The replacement VM keeps files of its own in this folder, and on ZFS its jail binds the
+          // folder itself, so the folder can go only while the imp holds no VM.
+          const cleared = await toSettledResult(calls.clearMemory(imp.id));
+
+          logFailedCleanup(ctx, cleared);
+
           const write = createWrite(imp, calls, {
             kind: 'disk-swapped',
             durationMs: Math.max(0, swappedAt - operation.startedAt),
@@ -249,25 +255,11 @@ export function createRestoreOperation() {
         kind: 'after',
         onRestart: 'rerun',
         run: async (ctx) => {
-          const current = findHeld(ctx);
-          const imp = current.imp;
-          const calls = current.calls;
+          const disk = findHeld(ctx).calls.disk;
 
-          const results = await Promise.allSettled([
-            calls.disk.dropStage(toTagged<WorkID>(ctx.operationId)),
-            calls.clearMemory(imp.id),
-          ]);
+          const dropped = await toSettledResult(disk.dropStage(toTagged<WorkID>(ctx.operationId)));
 
-          for (const result of results) {
-            if (result.status === 'rejected') {
-              getImpdLogger('imps')
-                .with({ imp: imp.id })
-                .warning('could not clear restore {operationId}: {error}', {
-                  operationId: ctx.operationId,
-                  error: getErrorMessage(result.reason),
-                });
-            }
-          }
+          logFailedCleanup(ctx, dropped);
 
           return {};
         },
@@ -308,6 +300,17 @@ function createWrite(imp: HeldRecord, calls: RestoreCalls, fact: ObservedImpFact
       invariant(written, 'the imp changed during a restore');
     }
   };
+}
+
+function logFailedCleanup(target: RestoreTarget, result: PromiseSettledResult<void>): void {
+  if (result.status === 'rejected') {
+    getImpdLogger('imps')
+      .with({ imp: target.targetId })
+      .warning('could not clear restore {operationId}: {error}', {
+        operationId: target.operationId,
+        error: getErrorMessage(result.reason),
+      });
+  }
 }
 
 // the steps that have started, in the order in which they ran; the last one ends at `endMs`

@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -183,44 +183,21 @@ const harness = await startTestImpd(new AsyncDisposableStack(), {
 
         const swapped = await storage.swapDisk(id, work, mark);
 
+        // Plant a file of the old guest, and require its folder to be gone before the swap commits.
         if (swapped.kind === 'swapped') {
           snapshot = storage.resolveImpPaths(id).snapshotDir;
+
+          mkdirSync(snapshot, { recursive: true });
+          writeFileSync(join(snapshot, 'previous'), 'old');
+
+          clearing = true;
+
+          visit('before clearMemory');
         }
 
         return swapped;
       }),
-    dropStage: (work) => {
-      // The two cleanups start together. Plant a file before either starts and require the
-      // directory to be gone before their transaction commits.
-      if (snapshot !== undefined) {
-        mkdirSync(snapshot, { recursive: true });
-        writeFileSync(join(snapshot, 'previous'), 'old');
-
-        clearing = true;
-
-        visit('before clearMemory');
-      }
-
-      return points.wrapCall('dropStage', () => {
-        if (cut === 'memory removed before dropStage') {
-          const directory = snapshot;
-
-          invariant(directory !== undefined && existsSync(join(directory, 'previous')));
-
-          return new Promise<never>((_resolve, reject) => {
-            const watcher = watch(dirname(directory), () => {
-              if (!existsSync(directory)) {
-                visit('memory removed before dropStage');
-              }
-            });
-
-            watcher.on('error', reject);
-          });
-        }
-
-        return storage.dropStage(work);
-      });
-    },
+    dropStage: (work) => points.wrapCall('dropStage', () => storage.dropStage(work)),
   }),
 });
 

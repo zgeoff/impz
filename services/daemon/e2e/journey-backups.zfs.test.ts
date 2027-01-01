@@ -248,6 +248,14 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   const checkpointFile = await readGuestFile(copy, marker);
 
   expect(checkpointFile).toBe('v1');
+
+  // a file in the guest's RAM comes back only when the restored imp slept with its memory
+  await writeGuestFile(copy, '/dev/shm/mark', 'kept');
+  await runImp('sleep', copy, '--human');
+
+  const mark = await readGuestFile(copy, '/dev/shm/mark');
+
+  expect(mark).toBe('kept');
 });
 
 test('it reads nothing of a sleeping imp the second time', async () => {
