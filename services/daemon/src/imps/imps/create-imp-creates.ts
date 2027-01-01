@@ -11,6 +11,7 @@ import { formatOperationPrincipal } from '../../core/events/format-operation-pri
 import { buildChildBoot } from '../../core/life/boot/build-child-boot';
 import { GROW_KIND } from '../../core/life/grow/create-grow-operation';
 import type { createGrowOperation } from '../../core/life/grow/create-grow-operation';
+import type { createParkedRemovals } from '../../core/life/remove/create-parked-removals';
 import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import type { createRestartOperation } from '../../core/life/restart/create-restart-operation';
@@ -61,6 +62,7 @@ export interface ImpCreateOperations {
   readonly grows: ReturnType<typeof createGrowOperation>;
   readonly restarts: ReturnType<typeof createRestartOperation>;
   readonly restores: ReturnType<typeof createRestoreOperation>;
+  readonly removals: ReturnType<typeof createParkedRemovals>;
   readonly canUndoCaptureStage: (operation: Operation | null) => boolean;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;

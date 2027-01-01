@@ -335,7 +335,7 @@ export function createImpdImps(
     swapActivity,
   };
 
-  const imps = createImpService(serviceDeps, createsLink.removals.connect);
+  const imps = createImpService(serviceDeps);
 
   holder.service = imps;
 
