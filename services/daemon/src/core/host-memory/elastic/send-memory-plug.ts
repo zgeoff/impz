@@ -1,4 +1,4 @@
-import type { GuestMemory } from '../../core/drivers/vm/types';
+import type { GuestMemory } from '../../drivers/vm/types';
 import type { ElasticImp, MemoryControllerDeps } from './memory-controller';
 
 export async function sendMemoryPlug(

@@ -1,5 +1,5 @@
-import type { GrowRequest } from '../../vm/memory/types';
 import type { PriorityRam } from '../../vm/vm-config';
+import type { GrowRequest } from './elastic/types';
 import type { makeCheckHugePool } from './make-check-huge-pool';
 import { isHugePoolError } from './ram-budget-error';
 

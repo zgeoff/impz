@@ -4,8 +4,6 @@ import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { SeenSession } from '../../../vm/agent-client/seen-session';
 import type { HostResources } from '../../../vm/host/host-resources';
-import type { PluggedSizes } from '../../../vm/memory/plugged-sizes';
-import type { SwapActivity } from '../../../vm/memory/swap-activity';
 import type { MemoryWarm } from '../../../vm/runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
@@ -13,6 +11,8 @@ import type { SnapshotPaths, VmDriver, VmPlacement } from '../../drivers/vm/type
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { ArtifactService } from '../../files/artifacts/types';
+import type { PluggedSizes } from '../../host-memory/elastic/plugged-sizes';
+import type { SwapActivity } from '../../host-memory/elastic/swap-activity';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 import type { BootParent, SleepVMs, WakeDependencies } from '../vms/types';

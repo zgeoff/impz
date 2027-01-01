@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
-import type { ElasticImp } from '../../vm/memory/memory-controller';
+import type { ElasticImp } from '../../core/host-memory/elastic/memory-controller';
 
 export function buildMockElasticImp(overrides: Partial<ElasticImp> = {}): ElasticImp {
   const id = overrides.id ?? faker.string.alphanumeric({ length: 12, casing: 'lower' });

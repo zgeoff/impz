@@ -1,21 +1,17 @@
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import type { GuestMemory, MemoryHotplug } from '../../core/drivers/vm/types';
-import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import {
   buildAgentOutdatedError,
   buildAgentUnknownError,
   hasFeature,
-} from '../agent-client/build-agent-outdated-error';
-import {
-  GROW_STEP_MIB,
-  getRegionMib,
-  getStructPageMib,
-} from '../backends/firecracker/resolve-max-memory-mib';
+} from '../../../vm/agent-client/build-agent-outdated-error';
+import type { MemoryLimit } from '../../../vm/host/memory-limit';
+import { GROW_STEP_MIB, getRegionMib, getStructPageMib } from '../../../vm/runtime';
+import type { GuestMemory, MemoryHotplug } from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { lowerMemoryLimit } from './lower-memory-limit';
 import { makeReclaimIdle } from './make-reclaim-idle';
-import type { MemoryLimit } from './memory-limit';
 import { pickGrowReason } from './pick-grow-reason';
 import { sendMemoryPlug } from './send-memory-plug';
 import { getShrinkTargetMib } from './shrink-guest';

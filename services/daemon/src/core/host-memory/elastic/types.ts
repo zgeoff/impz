@@ -1,4 +1,4 @@
-import type { VmHandle } from '../../core/drivers/vm/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 
 export interface GrowRequest {
   readonly vmId: string;
