@@ -1,7 +1,7 @@
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
 import type { ImpState } from '@impz/api';
-import { ORPCError, openReverseForward, readErrorStatus, watchEvents } from '@impz/client';
+import { openReverseForward, watchEvents } from '@impz/client';
 import type {
   ReverseForward,
   ReverseForwardEnd,
@@ -59,34 +59,23 @@ function watchImpStates(
   signal: AbortSignal,
   onState: (state: ImpState) => void,
 ): Promise<void> {
-  const client = createImpClient(config);
-
-  return watchEvents(client, {
+  return watchEvents(createImpClient(config), {
     name,
     signal,
     reconnect: { delayMs: RETRY_MS },
 
-    // a 4xx, such as NOT_FOUND for an imp destroyed before the stream opened,
-    // ends the watch; an impd that is down fails the stream, which opens again
-    onOpen: async () => {
-      try {
-        await client.imps.get({ name }, { signal });
-      } catch (error) {
-        const status = error instanceof ORPCError ? readErrorStatus(error) : undefined;
-
-        if (status !== undefined && status >= 400 && status < 500) {
-          throw error;
-        }
-      }
-    },
     onSnapshot: (_attempt, snapshot) => {
-      for (const imp of snapshot.imps) {
-        onState(imp.state);
+      const [imp] = snapshot.imps;
+
+      if (imp === undefined) {
+        throw buildDestroyedError(name);
       }
+
+      onState(imp.state);
     },
     onEvent: (event) => {
       if (event.ev === 'ImpRemoved') {
-        throw new RefusedError('NOT_FOUND', `${name} was destroyed`);
+        throw buildDestroyedError(name);
       }
 
       if (event.ev === 'ImpAdded' || event.ev === 'ImpChanged') {
@@ -94,6 +83,10 @@ function watchImpStates(
       }
     },
   });
+}
+
+function buildDestroyedError(name: string): RefusedError {
+  return new RefusedError('NOT_FOUND', `${name} was destroyed`);
 }
 
 export function formatLocal(local: ReverseLocal): string {
