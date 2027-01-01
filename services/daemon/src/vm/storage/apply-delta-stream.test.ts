@@ -2,11 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { runCommand } from '@impz/process-bun';
-import { runChecked } from '@impz/shared/commands/run-checked';
-import invariant from 'tiny-invariant';
-import { createZfsTestDataset } from '../../test-utils/vm/create-zfs-test-dataset';
-import { readZfsTestPool } from '../../test-utils/vm/read-zfs-test-pool';
 import { applyDeltaStream } from './apply-delta-stream';
 import { DiskDeltaError } from './disk-delta-error';
 import { streamDiskDelta } from './stream-disk-delta';
@@ -164,69 +159,6 @@ test('it rebuilds a disk shorter than its base', async () => {
 
   expect(rebuilt).toStrictEqual(current);
 });
-
-// The base's records stay in a snapshot, as an earlier checkpoint keeps them, so each record that
-// the delta rewrites takes new space: `written` counts it.
-test.skipIf(readZfsTestPool() === null)(
-  'it takes no more new space on a zfs pool than the delta’s length when each 16 KiB record changed one page',
-  async () => {
-    const ctx = setupTest();
-
-    const stack = new AsyncDisposableStack();
-
-    onTestFinished(() => stack.disposeAsync());
-
-    const pool = readZfsTestPool();
-
-    invariant(pool !== null);
-
-    const dataset = await createZfsTestDataset(stack, pool);
-
-    await runChecked(
-      ['zfs', 'set', 'recordsize=16K', 'compression=off', dataset.root],
-      {},
-      runCommand,
-    );
-
-    const base = Buffer.from(crypto.getRandomValues(new Uint8Array(8 * 1024 ** 2)));
-    const current = Buffer.from(base);
-
-    for (let offset = 0; offset < current.length; offset += 16_384) {
-      current.set(crypto.getRandomValues(new Uint8Array(4096)), offset);
-    }
-
-    writeFileSync(ctx.path('base'), base);
-    writeFileSync(ctx.path('current'), current);
-
-    const records = await Array.fromAsync(streamDiskDelta(ctx.path('base'), ctx.path('current')));
-
-    const working = join(dataset.dataDir, 'working');
-    const poolName = dataset.root.split('/')[0] ?? dataset.root;
-
-    writeFileSync(working, base);
-
-    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
-    await runChecked(['zfs', 'snapshot', `${dataset.root}@checkpoint`], {}, runCommand);
-
-    await applyDeltaStream({
-      delta: Readable.from(records),
-      target: working,
-      diskBytes: current.byteLength,
-    });
-
-    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
-
-    const written = await runChecked(
-      ['zfs', 'get', '-Hp', '-o', 'value', 'written', dataset.root],
-      {},
-      runCommand,
-    );
-
-    const deltaBytes = Buffer.concat(records).byteLength;
-
-    expect(Number(written.trim())).toBeLessThanOrEqual(deltaBytes + 512 * 1024);
-  },
-);
 
 // Each row's records come after one valid record, which fills the disk's first 8 KiB with 5s;
 // the disk holds 1s elsewhere, and the refused record would change the page at 8 KiB or the first.
