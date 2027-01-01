@@ -5,12 +5,12 @@ import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../../host-net/net/tap-devices';
 import { wireGuestNetwork } from '../../../impd/wire-guest-network';
-import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { listTakenSlots } from '../../../platform/db/list-taken-slots';
 import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createStartHooks } from '../hooks/create-start-hooks';
 import type { StartPart } from '../hooks/types';
+import { listSlotLeases } from './list-slot-leases';
 
 async function setupTest() {
   const database = await createTestDatabase();

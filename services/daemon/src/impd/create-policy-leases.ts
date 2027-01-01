@@ -1,8 +1,9 @@
+import type { SlotLease } from '../core/drivers/network/slot-lease';
+import { listSlotLeases } from '../core/life/leases/list-slot-leases';
+import { readSlotLease } from '../core/life/leases/read-slot-lease';
+import { readReleasedSlots } from '../core/life/remove/read-open-removals';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { listSlotLeases } from '../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { readSlotLease } from '../platform/db/read-slot-lease';
-import type { SlotLease } from '../platform/db/slot-lease';
 import type { PolicyLease, PolicyLeases } from '../services/network-policy/types';
 
 export type LeaseReads = Pick<Awaited<ReturnType<typeof openTableCore>>, 'readLegacyQueries'>;
@@ -27,6 +28,7 @@ export function createPolicyLeases(db: ImpDatabase, core: LeaseReads): PolicyLea
 
       return toPolicyLease(lease);
     },
+    readReleasedSlots: () => readReleasedSlots(db),
   };
 }
 

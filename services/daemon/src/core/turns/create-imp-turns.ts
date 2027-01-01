@@ -7,7 +7,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import type { LiveCredential, RequireLiveCredential } from '../../platform/db/types';
 import {
   buildNotFoundError,
@@ -18,6 +17,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
+import { REMOVE_KIND } from '../life/remove/read-open-removals';
 import { createImpRepair } from '../repair/create-imp-repair';
 import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';

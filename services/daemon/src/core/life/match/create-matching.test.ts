@@ -13,7 +13,6 @@ import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readImpEventsAfter } from '../../../platform/db/read-imp-events-after';
-import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
 import { runMigrations } from '../../../platform/db/run-migrations';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
@@ -36,6 +35,7 @@ import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-me
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
+import { CAPTURE_KIND } from '../../capture/read-open-captures';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import { WAKE_KIND } from '../load/wake-params';

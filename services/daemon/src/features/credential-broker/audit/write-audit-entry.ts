@@ -1,6 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import type { ImpID } from '../../../core/tables/types';
-import type { AuditedImpFields } from '../../../platform/db/list-visible-rows';
+import type { AuditedImpFields } from '../../../services/access/audit/types';
 import type { BrokerTables, NewAuditEntry } from './types';
 
 /* @internal */

@@ -1,5 +1,5 @@
-import type { ImpQueries } from './open-database';
-import type { SlotLease } from './slot-lease';
+import type { ImpQueries } from '../../../platform/db/open-database';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import { writeGuestLink } from './write-guest-link';
 
 // Writes the lease row and the imp's stored link together; run it in a transaction.

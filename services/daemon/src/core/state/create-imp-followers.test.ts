@@ -3,7 +3,6 @@ import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImpdTables } from '../../impd/create-impd-tables';
-import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import {
   removeIdentityReset,
   removeImpRow,
@@ -24,6 +23,7 @@ import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 import { isHeldRecord } from '../turns/is-held-record';
+import { writeUnknownBoot } from './list-cold-boots';
 import { writeImpFact } from './write-imp-fact';
 
 async function setupTest() {

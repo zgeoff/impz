@@ -1,9 +1,9 @@
 import { isRecord } from '@zgeoff/std';
 import * as z from 'zod';
-import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
-import type { ArtifactRow } from '../../platform/db/artifact-row';
+import { isArrivalFinalKey } from '../drivers/disk/build-arrival-keys';
 import type { Transactions } from '../tables/create-transactions';
 import type { FilesID } from '../tables/types';
+import type { ArtifactRow } from './artifacts/artifact-row';
 import { buildFileMetadata, readFileMetadata } from './read-file-metadata';
 import { readReadyFile } from './read-ready-file';
 import type { FileStorage } from './types';

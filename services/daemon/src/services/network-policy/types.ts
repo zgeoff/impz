@@ -38,6 +38,9 @@ export interface PolicyLeases {
 
   // null once the lease has ended
   readonly readLease: (leaseID: string) => Promise<PolicyLease | null>;
+
+  // the slots of imps that are being removed and have let their network go, a new set at each call
+  readonly readReleasedSlots: () => Promise<Set<number>>;
 }
 
 // a stored order to end the connections of a lease, or those between two leases

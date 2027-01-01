@@ -1,8 +1,7 @@
 import type { ColdBoot, ColdBootCause } from '@impz/api';
-import type { Transaction } from 'kysely';
-import type { DB } from './db';
-import { captureImpBefore, commitImpWrites } from './observe-imp-writes';
-import type { ImpDatabase, ImpQueries } from './open-database';
+import { captureImpBefore, commitImpWrites } from '../../platform/db/observe-imp-writes';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
 const KEPT_BOOTS = 4;
 
@@ -13,7 +12,7 @@ interface BootRecord {
 }
 
 export async function writeColdBootRow(
-  trx: Transaction<DB>,
+  trx: ImpTransaction,
   impId: string,
   boot: Readonly<BootRecord>,
 ): Promise<void> {
@@ -44,7 +43,7 @@ export async function writeUnknownBoot(
 
 // The same write inside a transaction that the caller commits, as a durable step's write does.
 export async function writeUnknownBootRow(
-  trx: Transaction<DB>,
+  trx: ImpTransaction,
   impId: string,
   bootId: string,
   at: Date,
@@ -92,7 +91,7 @@ export async function listColdBoots(db: ImpQueries, impId: string): Promise<Cold
 }
 
 async function writeBootRow(
-  trx: Transaction<DB>,
+  trx: ImpTransaction,
   impId: string,
   boot: Readonly<BootRecord>,
 ): Promise<void> {

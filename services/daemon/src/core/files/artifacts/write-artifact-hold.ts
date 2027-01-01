@@ -1,4 +1,4 @@
-import type { ImpTransaction } from './with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 
 export interface ArtifactHold {
   readonly holder: string;

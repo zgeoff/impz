@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
+import { writeArtifactHold } from '../../../core/files/artifacts/write-artifact-hold';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';

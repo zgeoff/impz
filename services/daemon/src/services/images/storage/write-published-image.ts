@@ -3,7 +3,6 @@ import invariant from 'tiny-invariant';
 import type { FilesID } from '../../../core/tables/types';
 import { withImpSavepoint } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { writeImageName } from '../../../platform/db/write-image-name';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE } from '../constants';
@@ -12,6 +11,7 @@ import type { ImageHoldsDeps, NewImage } from '../types';
 import { readImageByName } from './create-image';
 import type { ImageRecord } from './image-record';
 import { probeImageAlias } from './probe-image-alias';
+import { writeImageName } from './write-image-name';
 
 interface UnpublishedImageFiles {
   readonly id: FilesID;

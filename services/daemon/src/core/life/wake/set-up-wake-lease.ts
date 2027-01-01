@@ -2,9 +2,9 @@ import { pickWakeLink } from '../../../host-net/leases/pick-wake-link';
 import { shouldReplaceWakeLease } from '../../../host-net/leases/should-replace-wake-lease';
 import { shouldSetUpSlot } from '../../../host-net/leases/should-set-up-slot';
 import { updateImpAddress } from '../../../platform/db/list-imps';
-import { readGuestLink } from '../../../platform/db/read-guest-link';
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { HeldRecord } from '../../turns/types';
+import { readGuestLink } from '../leases/read-guest-link';
 import type { WakesDependencies } from './types';
 
 // Makes the imp's slot ready for a wake and returns the lease that the wake's VM attaches to.

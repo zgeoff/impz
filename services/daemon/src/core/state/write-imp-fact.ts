@@ -1,6 +1,5 @@
 import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
-import { writeColdBootRow } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
@@ -11,6 +10,7 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { KERNEL_OOPS_TRIGGER } from './constants';
 import { decideImpChange } from './decide-imp-change';
+import { writeColdBootRow } from './list-cold-boots';
 import type {
   FaultWatch,
   FoundImpFact,

@@ -17,7 +17,6 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readCheckpointById } from '../../../features/checkpoints/checkpoint-record';
 import { readImpById } from '../../../platform/db/list-imps';
-import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { buildStubNft } from '../../../test-utils/network/build-stub-nft';
@@ -30,6 +29,7 @@ import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecra
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { buildRefused, isRefused } from '../../tables/refused';
 import type { ImpID } from '../../tables/types';
+import { listSlotLeases } from '../leases/list-slot-leases';
 import type { StopPart } from '../stop/types';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

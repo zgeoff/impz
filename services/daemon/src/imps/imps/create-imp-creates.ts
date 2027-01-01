@@ -10,6 +10,7 @@ import { formatOperationPrincipal } from '../../core/events/format-operation-pri
 import { buildChildBoot } from '../../core/life/boot/build-child-boot';
 import { GROW_KIND } from '../../core/life/grow/create-grow-operation';
 import type { createGrowOperation } from '../../core/life/grow/create-grow-operation';
+import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import type { createRestartOperation } from '../../core/life/restart/create-restart-operation';
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
@@ -32,7 +33,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById } from '../../platform/db/list-imps';
 import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';

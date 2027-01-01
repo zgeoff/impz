@@ -1,6 +1,6 @@
 import type { Operation } from '@impz/durable';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import { REMOVE_KIND } from '../../../platform/db/read-open-removals';
+import { REMOVE_KIND } from '../remove/read-open-removals';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import type { MatchWork } from './types';

@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { waitForFreeSlots } from './wait-for-free-slots';
 
 test('it returns once the parts let go of the slot of a removed imp', async () => {

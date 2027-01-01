@@ -12,6 +12,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import type { ImpdBoundaries } from '../../impd/impd-deps';
 import {
   readImpByName,
@@ -19,7 +20,6 @@ import {
   updateImpActivity,
   updateImpAddress,
 } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';

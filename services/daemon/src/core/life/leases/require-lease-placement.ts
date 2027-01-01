@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 
 // A start names the lease of the placement it asks for; any other lease is a bug.
 export function requireLeasePlacement(

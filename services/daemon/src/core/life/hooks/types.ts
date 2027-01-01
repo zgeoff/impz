@@ -1,5 +1,5 @@
 import type { PublicPart } from '@impz/api/public';
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { Refused } from '../../tables/refused';
 
 export interface StartTarget {

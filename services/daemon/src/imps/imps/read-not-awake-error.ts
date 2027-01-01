@@ -1,4 +1,4 @@
-import { listColdBoots } from '../../platform/db/list-cold-boots';
+import { listColdBoots } from '../../core/state/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';

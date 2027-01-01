@@ -13,7 +13,6 @@ import {
   resolveTunnelTarget,
 } from '../../../host-net/net/resolve-tunnel-target';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { readBrokerPeer } from '../../../platform/db/read-broker-peer';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type {
@@ -34,6 +33,7 @@ import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
 import { startBrokerFront } from './broker-front';
 import type { AuditedLease, BrokerFront } from './broker-front';
+import { readBrokerPeer } from './read-broker-peer';
 import { createRefusalBudget } from './refusal-budget';
 
 interface BrokerProxy {

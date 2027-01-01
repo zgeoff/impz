@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { GuestLinkSchema } from '../../platform/guest-link-schema';
+import { GuestLinkSchema } from '../drivers/network/guest-link-schema';
 
 export const SavedMemoryNotesSchema = z.strictObject({
   version: z.literal(1),

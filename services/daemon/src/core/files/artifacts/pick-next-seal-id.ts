@@ -1,4 +1,4 @@
-import type { ArtifactRow } from '../../../platform/db/artifact-row';
+import type { ArtifactRow } from './artifact-row';
 
 export type SealCandidate = Pick<
   ArtifactRow,

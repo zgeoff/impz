@@ -3,19 +3,19 @@ import type { FinalStepOutput, JsonValue, Operation, OperationRunner } from '@im
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { buildArrivalKeys } from '../../platform/build-arrival-keys';
 import { isSQLiteFull } from '../../platform/db/is-sqlite-full';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { buildArrivalKeys } from '../drivers/disk/build-arrival-keys';
 import type { FileStorage, Files, Holder } from '../files/types';
 import type { Transactions, Trx } from '../tables/create-transactions';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
+import { CAPTURE_KIND } from './read-open-captures';
 
-export { CAPTURE_KIND } from '../../platform/db/read-open-captures';
+export { CAPTURE_KIND } from './read-open-captures';
 const CaptureHold = z.object({ holder: z.string(), label: z.string().nullable() });
 const CaptureHolds = z.array(CaptureHold).min(1).readonly();
 

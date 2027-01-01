@@ -1,9 +1,9 @@
 import { defineOperation } from '@impz/durable';
 import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
-import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createMarks } from '../../../platform/process/create-marks';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { BootConfig } from '../../drivers/vm/types';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readStepLease } from '../leases/read-step-lease';

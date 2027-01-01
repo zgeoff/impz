@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import { requireArtifactPublication } from '../../../platform/build-arrival-keys';
+import { requireArtifactPublication } from '../../../core/drivers/disk/build-arrival-keys';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { cloneMemoryFile } from '../clone-memory-file';

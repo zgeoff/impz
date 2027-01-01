@@ -3,7 +3,7 @@ import { pickTemplateSetup } from '../../../host-net/leases/pick-template-setup'
 import type { GuestLink } from '../../../host-net/leases/types';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import { updateImpAddress } from '../../../platform/db/list-imps';
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { HeldRecord } from '../../turns/types';
 import type { ColdBootLeasePurpose, StartDependencies } from './types';
 

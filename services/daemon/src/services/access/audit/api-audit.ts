@@ -5,11 +5,11 @@ import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { AuditActor } from '../../../platform/caller/types';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { AuditedImpRef } from '../../../platform/db/list-visible-rows';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { toApiActor } from '../principal/to-api-actor';
 import { listApiCalls, writeApiCall } from '../storage/list-api-calls';
 import type { AccessTableSource } from '../storage/types';
+import type { AuditedImpRef } from './types';
 
 const AUDIT_TARGETS = new Map(
   collectProcedureAccess(callerContract).map((item) => {

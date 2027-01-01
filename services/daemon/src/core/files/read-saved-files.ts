@@ -1,8 +1,8 @@
 import { toTagged } from '@zgeoff/std';
 import * as z from 'zod';
-import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { FilesID } from '../tables/types';
+import type { ArtifactRow } from './artifacts/artifact-row';
 import { readFileMetadata } from './read-file-metadata';
 import type { FileStorage, FilesFilter, SavedFiles, SavedHold } from './types';
 

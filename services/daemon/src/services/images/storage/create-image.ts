@@ -1,7 +1,6 @@
 import type { GuestArch, ImageSource } from '@impz/api';
 import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import { writeImageName } from '../../../platform/db/write-image-name';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import {
   resolveImageArtifactRecord,
@@ -11,6 +10,7 @@ import {
 } from './image-record';
 import type { ImageArtifactRecord, ImageRecord } from './image-record';
 import { probeImageAlias } from './probe-image-alias';
+import { writeImageName } from './write-image-name';
 
 export type { ImageArtifactRecord, ImageRecord } from './image-record';
 

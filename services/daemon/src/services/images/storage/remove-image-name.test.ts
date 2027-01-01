@@ -1,13 +1,9 @@
 import { expect, test } from 'bun:test';
-import {
-  createImage,
-  listImages,
-  readImageArtifact,
-} from '../../services/images/storage/create-image';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { createImage, listImages, readImageArtifact } from './create-image';
 import { removeImageName } from './remove-image-name';
-import { withImpTransaction } from './with-imp-transaction';
 
 test('it removes the name, and keeps the files and their other names', async () => {
   const ctx = await createTestDatabase();

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
-import { writeLeaseState } from '../../platform/db/write-lease-state';
+import { writeLeaseState } from '../../core/life/leases/write-lease-state';
 import { buildCommitGate } from './build-commit-gate';
 import { createTestDatabase } from './create-test-database';
 

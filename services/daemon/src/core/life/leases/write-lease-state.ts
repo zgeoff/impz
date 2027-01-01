@@ -1,5 +1,5 @@
-import type { ImpQueries } from './open-database';
-import type { LeaseState } from './slot-lease';
+import type { ImpQueries } from '../../../platform/db/open-database';
+import type { LeaseState } from '../../drivers/network/slot-lease';
 
 // Returns whether a row of that lease still existed.
 export async function writeLeaseState(

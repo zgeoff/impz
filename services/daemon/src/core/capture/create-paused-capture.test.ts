@@ -12,7 +12,6 @@ import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -27,6 +26,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { listSleepKeys } from '../files/artifacts/list-sleep-keys';
+import { CAPTURE_KIND } from './read-open-captures';
 
 interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {
   readonly guest?: TestImpdOptions['guest'];

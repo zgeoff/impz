@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import { writeUnknownBoot } from '../../../platform/db/list-cold-boots';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { sendPing } from '../../../vm/agent-client/send-agent-request';
 import type { AdoptedVm } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import { writeUnknownBoot } from '../../state/list-cold-boots';
 import type { HeldRecord } from '../../turns/types';
 import type { MatchDependencies } from './types';
 

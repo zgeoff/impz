@@ -1,6 +1,6 @@
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
-import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type {
   HugePages,
   MemoryIdentity,

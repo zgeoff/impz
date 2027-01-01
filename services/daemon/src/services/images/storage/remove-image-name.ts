@@ -1,5 +1,5 @@
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
-import type { ImpTransaction } from './with-imp-transaction';
 
 // Takes the name from these files, and leaves it when it has moved to others. The last name takes
 // the pins with it.

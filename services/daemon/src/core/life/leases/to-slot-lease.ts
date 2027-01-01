@@ -1,15 +1,12 @@
-import type { Selectable } from 'kysely';
 import * as z from 'zod';
-import { AttachmentSchema } from '../attachment-schema';
-import { GuestLinkSchema } from '../guest-link-schema';
-import type { DB } from './db';
-import type { SlotLease } from './slot-lease';
+import type { TableRow } from '../../../platform/db/table-row';
+import { AttachmentSchema } from '../../drivers/network/attachment-schema';
+import { GuestLinkSchema } from '../../drivers/network/guest-link-schema';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 
 const StateSchema = z.enum(['claiming', 'open', 'retiring']);
 
-type LeaseRow = Selectable<DB['slot_leases']>;
-
-export function toSlotLease(row: Readonly<LeaseRow>): SlotLease {
+export function toSlotLease(row: Readonly<TableRow<'slot_leases'>>): SlotLease {
   return {
     slot: row.slot,
     impId: row.imp_id,

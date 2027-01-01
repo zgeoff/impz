@@ -1,7 +1,7 @@
 import { LabelsSchema } from '@impz/api';
-import type { AuditedImpFields } from './list-visible-rows';
-import type { ImpDatabase } from './open-database';
-import { toImpOwner } from './to-imp-owner';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { toImpOwner } from '../../../platform/db/to-imp-owner';
+import type { AuditedImpFields } from '../../../services/access/audit/types';
 
 export interface BrokerPeer extends AuditedImpFields {
   readonly id: string;

@@ -1,4 +1,4 @@
-import type { GuestLink } from '../../platform/db/slot-lease';
+import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { GATEWAY_V4, GATEWAY_V6, GUEST_TAP, NAMESPACE_TABLE, VETH_IF } from './constants';
 
 export interface GatewayPorts {

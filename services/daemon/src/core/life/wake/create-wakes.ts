@@ -1,7 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { writeUnknownBoot } from '../../../platform/db/list-cold-boots';
 import { readImpById, updateImpActivity } from '../../../platform/db/list-imps';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -17,6 +16,7 @@ import { buildUffdDeviceError } from '../../host-memory/build-uffd-device-error'
 import { isOrdinaryBudgetError } from '../../host-memory/ram-budget-error';
 import { OOM_KILL_TRIGGER } from '../../state/constants';
 import { hasKernelFault } from '../../state/decide-imp-change';
+import { writeUnknownBoot } from '../../state/list-cold-boots';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { writeIdentity } from '../boot/write-boot-identity';

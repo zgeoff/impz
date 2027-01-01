@@ -1,4 +1,4 @@
-import type { SlotLease } from '../../../platform/db/slot-lease';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { GuestClaim } from './wake-params';
 
 // Why a wake is refused before it queues: its lease does not match what the wake does with the

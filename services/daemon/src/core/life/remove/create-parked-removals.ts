@@ -7,11 +7,6 @@ import { removeImpRow } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import {
-  REMOVE_KIND,
-  REMOVE_RECOVERY,
-  readOpenRemovals,
-} from '../../../platform/db/read-open-removals';
 import type { RequireLiveCredential } from '../../../platform/db/types';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -21,6 +16,7 @@ import { formatOperationPrincipal } from '../../events/format-operation-principa
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import { BootChildSchema } from '../start/boot-params';
+import { REMOVE_KIND, REMOVE_RECOVERY, readOpenRemovals } from './read-open-removals';
 
 interface RemovalSteps {
   readonly now: () => number;

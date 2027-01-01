@@ -4,12 +4,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
+import { readGuestLink } from '../../core/life/leases/read-guest-link';
+import { writeGuestLink } from '../../core/life/leases/write-guest-link';
+import { writeLeaseAttachment } from '../../core/life/leases/write-lease-attachment';
 import { BOOT_KIND } from '../../core/life/start/boot-params';
 import { readImpByName } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import { readGuestLink } from '../../platform/db/read-guest-link';
-import { writeGuestLink } from '../../platform/db/write-guest-link';
-import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

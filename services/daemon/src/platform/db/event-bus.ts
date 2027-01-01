@@ -1,14 +1,13 @@
-import type { ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../process/get-impd-logger';
 
-export interface EventBus<T = Readonly<ImpEvent>> {
+export interface EventBus<T> {
   readonly publish: (event: T) => void;
 
   readonly subscribe: (listener: (event: T) => void) => () => void;
 }
 
-export function createEventBus<T = Readonly<ImpEvent>>(): EventBus<T> {
+export function createEventBus<T>(): EventBus<T> {
   const listeners = new Set<(event: T) => void>();
 
   return {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { createTestDatabase } from './create-test-database';
 import { seedSlotLease } from './seed-slot-lease';
 

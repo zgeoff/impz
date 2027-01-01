@@ -1,4 +1,4 @@
-import type { GuestLink } from '../../platform/db/slot-lease';
+import type { GuestLink } from '../drivers/network/slot-lease';
 import type { HeldRecord } from '../turns/types';
 import { createHeldCapture } from './create-held-capture';
 import type { HeldCaptureDeps, HeldCaptureRequest, MemoryPlan } from './create-held-capture';
