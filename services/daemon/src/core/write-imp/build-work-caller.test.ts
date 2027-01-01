@@ -1,13 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import type { ImpClient } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
+import type { SettledClient } from '@impz/testing/stand-in/build-settled-client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readImpById } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 
-type Calls = Pick<ImpClient, 'imps' | 'checkpoints'>;
+type Calls = Pick<SettledClient, 'imps' | 'checkpoints'>;
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
