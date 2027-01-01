@@ -12,7 +12,7 @@ import { readOpenMove } from './read-open-move';
 export const explainCommand = defineCommand({
   name: 'explain',
   description:
-    'Show why an imp is awake, when it booted cold and why, and whether its next wake will',
+    'Show why an imp is awake, when it booted cold and why, and whether its next boot is cold',
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {

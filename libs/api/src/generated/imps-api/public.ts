@@ -106,7 +106,7 @@ export const PUBLIC = {
 
       get: procedure(READ).input(ImpRefInputSchema).output('imp'),
 
-      // why an imp is awake, why it booted cold and whether its next wake will
+      // why an imp is awake, why it booted cold, and whether its next boot is cold
       explain: procedure(READ).input(ImpRefInputSchema).output(ExplainedSchema),
 
       remove: procedure(MANAGE)

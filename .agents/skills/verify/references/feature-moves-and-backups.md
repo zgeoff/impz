@@ -16,7 +16,7 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
   line.
 - trust between hosts: a move needs it. Drive it in [host-trust](feature-host-trust.md).
 - backup: `impz backups run`, `list`, `restore` and `check`. Can't be driven: neither launch target
-  sets `IMP_BACKUP_REPOSITORY`, so backups are off.
+  sets `IMP_BACKUP_REPOSITORY`, so backups are off. Drive the refusal of `impz backups list`.
 
 ## How a user reaches it
 

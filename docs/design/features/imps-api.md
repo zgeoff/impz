@@ -372,6 +372,6 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [ ] "it names no imp that the caller can't see when a name is taken"
 - [ ] "it gives a field for each one of the imp's schema", with every part in the list
 - [x] It explains why an imp is awake, by a lease, an open connection and its CPU:
-      `it explains that a lease keeps an imp awake`,
+      `it explains that a lease keeps an imp awake` in `features/leases/create-leases.test.ts`, and
       `it explains that an open connection keeps an imp awake` and
       `it explains that its CPU keeps an imp awake` in `features/imps-api/read-explanation.test.ts`

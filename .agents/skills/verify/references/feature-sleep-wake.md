@@ -33,9 +33,9 @@ bun verify imps list
 - See the PID the first exec printed come back from `pgrep` after the wake.
 - Then start `shell` with `bun verify terminal start shell`, type `impz explain wv-sleep --human`,
   and see no cold boot since the sleep.
-- Type `impz hold wv-sleep 10m` in `shell`, and see the time it holds until. Some seconds later,
-  after impd's next look at the guest, see `impz explain wv-sleep --human` say on its `awake` line
-  that a lease or a hold keeps it awake.
+- Type `impz hold wv-sleep 10m` in `shell`, and see the time it holds until. Wait some seconds for
+  impd's next look at the guest. Then type `impz explain wv-sleep --human`, and see on the `awake`
+  line that a lease or a hold keeps it awake.
 - End with `bun verify action destroy-imp --name wv-sleep`.
 
 ## Gotchas

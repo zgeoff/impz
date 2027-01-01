@@ -86,6 +86,10 @@ export function wireImpsAPIDeps(
       return null;
     },
     readColdReasons: async (imp) => {
+      if (imp.state !== 'sleeping') {
+        return [];
+      }
+
       const status = await imps.readBootStatus(imp);
 
       return status.nextBootReason === undefined ? [] : [status.nextBootReason];

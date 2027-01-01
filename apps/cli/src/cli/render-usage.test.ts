@@ -178,7 +178,7 @@ ONE IMP
     unexpose    Take an imp off the internet: tailnet only again
       policy    Show what an imp may reach: its egress policy
   set-policy    Set an imp's egress policy: open, public, box with --allow, or none
-     explain    Show why an imp is awake, when it booted cold and why, and whether its next wake will
+     explain    Show why an imp is awake, when it booted cold and why, and whether its next boot is cold
          top    Show every imp's CPU, memory and traffic; with --human, a screen that keeps itself current
 
 WHAT AN IMP HAS

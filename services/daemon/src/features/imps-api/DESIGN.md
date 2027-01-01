@@ -21,8 +21,9 @@ changes nothing. A command gives back the imp as impd stored it, and the feature
 once the imp's turn has ended. The event log and a restored backup show an imp through the same
 view, without what depends on the caller.
 
-An explanation says what keeps an imp awake, its last cold boots, and whether its next one will be
-cold. It is read from the imp and its operations, and never from the event log, which impd prunes.
+`imps.explain` answers with what keeps an imp awake, who claims it, its parked work, its last cold
+boots, and whether its next boot will be cold. impd reads the answer from the imp's row, its files
+and its own memory, and never from the event log, because impd prunes that log.
 
 A create answers once the imp is recorded, and impd goes on with its disk and its boot. A retry with
 the same key finds the first create. The caller's access is read again for a retry, since the imp

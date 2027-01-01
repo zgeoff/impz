@@ -36,7 +36,8 @@ bun verify mcp call imp_read --args '{"imp":"wv-mcp-cp","path":"/root/note"}'
 
 - Fork from the checkpoint with `imp_fork` and
   `--args '{"source":"wv-mcp-cp","name":"wv-mcp-fork","checkpoint":"first"}'`. Make a memory fork
-  with `{"source":"wv-mcp-cp","name":"wv-mcp-mem","mode":"memory"}`. Read the file in each fork.
+  with `{"source":"wv-mcp-cp","name":"wv-mcp-mem","mode":"memory"}`. Read the file in each fork, and
+  see `before`.
 - In `shell`, the CLI does the same: `impz checkpoints create <imp> <label>`,
   `impz checkpoints list <imp>`, `impz checkpoints restore <imp> <label>` and
   `impz fork <source> <name> --from <label>`.
