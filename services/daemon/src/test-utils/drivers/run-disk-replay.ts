@@ -1,10 +1,12 @@
 import { expect, onTestFinished } from 'bun:test';
-import { readFileSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { StageMark } from '../../core/drivers/disk/types';
+import { readMounts } from '../../platform/process/read-mounts';
 import { buildDiskStages } from '../../vm/storage/build-disk-stages';
+import { createZfsCommands, parseZfsMounts } from '../../vm/storage/zfs/zfs-commands';
 import { buildStubZfsFiles } from '../vm/build-stub-zfs-files';
 import { DISK_ID, WORK_ID } from './constants';
 import type { createDiskFixture } from './create-disk-fixture';
@@ -33,26 +35,24 @@ export async function runDiskReplay(
   if (call === 'swapDisk') {
     await interrupt(resource, call, 'saved', mark);
 
-    if (resource.kind === 'stand-in') {
+    if (resource.root === null) {
       const paths = buildDiskStages(join(resource.dataDir, 'staging'), WORK_ID);
 
       expect(readFileSync(join(paths.old, 'disk.ext4'), 'utf8')).toBe('before');
-    } else if (resource.kind === 'stub-zfs') {
+    } else {
       const paths = buildDiskStages(`${resource.root}/staging`, WORK_ID);
 
-      expect(readUnmountedDisk(resource, paths.old, 'rootfs.ext4')).toBe('before');
+      await expect(readUnmountedDisk(fixture, paths.old, 'rootfs.ext4')).resolves.toBe('before');
     }
   }
 
   if (resource.root !== null && (call === 'createDisk' || call === 'stageDisk')) {
     await interrupt(resource, call, 'cloned');
 
-    if (resource.kind === 'stub-zfs') {
-      const paths = buildDiskStages(`${resource.root}/staging`, WORK_ID);
-      const clone = call === 'createDisk' ? `${resource.root}/disks/${DISK_ID}` : paths.stage;
+    const paths = buildDiskStages(`${resource.root}/staging`, WORK_ID);
+    const clone = call === 'createDisk' ? `${resource.root}/disks/${DISK_ID}` : paths.stage;
 
-      expect(readUnmountedDisk(resource, clone, 'disk.ext4')).toBe('source');
-    }
+    await expect(readUnmountedDisk(fixture, clone, 'disk.ext4')).resolves.toBe('source');
   }
 
   const result = await interrupt(resource, call, 'after', mark);
@@ -106,8 +106,29 @@ async function interrupt(resource: Resource, call: DiskCall, moment: DiskCut, ma
   return cut.value;
 }
 
-function readUnmountedDisk(resource: Resource, dataset: string, file: string) {
-  const files = buildStubZfsFiles(resource.dataDir, new Map());
+async function readUnmountedDisk(fixture: Fixture, dataset: string, file: string) {
+  const resource = fixture.resource;
 
-  return readFileSync(join(files.buildStashDir(dataset), file), 'utf8');
+  if (resource.kind === 'stub-zfs') {
+    const files = buildStubZfsFiles(resource.dataDir, new Map());
+
+    return readFileSync(join(files.buildStashDir(dataset), file), 'utf8');
+  }
+
+  // The child died after clone or rename, before recovery mounted this legacy dataset.
+  expect([...parseZfsMounts(readMounts()).values()]).not.toContain(dataset);
+
+  await using stack = new AsyncDisposableStack();
+
+  const directory = mkdtempSync(join(resource.dataDir, 'inspect-'));
+
+  stack.defer(() => rmdirSync(directory));
+
+  const zfs = createZfsCommands(fixture.command);
+
+  await zfs.mount(dataset, directory, { isReadOnly: true });
+
+  stack.defer(() => zfs.unmount(directory));
+
+  return readFileSync(join(directory, file), 'utf8');
 }
