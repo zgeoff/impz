@@ -12,13 +12,13 @@ import { createSessionLogStore } from '../drivers/session-logs/create-session-lo
 import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
-import { toCallerError } from '../services/access/to-caller-error';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendActivity, sendSessionKill } from '../vm/agent-client/send-agent-request';
 import type { SessionsDeps } from './create-parts';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { openSessionTap } from './open-session-tap';
 import type { Programs } from './programs/types';
+import { toCallerError } from './to-caller-error';
 import type { GuestRuntime } from './types';
 
 interface SessionCore extends Pick<SessionsDeps, 'openTables' | 'transact'> {

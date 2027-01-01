@@ -1,14 +1,12 @@
 import type { Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../api/types';
-import { buildNotFoundError } from '../../core/errors/build-not-found-error';
-import { buildRefused, isRefused } from '../../core/tables/refused';
+import { isRefused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
+import { buildNotFoundRefusal } from './build-not-found-refusal';
 import { decide } from './principal/decide';
-import { readLiveCredential } from './read-live-credential';
-import type { CredentialReads } from './read-live-credential';
 import { toAccessRefusal } from './to-access-refusal';
-import type { Target } from './types';
+import type { CredentialReads, Target } from './types';
 
 interface CredentialCheckDeps extends CredentialReads {
   readonly principal: Readonly<Principal>;
@@ -17,7 +15,7 @@ interface CredentialCheckDeps extends CredentialReads {
 
 export function makeCredentialCheck(deps: CredentialCheckDeps) {
   return async (trx: Trx, target: Target, reference?: string) => {
-    const live = await readLiveCredential(deps, deps.principal, trx);
+    const live = await deps.readCredential(trx, deps.principal, deps.now());
 
     if (isRefused(live)) {
       return live;
@@ -35,10 +33,7 @@ export function makeCredentialCheck(deps: CredentialCheckDeps) {
       });
 
       if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
-        return buildRefused('NOT_FOUND', buildNotFoundError('imp', reference).message, {
-          kind: 'imp',
-          name: reference,
-        });
+        return buildNotFoundRefusal('imp', reference);
       }
     }
 

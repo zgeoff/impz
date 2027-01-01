@@ -13,6 +13,7 @@ import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { toRefusalError } from '../../../api/to-refusal-error';
 import { loadConfig } from '../../../config';
 import { createClaims } from '../../../core/claims/create-claims';
 import { listImps } from '../../../core/rows/list-imps';
@@ -34,7 +35,7 @@ import { readStoredArtifactKeys } from '../../../test-utils/vm/read-stored-artif
 import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
-import { buildCredentialGoneError } from '../../access/build-credential-gone-error';
+import { buildCredentialGoneRefusal } from '../../access/build-credential-gone-refusal';
 import { BUILDER_IMAGE } from '../constants';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 
@@ -2343,7 +2344,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
   });
 
   const adding = images.addImage('busybox', 'box', {
-    guard: () => Promise.reject(buildCredentialGoneError()),
+    guard: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
   });
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -2400,7 +2401,7 @@ test('#addImage runs its one check after the platform probe and before the pull,
     guard: () => {
       seen.push(builder.guest.runs.map((run) => run.argv.slice(0, 2).join(' ')));
 
-      return Promise.reject(buildCredentialGoneError());
+      return Promise.reject(toRefusalError(buildCredentialGoneRefusal()));
     },
   });
 

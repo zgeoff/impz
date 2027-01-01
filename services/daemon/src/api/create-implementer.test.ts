@@ -13,8 +13,9 @@ import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { readImpById } from '../core/rows/list-imps';
 import { buildRefused } from '../core/tables/refused';
 import { openImpdTables } from '../impd/open-impd-tables';
+import { toCallerError } from '../impd/to-caller-error';
 import { ImpdError } from '../platform/errors/impd-error';
-import { buildCredentialGoneError } from '../services/access/build-credential-gone-error';
+import { buildCredentialGoneRefusal } from '../services/access/build-credential-gone-refusal';
 import type { CheckedImp } from '../services/access/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -28,6 +29,7 @@ import { createTestDatabase } from '../test-utils/platform/create-test-database'
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { createImplementer } from './create-implementer';
 import { createProcedureRegistry } from './create-procedure-registry';
+import { toRefusalError } from './to-refusal-error';
 import type { ApiPart, Call, ShowRefusal } from './types';
 
 interface TargetInput {
@@ -137,6 +139,7 @@ async function setupTest(example: Example = {}) {
           readCredential: tables.readCredential,
           now: clock.now,
         }),
+        toCallerError,
         clock,
         now: clock.now,
         logFailure,
@@ -180,7 +183,7 @@ async function setupTest(example: Example = {}) {
 test('it records a thrown credential refusal from a handler that audits only refusals', async () => {
   const ctx = await setupTest({
     audit: 'refusals',
-    run: () => Promise.reject(buildCredentialGoneError()),
+    run: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
   });
 
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });

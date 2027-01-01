@@ -1,15 +1,17 @@
 import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../api/types';
-import { buildForbiddenError, buildNotFoundError } from '../../core/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { buildImpsTarget } from './build-imps-target';
 import { buildNamedAttributes } from './build-named-attributes';
+import { buildNotFoundRefusal } from './build-not-found-refusal';
 import { findField } from './find-field';
 import { isMoveNamed } from './is-move-named';
 import { decide } from './principal/decide';
 import { readCreateTarget } from './read-create-target';
 import { readBecomes } from './read-placement';
+import { toAccessRefusal } from './to-access-refusal';
 import type {
   CallAccessReaders,
   CallAccessRequest,
@@ -18,17 +20,22 @@ import type {
   Target,
 } from './types';
 
+type AccessCheck = (principal: Readonly<Principal>, now: number) => ResolvedImps | Refused;
+
 // Resolve the targets once so a credential refresh cannot follow a name to a different imp.
-export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessReaders) {
+export async function readAccessCheck(
+  call: CallAccessRequest,
+  deps: CallAccessReaders,
+): Promise<AccessCheck> {
   const access = call.access;
 
   if (access === null) {
-    throw buildForbiddenError('this call has no access rule');
+    return () => buildRefused('FORBIDDEN', 'this call has no access rule');
   }
 
   const read = await readCallTargets(call.procedure, access, call.input, deps);
 
-  return (principal: Readonly<Principal>, now: number): ResolvedImps | ImpdError => {
+  return (principal, now) => {
     // a field the input leaves out has no reference to look for
     const named = read.named.filter((imp) => imp.text !== '');
 
@@ -36,7 +43,7 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       const claim = imp.found?.claim;
 
       if (imp.found === null || (claim?.isHidden === true && !isMoveNamed(claim, access.scope))) {
-        return buildNotFoundError('imp', imp.text);
+        return buildNotFoundRefusal('imp', imp.text);
       }
 
       const sight = decide({
@@ -47,19 +54,17 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       });
 
       if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
-        return buildNotFoundError('imp', imp.text);
+        return buildNotFoundRefusal('imp', imp.text);
       }
     }
 
     const hidden = named.find((imp) => imp.found?.claim?.isHidden === true);
 
     for (const target of read.targets) {
-      const decision = decide({ principal, scope: access.scope, target, now });
+      const denied = toAccessRefusal(decide({ principal, scope: access.scope, target, now }));
 
-      if (!decision.allowed) {
-        return hidden === undefined
-          ? buildForbiddenError(decision.message, decision.reason, decision.closest)
-          : buildNotFoundError('imp', hidden.text);
+      if (denied !== null) {
+        return hidden === undefined ? denied : buildNotFoundRefusal('imp', hidden.text);
       }
     }
 
@@ -67,7 +72,7 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       const claim = imp.found?.claim ?? null;
 
       if (claim !== null && (claim.isHidden || call.onClaimedImp === 'refused')) {
-        return new ImpdError(claim.refusal.code, claim.refusal);
+        return claim.refusal;
       }
     }
 

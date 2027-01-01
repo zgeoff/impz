@@ -47,7 +47,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
     Promise.reject(new Error('the handler ran')),
   );
 
-  await expect(destroying).rejects.toThrow();
+  await expect(destroying).resolves.toMatchObject({ code: 'NOT_FOUND' });
 
   expect(ctx.readImp).toHaveBeenCalledOnce();
 
@@ -56,7 +56,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
       procedure: 'imps.remove',
       imp: { id: null, project: null, name: 'dev-a' },
     }),
-    expect.anything(),
+    expect.objectContaining({ code: 'NOT_FOUND' }),
   );
 });
 

@@ -9,7 +9,7 @@ import {
   removeTokenSshKeyRecord,
   writeTokenRecord,
 } from '../storage/list-token-records';
-import { requireLiveCredential } from './require-live-credential';
+import { readLiveCredential } from './read-live-credential';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -18,7 +18,7 @@ async function setupTest() {
   return { db: database.db, storage };
 }
 
-test('#requireLiveCredential returns the principal with the grants its token row holds now', async () => {
+test('#readLiveCredential returns the principal with the grants its token row holds now', async () => {
   const ctx = await setupTest();
 
   const token = buildMockTokenRecord({
@@ -33,7 +33,7 @@ test('#requireLiveCredential returns the principal with the grants its token row
     grants: [{ scope: 'manage', on: 'all' }],
   });
 
-  const live = await requireLiveCredential(ctx.db, principal, 1000);
+  const live = await readLiveCredential(ctx.db, principal, 1000);
 
   expect(live).toStrictEqual({
     principal: { ...principal, grants: [{ scope: 'read', on: 'all' }] },
@@ -41,7 +41,7 @@ test('#requireLiveCredential returns the principal with the grants its token row
   });
 });
 
-test('#requireLiveCredential refuses a token whose row was removed with UNAUTHORIZED', async () => {
+test('#readLiveCredential refuses a token whose row was removed with UNAUTHORIZED', async () => {
   const ctx = await setupTest();
 
   const token = buildMockTokenRecord();
@@ -54,13 +54,13 @@ test('#requireLiveCredential refuses a token whose row was removed with UNAUTHOR
     revokedBy: [token.id],
   });
 
-  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(readLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
     code: 'UNAUTHORIZED',
     message: 'the token behind this call was removed',
   });
 });
 
-test('#requireLiveCredential refuses a token past its expiry with FORBIDDEN', async () => {
+test('#readLiveCredential refuses a token past its expiry with FORBIDDEN', async () => {
   const ctx = await setupTest();
 
   const token = buildMockTokenRecord();
@@ -74,13 +74,13 @@ test('#requireLiveCredential refuses a token past its expiry with FORBIDDEN', as
     display: 'ci',
   });
 
-  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(readLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
     code: 'FORBIDDEN',
     message: 'token ci has expired',
   });
 });
 
-test('#requireLiveCredential refuses an ssh key whose row was removed while its token stays', async () => {
+test('#readLiveCredential refuses an ssh key whose row was removed while its token stays', async () => {
   const ctx = await setupTest();
 
   const token = buildMockTokenRecord();
@@ -95,12 +95,12 @@ test('#requireLiveCredential refuses an ssh key whose row was removed while its 
     revokedBy: [token.id, key.id],
   });
 
-  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(readLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
 
-test('#requireLiveCredential refuses a credential that its way in answers has ended', async () => {
+test('#readLiveCredential refuses a credential that its way in answers has ended', async () => {
   const ctx = await setupTest();
 
   const principal = buildMockPrincipal({
@@ -110,17 +110,17 @@ test('#requireLiveCredential refuses a credential that its way in answers has en
     ownCredential: { id: 'grant-gone', readLive: () => Promise.resolve(false) },
   });
 
-  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(readLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
 
-test('#requireLiveCredential keeps a caller with no row live', async () => {
+test('#readLiveCredential keeps a caller with no row live', async () => {
   const ctx = await setupTest();
 
   const principal = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
 
-  const live = await requireLiveCredential(ctx.db, principal, 1000);
+  const live = await readLiveCredential(ctx.db, principal, 1000);
 
   expect(live).toStrictEqual({ principal, nowMs: 1000 });
 });

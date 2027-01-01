@@ -7,7 +7,7 @@ import type { Refused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { OpenGuest, UseRequest } from '../core/uses/types';
 import type { Ask, CheckedTarget } from '../core/write-imp/ask';
-import { toCallerError } from '../services/access/to-caller-error';
+import { toCallerError } from './to-caller-error';
 
 interface OpenerDeps {
   readonly openGuest: OpenImpGuest;

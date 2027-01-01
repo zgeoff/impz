@@ -1,7 +1,9 @@
 import type { LiveCredential } from '../../../api/types';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { CheckedImp } from '../types';
 import { readAuditFilter } from './read-audit-filter';
-import { requireAuditImp } from './require-audit-imp';
+import { readAuditImp } from './read-audit-imp';
 import type { AuditImps, AuditedImpRef } from './types';
 
 interface AuditView {
@@ -17,8 +19,13 @@ export async function readAuditView(
   imps: AuditImps,
   sight: LiveCredential,
   name: string | undefined,
-): Promise<AuditView> {
-  const imp = await requireAuditImp(imps, sight, name, true);
+): Promise<AuditView | Refused> {
+  const imp = await readAuditImp(imps, sight, name, true);
+
+  if (isRefused(imp)) {
+    return imp;
+  }
+
   const isVisible = await readAuditFilter(imps, sight, name);
 
   return { imp, isVisible };

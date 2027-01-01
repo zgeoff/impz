@@ -1,6 +1,8 @@
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import invariant from 'tiny-invariant';
+import { CREDENTIAL_TOOLS } from '../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
+import { requireAnswer } from '../../impd/require-answer';
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
@@ -42,6 +44,7 @@ db.transaction = function transaction() {
 
 if (action === 'token') {
   const tokens = await loadTokenStore({
+    tools: CREDENTIAL_TOOLS,
     storage,
     hostId: 'crash-fixture',
     rootToken: 'fixture-root-token',
@@ -51,7 +54,9 @@ if (action === 'token') {
     isFileKey: () => false,
   });
 
-  await tokens.update('runner', { grantable: [] });
+  const updated = await tokens.update('runner', { grantable: [] });
+
+  requireAnswer(updated);
 } else {
   await writeApiCall(storage, {
     at: new Date(0),

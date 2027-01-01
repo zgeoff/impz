@@ -2,6 +2,7 @@ import { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import { createApp } from '../api/create-app';
+import { readErrorCode } from '../api/read-error-code';
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
@@ -30,7 +31,6 @@ import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../platform/http/session-
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeFileDurably, writeToDisk } from '../platform/process/write-file-durably';
 import { readAuditView } from '../services/access/audit/read-audit-view';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createAccess } from '../services/access/create-access';
 import { createAccessProcedures } from '../services/access/create-access-procedures';
 import { readValue } from '../services/host-identity/read-value';
@@ -66,7 +66,10 @@ import { createTailnetAccess } from './create-tailnet-access';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { ImpdDeps } from './impd-deps';
 import { addBrokerSetUp } from './programs/add-broker-set-up';
+import { requireAnswer } from './require-answer';
+import { requireLiveCredential } from './require-live-credential';
 import { requireRegisteredParts } from './require-registered-parts';
+import { toCallerError } from './to-caller-error';
 import type { Part, PartCore, PartSources, Registered } from './types';
 import { wireEventAndOperationDeps } from './wire-event-and-operation-deps';
 import { wireHostUpkeepDeps } from './wire-host-upkeep-deps';
@@ -166,14 +169,19 @@ export function createParts(
       imps: tables.imps,
       audit,
       applyGrants: secrets.applyGrants,
+      buildBadRequest,
     }),
-    createSecretsAndGrantsPart(secrets, (message) => new ImpdError('BAD_REQUEST', { message })),
+    createSecretsAndGrantsPart(secrets, buildBadRequest),
     createNetworkPolicyPart(firewall.policy),
     createCredentialBrokerPart({
       storage: tables.brokerTables,
       identity: firewall.broker.identity,
       buildConflictError: (message) => new ImpdError('CONFLICT', { message }),
-      readAuditView: (sight, name) => readAuditView(tables.imps, sight, name),
+      readAuditView: async (sight, name) => {
+        const view = await readAuditView(tables.imps, sight, name);
+
+        return requireAnswer(view);
+      },
     }),
   ];
 
@@ -361,7 +369,7 @@ export function createParts(
           endedSessions: made.endedSessions,
           cookieNames: { plain: SESSION_COOKIE, secure: SECURE_SESSION_COOKIE },
           transact: tables.transact,
-          buildBadRequest: (message) => new ImpdError('BAD_REQUEST', { message }),
+          buildBadRequest,
           log: buildImpdLog('public'),
         }),
         beforeImps: made.endedSessions.load,
@@ -478,6 +486,7 @@ export function createParts(
   };
 
   const api: ReturnType<typeof createApp> = createApp({
+    toCallerError,
     access: createAccess({
       db,
       sources: {
@@ -488,6 +497,7 @@ export function createParts(
       },
       revocations: access.revocations,
       audit,
+      readErrorCode,
       readCredential: tables.readCredential,
       readImp: tables.imps.readImpByRef,
       readSecretGeneration: async (name) => {
@@ -529,6 +539,10 @@ export function createParts(
 }
 
 export type ImpdParts = ReturnType<typeof createParts>;
+
+function buildBadRequest(message: string): ImpdError {
+  return new ImpdError('BAD_REQUEST', { message });
+}
 
 export function readHostIdentity(dataDir: string): HostIdentity {
   return readValue(dataDir, { writeFileDurably, writeToDisk });

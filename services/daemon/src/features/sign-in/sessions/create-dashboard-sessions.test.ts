@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
 import { readRequestFacts } from '../../../api/read-request-facts';
+import { CREDENTIAL_TOOLS } from '../../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { createToken } from '../../../test-utils/identity/create-token';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createDashboardSessions } from './create-dashboard-sessions';
 import { buildSessionValue } from './session-cookie';
@@ -12,6 +14,7 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   const tokens = await loadTokenStore({
+    tools: CREDENTIAL_TOOLS,
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
     storage: await openStandaloneAccessTables(database.db),
@@ -38,7 +41,8 @@ async function setupTest() {
 test('it takes a same-origin session as its token, with the token’s scope and the session’s expiry', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'viewer', scope: 'read', imps: null },
     buildMockPrincipal(),
   );
@@ -82,7 +86,8 @@ test('it takes a same-origin session as its token, with the token’s scope and 
 test('it takes the live session behind an ended one', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'viewer', scope: 'read', imps: null },
     buildMockPrincipal(),
   );
@@ -181,7 +186,8 @@ test('it takes no session at its expiry', async () => {
 test('it takes no session whose token was removed', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'viewer', scope: 'read', imps: null },
     buildMockPrincipal(),
   );

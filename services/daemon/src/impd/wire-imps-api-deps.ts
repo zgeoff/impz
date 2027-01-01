@@ -21,17 +21,17 @@ import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { readShares } from '../platform/process/read-shares';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { buildTargetCaller } from '../services/access/build-target-caller';
+import { checkCreateAccess } from '../services/access/check-create-access';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
-import { requireCreateAccess } from '../services/access/require-create-access';
 import type { NetworkService } from '../services/network-policy/network-service';
+import { buildTargetCaller } from './build-target-caller';
 import type { ImageService } from './create-image-service';
 import type { ImpsAPIDeps } from './create-parts';
 import { makeSourceReader } from './make-source-reader';
-import { requireAccepted } from './require-accepted';
+import { requireAnswer } from './require-answer';
+import { requireLiveCredential } from './require-live-credential';
 import type { Part } from './types';
 import type { WiredImpViews } from './wire-imp-views';
 
@@ -214,12 +214,17 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
     const { retryKey, waitSeconds: _, ...params } = asked;
     const { networks, backup, ...input } = params;
 
-    const requireAccess = (
+    const requireAccess = async (
       queries: ImpQueries,
       live: LiveCredential,
       image: CallerImage | null,
-    ): Promise<void> =>
-      requireCreateAccess(makeSourceReader(queries), { input: params, image, live });
+    ): Promise<void> => {
+      const source = { input: params, image, live };
+
+      const refused = await checkCreateAccess(makeSourceReader(queries), source);
+
+      requireAnswer(refused);
+    };
 
     await requireAccess(deps.db, asking, null);
 
@@ -241,9 +246,9 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
 
         await deps.images.requireImageFiles(image);
 
-        const noNetwork = await deps.networks.checkNetworks(networks ?? []);
+        const offNetwork = await deps.networks.checkNetworks(networks ?? []);
 
-        requireAccepted(noNetwork);
+        requireAnswer(offNetwork);
 
         return {
           ...input,

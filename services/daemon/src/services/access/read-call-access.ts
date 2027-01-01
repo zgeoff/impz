@@ -1,22 +1,16 @@
 import type { Principal } from '../../api/types';
-import { ImpdError } from '../../platform/errors/impd-error';
+import type { Refused } from '../../core/tables/refused';
 import { readAccessCheck } from './read-access-check';
 import type { CallAccessReaders, CallAccessRequest, ResolvedImps } from './types';
 
 // Refuses a call the caller's grants do not allow, and returns the imps the call names. An imp that
-// no grant of the caller reaches, at any scope, fails as NOT_FOUND, the same as a reference to an
-// imp that does not exist.
-export async function requireCallAccess(
+// no grant of the caller reaches, at any scope, is NOT_FOUND, the same as a reference to an imp that
+// does not exist.
+export async function readCallAccess(
   call: CallAccessRequest & { readonly principal: Readonly<Principal> },
   deps: CallAccessReaders & { readonly now: () => number },
-): Promise<ResolvedImps> {
+): Promise<ResolvedImps | Refused> {
   const check = await readAccessCheck(call, deps);
 
-  const result = check(call.principal, deps.now());
-
-  if (result instanceof ImpdError) {
-    throw result;
-  }
-
-  return result;
+  return check(call.principal, deps.now());
 }

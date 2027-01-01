@@ -8,8 +8,6 @@ import type { ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ApiAudit } from '../services/access/audit/api-audit';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { requireAllowed } from '../services/access/principal/require-allowed';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildImageRules } from './build-image-rules';
 import { buildImpdLog } from './build-impd-log';
@@ -18,6 +16,7 @@ import type { ImageHelperDeps } from './create-image-helpers';
 import { createImageOpStreamer } from './create-image-op-streamer';
 import type { ImageBuildDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import { requireHostManager } from './require-host-manager';
 import { tryBuildWork } from './try-build-work';
 
 interface BuildHost extends Pick<ImageHelperDeps, 'db' | 'images' | 'readBuilders'> {
@@ -36,14 +35,11 @@ export function createImageBuildDeps(
 ): ImageBuildDeps {
   const now = boundaries.clock.now;
 
-  const requireHostManager = async (by: Principal, queries: ImpQueries): Promise<void> => {
-    const live = await requireLiveCredential(queries, by, now());
-
-    requireAllowed(live, 'manage', { on: 'host' });
-  };
+  const requireManager = (by: Principal, queries: ImpQueries) =>
+    requireHostManager(queries, by, now());
 
   return {
-    images: createImageHelpers({ ...host, requireHostManager, now }),
+    images: createImageHelpers({ ...host, requireHostManager: requireManager, now }),
     rules: buildImageRules(),
     withRoom: (bytes, work) => tryBuildWork(() => host.diskBudget.withRoom(bytes, work)),
     settings: {
@@ -53,7 +49,7 @@ export function createImageBuildDeps(
     streamBuild: createImageOpStreamer(boundaries),
     checkHost: (caller) =>
       tryBuildWork(async () => {
-        await requireHostManager(caller.principal, host.db);
+        await requireManager(caller.principal, host.db);
 
         return null;
       }),

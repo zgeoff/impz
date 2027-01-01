@@ -7,7 +7,6 @@ import type { ImpID } from '../../../core/tables/types';
 import type { AuditedImpRef } from '../audit/types';
 import type { Rows } from '../generated-tables';
 import type { AccessTables } from './types';
-import { withAccessWrite } from './with-access-write';
 
 /* @internal */
 export const API_AUDIT_ROWS = 10_000;
@@ -27,8 +26,8 @@ export interface NewApiCall {
 
 type AuditRow = Rows['own']['api_audit'];
 
-export function writeApiCall(storage: AccessTables, call: NewApiCall): Promise<void> {
-  return withAccessWrite(storage, (trx) =>
+export async function writeApiCall(storage: AccessTables, call: NewApiCall): Promise<void> {
+  await storage.transact((trx) =>
     storage.tables.append(
       trx,
       'api_audit',

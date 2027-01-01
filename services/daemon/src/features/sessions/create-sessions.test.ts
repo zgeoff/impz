@@ -23,6 +23,7 @@ import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
+import { toRefusalError } from '../../api/to-refusal-error';
 import { readImpByName } from '../../core/rows/list-imps';
 import { listColdBoots } from '../../core/state/list-cold-boots';
 import { buildRefused, isRefused } from '../../core/tables/refused';
@@ -34,7 +35,7 @@ import {
 import { readSessionLogRange } from '../../drivers/session-logs/read-session-log-range';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
-import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
+import { buildCredentialGoneRefusal } from '../../services/access/build-credential-gone-refusal';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
@@ -1447,7 +1448,7 @@ test('#removeSessionLogs refuses a caller whose guard fails once the imp is read
     { name: imp.name },
     {
       impID: toTagged<ImpID>(imp.id),
-      by: () => Promise.reject(buildCredentialGoneError()),
+      by: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
     },
   );
 
@@ -1457,7 +1458,7 @@ test('#removeSessionLogs refuses a caller whose guard fails once the imp is read
 test('#removeSessionLogs runs its guard after it finds the imp, so an unknown imp is not found', async () => {
   const ctx = await setupTest();
 
-  const guard = mock(() => Promise.reject(buildCredentialGoneError()));
+  const guard = mock(() => Promise.reject(toRefusalError(buildCredentialGoneRefusal())));
   const sessions = ctx.impd.sessions;
 
   invariant(sessions);

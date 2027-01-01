@@ -169,16 +169,16 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 
 ## What stays and what changes
 
-| Behaviour                                        |                                              | Held by the test                  |
-| ------------------------------------------------ | -------------------------------------------- | --------------------------------- |
-| A sleeping source is woken, then frozen          | kept                                         | `wire-template-deps.test.ts`      |
-| An imp left out of backups is refused            | kept                                         | `wire-template-deps.test.ts`      |
-| A template and an image never replace each other | kept                                         | `wire-template-deps.test.ts`      |
-| Making a template may evict images               | kept, by the images service after a publish  | `wire-template-deps.test.ts`      |
-| The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                              |
-| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | `wire-template-deps.test.ts`      |
-| The call answers when the image is there         | changed: with an operation                   | `wire-template-deps.test.ts`      |
-| The template stores its source by name           | changed: by ID, so it works in a project too | `require-template-source.test.ts` |
+| Behaviour                                        |                                              | Held by the test                |
+| ------------------------------------------------ | -------------------------------------------- | ------------------------------- |
+| A sleeping source is woken, then frozen          | kept                                         | `wire-template-deps.test.ts`    |
+| An imp left out of backups is refused            | kept                                         | `wire-template-deps.test.ts`    |
+| A template and an image never replace each other | kept                                         | `wire-template-deps.test.ts`    |
+| Making a template may evict images               | kept, by the images service after a publish  | `wire-template-deps.test.ts`    |
+| The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                            |
+| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | `wire-template-deps.test.ts`    |
+| The call answers when the image is there         | changed: with an operation                   | `wire-template-deps.test.ts`    |
+| The template stores its source by name           | changed: by ID, so it works in a project too | `check-template-source.test.ts` |
 
 ## Builder decides
 
@@ -205,7 +205,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it copies a running imp into a template whose copies each get their own identity, and keep it across a restart`
       in `services/daemon/e2e/journey-templates.test.ts`
 - [x] "it lets a caller limited to a project use a template of an imp in that project", in
-      `services/access/require-template-source.test.ts`
+      `services/access/check-template-source.test.ts`
 - [x] "it gives a stored template with an unknown source to host managers only", in
-      `services/access/require-template-source.test.ts`
+      `services/access/check-template-source.test.ts`
 - [x] "it holds no turn while the image is published", in `impd/wire-template-deps.test.ts`

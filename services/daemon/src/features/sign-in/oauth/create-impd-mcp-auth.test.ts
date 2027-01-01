@@ -1,10 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
+import { CREDENTIAL_TOOLS } from '../../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { createToken } from '../../../test-utils/identity/create-token';
 import { buildHeldTransaction } from '../../../test-utils/platform/build-held-transaction';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { readServiceToken } from '../test-utils/read-service-token';
@@ -26,6 +28,7 @@ async function setupTest() {
   };
 
   const tokens = await loadTokenStore({
+    tools: CREDENTIAL_TOOLS,
     hostId: 'test',
     storage: await openStandaloneAccessTables(database.db),
     rootToken: 'a-root-token-of-this-test',
@@ -118,7 +121,8 @@ test('it reads the principal of a grant the owner approved, limited to the imps 
 test('it reads the principal of a grant an imp token approved, under that token', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'laptop', scope: 'manage', imps: ['dev-*'] },
     buildMockPrincipal(),
   );
@@ -194,7 +198,8 @@ test('it lists a grant the owner approved, as the passkey approved it, with when
 test('it ends a grant an imp token approved once the token is removed', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'laptop', scope: 'manage', imps: null },
     buildMockPrincipal(),
   );
@@ -221,7 +226,8 @@ test('it ends a grant an imp token approved once the token is removed', async ()
 test('it ends a grant whose approving token no longer holds its scope, and refuses the token', async () => {
   const ctx = await setupTest();
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'laptop', scope: 'read', imps: null },
     buildMockPrincipal(),
   );

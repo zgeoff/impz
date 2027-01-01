@@ -22,6 +22,7 @@ import { toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
+import { toRefusalError } from '../../api/to-refusal-error';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import { createDiskBudget } from '../../core/files/disk-budget';
 import { listImps, readImpById, readImpByName } from '../../core/rows/list-imps';
@@ -33,8 +34,9 @@ import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
-import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
+import { buildCredentialGoneRefusal } from '../../services/access/build-credential-gone-refusal';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { createToken } from '../../test-utils/identity/create-token';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
@@ -4547,7 +4549,8 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
 
   await seedGrant(ctx, 'dev', 'gh');
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     {
       name: 'agent',
       scope: 'manage',
@@ -5005,7 +5008,12 @@ test('#runBackup puts the database copy, with the named tokens, in the snapshot 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] }, buildMockPrincipal());
+
+  await createToken(
+    ctx.tokens,
+    { name: 'agent', scope: 'exec', imps: ['dev'] },
+    buildMockPrincipal(),
+  );
 
   const run = await backups.runBackup();
 
@@ -5051,7 +5059,8 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
 
   await seedGrant(ctx, 'dev', 'gh');
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'agent', scope: 'exec', imps: ['dev'] },
     buildMockPrincipal(),
   );
@@ -5170,7 +5179,8 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
 
   await seedGrant(ctx, 'dev', 'gh');
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'agent', scope: 'exec', imps: ['dev'] },
     buildMockPrincipal(),
   );
@@ -5227,7 +5237,8 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   await seedGrant(ctx, 'dev', 'gh');
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     { name: 'agent', scope: 'exec', imps: ['dev'] },
     buildMockPrincipal(),
   );
@@ -5430,7 +5441,8 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const made = await ctx.tokens.create(
+  const made = await createToken(
+    ctx.tokens,
     {
       name: 'agent',
       scope: 'manage',
@@ -5475,7 +5487,13 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] }, buildMockPrincipal());
+
+  await createToken(
+    ctx.tokens,
+    { name: 'agent', scope: 'exec', imps: ['dev'] },
+    buildMockPrincipal(),
+  );
+
   await backups.runBackup();
 
   const fresh = await startTestImpd(ctx.stack);
@@ -5659,7 +5677,7 @@ test('#runBackup refuses a caller whose guard fails once it holds the backup loc
   await ctx.imps.createImp({ name: 'dev' });
 
   const refused = backups.runBackup({
-    requireLive: () => Promise.reject(buildCredentialGoneError()),
+    requireLive: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
     signal: new AbortController().signal,
   });
 
@@ -5676,7 +5694,7 @@ test('#restoreBackup refuses a caller whose guard fails once it holds the backup
   const refused = backups.restoreBackup(
     { all: true },
     {
-      requireLive: () => Promise.reject(buildCredentialGoneError()),
+      requireLive: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
       signal: new AbortController().signal,
     },
   );
@@ -5694,7 +5712,7 @@ test('#checkBackups refuses a caller whose guard fails once it holds the backup 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   const refused = backups.checkBackups(undefined, {
-    requireLive: () => Promise.reject(buildCredentialGoneError()),
+    requireLive: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
     signal: new AbortController().signal,
   });
 

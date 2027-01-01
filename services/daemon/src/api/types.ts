@@ -24,8 +24,11 @@ export interface PartAccess {
     trx: Trx,
     principal: Principal,
     nowMs: number,
-  ) => Promise<LiveCredential>;
+  ) => Promise<LiveCredential | Refused>;
 }
+
+// what a check of a credential reads its rows with
+export type CredentialQueries = Pick<ImpQueries, 'selectFrom'>;
 
 export interface GrantableSecret {
   readonly name: string;
@@ -61,7 +64,7 @@ export interface Principal {
   // write asks again in its transaction, which `queries` reads.
   readonly ownCredential?: {
     readonly id: string;
-    readonly readLive: (queries: Pick<ImpQueries, 'selectFrom'>) => Promise<boolean>;
+    readonly readLive: (queries: CredentialQueries) => Promise<boolean>;
   };
 
   // set for an `imp` principal; a `self` grant reads it

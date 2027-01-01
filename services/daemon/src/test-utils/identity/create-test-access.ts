@@ -1,3 +1,4 @@
+import { readErrorCode } from '../../api/read-error-code';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { createAccess } from '../../services/access/create-access';
 import type { Access } from '../../services/access/types';
@@ -21,6 +22,7 @@ export function createTestAccess(
     },
     revocations: createRevocations(),
     audit: { record: () => {} },
+    readErrorCode,
     readCredential: () => Promise.reject(new Error('The test reads no credential in a write.')),
     readImp: () => Promise.resolve(null),
     readSecretGeneration: () => Promise.resolve(null),

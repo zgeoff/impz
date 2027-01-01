@@ -16,6 +16,7 @@ import { resolveRefusal } from './resolve-refusal';
 import { runPartProcedure } from './run-part-procedure';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
+import { toRefusalError } from './to-refusal-error';
 import type {
   AnyCall,
   ApiPart,
@@ -31,10 +32,8 @@ export interface RpcContext {
 }
 
 interface ImplementerDeps {
-  readonly access: Pick<
-    Access,
-    'buildCall' | 'buildCaller' | 'requireCall' | 'requireLive' | 'runCall' | 'toCallerError'
-  >;
+  readonly access: Pick<Access, 'buildCall' | 'buildCaller' | 'readCall' | 'readLive' | 'runCall'>;
+  readonly toCallerError: RouterDeps['toCallerError'];
   readonly clock: RouterDeps['clock'];
   readonly now: () => number;
   readonly logFailure: (failure: unknown) => void;
@@ -182,17 +181,21 @@ function createAccessMiddleware(
     const procedure = part.path;
     const meta = options.procedure['~orpc'].meta;
     const viewer = { principal: options.context.principal, nowMs: deps.now() };
-    const toApiError = (error: unknown) => toORPCError(deps.access.toCallerError(error, viewer));
+    const toApiError = (error: unknown) => toORPCError(deps.toCallerError(error, viewer));
 
     const resolveError = async (error: unknown) => {
       if (!(error instanceof StopRefusalError)) {
         return toApiError(error);
       }
 
-      const live = await toSettledResult(deps.access.requireLive(viewer.principal));
+      const live = await toSettledResult(deps.access.readLive(viewer.principal));
 
       if (live.status === 'rejected') {
         return toApiError(live.reason);
+      }
+
+      if (isRefused(live.value)) {
+        return toApiError(toRefusalError(live.value));
       }
 
       const shown = await resolveRefusal(error.refusal, {
@@ -210,16 +213,21 @@ function createAccessMiddleware(
 
     const onClaimedImp = part.declaration.rules.onClaimedImp;
 
-    try {
-      const result = await deps.access.runCall(
-        { ...viewer, procedure, meta, input, onClaimedImp },
-        (admitted) => options.next({ context: admitted }),
-      );
+    const answer = await toSettledResult(
+      deps.access.runCall({ ...viewer, procedure, meta, input, onClaimedImp }, (admitted) =>
+        options.next({ context: admitted }),
+      ),
+    );
 
-      return withStreamErrors(result, toApiError);
-    } catch (error) {
-      throw await resolveError(error);
+    if (answer.status === 'rejected') {
+      throw await resolveError(answer.reason);
     }
+
+    if (isRefused(answer.value)) {
+      throw toApiError(toRefusalError(answer.value));
+    }
+
+    return withStreamErrors(answer.value, toApiError);
   };
 }
 
@@ -269,9 +277,7 @@ function createProcedureCall(
     isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
 
   const toApiError = (error: unknown) =>
-    toORPCError(
-      deps.access.toCallerError(error, { principal: context.principal, nowMs: deps.now() }),
-    );
+    toORPCError(deps.toCallerError(error, { principal: context.principal, nowMs: deps.now() }));
 
   const answerOptions = {
     clock: deps.clock,
@@ -303,15 +309,23 @@ function createProcedureCall(
     showImp: async (id) => {
       invariant(readView, 'No part shows an imp.');
 
-      const live = await context.requireLive();
+      const live = await context.readLive();
 
-      const seen = await deps.access.requireCall({
+      if (isRefused(live)) {
+        throw toRefusalError(live);
+      }
+
+      const seen = await deps.access.readCall({
         ...live,
         procedure: 'imps.get',
         onClaimedImp: 'answers',
         meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
         input: { name: id },
       });
+
+      if (isRefused(seen)) {
+        throw toRefusalError(seen);
+      }
 
       const imp = seen['name'];
 
@@ -344,7 +358,8 @@ function createProcedureCall(
       principal: context.principal,
       input,
       resolved: context.imps,
-      requireLive: context.requireLive,
+      readLive: context.readLive,
+      toError: toRefusalError,
       recordImp: (imp) => {
         context.auditDetail.imp = imp;
       },

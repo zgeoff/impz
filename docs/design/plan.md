@@ -542,6 +542,9 @@ the old code:
 - Delete the feature's list of exceptions to the import rule in `.oxlintrc.json`. Do the same in
   17.22, and add no exception in 16.1 to 16.4.
 
+One part of 17.29 is open: the core and `impd/` still use `ImpRecord` and `ImpTarget` as their row
+types. No feature and no service does.
+
 | Piece                                                                    | Outcome                                                                                                                                                                                                                                                           | Files it owns                           | Waits for          | Size   | Finished when                                               |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------ | ------ | ----------------------------------------------------------- |
 | 17.32a [Commands](./features/commands.md)                                | Commands use only the core and services                                                                                                                                                                                                                           | `features/commands`                     | 17.12, 14.5, 15.1a | medium | The commands page's list; no exception is left              |

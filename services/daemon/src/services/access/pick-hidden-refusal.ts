@@ -1,8 +1,7 @@
 import type { Scope } from '@impz/api';
-import { buildNotFoundError } from '../../core/errors/build-not-found-error';
-import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
+import { buildNotFoundRefusal } from './build-not-found-refusal';
 import { isMoveNamed } from './is-move-named';
 
 interface HiddenCall {
@@ -23,8 +22,5 @@ export function pickHiddenRefusal(claim: NonNullable<Imp['claim']>, call: Hidden
 
   return call.refused === null && isMoveNamed(claim, call.scope)
     ? claim.refusal
-    : buildRefused('NOT_FOUND', buildNotFoundError('imp', call.reference).message, {
-        kind: 'imp',
-        name: call.reference,
-      });
+    : buildNotFoundRefusal('imp', call.reference);
 }

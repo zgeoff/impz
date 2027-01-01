@@ -1,7 +1,8 @@
 import type { AccessGrant, Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../../api/types';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import { pickUncoveredGrant } from '../principal/pick-uncovered-grant';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { toLegacyReach } from '../principal/to-legacy-reach';
@@ -28,35 +29,30 @@ interface ResolvedAccess {
 export function resolveNewTokenAccess(
   token: Readonly<TokenAccessInput>,
   caller: Readonly<Pick<Principal, 'grants'>>,
-): ResolvedAccess {
+): ResolvedAccess | Refused {
   const access = resolveAccess(token);
 
-  requireCoveredGrants(caller.grants, access.grants);
-
-  return access;
-}
-
-// The write runs this again in its transaction with the caller's grants as its row holds them
-// then.
-export function requireCoveredGrants(
-  own: readonly AccessGrant[],
-  wanted: readonly AccessGrant[],
-): void {
-  const uncovered = pickUncoveredGrant(own, wanted);
-
-  if (uncovered !== null) {
-    throw new ImpdError('FORBIDDEN', {
-      message: `a grant of scope ${uncovered.scope} that none of your grants covers`,
-    });
+  if (isRefused(access)) {
+    return access;
   }
+
+  const uncovered = pickUncoveredGrant(caller.grants, access.grants);
+
+  return uncovered === null
+    ? access
+    : buildRefused(
+        'FORBIDDEN',
+        `a grant of scope ${uncovered.scope} that none of your grants covers`,
+      );
 }
 
-function resolveAccess(token: Readonly<TokenAccessInput>): ResolvedAccess {
+function resolveAccess(token: Readonly<TokenAccessInput>): ResolvedAccess | Refused {
   if (token.grants !== undefined) {
     if (token.grants.some((grant) => grant.on === 'self')) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: 'a token may not hold a self grant, which only an imp holds',
-      });
+      return buildRefused(
+        'BAD_REQUEST',
+        'a token may not hold a self grant, which only an imp holds',
+      );
     }
 
     return {

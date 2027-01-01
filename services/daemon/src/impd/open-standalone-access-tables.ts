@@ -10,6 +10,7 @@ import accessDeclarations from '../services/access/tables.json' with { type: 'js
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import secretDeclarations from '../services/secrets-and-grants/tables.json' with { type: 'json' };
+import { buildImpdLog } from './build-impd-log';
 
 // For a database that impd's own table core doesn't run on, such as the copy inside a backup.
 export async function openStandaloneAccessTables(db: LoggedDatabase): Promise<AccessTables> {
@@ -24,7 +25,7 @@ export async function openStandaloneAccessTables(db: LoggedDatabase): Promise<Ac
   const core = {
     openTables: createOpenTables(catalog, transactions),
     transact: transactions.transact,
-    readLegacyQueries: transactions.readLegacyQueries,
+    log: buildImpdLog('api'),
     listImps: (_which: 'all', trx: Trx) => listCopiedImps(transactions.read(trx)),
   };
 

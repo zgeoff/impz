@@ -11,6 +11,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
+import { requireAnswer } from '../../impd/require-answer';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -60,12 +61,15 @@ async function setupTest() {
   return {
     impd: harness.impd,
     now: harness.now,
-    listCalls: (principal: Principal) =>
-      readCallAudit(
+    listCalls: async (principal: Principal) => {
+      const calls = await readCallAudit(
         { audit: harness.impd.audit, imps: harness.impd.tableCore.imps },
         { principal, nowMs: harness.now() },
         {},
-      ),
+      );
+
+      return requireAnswer(calls);
+    },
     buildCaller: (principal: Principal) =>
       createImpClient({
         url: 'http://impd.test',

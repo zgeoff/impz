@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../core/tables/refused';
+import { CREDENTIAL_TOOLS } from '../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
@@ -16,6 +17,7 @@ async function setupTest() {
   const hostTables = await openStandaloneAccessTables(host.db);
 
   const tokens = await loadTokenStore({
+    tools: CREDENTIAL_TOOLS,
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
     storage: hostTables,

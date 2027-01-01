@@ -3,11 +3,15 @@ import type { Clock } from '@zgeoff/std';
 import type { Access } from '../services/access/types';
 import { createImplementer } from './create-implementer';
 import { createProcedureRegistry } from './create-procedure-registry';
-import type { PartAccess } from './types';
+import type { LiveCredential, PartAccess } from './types';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;
   readonly access: Access;
+
+  // the error as the caller may read it, such as without the imps that it can't see
+  readonly toCallerError: (error: unknown, viewer: LiveCredential) => unknown;
+
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly now: () => number;
 }

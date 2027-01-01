@@ -26,3 +26,29 @@ export interface CallerSources {
     readonly knownHosts: KnownHosts;
   } | null;
 }
+
+// A new generation means that the secret was rebound; none means that it was deleted.
+export type ReadGeneration = (secret: string) => Promise<string | undefined>;
+
+export interface SshPublicKey {
+  readonly type: string;
+  readonly blob: Buffer;
+  readonly comment: string;
+  readonly verify: (data: Buffer, signature: Buffer, hashAlgo: string | undefined) => boolean;
+}
+
+interface OpaqueToken {
+  readonly id: string;
+  readonly secret: string;
+}
+
+export interface CredentialTools {
+  readonly hashSecret: (secret: string) => Buffer;
+  readonly isSameDigest: (left: Uint8Array, right: Uint8Array) => boolean;
+  readonly mintOpaqueToken: (prefix: string) => OpaqueToken & { readonly text: string };
+  readonly parseOpaqueToken: (prefix: string, text: string) => OpaqueToken | null;
+
+  // what is wrong with a line that is no public key
+  readonly parsePublicKey: (line: string) => SshPublicKey | string;
+  readonly formatKeyFingerprint: (blob: Buffer) => string;
+}

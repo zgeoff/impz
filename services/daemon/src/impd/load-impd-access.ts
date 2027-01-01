@@ -9,7 +9,9 @@ import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
+import { buildImpdLog } from './build-impd-log';
 import { buildOAuthDeps } from './build-oauth-deps';
+import { CREDENTIAL_TOOLS } from './credential-tools';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {
@@ -35,6 +37,7 @@ export async function loadImpdAccess(
 
   const tokens = await loadTokenStore({
     storage: parts.accessTables,
+    tools: CREDENTIAL_TOOLS,
     rootToken: deps.rootToken,
     now,
     hostId: parts.hostId,
@@ -70,6 +73,7 @@ export async function loadImpdAccess(
     audit: createApiAudit({
       storage: parts.accessTables,
       background: deps.background,
+      log: buildImpdLog('audit'),
       now,
       readErrorCode,
     }),

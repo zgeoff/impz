@@ -1,11 +1,10 @@
 import type { Principal } from '../../../api/types';
-import { formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
-import type { AuthorizedKey, AuthorizedKeys } from '../../../platform/ssh/authorized-keys';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import type { BoundSshKey } from './token-store';
+import type { CredentialTools, SshPublicKey } from './types';
 
 interface LoginKey {
-  readonly key: AuthorizedKey;
+  readonly key: SshPublicKey;
   readonly principal: Principal;
 }
 
@@ -13,9 +12,9 @@ export interface LoginKeys {
   readonly readLoginKey: (blob: Buffer) => LoginKey | null;
 }
 
-interface LoginKeysDeps {
+interface LoginKeysDeps extends Pick<CredentialTools, 'formatKeyFingerprint'> {
   readonly findBound: (blob: Buffer) => BoundSshKey | null;
-  readonly file: AuthorizedKeys | null;
+  readonly file: { readonly readKey: (blob: Buffer) => SshPublicKey | null } | null;
   readonly hostId: string;
 }
 
@@ -37,7 +36,7 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
         return null;
       }
 
-      const fingerprint = formatKeyFingerprint(key.blob);
+      const fingerprint = deps.formatKeyFingerprint(key.blob);
       const keyLabel = key.comment === '' ? key.type : key.comment;
 
       return {

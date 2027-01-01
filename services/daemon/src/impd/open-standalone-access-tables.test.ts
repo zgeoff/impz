@@ -14,6 +14,7 @@ import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../test-utils/platform/seed-secret';
 import { listGrants } from '../test-utils/secrets/list-grants';
 import { seedGrant } from '../test-utils/secrets/seed-grant';
+import { CREDENTIAL_TOOLS } from './credential-tools';
 import { openStandaloneAccessTables } from './open-standalone-access-tables';
 
 test.each([
@@ -82,6 +83,7 @@ test.each([
     const storage = await openStandaloneAccessTables(recovered);
 
     const tokens = await loadTokenStore({
+      tools: CREDENTIAL_TOOLS,
       storage,
       hostId: 'crash-fixture',
       rootToken: 'fixture-root-token',

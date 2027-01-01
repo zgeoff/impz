@@ -13,6 +13,7 @@ import { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant'
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { seedTokenOAuthGrant } from '../features/sign-in/test-utils/seed-token-oauth-grant';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { createToken } from '../test-utils/identity/create-token';
 import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
@@ -407,7 +408,8 @@ test('it refuses /mcp with the root token, as it takes only an OAuth access toke
 test('it refuses /mcp with a named imp token', async () => {
   const ctx = await setupTest();
 
-  const named = await ctx.impd.tokens.create(
+  const named = await createToken(
+    ctx.impd.tokens,
     { name: 'named', scope: 'manage', imps: null },
     buildMockPrincipal(),
   );
@@ -713,7 +715,8 @@ test('it ends the grant a removed token approved, and its running command', asyn
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const made = await ctx.impd.tokens.create(
+  const made = await createToken(
+    ctx.impd.tokens,
     { name: 'laptop', scope: 'manage', imps: null },
     buildMockPrincipal(),
   );
@@ -818,7 +821,8 @@ test('it ends the running command of a grant an imp token approved once only tha
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const made = await ctx.impd.tokens.create(
+  const made = await createToken(
+    ctx.impd.tokens,
     { name: 'laptop', scope: 'manage', imps: null },
     buildMockPrincipal(),
   );

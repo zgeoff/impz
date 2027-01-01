@@ -13,6 +13,7 @@ import { importBootTemplates } from '../core/life/templates/import-boot-template
 import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { writeFileDurably } from '../platform/process/write-file-durably';
+import { mintSecret } from '../platform/secrets/mint-secret';
 import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
 import { token } from '../services/access/auth/token';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
@@ -42,7 +43,7 @@ import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
 import { openImpdTables } from './open-impd-tables';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
-import { requireAccepted } from './require-accepted';
+import { requireAnswer } from './require-answer';
 import { resolveImpdIpv6 } from './resolve-impd-ipv6';
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
@@ -146,7 +147,7 @@ async function startImpdParts(
     disk,
     background,
     db,
-    rootToken: boundaries.rootToken ?? token(config.dataDir),
+    rootToken: boundaries.rootToken ?? token(config.dataDir, mintSecret),
     storage,
     systemFiles,
     imps: { ...boundaries.imps, kernelOops },
@@ -277,7 +278,7 @@ async function startImpdParts(
     stopParts: [...made.parts, ...(boundaries.stopParts ?? [])],
     egress: {
       requirePolicy: (policy) => {
-        requireAccepted(egress.checkPolicy(policy));
+        requireAnswer(egress.checkPolicy(policy));
       },
       writeNewPolicy: firewall.writeNewPolicy,
     },
