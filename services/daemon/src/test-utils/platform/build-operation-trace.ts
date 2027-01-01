@@ -1,6 +1,6 @@
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import * as z from 'zod';
-import type { DirectImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase } from '../../core/events/open-imp-database';
 
 // Observe SQLite independently of the Kysely plugin that selects a write. Read the effects
 // before a rollback erases them, so a cut before write two differs from one after write one.
