@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
-import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import type { LoggedDatabase } from '../../events/open-imp-database';
 import { readImpByName } from '../../rows/list-imps';

@@ -2,7 +2,7 @@ import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';

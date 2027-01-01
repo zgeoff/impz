@@ -3,8 +3,8 @@ import { buildRefused } from '../../../core/tables/refused';
 import {
   buildTrustedRecord,
   createStubPeerHost,
-} from '../../../test-utils/imp-ops/create-stub-peer-host';
-import type { StubPeerHost } from '../../../test-utils/imp-ops/create-stub-peer-host';
+} from '../../../test-utils/features/create-stub-peer-host';
+import type { StubPeerHost } from '../../../test-utils/features/create-stub-peer-host';
 import { buildPeerRanges } from '../peers/build-peer-ranges';
 import { buildTicketHeader } from '../peers/build-ticket-header';
 import { readPeerResponse } from '../peers/read-peer-response';

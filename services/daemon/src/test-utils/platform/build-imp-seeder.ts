@@ -1,4 +1,4 @@
-import type { ImpSeed } from '../imps/build-mock-new-imp';
+import type { ImpSeed } from '../core/build-mock-new-imp';
 import { seedImp } from './seed-imp';
 import { seedRunningImp } from './seed-running-imp';
 import { seedSleepingImp } from './seed-sleeping-imp';

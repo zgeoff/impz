@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { callerContract, collectProcedureAccess } from '@impz/api';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { buildMockImpAttributes } from '../../test-utils/services/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { buildCallerAccess } from './build-caller-access';

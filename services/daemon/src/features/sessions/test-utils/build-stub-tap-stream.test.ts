@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockSessionOutput } from './build-mock-session-output';
+import { buildMockSessionOutput } from '../../../test-utils/features/build-mock-session-output';
 import { buildStubTapStream } from './build-stub-tap-stream';
 
 test('it hands the reader the events in the order they came, then ends at the exit', async () => {

@@ -36,13 +36,13 @@ import { createStubCloudflareApi } from '../test-utils/features/create-stub-clou
 import {
   buildTrustedRecord,
   createStubPeerHost,
-} from '../test-utils/imp-ops/create-stub-peer-host';
-import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
-import { createBuilderImage } from '../test-utils/imps/create-builder-image';
-import { createFilesTar } from '../test-utils/imps/create-files-tar';
+} from '../test-utils/features/create-stub-peer-host';
+import type { StubPeerHost } from '../test-utils/features/create-stub-peer-host';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { buildMockNewImage } from '../test-utils/services/build-mock-new-image';
+import { createBuilderImage } from '../test-utils/services/create-builder-image';
+import { createFilesTar } from '../test-utils/services/create-files-tar';
 import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';

@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpSeed } from '../imps/build-mock-new-imp';
+import type { ImpSeed } from '../core/build-mock-new-imp';
 import { seedImp } from './seed-imp';
 import { seedImpFact } from './seed-imp-fact';
 import type { SeedDeps } from './types';

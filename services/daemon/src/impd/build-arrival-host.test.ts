@@ -13,9 +13,9 @@ import {
   STUB_SOURCE_URL,
   STUB_TARGET_URL,
   createStubMoveSource,
-} from '../test-utils/imp-ops/create-stub-move-source';
-import type { StubMoveSource } from '../test-utils/imp-ops/create-stub-move-source';
-import { NOTHING_LEFT, readMoveLeftovers } from '../test-utils/imp-ops/read-move-leftovers';
+} from '../test-utils/features/create-stub-move-source';
+import type { StubMoveSource } from '../test-utils/features/create-stub-move-source';
+import { NOTHING_LEFT, readMoveLeftovers } from '../test-utils/features/read-move-leftovers';
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedImp } from '../test-utils/platform/seed-imp';
 import { listGrants } from '../test-utils/services/list-grants';

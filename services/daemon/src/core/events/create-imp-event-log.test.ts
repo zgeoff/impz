@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';

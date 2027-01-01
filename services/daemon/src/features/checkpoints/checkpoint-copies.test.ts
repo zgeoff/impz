@@ -5,9 +5,9 @@ import {
   buildCopiedCheckpointStore,
 } from '../../impd/build-checkpoint-store';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
-import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { buildMockNewCheckpoint } from '../../test-utils/features/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../test-utils/features/seed-adopted-checkpoint';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';

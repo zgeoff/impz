@@ -13,7 +13,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { WAKE_KIND } from '../core/life/load/wake-params';
 import { listImps, readImpByName } from '../core/rows/list-imps';
-import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../test-utils/core/read-broken-invariants';
 import { buildKillPoints } from '../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';

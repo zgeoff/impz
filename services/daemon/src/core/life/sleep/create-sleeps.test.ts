@@ -7,7 +7,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../../../test-utils/core/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';

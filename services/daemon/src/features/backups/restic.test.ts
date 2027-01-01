@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { runCommand } from '@impz/process-bun';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
-import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
-import { buildStubResticLockRunner } from '../../test-utils/imp-ops/build-stub-restic-lock-runner';
-import { buildStubResticRunner } from '../../test-utils/imp-ops/build-stub-restic-runner';
+import { buildMockBackupConfig } from '../../test-utils/features/build-mock-backup-config';
+import { buildStubResticLockRunner } from '../../test-utils/features/build-stub-restic-lock-runner';
+import { buildStubResticRunner } from '../../test-utils/features/build-stub-restic-runner';
 import {
   ResticError,
   createRestic,

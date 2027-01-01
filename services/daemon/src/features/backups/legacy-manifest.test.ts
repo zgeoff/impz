@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { parseCopy } from '../../core/definition/parse-copy';
-import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
+import released from '../../test-utils/features/released-copies.json' with { type: 'json' };
 import { LegacyManifestSchema } from './legacy-manifest';
 
 test('it reads an image of a manifest from before guest architectures as x86_64', () => {

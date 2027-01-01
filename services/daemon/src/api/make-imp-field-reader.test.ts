@@ -6,7 +6,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpID } from '../core/tables/types';
 import { openImpdTables } from '../impd/open-impd-tables';
-import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
 import { createImp } from '../test-utils/platform/create-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';

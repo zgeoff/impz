@@ -7,7 +7,7 @@ import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-conf
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../../core/tables/refused';
 import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';

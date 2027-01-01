@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImage, listImages } from '@impz/daemon/host/impd/images/create-image';
-import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
+import { buildMockNewImage } from '@impz/daemon/test-utils/services/build-mock-new-image';
 import { openSharedDatabase } from './open-shared-database';
 
 async function setupTest() {

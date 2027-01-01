@@ -1,5 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { createPortListeners } from './create-port-listeners';
 import { startProxyServer } from './start-proxy-server';
 

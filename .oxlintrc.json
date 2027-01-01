@@ -131,7 +131,7 @@
               "services/daemon/src/features/backups/create-backup-service.test.ts",
               "services/daemon/src/features/backups/legacy-manifest.{test.,}ts",
               "services/daemon/src/features/backups/parse-backup-manifest.test.ts",
-              "services/daemon/src/test-utils/imp-ops/write-legacy-snapshot.ts"
+              "services/daemon/src/test-utils/features/write-legacy-snapshot.ts"
             ]
           }
         ]
@@ -387,7 +387,7 @@
           ],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
-          "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
+          "daemon-turn-test-row": ["services/daemon/src/test-utils/core/build-mock-imp-record.ts"],
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
           "daemon-turn-input": ["services/daemon/src/core/rows/list-imps.ts"],
           "daemon-held-record": [
@@ -620,7 +620,7 @@
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
             "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
             "services/daemon/src/test-utils/drivers/seed-disk-retention.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts"
+            "services/daemon/src/test-utils/features/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts"
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
           "daemon-sign-in-entries": [
@@ -694,7 +694,7 @@
           "daemon-core-wiring": ["services/daemon/src/impd/wire-core.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/api/create-app.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
+            "services/daemon/src/test-utils/features/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
           "daemon-credential-gone-refusal": [
@@ -705,8 +705,8 @@
           ],
           "daemon-legacy-backups": [
             "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
-            "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts"
+            "services/daemon/src/test-utils/features/{build-mock-backup-config,build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+            "services/daemon/src/test-utils/features/build-mock-saved-imp.{test.,}ts"
           ],
           // the server of the API: the files that speak oRPC and answer its requests
           "daemon-api-server": [
@@ -1645,7 +1645,7 @@
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
               "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
               "services/daemon/src/test-utils/drivers/seed-disk-retention.test.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
+              "services/daemon/src/test-utils/features/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
               "services/daemon/src/test-utils/services/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/services/{create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/vm/create-test-prepared-sessions.ts",
@@ -1662,7 +1662,8 @@
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/services/create-test-access.ts",
-              "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
+              "services/daemon/src/test-utils/features/build-stub-client-opener.ts",
+              "services/daemon/src/test-utils/impd/create-test-image-builds.ts",
               "services/daemon/src/features/backups/create-backup-service.test.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
@@ -1671,11 +1672,11 @@
               "services/daemon/src/api/{create-router,create-app.test}.ts",
               "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
-              "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
+              "services/daemon/src/test-utils/services/create-stub-docker-cli.{test.,}ts",
               "services/daemon/src/test-utils/vm/{create-image-artifact-deps,create-test-artifacts}.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
-              "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
-              "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
+              "services/daemon/src/test-utils/features/{build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
+              "services/daemon/src/test-utils/features/build-mock-saved-imp.{test.,}ts",
+              "services/daemon/src/test-utils/features/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
               "services/daemon/src/impd/create-impd-{broker,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/api/public-listener.test.ts",

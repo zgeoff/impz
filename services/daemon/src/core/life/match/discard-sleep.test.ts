@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../../test-utils/core/build-mock-imp-record';
 import { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FoundImpFact, ObservedImpFact } from '../../state/types';
 import { createTurns } from '../../turns/create-turns';

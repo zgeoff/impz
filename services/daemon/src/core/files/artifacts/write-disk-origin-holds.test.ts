@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../../impd/images/create-image';
-import { buildMockNewCheckpoint } from '../../../test-utils/imp-ops/build-mock-new-checkpoint';
-import { seedAdoptedCheckpoint } from '../../../test-utils/imp-ops/seed-adopted-checkpoint';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
+import { buildMockNewCheckpoint } from '../../../test-utils/features/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../../../test-utils/features/seed-adopted-checkpoint';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { writeDiskOriginHolds } from './write-disk-origin-holds';
 

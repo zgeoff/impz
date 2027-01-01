@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
-import { createTestCheckpointPins } from '../../test-utils/imp-ops/create-test-checkpoint-pins';
-import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
+import { buildMockNewCheckpoint } from '../../test-utils/features/build-mock-new-checkpoint';
+import { createTestCheckpointPins } from '../../test-utils/features/create-test-checkpoint-pins';
+import { seedAdoptedCheckpoint } from '../../test-utils/features/seed-adopted-checkpoint';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildImpHolder } from './build-imp-holder';
 

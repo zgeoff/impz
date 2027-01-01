@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { runMoveSweep } from '../../../test-utils/imp-ops/run-move-sweep';
-import { runMoveTrial } from '../../../test-utils/imp-ops/run-move-trial';
+import { runMoveSweep } from '../../../test-utils/features/run-move-sweep';
+import { runMoveTrial } from '../../../test-utils/features/run-move-trial';
 import { runSql } from '../../../test-utils/platform/run-sql';
 
 test.each(Array.from({ length: 48 }, (_, part) => part))(

@@ -3,7 +3,7 @@ import { toSettledResult, toTagged } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import { readTableLayout } from '../../platform/db/read-table-layout';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';

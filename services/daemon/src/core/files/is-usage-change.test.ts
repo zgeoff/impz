@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
+import { buildMockCheckpointRecord } from '../../test-utils/features/build-mock-checkpoint-record';
 import { isUsageChange } from './is-usage-change';
 
 test.each(['ImpAdded', 'ImpRemoved'] as const)('it counts an %s event', (ev) => {

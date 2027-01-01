@@ -5,7 +5,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../../test-utils/core/get-stub-pid';
 import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';

@@ -6,7 +6,7 @@ import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
+import { getStubPid } from '../../../test-utils/core/get-stub-pid';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
 import { ORPCError } from '@orpc/server';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { createTestAccess } from '../../test-utils/services/create-test-access';

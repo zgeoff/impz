@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 import { readVmInventory } from './read-vm-inventory';

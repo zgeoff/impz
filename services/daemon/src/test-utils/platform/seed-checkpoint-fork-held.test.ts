@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewCheckpoint } from '../imp-ops/build-mock-new-checkpoint';
-import { seedAdoptedCheckpoint } from '../imp-ops/seed-adopted-checkpoint';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
+import { buildMockNewCheckpoint } from '../features/build-mock-new-checkpoint';
+import { seedAdoptedCheckpoint } from '../features/seed-adopted-checkpoint';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 import { seedCheckpointForkHeld } from './seed-checkpoint-fork-held';

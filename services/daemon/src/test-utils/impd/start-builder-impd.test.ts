@@ -6,7 +6,7 @@ import { runCommand } from '@impz/process-bun';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { readImageByName } from '../../impd/images/create-image';
-import { createFilesTar } from './create-files-tar';
+import { createFilesTar } from '../services/create-files-tar';
 import { startBuilderImpd } from './start-builder-impd';
 
 async function setupTest() {

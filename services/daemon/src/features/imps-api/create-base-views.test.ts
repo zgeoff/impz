@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { createBaseViews } from './create-base-views';
 import type { BaseViewDeps } from './types';
 

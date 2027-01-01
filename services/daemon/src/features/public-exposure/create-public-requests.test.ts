@@ -3,7 +3,7 @@ import { formatHostLabel } from '@impz/api';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import type { Imp } from '../../core/write-imp/imp';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildCredentialHash } from './build-credential-hash';
 import { createPublicRequests } from './create-public-requests';

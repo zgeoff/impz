@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { buildImageStore } from '../../impd/build-image-store';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildDigestTag } from '../../vm/storage/build-digest-tag';
 import { resolveSavedImageName } from './resolve-saved-image-name';
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { createStubStartTimer } from '../../../test-utils/imp-ops/create-stub-start-timer';
+import { createStubStartTimer } from '../../../test-utils/features/create-stub-start-timer';
 import { createIdleBody } from './create-idle-body';
 
 function setupTest(source: ReadableStream<Uint8Array>) {

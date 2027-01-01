@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
-import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
+import { buildMockCheckpointRecord } from '../test-utils/features/build-mock-checkpoint-record';
 import { createImp } from '../test-utils/platform/create-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedImageContent } from '../test-utils/platform/seed-image-content';
 import { seedImageUnnamed } from '../test-utils/platform/seed-image-unnamed';
 import { seedUnsettledPort } from '../test-utils/platform/seed-unsettled-port';
+import { buildMockNewImage } from '../test-utils/services/build-mock-new-image';
 import { createImage } from './images/create-image';
 import { readBackupImp } from './read-backup-imp';
 

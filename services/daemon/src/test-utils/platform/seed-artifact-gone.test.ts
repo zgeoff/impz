@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import { createImage, readImageArtifact } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 import { createTestDatabase } from './create-test-database';
 import { seedArtifactGone } from './seed-artifact-gone';
 import { seedImageUnnamed } from './seed-image-unnamed';

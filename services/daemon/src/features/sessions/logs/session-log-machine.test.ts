@@ -7,8 +7,8 @@ import {
   createGenerationLog,
   readGenerationMeta,
 } from '../../../drivers/session-logs/create-generation-log';
-import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
-import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
+import { buildMockSessionOutput } from '../../../test-utils/features/build-mock-session-output';
+import { buildStubTapStream } from '../test-utils/build-stub-tap-stream';
 import type { GenerationLogOptions } from '../types';
 import { sessionLogMachine } from './session-log-machine';
 import type { OpeningTap } from './session-log-machine';

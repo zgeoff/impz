@@ -6,7 +6,7 @@ import { createTransactions } from '../../../core/tables/create-transactions';
 import { buildRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import type { Ask } from '../../../core/write-imp/ask';
-import { buildMockCoreImp } from '../../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../../test-utils/core/build-mock-core-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { buildStubSshBackend } from './build-stub-ssh-backend';

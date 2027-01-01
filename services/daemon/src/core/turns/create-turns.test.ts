@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import { createTurns } from './create-turns';
 
 function setupTest() {

@@ -20,7 +20,7 @@ import { createSlotLeases } from '../../core/life/leases/create-slot-leases';
 import { createLinuxNetworkDriver } from '../../drivers/network/create-linux-network-driver';
 import { createNetnsDevices } from '../../drivers/network/create-netns-devices';
 import { createTapDevices } from '../../drivers/network/create-tap-devices';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
 import { createImp } from '../platform/create-imp';
 import { createTestBackground } from '../platform/create-test-background';
 import { removeImp } from '../platform/remove-imp';

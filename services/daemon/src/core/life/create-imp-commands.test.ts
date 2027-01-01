@@ -8,7 +8,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';

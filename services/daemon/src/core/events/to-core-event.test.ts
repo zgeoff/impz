@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readEventsAfter } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { writeUnknownBoot } from '../state/list-cold-boots';

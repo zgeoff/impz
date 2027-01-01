@@ -7,7 +7,7 @@ import { runCommand } from '@impz/process-bun';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
-import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
+import { createFilesTar } from '../../../test-utils/services/create-files-tar';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createTarStarter } from './create-tar-starter';
 import { writeStreamedTar } from './write-streamed-tar';

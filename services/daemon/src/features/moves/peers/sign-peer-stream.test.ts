@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createStubPeerHost } from '../../../test-utils/imp-ops/create-stub-peer-host';
+import { createStubPeerHost } from '../../../test-utils/features/create-stub-peer-host';
 import { buildTicketHeader } from './build-ticket-header';
 import { signPeerRequest } from './sign-peer-request';
 import { signPeerStream } from './sign-peer-stream';

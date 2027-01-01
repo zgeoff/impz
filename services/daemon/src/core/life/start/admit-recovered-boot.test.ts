@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedImp } from '../../../test-utils/platform/seed-imp';
 import type { AdmissionRequest } from '../../host-memory/memory-admission';

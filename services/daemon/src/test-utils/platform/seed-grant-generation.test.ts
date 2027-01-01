@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../impd/images/create-image';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 import { seedGrant } from '../services/seed-grant';
 import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';

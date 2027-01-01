@@ -28,11 +28,11 @@ import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret
 import { buildMockSlotLease } from '../../test-utils/core/build-mock-slot-lease';
 import { createStubGuestNetwork } from '../../test-utils/core/create-stub-guest-network';
 import { buildMockGuestLink } from '../../test-utils/drivers/build-mock-guest-link';
+import { createUbuntuImage, setupMoveHosts } from '../../test-utils/features/create-move-hosts';
 import { createTestBrokerCore } from '../../test-utils/features/create-test-broker-core';
 import { listInstalledCertificates } from '../../test-utils/features/list-installed-certificates';
 import { startStubBrokerGuestSocket } from '../../test-utils/features/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/features/start-stub-broker-reply-target';
-import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';

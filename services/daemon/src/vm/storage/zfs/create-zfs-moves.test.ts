@@ -9,7 +9,7 @@ import invariant from 'tiny-invariant';
 import {
   createMoveHosts,
   createZfsUbuntuImage,
-} from '../../../test-utils/imp-ops/create-move-hosts';
+} from '../../../test-utils/features/create-move-hosts';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { writeSyncedHead } from '../../../test-utils/platform/write-synced-head';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';

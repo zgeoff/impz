@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toSettledResult } from '@zgeoff/std';
-import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../../test-utils/core/build-mock-new-imp';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';

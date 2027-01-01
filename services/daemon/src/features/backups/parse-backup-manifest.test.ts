@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { exportImp } from '../../core/definition/export-imp';
-import { buildStubManifestDeps } from '../../test-utils/imp-ops/build-stub-manifest-deps';
-import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
-import { buildMockSavedImp } from '../../test-utils/imps/build-mock-saved-imp';
+import { buildMockDefinition } from '../../test-utils/core/build-mock-definition';
+import { buildMockSavedImp } from '../../test-utils/features/build-mock-saved-imp';
+import { buildStubManifestDeps } from '../../test-utils/features/build-stub-manifest-deps';
 import { ABSENT_IMAGE } from './constants';
 import { parseBackupManifest } from './parse-backup-manifest';
 

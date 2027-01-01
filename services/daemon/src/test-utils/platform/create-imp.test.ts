@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { listImps } from '../../core/rows/list-imps';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
 import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 

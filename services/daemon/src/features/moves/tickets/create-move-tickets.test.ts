@@ -12,10 +12,10 @@ import {
   createUbuntuImage,
   createZfsUbuntuImage,
   setupMoveHosts,
-} from '../../../test-utils/imp-ops/create-move-hosts';
-import type { MoveHostsOptions, PeerHook } from '../../../test-utils/imp-ops/create-move-hosts';
-import { NOTHING_LEFT, readMoveLeftovers } from '../../../test-utils/imp-ops/read-move-leftovers';
-import { runMoveTrial } from '../../../test-utils/imp-ops/run-move-trial';
+} from '../../../test-utils/features/create-move-hosts';
+import type { MoveHostsOptions, PeerHook } from '../../../test-utils/features/create-move-hosts';
+import { NOTHING_LEFT, readMoveLeftovers } from '../../../test-utils/features/read-move-leftovers';
+import { runMoveTrial } from '../../../test-utils/features/run-move-trial';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { listGrants } from '../../../test-utils/services/list-grants';

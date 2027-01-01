@@ -13,9 +13,9 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import { ImpdError } from '../platform/errors/impd-error';
-import { createFilesTar } from '../test-utils/imps/create-files-tar';
-import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { startBuilderImpd } from '../test-utils/impd/start-builder-impd';
 import { buildStubRepeat } from '../test-utils/platform/build-stub-repeat';
+import { createFilesTar } from '../test-utils/services/create-files-tar';
 import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { runImageOp } from './run-image-op';
 

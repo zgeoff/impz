@@ -12,7 +12,7 @@ import invariant from 'tiny-invariant';
 import { appendCapturedCheckpoint } from '../../features/checkpoints/append-captured-checkpoint';
 import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
-import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
+import { listCheckpoints } from '../../test-utils/features/list-checkpoints';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';

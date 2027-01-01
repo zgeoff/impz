@@ -22,7 +22,7 @@ import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
 import { buildImpdLog } from '../../../impd/build-impd-log';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
-import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
+import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';

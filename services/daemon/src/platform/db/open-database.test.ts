@@ -16,9 +16,8 @@ import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { updateImpActivity } from '../../core/rows/list-imps';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { createImage } from '../../impd/images/create-image';
-import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { seedAdoptedCheckpoint } from '../../test-utils/features/seed-adopted-checkpoint';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
@@ -27,6 +26,7 @@ import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedArtifactGone } from '../../test-utils/platform/seed-artifact-gone';
 import { seedImageTagsGone } from '../../test-utils/platform/seed-image-tags-gone';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { MIGRATIONS } from './run-migrations';
 
 function setupTest() {

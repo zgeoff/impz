@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { createImage, listImages, readImageArtifact } from './create-image';
 import { removeImageName } from './remove-image-name';
 

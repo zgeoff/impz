@@ -12,10 +12,10 @@ import { readImpById } from '../../core/rows/list-imps';
 import type { ImpRecord } from '../../core/rows/list-imps';
 import { createImage } from '../../impd/images/create-image';
 import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
-import { buildMockNewImage } from '../imps/build-mock-new-image';
-import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { buildMockNewImp } from '../core/build-mock-new-imp';
 import { createImp } from '../platform/create-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';
+import { buildMockNewImage } from '../services/build-mock-new-image';
 
 // The durable work of a runtime under test, on a database of its own that opens when a first
 // operation needs it and closes with the test.

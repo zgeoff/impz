@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Imp } from '../../core/write-imp/imp';
-import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockCoreImp } from '../../test-utils/core/build-mock-core-imp';
 import { createLabelMap } from './create-label-map';
 
 test('it finds an imp by its own label and by the label of each service', async () => {

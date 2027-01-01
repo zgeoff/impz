@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import {
   buildTrustedRecord,
   createStubPeerHost,
-} from '../../../test-utils/imp-ops/create-stub-peer-host';
-import { createStubStartTimer } from '../../../test-utils/imp-ops/create-stub-start-timer';
+} from '../../../test-utils/features/create-stub-peer-host';
+import { createStubStartTimer } from '../../../test-utils/features/create-stub-start-timer';
 import { buildTicketHeader } from './build-ticket-header';
 import { readPeerStream } from './read-peer-stream';
 import { signPeerRequest } from './sign-peer-request';

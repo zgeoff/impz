@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { runMoveSweep } from '../../../test-utils/imp-ops/run-move-sweep';
+import { runMoveSweep } from '../../../test-utils/features/run-move-sweep';
 
 test.each(Array.from({ length: 30 }, (_, part) => part))(
   'it ends with one usable imp when the target is killed at any one point, part %d of 30',

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { ImpEventLog } from '../core/events/create-imp-event-log';
 import type { LoggedImpEvent } from '../core/events/imp-log-entry';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../test-utils/core/build-mock-imp-record';
 import { createWriteWork } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 

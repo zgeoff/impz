@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
 import { createTurns } from './create-turns';
 import { isHeldRecord } from './is-held-record';
 import { toHeldRecord } from './to-held-record';

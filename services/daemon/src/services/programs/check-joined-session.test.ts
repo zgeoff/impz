@@ -8,7 +8,7 @@ import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
-import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { revokeGrant } from '../../test-utils/services/revoke-grant';
 import { seedGrant } from '../../test-utils/services/seed-grant';

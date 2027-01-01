@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockImpRecord } from '../../test-utils/core/build-mock-imp-record';
+import { buildMockCheckpointRecord } from '../../test-utils/features/build-mock-checkpoint-record';
 import { isImpSetChange } from './is-imp-set-change';
 
 test('it resyncs the imp set for a create', () => {

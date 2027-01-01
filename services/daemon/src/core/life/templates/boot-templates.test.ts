@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { createStubGovernedHost } from '../../../test-utils/imp-ops/create-stub-governed-host';
+import { createStubGovernedHost } from '../../../test-utils/core/create-stub-governed-host';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
 import { buildStubTemplateVm } from '../../../test-utils/vm/build-stub-template-vm';

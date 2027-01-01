@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { createImage } from '../../../impd/images/create-image';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImage } from '../../../test-utils/services/build-mock-new-image';
 import { createNamedImageArtifact } from '../../../test-utils/vm/create-named-image-artifact';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { seedLegacyImageFiles } from '../../../test-utils/vm/seed-legacy-image-files';
