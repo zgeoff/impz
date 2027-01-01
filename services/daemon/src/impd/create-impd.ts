@@ -516,7 +516,7 @@ async function startImpdParts(
   lifecycle.startLoops(runtime.parts);
 
   const runner = registerReconcilers({
-    retryParked: governed.creates.retryParked,
+    retryParked: imps.retryParked,
     db,
     now,
     operations: governed.operations,
