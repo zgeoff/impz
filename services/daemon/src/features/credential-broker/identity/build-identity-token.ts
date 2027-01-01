@@ -1,9 +1,10 @@
 import { randomBytes, sign } from 'node:crypto';
-import { IDENTITY_TOKEN_LIFE_S } from '@impz/api';
+import { IDENTITY_TOKEN_LIFE_S, formatImpRef } from '@impz/api';
 import type { IdentityKey } from './identity-key';
 
 export interface IdentityImp {
   readonly id: string;
+  readonly project: string | null;
   readonly name: string;
 }
 
@@ -27,7 +28,7 @@ export function buildIdentityToken(input: Readonly<IdentityTokenInput>): string 
     iat: input.nowSeconds,
     exp: input.nowSeconds + IDENTITY_TOKEN_LIFE_S,
     jti: randomBytes(16).toString('hex'),
-    imp_name: input.imp.name,
+    imp_name: formatImpRef(input.imp),
   };
 
   const signingInput = `${encodeSegment(header)}.${encodeSegment(claims)}`;

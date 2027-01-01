@@ -4090,6 +4090,80 @@ test('it names the imp as it is now in the token and the audit row of a host the
   });
 });
 
+test('it names the new project of the imp in the next token and audit row', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({
+      ca: ctx.upstreamCaPem,
+      upstreams: { 'tasks.imp.internal': ctx.upstreamOrigin },
+    }),
+  );
+
+  ctx.answers.set('/earlier', () => new Response('tasks'));
+  ctx.answers.set('/later', () => new Response('tasks'));
+
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'tasks',
+    kind: 'static',
+    value: 'real-token',
+    rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'tasks' });
+  await ctx.guest.curl('https://tasks.imp.internal/earlier');
+  await ctx.client.imps.update({ name: 'dev', project: 'garden' });
+  await ctx.guest.curl('https://tasks.imp.internal/later');
+
+  const callers = await Promise.all(
+    ctx.identities.map(async (seen) => ({
+      path: seen.path,
+      caller: await ctx.verifyToken(seen.lines[0] ?? null),
+    })),
+  );
+
+  expect(callers).toStrictEqual([
+    { path: '/earlier', caller: { issuer: 'imp-host-a', id: dev.id, name: 'dev' } },
+    { path: '/later', caller: { issuer: 'imp-host-a', id: dev.id, name: 'garden/dev' } },
+  ]);
+
+  await waitFor(async () => {
+    const rows: readonly unknown[] = await ctx.client.audit.list({});
+
+    expect(rows).toStrictEqual([
+      {
+        at: expect.toBeValidDate(),
+        imp: 'garden/dev',
+        secret: 'tasks',
+        method: 'GET',
+        host: 'tasks.imp.internal',
+        path: '/later',
+        status: 200,
+        requestBytes: 0,
+        responseBytes: 5,
+        durationMs: expect.any(Number),
+      },
+      {
+        at: expect.toBeValidDate(),
+        imp: 'dev',
+        secret: 'tasks',
+        method: 'GET',
+        host: 'tasks.imp.internal',
+        path: '/earlier',
+        status: 200,
+        requestBytes: 0,
+        responseBytes: 5,
+        durationMs: expect.any(Number),
+      },
+    ]);
+  });
+});
+
 test('it sends a secret without identity none of the guest’s Imp-Identity headers and adds none', async () => {
   const ctx = await setupTest();
 

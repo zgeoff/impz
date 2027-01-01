@@ -7,7 +7,8 @@ export interface VerifiedImp {
   // `sub`: unique on one impd only, so the pair of issuer and id names an imp
   readonly id: string;
 
-  // `imp_name`, for logs. A name is free again after a destroy, so it is no key.
+  // `imp_name`, for logs: `garden/dev` for an imp in a project. A name is free again after a destroy,
+  // so it is no key.
   readonly name: string;
 }
 

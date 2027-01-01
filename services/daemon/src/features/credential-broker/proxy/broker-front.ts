@@ -22,8 +22,8 @@ import { readConnectHead } from './read-connect-head';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;
 
-// the lease an audit row is for, with its imp as it was when the connection began; null for an imp
-// that was gone by then
+// the lease an audit row is for, with its imp as last read for the request; null for an imp that was
+// gone by then
 export interface AuditedLease {
   readonly leaseId: string;
   readonly imp: AuditedImpFields | null;
@@ -350,7 +350,7 @@ async function runConnection(
   const startDeadline =
     deps.startDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
 
-  const sendRefusal = (refusal: Readonly<FrontRefusal>): void => {
+  const sendRefusal = (imp: TunnelPeer, refusal: Readonly<FrontRefusal>): void => {
     // the lease may have retired since the last check, and its drain has run by now
     if (deps.findLease({ leaseId: lease.leaseId }) === null) {
       socket.destroy();
@@ -362,8 +362,8 @@ async function runConnection(
 
     deps.recordAudit(
       {
-        impId: peer.id,
-        impName: peer.name,
+        impId: imp.id,
+        impName: imp.name,
         secretName: null,
         at: new Date(deps.now()),
         method: refusal.method,
@@ -375,14 +375,14 @@ async function runConnection(
         durationMs: Math.round(performance.now() - started),
         reason: refusal.reason,
       },
-      { leaseId: lease.leaseId, imp: peer },
+      { leaseId: lease.leaseId, imp },
     );
   };
 
   const release = open.tryClaim(lease.leaseId);
 
   if (release === null) {
-    sendRefusal({
+    sendRefusal(peer, {
       status: 503,
       message: 'too many broker connections from this imp',
       reason: 'connection-limit',
@@ -410,7 +410,10 @@ async function runConnection(
   const head = parseConnectHead(read.head);
 
   if (head.kind === 'refused') {
-    sendRefusal({
+    // the imp may have a new name or project since the connection opened
+    const named = await deps.readPeer(lease.impId);
+
+    sendRefusal(named ?? peer, {
       status: head.status,
       message: head.reason,
       reason: head.refusal,
@@ -471,7 +474,7 @@ async function runConnection(
   };
 
   if (!isTunnelAllowed(current.egress, head.host)) {
-    sendRefusal(egressRefusal);
+    sendRefusal(current, egressRefusal);
 
     return;
   }
@@ -491,7 +494,7 @@ async function runConnection(
     const error: unknown = resolved?.reason;
 
     if (error instanceof TunnelRefusedError) {
-      sendRefusal({
+      sendRefusal(current, {
         status: 403,
         message: getErrorMessage(error),
         reason: 'address-refused',
@@ -510,7 +513,7 @@ async function runConnection(
 
   if (!tunnels.tryDial(lease.leaseId, socket, target)) {
     if (!socket.destroyed) {
-      sendRefusal(egressRefusal);
+      sendRefusal(current, egressRefusal);
     }
 
     return;

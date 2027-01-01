@@ -36,7 +36,7 @@ async function setupTest() {
   });
 
   const mintIdentityToken = (audience: string): string =>
-    identity.mintToken({ id: 'imp-1', name: 'dev' }, audience);
+    identity.mintToken({ id: 'imp-1', project: null, name: 'dev' }, audience);
 
   const verifyToken = (token: string | null, audience: string) =>
     verifyImpIdentity(token, {

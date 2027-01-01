@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { ImpRefSchema } from './imp-ref-schema';
 import { NameSchema } from './name-schema';
 import { BasicUserSchema } from './public-auth-schema';
 
@@ -362,7 +363,7 @@ export type AuditRefusal = z.infer<typeof AuditRefusalSchema>;
 
 export const AuditEntrySchema = z.object({
   at: z.date(),
-  imp: NameSchema,
+  imp: ImpRefSchema,
   secret: SecretNameSchema,
   method: z.string(),
   host: BrokerHostSchema,
@@ -378,7 +379,7 @@ export type AuditEntry = z.infer<typeof AuditEntrySchema>;
 
 export const RefusedRequestSchema = z.object({
   at: z.date(),
-  imp: NameSchema,
+  imp: ImpRefSchema,
 
   method: z.string().nullable(),
 
