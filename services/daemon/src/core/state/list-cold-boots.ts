@@ -54,7 +54,7 @@ export async function writeUnknownBootRow(
 
 // The boots of an imp that came from another host, oldest first
 export async function writeMovedBootRows(
-  trx: Transaction<DB>,
+  trx: ImpTransaction,
   impId: string,
   boots: readonly Readonly<{ bootID: string; cause: string; atMs: number }>[],
 ): Promise<void> {
