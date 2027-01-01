@@ -128,19 +128,23 @@ An event and a snapshot have the same view of an imp, with the names of `imps.ge
 that features add. Nothing needs a view with fewer fields, and it would break each client that reads
 events.
 
-In an event, the fields that come from the imp's row are as they were then, with two exceptions: a
-hold that has ended since leaves out `holdUntil`, and `lastRequestAt` is the time of the read while
-a request is open. The other fields, such as `sessions` and `ramMib`, are as they are at the read.
+In an event, the fields that come from the imp's row are as they were then. These are worked out at
+the read:
+
+- the fields that features add or that impd measures, such as `sessions` and `ramMib`;
+- `holdUntil`, which goes once the hold has ended;
+- `lastRequestAt` while a request is open, and `resources.awakeMs` for an imp that was awake then.
 
 The view is made for no one caller, so it differs from `imps.get` in these fields:
 
 - It has no `canExec` and no `allowedActions`, which say what one caller may do.
-- `leases` counts all leases in `otherCount` and lists none. Which ones `imps.get` lists depends on
-  its caller.
+- `leases` counts all leases in `otherCount` and lists none. `imps.get` lists all of them to a
+  manager of the host, and to any other caller its own.
 - `public` has no `warning` that the DNS record is late.
 
-When an imp leaves a caller's sight, its `ImpRemoved` has only what `showCore` gives for that
-moment, because that caller may no longer read how the imp is now.
+When an imp leaves a caller's sight, its `ImpRemoved` has only what `showCore` gives for the moment
+of the event. None of it is worked out at the read, because that caller may no longer read how the
+imp is now.
 
 ## Reading the log for one caller
 
@@ -243,8 +247,7 @@ function pickChange(
 
 ## Constraints
 
-- An event shows the imp's row as it was then, but for a hold that has ended and a request that is
-  open.
+- An event shows the imp's row as it was then, never as it is at the read.
 - A caller's position moves past events that it may not see, and never tells what they were.
 - An event of a part, such as `CheckpointAdded`, is judged by the imp in it. One with no imp shows
   only to a caller with `manage` on the host.
