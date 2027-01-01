@@ -12,8 +12,10 @@ import type { OpenGuest } from '../core/uses/types';
 import type { ImpQueries } from '../platform/db/open-database';
 import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { getSignalName } from '../platform/process/get-signal-name';
 import { createCallerChecks } from '../services/access/create-caller-checks';
 import { toCallerError } from '../services/access/to-caller-error';
+import type { ProgramRuntime } from '../services/programs/types';
 import { AgentError } from '../vm/agent-client/agent-connection';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import {
@@ -26,8 +28,6 @@ import {
   sendServicesRestart,
 } from '../vm/agent-client/send-services-list';
 import type { ServiceLogRequest } from '../vm/agent-client/send-services-list';
-import { getSignalName } from '../vm/guest-channels/get-signal-name';
-import type { ProgramRuntime } from '../vm/guest-channels/types';
 import { requireFeature } from '../vm/sleep/require-feature';
 import { SnapshotMetaSchema, encodeSnapshotServices } from '../vm/sleep/snapshot-meta';
 import type { GuestServiceDeps } from './create-parts';

@@ -5,7 +5,7 @@ import { readImpById, removeTrustPending } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { SlotLease } from '../platform/db/slot-lease';
-import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
+import type { ReadBrokerExecEnv } from '../services/programs/broker-exec-env';
 
 interface NetworkStartDeps {
   readonly db: ImpDatabase;

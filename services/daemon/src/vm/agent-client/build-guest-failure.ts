@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { AgentError } from '../agent-client/agent-connection';
+import { AgentError } from './agent-connection';
 
 export interface GuestFailure {
   readonly code?: string;

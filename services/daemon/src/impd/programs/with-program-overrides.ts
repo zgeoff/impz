@@ -1,6 +1,5 @@
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import type { OpenGuestProgram } from '../../services/programs/types';
-import type { ExecBackend } from '../../vm/guest-channels/types';
+import type { ExecBackend, OpenGuestProgram } from '../../services/programs/types';
 
 export function withProgramOverrides(
   open: OpenGuestProgram,

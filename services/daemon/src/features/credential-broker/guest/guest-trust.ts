@@ -6,8 +6,8 @@ import { buildExitError } from '../../../platform/process/build-exit-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
+import { PROXY_VARIABLE } from '../../../services/programs/broker-exec-env';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
-import { PROXY_VARIABLE } from '../../../vm/guest-channels/broker-exec-env';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 
 const GUEST_BUNDLE_PATH = '/etc/imp/broker-ca.pem';

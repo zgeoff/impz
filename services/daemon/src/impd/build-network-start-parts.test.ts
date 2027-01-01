@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { readImpById } from '../platform/db/list-imps';
+import type { BrokerExecEnv } from '../services/programs/broker-exec-env';
 import { buildMockSlotLease } from '../test-utils/host-net/build-mock-slot-lease';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedImpTrustPending } from '../test-utils/platform/seed-imp-trust-pending';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
-import type { BrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { buildNetworkStartParts } from './build-network-start-parts';
 
 async function setupTest() {

@@ -1,9 +1,12 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { GuestListener } from '../agent-client/open-listener';
 
 export const MAX_RELAYS_PER_FORWARD = 64;
 
-export interface GuestListenerHandlers {
+interface GuestListener {
+  readonly connections: () => AsyncIterable<number>;
+}
+
+interface GuestListenerHandlers {
   readonly deliver: (id: number) => Promise<void>;
   readonly refuse: (id: number) => Promise<void>;
   readonly isFull: () => boolean;

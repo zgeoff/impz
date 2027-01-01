@@ -1,7 +1,10 @@
 import type { SessionInfo } from '@impz/agent-protocol';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Check, CheckedTarget } from '../../core/write-imp/ask';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type {
   AgentAttachRequest,
@@ -11,9 +14,23 @@ import type {
   ExecStream,
 } from '../../vm/agent-client/exec-stream';
 import type { AgentStreamStart, CheckedAttach, StreamGuest } from '../../vm/agent-client/types';
-import type { OpenedExec } from '../../vm/guest-channels/types';
+import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
 export type ProgramEvent = ExecEvent;
+
+export interface ProgramRuntime {
+  readonly openGuest: (
+    target: Readonly<ImpTarget>,
+    options: Readonly<{ countAs: 'exec'; mode: 'wake' | 'wait'; signal?: AbortSignal }>,
+  ) => Promise<{ readonly imp: ImpRecord; readonly end: () => void }>;
+  readonly withImp: <Result>(
+    target: ImpTarget,
+    work: (imp: ImpRecord) => Promise<Result>,
+    options: Readonly<{ signal?: AbortSignal }>,
+  ) => Promise<Result>;
+  readonly dial: (imp: ImpRecord) => AgentDial;
+  readonly findPaths: (id: string) => ImpPaths;
+}
 
 interface ProgramUse<Imp> {
   readonly imp: Imp;
@@ -98,7 +115,26 @@ interface GuestProgram {
   readonly needsSetUp: boolean;
 }
 
+interface OpenedExec extends ExecStream {
+  readonly impId: string;
+  readonly name: string;
+}
+
 export type OpenGuestProgram = (request: GuestProgram) => Promise<OpenedExec>;
+
+export interface ExecBackend {
+  readonly openExec: (
+    name: string,
+    request: AgentExecRequest,
+    feature?: AgentFeature,
+    target?: Readonly<ImpTarget>,
+  ) => Promise<OpenedExec>;
+  readonly openAttach: (
+    name: string,
+    request: AgentAttachRequest,
+    target?: Readonly<ImpTarget>,
+  ) => Promise<OpenedExec>;
+}
 
 interface PreparedSession {
   readonly generation: string;

@@ -2,7 +2,6 @@ import type { CheckedTarget } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AgentAttachRequest, ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { StreamGuest } from '../../vm/agent-client/types';
-import type { ProgramRuntime } from '../../vm/guest-channels/types';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import { buildBrokerNotReadyError } from './build-broker-env';
 import {
@@ -11,7 +10,13 @@ import {
   readPreparedGeneration,
 } from './check-broker-attach';
 import { mergeEnv } from './merge-env';
-import type { OpenGuestProgram, PreparedSessions, ProgramDrivers, ProgramRequest } from './types';
+import type {
+  OpenGuestProgram,
+  PreparedSessions,
+  ProgramDrivers,
+  ProgramRequest,
+  ProgramRuntime,
+} from './types';
 
 interface ProgramOpenerDeps extends ProgramDrivers {
   readonly preparedSessions: PreparedSessions;

@@ -61,6 +61,7 @@ import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-t
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { createNetworkPolicyPart } from '../services/network-policy/create-network-policy-part';
 import { openPolicyTables } from '../services/network-policy/storage/open-policy-tables';
+import type { ReadBrokerExecEnv } from '../services/programs/broker-exec-env';
 import { createPreparedSessions } from '../services/programs/create-prepared-sessions';
 import { createPrograms } from '../services/programs/create-programs';
 import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/create-secrets-and-grants-part';
@@ -68,7 +69,6 @@ import { createTokenSecrets } from '../services/secrets-and-grants/create-token-
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import type { ConnectedExecStream } from '../vm/agent-client/exec-stream';
-import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';

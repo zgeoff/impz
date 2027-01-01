@@ -1,5 +1,5 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { BrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
+import type { BrokerExecEnv } from './broker-exec-env';
 import { buildBrokerEnv, buildBrokerNotReadyError } from './build-broker-env';
 
 export function buildBrokerSetUp(
