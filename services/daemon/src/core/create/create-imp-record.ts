@@ -1,26 +1,22 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
-import { buildImpClashError } from '../../core/create/build-imp-clash-error';
-import { createImpInFreeSlot } from '../../core/create/create-imp-in-free-slot';
-import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
-import type { CheckCreate } from '../../core/create/types';
-import { countSlots } from '../../core/drivers/network/derive-slot-address';
-import type { GuestLink } from '../../core/drivers/network/slot-lease';
-import { buildImpDiskHolder } from '../../core/files/artifacts/build-imp-disk-holder';
-import type { Hold } from '../../core/files/artifacts/types';
-import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { writeGuestLink } from '../../core/life/leases/write-guest-link';
-import type { Claim } from '../../core/write-imp/claim';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { readImageByName, updateImageUse } from '../../services/images/storage/create-image';
-import type { ImageRecord } from '../../services/images/storage/create-image';
-import type { AbsentImage } from '../../services/images/storage/image-record';
-import type { ImpClock, ImpDisk, ImpHost, ImpNetwork, ImpVms } from './imp-context';
+import { countSlots } from '../drivers/network/derive-slot-address';
+import type { GuestLink } from '../drivers/network/slot-lease';
+import { buildImpDiskHolder } from '../files/artifacts/build-imp-disk-holder';
+import type { Hold } from '../files/artifacts/types';
+import { buildSleepTag } from '../files/build-sleep-tag';
+import { writeGuestLink } from '../life/leases/write-guest-link';
+import type { Claim } from '../write-imp/claim';
+import { buildImpClashError } from './build-imp-clash-error';
+import { createImpInFreeSlot } from './create-imp-in-free-slot';
+import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
+import type { CheckCreate, CreateImpInput, NewImpDeps } from './types';
 
 const CREATE_TRIES = 3;
 const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
@@ -65,10 +61,10 @@ interface NewImpInput {
 }
 
 export async function createImpRecord(
-  context: ImpHost & ImpClock & ImpVms & Pick<ImpDisk, 'artifacts'> & Pick<ImpNetwork, 'egress'>,
+  context: NewImpDeps,
   id: string,
   input: NewImpInput,
-  image: ImageRecord | AbsentImage,
+  image: CreateImpInput['image'],
 ): Promise<ImpRecord> {
   const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
 
@@ -78,10 +74,10 @@ export async function createImpRecord(
   });
 
   // an absent image has no artifact to hold, and no use to record
-  const imageIds = 'kind' in image ? [] : [image.id];
+  const held = 'kind' in image ? null : image;
 
   const artifactId =
-    input.imageArtifactId === undefined ? (imageIds[0] ?? null) : input.imageArtifactId;
+    input.imageArtifactId === undefined ? (held?.id ?? null) : input.imageArtifactId;
 
   const createRecord = () =>
     createImpInFreeSlot(
@@ -118,21 +114,19 @@ export async function createImpRecord(
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.
         onInserted: async (trx, created) => {
-          if ('id' in image) {
-            const named = await readImageByName(trx, image.name);
+          if (held !== null) {
+            const isNamed = await context.writeImageUse(trx, held, context.now());
 
-            if (named?.id !== image.id) {
+            if (!isNamed) {
               throw buildGoneImageError(image.name, 'name changed');
             }
           }
 
-          await updateImageUse(trx, 'id', imageIds, context.now());
-
           const hold = async (heldId: string, by: Hold): Promise<void> => {
-            const held = await context.artifacts.holdArtifact(heldId, by, trx);
+            const result = await context.artifacts.holdArtifact(heldId, by, trx);
 
-            if (held.kind === 'refused') {
-              throw new Error(`imp ${created.name} cannot hold ${heldId}: ${held.refusal.code}`);
+            if (result.kind === 'refused') {
+              throw new Error(`imp ${created.name} cannot hold ${heldId}: ${result.refusal.code}`);
             }
           };
 
@@ -141,12 +135,12 @@ export async function createImpRecord(
           if (input.diskFiles !== undefined) {
             await hold(input.diskFiles.id, diskHold);
           } else if (artifactId !== null) {
-            const held = await context.artifacts.holdArtifact(artifactId, diskHold, trx);
+            const result = await context.artifacts.holdArtifact(artifactId, diskHold, trx);
 
             // The image is read before this transaction and its use recorded only here, so an
             // eviction can remove it in between; the caller can retry, as with any missing image.
-            if (held.kind === 'refused') {
-              throw buildGoneImageError(image.name, held.refusal.code);
+            if (result.kind === 'refused') {
+              throw buildGoneImageError(image.name, result.refusal.code);
             }
           }
 

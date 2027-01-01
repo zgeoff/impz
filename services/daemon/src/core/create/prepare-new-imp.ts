@@ -1,0 +1,113 @@
+import { stat } from 'node:fs/promises';
+import { toSettledResult } from '@zgeoff/std';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
+import { ImpClashError } from '../../platform/db/imp-clash-error';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
+import { resolveMaxMemoryMib } from '../host-memory/elastic/resolve-max-memory-mib';
+import { buildImpClashError } from './build-imp-clash-error';
+import { createImpRecord } from './create-imp-record';
+import { requireFreeName } from './require-free-name';
+import { requireProjectImpName } from './require-project-imp-name';
+import { resolveDiskBytes } from './resolve-disk-bytes';
+import type { CreateImpInput, NewImpDeps } from './types';
+
+interface PreparedImp {
+  readonly id: string;
+  readonly writeRecord: () => Promise<ImpRecord>;
+}
+
+// Refuses a create that can't work, before anything of the imp exists
+export async function prepareNewImp(
+  context: NewImpDeps,
+  input: CreateImpInput,
+  claimColumns?: ImpClaimColumns,
+): Promise<PreparedImp> {
+  const image = input.image;
+  const held = 'kind' in image ? null : image;
+
+  requireValidInput(context, input);
+
+  const diskBytes = await resolveDiskBytes(
+    {
+      defaultDiskBytes: context.config.defaultDiskBytes,
+      readImageDiskBytes: async (storageKey) => {
+        const path = await context.storage.openPart(storageKey, 'disk');
+        const disk = await stat(path);
+
+        return disk.size;
+      },
+    },
+    input,
+    held,
+  );
+
+  const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
+  const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
+  const id = input.id ?? Bun.randomUUIDv7();
+
+  // A template's disk holds its source's machine-id and SSH host keys.
+  const isIdentityResetPending = input.isIdentityResetPending ?? held?.source === 'imp';
+
+  const writeRecord = async () => {
+    const imp = await createImpRecord(
+      context,
+      id,
+      {
+        ...input,
+        ...(claimColumns !== undefined && { claimColumns }),
+        memoryMib,
+        maxMemoryMib,
+        diskBytes,
+        isIdentityResetPending,
+      },
+      image,
+    );
+
+    if (input.priorityName !== undefined) {
+      context.priorityNames.set(id, input.priorityName);
+    }
+
+    return imp;
+  };
+
+  await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
+
+  return { id, writeRecord };
+}
+
+// Refuses a named imp that no create could make now, and changes nothing. The transaction that
+// writes the imp's row checks the caller and the name again.
+export async function requireCreatable(
+  context: NewImpDeps,
+  input: CreateImpInput & { readonly name: string },
+): Promise<void> {
+  requireValidInput(context, input);
+
+  await input.checkCreate?.(context.db);
+
+  const project = input.project ?? null;
+  const claim = { project, name: input.name, servicePorts: input.servicePorts ?? {} };
+
+  const checked = await toSettledResult(requireFreeHostLabel(context.db, claim));
+
+  if (checked.status === 'rejected') {
+    throw checked.reason instanceof ImpClashError
+      ? buildImpClashError(checked.reason, project, input.name)
+      : checked.reason;
+  }
+}
+
+function requireValidInput(context: NewImpDeps, input: CreateImpInput): void {
+  if (input.name !== undefined) {
+    requireProjectImpName(input.name, input.project ?? null);
+  }
+
+  requireFreeName(context.config.https, input.name, input.project ?? null, input.servicePorts);
+  requireGuestArch(`image ${input.image.name}`, input.image.arch, context.config.guestArch);
+
+  if (input.policy !== undefined) {
+    context.egress.requirePolicy(input.policy);
+  }
+}

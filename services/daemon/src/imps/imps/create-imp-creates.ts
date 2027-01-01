@@ -4,11 +4,10 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { parseCapturedMemory } from '../../core/capture/memory-capture-params';
-import { createImpCreation } from '../../core/create/create-imp-creation';
-import type { CreateOperation, ImpCreation } from '../../core/create/types';
+import type { NewImps } from '../../core/create/create-new-imps';
+import type { CreateOperation } from '../../core/create/types';
 import { CREATE_KIND } from '../../core/events/constants';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
-import { buildImpDiskHolder } from '../../core/files/artifacts/build-imp-disk-holder';
 import { buildChildBoot } from '../../core/life/boot/build-child-boot';
 import { GROW_KIND } from '../../core/life/grow/create-grow-operation';
 import type { createGrowOperation } from '../../core/life/grow/create-grow-operation';
@@ -18,8 +17,6 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
-import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
-import { createNewImpMemory } from '../../core/life/saved-memory/create-new-imp-memory';
 import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../core/life/sleep/sleep-params';
 import { STOP_KIND, parseStopToken } from '../../core/life/stop/create-stored-stops';
 import { prepareStop } from '../../core/life/stop/prepare-stop';
@@ -31,10 +28,9 @@ import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { CheckedTarget } from '../../core/write-imp/ask';
 import { buildWorkCaller } from '../../core/write-imp/build-work-caller';
-import type { Claim, ClaimToken } from '../../core/write-imp/claim';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById } from '../../platform/db/list-imps';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
@@ -42,10 +38,8 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpContext } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
-import { prepareNewImp, requireCreatable } from './prepare-new-imp';
-import type { CreateImpInput } from './prepare-new-imp';
 
-export interface ImpCreates {
+export interface ImpCreates extends NewImps {
   readonly startRestart: (imp: HeldRecord) => Promise<void>;
   readonly startRestore: (
     imp: HeldRecord,
@@ -57,16 +51,9 @@ export interface ImpCreates {
     target: CheckedTarget,
   ) => Promise<ImpRecord>;
 
-  readonly startCreate: ImpCreation<CreateImpInput>['startCreate'];
-  readonly runCreate: ImpCreation<CreateImpInput>['runCreate'];
-
-  // refuses a create that `runCreate` would refuse now, for a caller that has work to do first
-  readonly requireCreatable: (input: CreateImpInput & { readonly name: string }) => Promise<void>;
-
   // Goes on with each create that a restart cut. It returns once each holds its imp's turn.
   readonly resumeCreates: () => Promise<void>;
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
-  readonly steps: ImpCreation<CreateImpInput>['steps'];
 }
 
 export interface ImpCreateOperations {
@@ -80,13 +67,9 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
-  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
   readonly readClaimToken: (imp: ImpRecord) => ClaimToken | undefined;
-  readonly createCalls: Pick<
-    Parameters<typeof createImpCreation>[0],
-    'diskSizing' | 'clearDisk' | 'removeImp'
-  >;
   readonly registered: readonly StopPart[];
+  readonly creates: NewImps;
   readonly resumeGrow: (imp: HeldRecord, id: string) => Promise<void>;
   readonly resumeRemoval: (imp: HeldRecord, id: string) => Promise<void>;
   readonly context: ImpContext;
@@ -158,68 +141,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     }
   };
 
-  const creation = createImpCreation<CreateImpInput>({
-    db: context.db,
-    now: context.now,
-    ids: operations.ids,
-    definition: operations.definition,
-    findRunner: operations.findRunner,
-    turns,
-    prepare: async (input, create) => {
-      const claim = input.claim;
-
-      invariant(claim?.ownerMay !== 'remove', 'a create makes no imp only to remove it');
-
-      const isBooted = create.start !== 'stopped' && input.memoryFiles === undefined;
-
-      invariant(
-        claim?.ownerMay !== 'keep' || !isBooted,
-        'nobody may boot an imp under a keep claim, so its create leaves it stopped or asleep',
-      );
-
-      const columns = claim === undefined ? undefined : parts.encodeClaim(claim);
-
-      const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
-        await input.onInserted?.(trx, imp);
-        await create.onInserted(trx, imp);
-      };
-
-      const prepared = await prepareNewImp(
-        context,
-        { ...input, onInserted: writeInserted },
-        columns,
-      );
-
-      return { ...prepared, token: claim?.token };
-    },
-    createDisk: (id, key) => context.storage.createImpDisk(id, { kind: 'artifact', key }),
-    releaseDiskSource: async (trx, id) => {
-      // a ZFS clone needs the files that it came from
-      if (context.storage.kind === 'zfs') {
-        return;
-      }
-
-      for (const held of await readDiskHeldArtifactIds(trx, id)) {
-        await context.artifacts.releaseArtifact(held, { holder: buildImpDiskHolder(id) }, trx);
-      }
-    },
-    bootImp: parts.ops.startNewImp,
-    updateState: parts.ops.updateState,
-    memory: createNewImpMemory({
-      artifacts: context.artifacts,
-      sleepMemory: context.sleepMemory,
-      findPaths: context.findPaths,
-      setupMemoryFiles: context.vms.setupMemoryFiles,
-    }),
-    ...parts.createCalls,
-  });
-
   const resume = new Map<string, (imp: HeldRecord, id: string) => Promise<void>>([
     [GROW_KIND, parts.resumeGrow],
     [REMOVE_KIND, parts.resumeRemoval],
     [RESTART_KIND, runRestart],
     [RESTORE_KIND, runRestore],
-    [CREATE_KIND, creation.resumeCreate],
+    [CREATE_KIND, parts.creates.resumeCreate],
   ]);
 
   const resumeWork = (kind: string, id: string, imp?: HeldRecord) => {
@@ -383,6 +310,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   return {
+    ...parts.creates,
     startRestart: async (imp) => {
       const queued = await operations.restarts.queue(imp, context.db, operations.ids);
 
@@ -472,9 +400,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return restored;
     },
-    startCreate: creation.startCreate,
-    runCreate: creation.runCreate,
-    requireCreatable: (input) => requireCreatable(context, input),
     resumeCreates: async () => {
       const open = await readOpenOperations(context.db);
 
@@ -512,7 +437,6 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return Promise.resolve(pending.length);
     },
-    steps: creation.steps,
   };
 }
 

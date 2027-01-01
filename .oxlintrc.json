@@ -300,6 +300,12 @@
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,build-staged-artifact-id,storage-backend}.ts"
           ],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
+          // the files, the memory and the link that a new imp starts with
+          "daemon-create-dependencies": [
+            "services/daemon/src/core/files/{artifacts/types,build-sleep-tag}.ts",
+            "services/daemon/src/core/life/{leases/write-guest-link,restore/read-disk-held-artifact-ids}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts"
+          ],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
           "daemon-core-usage": ["services/daemon/src/core/usage/**"],
           // what a VM's use is read from: the host's counters and its network interface
@@ -980,12 +986,18 @@
               "daemon-imp-operation-kinds",
               "daemon-operation-starter-format",
               "daemon-core-create",
+              "daemon-core-saved-memory",
+              "daemon-create-dependencies",
+              "daemon-claim-contract",
               "daemon-disk-contract",
               "daemon-driver-types",
+              "daemon-memory-settings",
+              "daemon-network-contract",
               "daemon-platform",
               "daemon-held-record",
               "daemon-state-input",
-              "daemon-turn-entry"
+              "daemon-turn-entry",
+              "daemon-vm-contract"
             ],
             "reason": "Core create owns the work and its turn. Pass in storage, network and VM calls."
           },

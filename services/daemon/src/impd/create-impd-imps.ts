@@ -65,6 +65,7 @@ export interface GovernedParts extends Pick<ImpServiceDeps, 'impParts' | 'inners
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly egress: NonNullable<ImpServiceDeps['egress']>;
+  readonly writeImageUse: ImpServiceDeps['writeImageUse'];
   readonly ipv6: Ipv6Plan | null;
 
   // wakes the seal reconciler, which starts after the imps are built
@@ -283,6 +284,7 @@ export function createImpdImps(
     disk: deps.disk,
     storedStops: createsLink.stops,
     work: createsLink.work,
+    writeImageUse: parts.writeImageUse,
     encodeClaim: parts.encodeClaim,
     readClaimToken: parts.readClaimToken,
     impParts: parts.impParts,

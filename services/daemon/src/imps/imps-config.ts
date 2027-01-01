@@ -22,7 +22,7 @@ export interface ImageEvictionConfig {
   readonly lowPercent: number;
 }
 
-export interface ImpHttpsConfig {
+interface ImpHttpsConfig {
   readonly domain: string;
   readonly apiHost: string;
   readonly httpsPort: number;
