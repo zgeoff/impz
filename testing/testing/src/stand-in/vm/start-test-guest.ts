@@ -28,6 +28,9 @@ export interface TestGuestStartOptions {
   // session.attach-checked, and keeps no log
   readonly lacksOffsets?: boolean;
 
+  // an agent from before the kill grace ignores it
+  readonly lacksKillGrace?: boolean;
+
   // ends the guest; with none, it ends with the test
   readonly stack?: Readonly<AsyncDisposableStack>;
 }
@@ -103,6 +106,7 @@ export async function startTestGuest(
     ...(options.dial !== undefined && { dial: options.dial }),
     ...(options.isParked !== undefined && { isParked: options.isParked }),
     lacksOffsets: options.lacksOffsets,
+    lacksKillGrace: options.lacksKillGrace,
     readInner: () => options.inner,
   });
 
@@ -185,6 +189,9 @@ export async function startTestGuest(
 
       await startBoot();
     },
+
+    // a process in the imp that connects to a reverse forward
+    connect: (target: number | string) => guests.readGuest(GUEST_ID).connect(target),
     close: (): void => {
       guests.endOnVm(GUEST_ID, true);
     },

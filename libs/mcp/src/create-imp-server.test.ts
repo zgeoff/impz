@@ -1,14 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient, waitForOperation } from '@impz/client';
-import {
-  buildQueryGate,
-  buildStubExecGuest,
-  readImpByName,
-  startStubExecAgent,
-} from '@impz/daemon/test-utils';
+import { buildQueryGate, readImpByName } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -913,7 +910,7 @@ test('it stops reporting progress for a cancelled call', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
@@ -921,13 +918,9 @@ test('it stops reporting progress for a cancelled call', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   const context = {
@@ -1028,7 +1021,7 @@ test('it reports the seconds a call has run from the clock it was given', async 
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
@@ -1036,13 +1029,9 @@ test('it reports the seconds a call has run from the clock it was given', async 
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   const context = {

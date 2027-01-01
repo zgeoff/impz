@@ -52,6 +52,9 @@ export interface TestGuestsOptions {
   // an agent from before the output offsets, which has no offset fields, no session.tap and no
   // session.attach-checked, and keeps no log
   readonly lacksOffsets?: boolean | undefined;
+
+  // an agent from before the kill grace ignores it
+  readonly lacksKillGrace?: boolean | undefined;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
@@ -217,6 +220,7 @@ export function createTestGuests(
       imp,
       pid: allocatePid(),
       handler: options.exec,
+      lacksKillGrace: options.lacksKillGrace === true,
       reportError,
     });
 

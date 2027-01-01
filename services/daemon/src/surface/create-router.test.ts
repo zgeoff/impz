@@ -6,6 +6,7 @@ import { createImpClient, waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Procedure, call as callProcedure, walkProcedureContractsSync } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
@@ -27,9 +28,7 @@ import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
-import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 
 async function setupTest() {
@@ -1374,13 +1373,8 @@ test('it opens an exec socket for a tailnet identity from impd’s own page', as
 
   const created = await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, created.id).vsockSocket,
-    buildStubExecGuest(),
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
+    stack: ctx.stack,
   });
 
   const outcome = await tryExecSocket(ctx.port, '', 'dev-a', {

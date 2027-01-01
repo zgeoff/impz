@@ -1,18 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
-import {
-  buildStubExecGuest,
-  readImpByName,
-  startStubExecAgent,
-  startStubImpdRelease,
-  updateImpMove,
-} from '@impz/daemon/test-utils';
+import { readImpByName, startStubImpdRelease, updateImpMove } from '@impz/daemon/test-utils';
 import { seedOperation } from '@impz/daemon/test-utils/platform/seed-operation';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
@@ -705,7 +701,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest({ oldAgent: true });
+  const guest = createStubShell();
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
@@ -713,13 +709,10 @@ test('it opens no second exec to stop a command on an agent from before the grou
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    lacksKillGrace: true,
+    stack: ctx.stack,
   });
 
   const call = ctx.mcp.receive(
@@ -760,7 +753,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
   ]);
 
   expect(guest.requests).toMatchObject([
-    { argv: ['/bin/sh', '-c', 'sleepy'], env: ['GREETING=hi'] },
+    { argv: ['/bin/sh', '-c', 'sleepy'], env: { GREETING: 'hi' } },
   ]);
 });
 

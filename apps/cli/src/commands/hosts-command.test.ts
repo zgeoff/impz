@@ -9,10 +9,8 @@ import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
-  buildStubExecGuest,
   createImage,
   readVmIdentity,
-  startStubExecAgent,
   startStubImpdRelease,
   writeVmIdentity,
 } from '@impz/daemon/test-utils';
@@ -21,6 +19,8 @@ import { probeUpdateReadOnly } from '@impz/shared/test-utils/probe-update-read-o
 import { updateReadOnly } from '@impz/shared/test-utils/update-read-only';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readHostConfig, resolveConfigPath, writeHostConfig } from '../config/read-host-config';
@@ -411,7 +411,7 @@ test('#hostFlag sends the saved token over IMP_TOKEN on exec’s socket', async 
   // VMM records an older one
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  await startStubExecAgent(paths.vsockSocket, buildStubExecGuest());
+  await startTestGuest(paths.vsockSocket, { exec: createStubShell().exec });
 
   writeHostConfig(ctx.env, {
     current: null,

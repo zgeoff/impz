@@ -15,7 +15,6 @@ import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
-import { buildStubExecAgent } from '../../test-utils/vm/build-stub-exec-agent';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
@@ -242,9 +241,14 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  const agent = buildStubExecAgent();
+  const commands: (readonly string[])[] = [];
 
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    exec: (run) => {
+      commands.push(run.argv);
+
+      return { code: 3 };
+    },
     stack: ctx.stack,
   });
 
@@ -254,9 +258,10 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const events = await Array.fromAsync(stream.events());
 
-  expect({ impID: stream.impId, exit: events.at(-1) }).toStrictEqual({
+  expect({ impID: stream.impId, commands, events }).toStrictEqual({
     impID: imp.id,
-    exit: { type: 'exit', code: 3, signal: 0 },
+    commands: [['fail']],
+    events: [{ type: 'exit', code: 3, signal: 0 }],
   });
 });
 
