@@ -43,8 +43,8 @@ interface RecoveryDeps {
 
 export interface Recovery {
   // Goes on with the work on imps that a restart of impd cut. It returns once each piece holds its
-  // imp's turn. It waits for no piece behind parked work on its imp, and a create that cannot take
-  // its turn is logged.
+  // imp's turn. It does not wait for a piece behind parked work on its imp, or for a create that
+  // cannot take its turn, which it logs.
   readonly resumeOpenWork: () => Promise<void>;
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
 }

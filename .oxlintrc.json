@@ -514,7 +514,6 @@
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
           "daemon-core-recovery": ["services/daemon/src/core/life/recovery/**"],
-          // what each kind of cut or parked work stored, and what its retry leaves to settle
           "daemon-recovery-dependencies": [
             "services/daemon/src/core/capture/memory-capture-params.ts",
             "services/daemon/src/core/life/remove/{read-open-removals,types}.ts",
