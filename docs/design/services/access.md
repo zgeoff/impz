@@ -43,8 +43,10 @@ async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpID | ImpNa
 }
 ```
 
-The first look gives a fast answer and picks the imp by ID. The second one counts. The
-[holds page](../core/holding-an-imp.md) says when the core runs a `Check`.
+The first look gives a fast answer and picks the imp by ID. The second one counts. A stop, a forced
+sleep, a removal, a grow and a restore wait again once they have the imp, so the transaction that
+stores their work runs the check once more. The [holds page](../core/holding-an-imp.md) says when
+the core runs a `Check`.
 
 ## The contract
 

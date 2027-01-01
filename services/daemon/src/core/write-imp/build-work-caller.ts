@@ -1,22 +1,32 @@
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { CheckedTarget, WorkCaller } from './ask';
-import { requireTargetCaller } from './require-target-caller';
+import { formatImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpID } from '../tables/types';
+import type { CheckedTarget, RequireCheck, WorkCaller } from './ask';
+
+interface CheckContext {
+  readonly requireCheck: RequireCheck;
+}
 
 // undefined for impd's own work, which no caller asked for
 export function buildWorkCaller(
-  context: Parameters<typeof requireTargetCaller>[0],
+  context: CheckContext,
   target: Readonly<CheckedTarget>,
   imp: ImpRecord,
 ): WorkCaller | undefined {
-  if (target.caller === undefined) {
-    invariant(target.by === undefined, 'Stored work with a check names its caller');
+  const caller = target.caller;
+  const by = target.by;
 
+  if (caller === undefined && by === undefined) {
     return undefined;
   }
 
+  invariant(caller !== undefined && by !== undefined, 'Stored work names its caller and its check');
+
   return {
-    id: target.caller.id,
-    requireAllowed: (trx) => requireTargetCaller(context, target, imp, trx),
+    id: caller.id,
+    requireAllowed: (trx) =>
+      context.requireCheck(toTagged<ImpID>(imp.id), by, formatImpTarget(target), trx),
   };
 }
