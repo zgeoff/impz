@@ -9,12 +9,13 @@ import * as z from 'zod';
 import { createHostFaultReader } from '../../drivers/host/create-host-fault-reader';
 import { createLinuxHostDriver } from '../../drivers/host/create-linux-host-driver';
 import { readGuestNetBytes } from '../../drivers/network/read-guest-net-bytes';
-import { createImp, readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../platform/db/list-imps';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../../vm/backends/firecracker/create-group-index';
 import { createKernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from '../platform/create-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';
 import { buildTestVmPaths } from '../vm/build-test-vm-paths';
 

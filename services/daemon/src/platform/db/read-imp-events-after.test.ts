@@ -4,9 +4,9 @@ import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { removeImp } from '../../test-utils/platform/remove-imp';
-import { createImp } from './list-imps';
 import { readImpEventsAfter } from './read-imp-events-after';
 
 function setupTest() {

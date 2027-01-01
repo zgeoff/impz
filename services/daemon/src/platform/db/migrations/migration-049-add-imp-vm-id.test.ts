@@ -3,9 +3,10 @@ import { sql } from 'kysely';
 import { createImage } from '../../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../../test-utils/platform/create-imp';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
-import { createImp, readImpById } from '../list-imps';
+import { readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it reads an imp stored before VM IDs with no vmId', async () => {

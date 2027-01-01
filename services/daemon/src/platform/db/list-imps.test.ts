@@ -6,6 +6,7 @@ import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { readNextBootCause } from '../../test-utils/platform/read-next-boot-cause';
@@ -14,7 +15,6 @@ import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import {
   JAIL_UIDS,
-  createImp,
   listImps,
   readImpById,
   readImpByName,
@@ -32,7 +32,7 @@ async function setupTest() {
   return { ...database, clock };
 }
 
-test('#createImp returns a creating imp with the defaults for what it leaves out', async () => {
+test('#writeImpRow returns a creating imp with the defaults for what it leaves out', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -93,7 +93,7 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
   });
 });
 
-test('#createImp keeps an imp created with backup off out of backups', async () => {
+test('#writeImpRow keeps an imp created with backup off out of backups', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -105,7 +105,7 @@ test('#createImp keeps an imp created with backup off out of backups', async () 
   expect(imp.isBackedUp).toBe(false);
 });
 
-test('#createImp keeps the memory a guest may grow to', async () => {
+test('#writeImpRow keeps the memory a guest may grow to', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -122,7 +122,7 @@ test('#createImp keeps the memory a guest may grow to', async () => {
   expect(imp.maxMemoryMib).toBe(4096);
 });
 
-test('#createImp emits one ImpAdded', async () => {
+test('#writeImpRow emits one ImpAdded', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const head = await ctx.db.log.readHead();
@@ -137,7 +137,7 @@ test('#createImp emits one ImpAdded', async () => {
   expect(logged).toStrictEqual([{ ev: 'ImpAdded', imp, seq: head + 1, at: expect.any(Date) }]);
 });
 
-test('#createImp rejects a duplicate name with a clash naming the column', async () => {
+test('#writeImpRow rejects a duplicate name with a clash naming the column', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -160,7 +160,7 @@ test('#createImp rejects a duplicate name with a clash naming the column', async
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
 
-test('#createImp keeps one name in two projects', async () => {
+test('#writeImpRow keeps one name in two projects', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -176,7 +176,7 @@ test('#createImp keeps one name in two projects', async () => {
   expect(second.project).toBe('blog');
 });
 
-test('#createImp rejects a second imp of one name with no project as a clash on name', async () => {
+test('#writeImpRow rejects a second imp of one name with no project as a clash on name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -189,7 +189,7 @@ test('#createImp rejects a second imp of one name with no project as a clash on 
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
 
-test('#createImp rejects a second imp of one name in one project as a clash on name', async () => {
+test('#writeImpRow rejects a second imp of one name in one project as a clash on name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -202,7 +202,7 @@ test('#createImp rejects a second imp of one name in one project as a clash on n
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
 
-test('#createImp stores and reads back the owner, project and labels', async () => {
+test('#writeImpRow stores and reads back the owner, project and labels', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -228,7 +228,7 @@ test('#createImp stores and reads back the owner, project and labels', async () 
   });
 });
 
-test('#createImp gives two creates at once a jail uid each', async () => {
+test('#writeImpRow gives two creates at once a jail uid each', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -256,7 +256,7 @@ test('#createImp gives two creates at once a jail uid each', async () => {
   expect(created.map((imp) => imp.jailUid)).toStrictEqual([JAIL_UIDS.first, JAIL_UIDS.first + 1]);
 });
 
-test('#createImp rejects a duplicate slot with a clash naming the column', async () => {
+test('#writeImpRow rejects a duplicate slot with a clash naming the column', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -278,7 +278,7 @@ test('#createImp rejects a duplicate slot with a clash naming the column', async
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'slot' });
 });
 
-test('#createImp gives each imp the lowest free jail uid', async () => {
+test('#writeImpRow gives each imp the lowest free jail uid', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -295,7 +295,7 @@ test('#createImp gives each imp the lowest free jail uid', async () => {
   expect(second.jailUid).toBe(JAIL_UIDS.first + 1);
 });
 
-test('#createImp gives a destroyed imp’s jail uid to the next imp', async () => {
+test('#writeImpRow gives a destroyed imp’s jail uid to the next imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -321,7 +321,7 @@ test('#createImp gives a destroyed imp’s jail uid to the next imp', async () =
   expect(stored?.jailUid).toBe(JAIL_UIDS.first);
 });
 
-test('#createImp throws when every jail uid is taken', async () => {
+test('#writeImpRow throws when every jail uid is taken', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -525,7 +525,7 @@ test.each([
   { first: { name: 'pr--shop', project: null }, second: { name: 'pr', project: 'shop' } },
   { first: { name: 'pr', project: 'shop' }, second: { name: 'pr--shop', project: null } },
 ])(
-  '#createImp rejects $second.name in project $second.project as a clash on its host label with $first.name',
+  '#writeImpRow rejects $second.name in project $second.project as a clash on its host label with $first.name',
   async (row) => {
     const ctx = await createTestDatabase();
     const image = await createImage(ctx.db, buildMockNewImage());
@@ -544,7 +544,7 @@ test.each([
   },
 );
 
-test('#createImp writes no row for an imp whose host label is taken', async () => {
+test('#writeImpRow writes no row for an imp whose host label is taken', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 

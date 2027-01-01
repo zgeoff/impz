@@ -8,7 +8,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createImp, readImpById, readImpByName } from '../../../platform/db/list-imps';
+import { readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { buildTargetCaller } from '../../../services/access/build-target-caller';
 import {
   removeTokenRecord,
@@ -20,6 +20,7 @@ import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
+import { createImp } from '../../../test-utils/platform/create-imp';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';

@@ -28,7 +28,7 @@ import { createDiskBudget } from '../../core/files/disk-budget';
 import type { ImpID } from '../../core/tables/types';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { createImp, listImps, readImpById, readImpByName } from '../../platform/db/list-imps';
+import { listImps, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
@@ -44,6 +44,7 @@ import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snaps
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';

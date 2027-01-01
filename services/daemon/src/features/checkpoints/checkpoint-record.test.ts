@@ -3,7 +3,6 @@ import {
   buildCheckpointStore,
   buildCopiedCheckpointStore,
 } from '../../impd/build-checkpoint-store';
-import { createImp } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -11,6 +10,7 @@ import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-che
 import { seedCheckpointPin } from '../../test-utils/imp-ops/seed-checkpoint-pin';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { checkpointCopies } from './checkpoint-copies';

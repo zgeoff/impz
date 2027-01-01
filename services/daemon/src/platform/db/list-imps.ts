@@ -147,10 +147,6 @@ async function allocateJailUid(db: ImpQueries): Promise<number> {
   return uid;
 }
 
-export function createImp(db: ImpDatabase, imp: NewImp): Promise<ImpRecord> {
-  return withImpTransaction(db, (trx, at) => writeImpRow(trx, imp, at));
-}
-
 export async function writeImpRow(
   db: ImpTransaction,
   imp: NewImp,

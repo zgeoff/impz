@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { createImp } from './list-imps';
 import { updateImpSettings } from './update-imp-settings';
 
 test('it writes an event no row describes, and the readers see it', async () => {

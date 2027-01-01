@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { createImp } from '../../platform/db/list-imps';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { allocateSlot } from './allocate-slot';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';

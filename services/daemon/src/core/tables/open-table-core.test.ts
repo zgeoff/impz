@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
-import { createImp } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
 import {
   publishJoined,
@@ -11,6 +10,7 @@ import {
 } from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import type { WritableImp } from '../write-imp/imp';

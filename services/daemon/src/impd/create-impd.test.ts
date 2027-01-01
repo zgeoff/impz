@@ -43,7 +43,7 @@ import { DEFAULT_BUILD_IMAGE } from '../features/image-builds/default-build-imag
 import { readServiceToken } from '../features/sign-in/test-utils/read-service-token';
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
+import { listImps, readImpByName } from '../platform/db/list-imps';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
@@ -64,6 +64,7 @@ import { buildKillPoints } from '../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createImp } from '../test-utils/platform/create-imp';
 import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
 import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-table';
 import { runSql } from '../test-utils/platform/run-sql';

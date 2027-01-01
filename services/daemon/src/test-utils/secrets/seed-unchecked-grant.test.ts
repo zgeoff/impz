@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { openStandaloneSecretTables } from '../../impd/open-standalone-secret-tables';
-import { createImp } from '../../platform/db/list-imps';
 import { readCopiedGrants } from '../../services/secrets-and-grants/grants/read-copied-grants';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from '../platform/create-imp';
 import { createTestDatabase } from '../platform/create-test-database';
 import { seedSecret } from '../platform/seed-secret';
 import { seedUncheckedGrant } from './seed-unchecked-grant';

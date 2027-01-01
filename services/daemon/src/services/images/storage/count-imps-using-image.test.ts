@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { countImpsUsingImage } from './count-imps-using-image';
 import { createImage } from './create-image';

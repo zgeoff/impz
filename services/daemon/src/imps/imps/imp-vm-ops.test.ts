@@ -29,7 +29,6 @@ import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { buildNetnsRuleset } from '../../drivers/network/build-netns-ruleset';
 import {
-  createImp,
   listImps,
   readImpById,
   readImpByName,
@@ -48,6 +47,7 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';

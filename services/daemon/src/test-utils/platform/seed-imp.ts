@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
-import { createImp } from '../../platform/db/list-imps';
 import type { ImpSeed } from '../imps/build-mock-new-imp';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from './create-imp';
 import type { SeedDeps } from './types';
 
 export async function seedImp(deps: SeedDeps, input: ImpSeed = {}) {
