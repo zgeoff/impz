@@ -11,11 +11,11 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { REFUSED_RANGES4 } from '../../../host-net/net/refused-ranges4';
+import { REFUSED_RANGES4 } from '../../../services/network-policy/refused-ranges4';
 import {
   TunnelRefusedError,
   resolveTunnelTarget,
-} from '../../../host-net/net/resolve-tunnel-target';
+} from '../../../services/network-policy/resolve-tunnel-target';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';

@@ -14,7 +14,6 @@ import { readSlotLease } from '../../core/life/leases/read-slot-lease';
 import { removeSlotLease } from '../../core/life/leases/remove-slot-lease';
 import { writeSlotLease } from '../../core/life/leases/write-slot-lease';
 import { resolveIpv6Plan } from '../../drivers/network/resolve-ipv6-plan';
-import { TunnelRefusedError } from '../../host-net/net/resolve-tunnel-target';
 import type { ImpdDeps } from '../../impd/impd-deps';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
@@ -29,6 +28,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { EgressDeps } from './egress-service';
+import { TunnelRefusedError } from './resolve-tunnel-target';
 
 interface SetupOptions {
   readonly wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];

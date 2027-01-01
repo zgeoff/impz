@@ -21,24 +21,24 @@ import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
-import { createReachPolicy } from '../host-net/net/reach-policy';
-import {
-  readConnectedPrefixes,
-  readIpv6DefaultRoute,
-  readRouteDevice,
-  readUplinks,
-} from '../host-net/net/read-uplinks';
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
 import type { NetworkPolicyCalls } from '../services/network-policy/create-network-policy-part';
+import { createReachPolicy } from '../services/network-policy/create-reach-policy';
 import { createEgressService } from '../services/network-policy/egress-service';
 import type { EgressService } from '../services/network-policy/egress-service';
 import { makeWriteNewImpPolicy } from '../services/network-policy/make-write-new-imp-policy';
 import { createNetworkService } from '../services/network-policy/network-service';
 import type { NetworkService } from '../services/network-policy/network-service';
+import {
+  readConnectedPrefixes,
+  readIpv6DefaultRoute,
+  readRouteDevice,
+  readUplinks,
+} from '../services/network-policy/read-uplinks';
 import { createPolicyStore } from '../services/network-policy/storage/create-policy-store';
 import type { PolicyTables } from '../services/network-policy/storage/open-policy-tables';
 import type { PolicyImps, PolicyStore } from '../services/network-policy/types';

@@ -36,7 +36,8 @@
         "network/egress/",
         "network/networks/",
         "network/broker/",
-        "network/"
+        "network/",
+        "host-net/"
       ],
       "oldPaths": {
         "identity/": 17,
@@ -289,7 +290,6 @@
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
           "daemon-platform": ["services/daemon/src/platform/**"],
-          "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
@@ -590,14 +590,13 @@
             "services/daemon/src/services/network-policy/{egress-service,network-service,resolve-imported-policy,types}.ts"
           ],
           "daemon-tunnel-rules": [
-            "services/daemon/src/services/network-policy/build-allow-rules.ts"
+            "services/daemon/src/services/network-policy/{build-allow-rules,create-reach-policy,refused-ranges4,resolve-tunnel-target}.ts"
           ],
           "daemon-network-policy-inputs": [
             "services/daemon/src/core/life/leases/types.ts",
-            "services/daemon/src/host-net/**",
             "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
+            "services/daemon/src/platform/process/{command-runner,counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -846,7 +845,6 @@
           "daemon-broker-inputs": [
             "services/daemon/src/core/drivers/network/{derive-slot-address,slot-lease}.ts",
             "services/daemon/src/core/life/leases/types.ts",
-            "services/daemon/src/host-net/net/{reach-policy,resolve-tunnel-target}.ts",
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
@@ -873,7 +871,7 @@
           "daemon-below-surface": [
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
-            "services/daemon/src/{platform,host-net,vm,imps,network,identity}/**",
+            "services/daemon/src/{platform,vm,imps,network,identity}/**",
             "services/daemon/src/core/{create,fits}/**",
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/{boot,remove,restore}/**",
@@ -932,17 +930,6 @@
             "reason": "platform is the bottom layer: put what needs a part, the core or a driver with its owner"
           },
           {
-            "name": "daemon-layer-host-net",
-            "from": ["daemon-host-net"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-network-contract"],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
-          },
-          {
             "name": "daemon-layer-vm",
             "from": ["daemon-vm"],
             "ignore": [
@@ -953,13 +940,12 @@
             "allow": [
               "daemon-arrival-keys",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-vm",
               "daemon-network-contract",
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-no-database",
@@ -1509,7 +1495,6 @@
               "daemon-image-record",
               "daemon-state-input",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-artifacts",
               "daemon-stored-files",
               "daemon-vm",
@@ -1543,7 +1528,7 @@
               "daemon-held-record",
               "daemon-vm-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
           },
           {
             "name": "daemon-layer-identity",
@@ -1557,12 +1542,11 @@
               "daemon-sign-in-config",
               "daemon-access-entries",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
               "daemon-identity"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
           },
           {
             "name": "daemon-part-dependencies",
@@ -1678,7 +1662,7 @@
               "daemon-part-contracts",
               "daemon-copy-part-contract"
             ],
-            "reason": "Network policy keeps its rows in tables of its own, and reads the host's routes and addresses through host-net. The composition root passes the firewall commands, the grants and the open tunnels in."
+            "reason": "Network policy keeps its rows in tables of its own, and reads the host's routes with the command runner it is given. The composition root passes the firewall commands, the grants and the open tunnels in."
           },
           {
             "name": "daemon-credential-broker-dependencies",
@@ -2126,7 +2110,6 @@
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
               "daemon-identity",
@@ -2143,7 +2126,7 @@
               "daemon-sign-in-entries",
               "daemon-wake-proxy-peers"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, identity, surface"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, imps, identity, surface"
           },
           {
             "name": "daemon-vm-folder-config",
@@ -2424,7 +2407,6 @@
               "daemon-core-files",
               "daemon-core-uses",
               "daemon-platform",
-              "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
               "daemon-identity",

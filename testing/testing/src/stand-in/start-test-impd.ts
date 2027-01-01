@@ -10,8 +10,6 @@ import type { Config } from '@impz/daemon/host/config';
 import type { Ipv6Plan } from '@impz/daemon/host/core/network-driver';
 import { formatSubnet } from '@impz/daemon/host/core/slot-address';
 import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
-import type { Uplinks } from '@impz/daemon/host/host-net/net/read-uplinks';
-import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunnel-target';
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
@@ -22,6 +20,8 @@ import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load'
 import { readText } from '@impz/daemon/host/platform/process/read-text';
 import { createImage } from '@impz/daemon/host/services/images/storage/create-image';
 import type { ImageRecord } from '@impz/daemon/host/services/images/storage/create-image';
+import type { Uplinks } from '@impz/daemon/host/services/network-policy/read-uplinks';
+import { TunnelRefusedError } from '@impz/daemon/host/services/network-policy/resolve-tunnel-target';
 import type { OAuthFetch } from '@impz/daemon/host/services/secrets-and-grants/read-answer';
 import { createCpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
 import type { CpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';

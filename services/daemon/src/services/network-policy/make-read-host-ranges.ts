@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
-import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
-import type { HostRoutes, ReachPolicy, ReachRanges } from '../../host-net/net/reach-policy';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { NO_HOST_ROUTES } from './create-reach-policy';
+import type { HostRoutes, ReachPolicy, ReachRanges } from './create-reach-policy';
 
 export interface HostRanges {
   readonly ranges: ReachRanges;
