@@ -1,5 +1,5 @@
-import type { SlotAddress } from '../net/derive-slot-address';
-import { buildHostTapLink } from './build-host-tap-link';
+import { buildHostTapLink } from '../../core/drivers/network/build-host-tap-link';
+import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
 import type { GuestLink } from './types';
 
 // The link that a wake sets its slot up with: the one its guest's memory holds. A lease has it, and

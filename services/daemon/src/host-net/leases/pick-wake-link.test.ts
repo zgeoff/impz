@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
 import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
 import { pickWakeLink } from './pick-wake-link';
 
 test('#pickWakeLink keeps the link of the lease', () => {

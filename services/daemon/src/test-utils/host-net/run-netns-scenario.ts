@@ -1,9 +1,9 @@
 import { runCommand } from '@impz/process-bun';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import * as z from 'zod';
-import { GUEST_LINK } from '../../host-net/leases/guest-link';
-import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
-import { createNetnsDevices } from '../../host-net/net/netns-devices';
+import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
+import { GUEST_LINK } from '../../core/drivers/network/guest-link';
+import { createNetnsDevices } from '../../drivers/network/create-netns-devices';
 import { wireGuestNetwork } from '../../impd/wire-guest-network';
 import { createTestBackground } from '../platform/create-test-background';
 import { captureGuestFrames } from './capture-guest-frames';

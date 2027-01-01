@@ -1,14 +1,14 @@
 import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
-import { parseIpv6, parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
+import { parseIpv6, parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import {
   countSlots,
   deriveSlotAddress,
   findGuestSlot,
   parseSubnet,
-} from '../../host-net/net/derive-slot-address';
+} from '../../core/drivers/network/derive-slot-address';
+import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { buildMockSlotLease } from './build-mock-slot-lease';
 
 interface StubGuestNetworkOptions {

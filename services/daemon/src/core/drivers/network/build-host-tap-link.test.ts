@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { parsePrefix64 } from '../net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
 import { buildHostTapLink } from './build-host-tap-link';
+import { parsePrefix64 } from './derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from './derive-slot-address';
 
 test('it builds the link a guest has on its host tap, with no IPv6 on a host without it', () => {
   const address = deriveSlotAddress(1, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 });

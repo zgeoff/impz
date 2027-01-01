@@ -1,6 +1,6 @@
 import type { Config } from '../config';
+import { formatSubnet } from '../core/drivers/network/derive-slot-address';
 import type { HostFacts } from '../core/tables/types';
-import { formatSubnet } from '../host-net/net/derive-slot-address';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 
 type FactsConfig = Pick<

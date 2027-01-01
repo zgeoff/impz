@@ -1,10 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-export interface GuestNetBytes {
-  readonly rxBytes: number;
-  readonly txBytes: number;
-}
+import type { GuestNetBytes } from '../../core/drivers/network/types';
 
 export function readGuestNetBytes(tap: string, sysRoot = '/sys'): GuestNetBytes | null {
   const statistics = join(sysRoot, 'class', 'net', tap, 'statistics');

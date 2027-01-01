@@ -5,7 +5,6 @@ import {
   deriveSlotAddress,
   findGuestSlot,
   formatCidr4,
-  isTailnetOverlap,
   parseIpv4,
   parseSubnet,
 } from './derive-slot-address';
@@ -163,16 +162,6 @@ test.each([
   ['example.com', 'a name'],
 ])('#findGuestSlot finds no slot for %s, %s', (address) => {
   expect(findGuestSlot(address, parseSubnet('10.66.0.0/16'))).toBeNull();
-});
-
-test.each([
-  ['100.64.0.0/16', true],
-  ['100.0.0.0/8', true],
-  ['100.127.255.252/30', true],
-  ['100.128.0.0/16', false],
-  ['10.66.0.0/16', false],
-])('#isTailnetOverlap reads %s as overlapping the tailnet range: %p', (cidr, overlaps) => {
-  expect(isTailnetOverlap(parseSubnet(cidr))).toBe(overlaps);
 });
 
 test.each([

@@ -2,6 +2,9 @@ import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
 import { checkNetnsSettings } from './check-netns-settings';
+import { formatCidr6 } from './core/drivers/network/derive-guest-ip6';
+import { countSlots, formatCidr4, parseSubnet } from './core/drivers/network/derive-slot-address';
+import { parseIpv6Setting } from './core/drivers/network/parse-ipv6-setting';
 import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
 import type { PriorityRam } from './core/host-memory/types';
 import { loadBackupConfig } from './features/backups/backup-config';
@@ -29,14 +32,6 @@ import {
 } from './features/tailnet-names/tailnet-names-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
-import { formatCidr6 } from './host-net/net/derive-guest-ip6';
-import {
-  countSlots,
-  formatCidr4,
-  isTailnetOverlap,
-  parseSubnet,
-} from './host-net/net/derive-slot-address';
-import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { checkPublicPorts } from './impd/check-public-ports';
 import {
   BUILD_IMAGE_PATTERN,
@@ -44,6 +39,7 @@ import {
 } from './imps/docker-contract/default-build-image';
 import type { ImpsConfig, TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
+import { isTailnetOverlap } from './is-tailnet-overlap';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import { readNetnsInstance } from './read-netns-instance';

@@ -3,15 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
+import { parseIpv6Setting } from '../../core/drivers/network/parse-ipv6-setting';
 import { buildStubIpCommand } from '../../test-utils/host-net/build-stub-ip-command';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { parsePrefix64 } from './derive-guest-ip6';
-import {
-  checkHostRules6,
-  parseIpv6Setting,
-  readOrCreateUlaPrefix,
-  resolveIpv6Plan,
-} from './ipv6-plan';
+import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from './resolve-ipv6-plan';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ipv6-plan-'));
@@ -20,27 +16,6 @@ async function setupTest() {
 
   return { directoryPath: directory };
 }
-
-test.each(['auto', 'off'] as const)(
-  '#parseIpv6Setting reads IMP_SUBNET6=%s as that setting',
-  (text) => {
-    expect(parseIpv6Setting(text)).toStrictEqual({ kind: text });
-  },
-);
-
-test('#parseIpv6Setting reads a /64 IMP_SUBNET6 as a routed prefix', () => {
-  expect(parseIpv6Setting('2001:db8:c::/64')).toStrictEqual({
-    kind: 'routed',
-    prefix: { network: 0x20_01_0d_b8_00_0c_00_00n << 64n, text: '2001:db8:c::/64' },
-  });
-});
-
-test('#parseIpv6Setting rejects an IMP_SUBNET6 that is not auto, off or a /64', () => {
-  expect(() => parseIpv6Setting('2001:db8:c::/56')).toThrowWithMessage(
-    Error,
-    'IMP_SUBNET6 must be auto, off or an IPv6 /64, got 2001:db8:c::/56',
-  );
-});
 
 test('#resolveIpv6Plan gives auto a NAT66 unique local prefix out of the IPv6 default route', async () => {
   const ula = parsePrefix64('fd12:3456:789a::/64');

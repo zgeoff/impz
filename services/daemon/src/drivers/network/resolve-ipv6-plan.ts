@@ -2,37 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { buildUlaPrefix, parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
+import type { Prefix64 } from '../../core/drivers/network/derive-guest-ip6';
+import type { Ipv6Plan, Ipv6Setting } from '../../core/drivers/network/types';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildNat66Removal, buildNat66Ruleset } from './build-nat66-ruleset';
-import { buildUlaPrefix, parsePrefix64 } from './derive-guest-ip6';
-import type { Prefix64 } from './derive-guest-ip6';
-
-export type Ipv6Setting =
-  | { readonly kind: 'auto' }
-  | { readonly kind: 'off' }
-  | { readonly kind: 'routed'; readonly prefix: Prefix64 };
-
-export interface Ipv6Plan {
-  readonly prefix: Prefix64;
-
-  readonly nat66: boolean;
-  readonly uplink: string | null;
-}
-
-export function parseIpv6Setting(text: string): Ipv6Setting {
-  if (text === 'auto' || text === 'off') {
-    return { kind: text };
-  }
-
-  const prefix = parsePrefix64(text);
-
-  if (prefix === null) {
-    throw new Error(`IMP_SUBNET6 must be auto, off or an IPv6 /64, got ${text}`);
-  }
-
-  return { kind: 'routed', prefix };
-}
 
 export interface Ipv6PlanDeps {
   readonly readDefaultRoute: () => Promise<string | null>;

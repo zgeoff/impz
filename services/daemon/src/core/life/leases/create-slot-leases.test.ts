@@ -1,13 +1,13 @@
 import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { buildHostTapLink } from '../../../host-net/leases/build-host-tap-link';
-import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
-import type { TapDevices } from '../../../host-net/net/tap-devices';
 import { wireGuestNetwork } from '../../../impd/wire-guest-network';
 import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { listTakenSlots } from '../../create/list-taken-slots';
+import { buildHostTapLink } from '../../drivers/network/build-host-tap-link';
+import { parsePrefix64 } from '../../drivers/network/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../../drivers/network/derive-slot-address';
+import type { TapDevices } from '../../drivers/network/types';
 import { createStartHooks } from '../hooks/create-start-hooks';
 import type { StartPart } from '../hooks/types';
 import { listSlotLeases } from './list-slot-leases';

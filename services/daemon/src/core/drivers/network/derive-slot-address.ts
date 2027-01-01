@@ -55,18 +55,6 @@ export function parseSubnet(cidr: string): Subnet {
   return { network, prefixLength: parsed.bits };
 }
 
-// Tailscale's 100.64.0.0/10: a guest with an address in it would look like
-// a tailnet peer to impd's tailnet identity
-const TAILNET_NETWORK = 100 * 2 ** 24 + 64 * 2 ** 16;
-const TAILNET_SIZE = 2 ** 22;
-
-export function isTailnetOverlap(subnet: Subnet): boolean {
-  const start = subnet.network;
-  const end = start + 2 ** (32 - subnet.prefixLength);
-
-  return start < TAILNET_NETWORK + TAILNET_SIZE && TAILNET_NETWORK < end;
-}
-
 // The veth of a guest's namespace carries 169.254.0.1 and 169.254.0.2: a slot whose gateway or guest
 // address is one of them could not tell the veth from the guest's link.
 const NAMESPACE_LINK_NETWORK = 169 * 2 ** 24 + 254 * 2 ** 16;

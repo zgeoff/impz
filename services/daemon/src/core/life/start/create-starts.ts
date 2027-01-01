@@ -2,8 +2,6 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import { pickColdBootLink } from '../../../host-net/leases/pick-cold-boot-link';
-import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import {
   buildRebootNeededError,
   buildStoppingError,
@@ -12,6 +10,8 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import { requireHeldClaim } from '../../claims/require-held-claim';
+import type { SlotAddress } from '../../drivers/network/derive-slot-address';
+import { pickColdBootLink } from '../../drivers/network/pick-cold-boot-link';
 import type { HugePages, RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { requireTransition } from '../../state/require-transition';

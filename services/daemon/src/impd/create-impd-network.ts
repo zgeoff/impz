@@ -1,9 +1,9 @@
 import type { Config } from '../config';
+import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
+import type { SlotPlan } from '../core/drivers/network/derive-slot-address';
 import type { StartHookCalls } from '../core/life/hooks/types';
-import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
-import type { SlotPlan } from '../host-net/net/derive-slot-address';
-import { createNetnsDevices } from '../host-net/net/netns-devices';
-import { createTapDevices } from '../host-net/net/tap-devices';
+import { createNetnsDevices } from '../drivers/network/create-netns-devices';
+import { createTapDevices } from '../drivers/network/create-tap-devices';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { ImpdDeps } from './impd-deps';
 import { wireGuestNetwork } from './wire-guest-network';

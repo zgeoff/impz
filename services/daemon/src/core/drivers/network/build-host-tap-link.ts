@@ -1,6 +1,6 @@
-import { GATEWAY_IP6 } from '../net/derive-guest-ip6';
-import type { SlotAddress } from '../net/derive-slot-address';
-import type { GuestLink } from './types';
+import { GATEWAY_IP6 } from './derive-guest-ip6';
+import type { SlotAddress } from './derive-slot-address';
+import type { GuestLink } from './slot-lease';
 
 // The link a guest has on its host tap: the one its boot args and its saved memory carry.
 export function buildHostTapLink(address: Readonly<SlotAddress>): GuestLink {

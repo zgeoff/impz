@@ -8,7 +8,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { pickGuestNic } from '../../../host-net/leases/pick-guest-nic';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -36,6 +35,7 @@ import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecrac
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
 import { CAPTURE_KIND } from '../../capture/read-open-captures';
+import { pickGuestNic } from '../../drivers/network/pick-guest-nic';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import { WAKE_KIND } from '../load/wake-params';

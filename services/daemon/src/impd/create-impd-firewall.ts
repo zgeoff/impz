@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config';
+import type { Ipv6Plan } from '../core/drivers/network/types';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
 import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
 import {
@@ -9,14 +10,17 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../drivers/enforcement/run-forward-rules-list';
+import {
+  checkHostRules6,
+  readOrCreateUlaPrefix,
+  resolveIpv6Plan,
+} from '../drivers/network/resolve-ipv6-plan';
 import type { BrokerTables } from '../features/credential-broker/audit/types';
 import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
 import type { GuestNetwork } from '../host-net/leases/types';
-import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
-import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { createReachPolicy } from '../host-net/net/reach-policy';
 import {
   readConnectedPrefixes,

@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { SlotLease } from './types';
+import type { SlotLease } from './slot-lease';
 
 interface GuestNic {
   readonly tap: string;

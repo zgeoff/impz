@@ -1,6 +1,6 @@
 import type { Config } from '../config';
+import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpdDeps } from './impd-deps';
 import type { WakeProxyAssembly } from './types';

@@ -1,4 +1,4 @@
-import type { GuestLink } from './types';
+import type { GuestLink } from './slot-lease';
 
 // The inside link of every guest cold-booted with namespaces on. Its boot args carry it, and the
 // namespace maps it one to one to the slot's outside address.

@@ -1,6 +1,6 @@
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
-import { buildNetnsPath } from '../../../host-net/net/constants';
+import { buildNetnsPath } from '../../../core/drivers/network/constants';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { buildGroupNamedFailure } from './build-group-named-failure';
 import type { GroupLaunch } from './create-group-launch';

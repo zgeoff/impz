@@ -8,7 +8,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createHostFaultReader } from '../../drivers/host/create-host-fault-reader';
 import { createLinuxHostDriver } from '../../drivers/host/create-linux-host-driver';
-import { readGuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
+import { readGuestNetBytes } from '../../drivers/network/read-guest-net-bytes';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../../vm/backends/firecracker/create-group-index';

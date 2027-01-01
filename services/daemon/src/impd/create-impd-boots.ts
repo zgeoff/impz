@@ -1,6 +1,8 @@
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import type { Config } from '../config';
+import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
+import type { SlotPlan } from '../core/drivers/network/derive-slot-address';
 import type { VmDriver } from '../core/drivers/vm/types';
 import type { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import type { StartHookCalls } from '../core/life/hooks/types';
@@ -9,8 +11,6 @@ import { admitRecoveredBoot } from '../core/life/start/admit-recovered-boot';
 import { createBoots } from '../core/life/start/create-boots';
 import type { Boots } from '../core/life/start/types';
 import type { LaunchCalls } from '../core/life/vms/types';
-import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
-import type { SlotPlan } from '../host-net/net/derive-slot-address';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ImpdDeps } from './impd-deps';
 import type { resolveImpBoundaries } from './resolve-imp-boundaries';

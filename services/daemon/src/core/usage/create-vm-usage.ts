@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
-import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { UsageStart, UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
+import type { GuestNetBytes } from '../drivers/network/types';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
 
 interface CountedImp {

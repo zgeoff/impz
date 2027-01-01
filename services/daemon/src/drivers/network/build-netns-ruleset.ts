@@ -1,13 +1,7 @@
+import { GUEST_TAP } from '../../core/drivers/network/constants';
 import type { GuestLink } from '../../core/drivers/network/slot-lease';
-import { GATEWAY_V4, GATEWAY_V6, GUEST_TAP, NAMESPACE_TABLE, VETH_IF } from './constants';
-
-export interface GatewayPorts {
-  readonly broker: number;
-  readonly resolver: number;
-
-  // the TCP ports of a listener in the host's network namespace that guests may reach
-  readonly hostTcp: readonly number[];
-}
+import type { GatewayPorts } from '../../core/drivers/network/types';
+import { GATEWAY_V4, GATEWAY_V6, NAMESPACE_TABLE, VETH_IF } from './constants';
 
 export interface NetnsRulesetInput {
   readonly link: GuestLink;
