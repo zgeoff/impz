@@ -39,41 +39,43 @@ export function CpuPanel(props: CpuPanelProps) {
     <section className={styles['panel']}>
       <h2>CPU</h2>
       <ResourceDetails imp={imp} />
-      <form
-        key={`${String(limit)}-${String(weight)}`}
-        className={styles['form']}
-        onSubmit={(event) => {
-          event.preventDefault();
+      {imp.allowedActions?.includes('update') === true && (
+        <form
+          key={`${String(limit)}-${String(weight)}`}
+          className={styles['form']}
+          onSubmit={(event) => {
+            event.preventDefault();
 
-          const form = new FormData(event.currentTarget);
+            const form = new FormData(event.currentTarget);
 
-          const limitText = readText(form, 'limit');
+            const limitText = readText(form, 'limit');
 
-          update.mutate({
-            cpuLimit: limitText === undefined ? null : Number(limitText),
-            cpuWeight: readInteger(form, 'weight'),
-          });
-        }}
-      >
-        <label className={styles['field']}>
-          Limit (CPUs)
-          <input
-            name="limit"
-            type="number"
-            min="0.1"
-            step="any"
-            placeholder="none"
-            defaultValue={limit ?? ''}
-          />
-        </label>
-        <label className={styles['field']}>
-          Weight
-          <input name="weight" type="number" min="1" max="10000" defaultValue={weight} />
-        </label>
-        <Button type="submit" disabled={update.isPending}>
-          {update.isPending ? 'Saving…' : 'Save'}
-        </Button>
-      </form>
+            update.mutate({
+              cpuLimit: limitText === undefined ? null : Number(limitText),
+              cpuWeight: readInteger(form, 'weight'),
+            });
+          }}
+        >
+          <label className={styles['field']}>
+            Limit (CPUs)
+            <input
+              name="limit"
+              type="number"
+              min="0.1"
+              step="any"
+              placeholder="none"
+              defaultValue={limit ?? ''}
+            />
+          </label>
+          <label className={styles['field']}>
+            Weight
+            <input name="weight" type="number" min="1" max="10000" defaultValue={weight} />
+          </label>
+          <Button type="submit" disabled={update.isPending}>
+            {update.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </form>
+      )}
       <ErrorText error={update.error} />
     </section>
   );

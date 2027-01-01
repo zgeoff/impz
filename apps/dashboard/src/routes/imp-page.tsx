@@ -49,15 +49,17 @@ export function ImpPage(props: ImpPageProps) {
       <header className={styles['header']}>
         <h1>{formatImpRef(imp.data)}</h1>
         <StateBadge state={imp.data.state} />
-        <div>
-          <Button
-            onClick={() => {
-              setForking(true);
-            }}
-          >
-            Fork
-          </Button>
-        </div>
+        {imp.data.allowedActions?.includes('copy') === true && (
+          <div>
+            <Button
+              onClick={() => {
+                setForking(true);
+              }}
+            >
+              Fork
+            </Button>
+          </div>
+        )}
       </header>
       <ImpActions imp={imp.data} afterDestroy="/" />
       <ImpNotes imp={imp.data} nowMs={nowMs} />

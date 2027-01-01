@@ -1,7 +1,9 @@
 import type { Imp as ImpView } from '@impz/api';
-import type { Sight } from '../../api/types';
+import type { ImpNeed, Sight } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
+import type { Imp } from '../../core/write-imp/imp';
+import { pickAllowedActions } from './pick-allowed-actions';
 import type { ImpViewDeps, SeenImp } from './types';
 
 export function createImpViews(deps: ImpViewDeps) {
@@ -19,14 +21,32 @@ export function createImpViews(deps: ImpViewDeps) {
       access.canSee({ ...imp, isHidden: imp.claim?.isHidden === true }, sight.nowMs),
     );
 
-    const permissions = new Map<string, boolean>(
-      visible.map((imp) => [imp.id, access.decideImp(imp, 'exec', sight.nowMs) === null]),
-    );
+    const visibleByID = new Map<string, Imp>(visible.map((imp) => [imp.id, imp]));
 
-    const views = shown.flatMap((imp) => {
-      const canExec = permissions.get(imp.id);
+    const views = shown.flatMap((view) => {
+      const imp = visibleByID.get(view.id);
 
-      return canExec === undefined ? [] : [{ ...imp, canExec }];
+      if (imp === undefined) {
+        return [];
+      }
+
+      const isAllowed = (need: ImpNeed): boolean =>
+        access.decideImp(imp, need, sight.nowMs) === null;
+
+      return [
+        {
+          ...view,
+          canExec: isAllowed('exec'),
+          allowedActions: pickAllowedActions(
+            {
+              state: view.state,
+              isClaimed: imp.claim !== null,
+              isParked: deps.readParked(imp.id) !== null,
+            },
+            isAllowed,
+          ),
+        },
+      ];
     });
 
     if (deps.readFields === null) {

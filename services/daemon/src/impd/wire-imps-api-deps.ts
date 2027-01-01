@@ -2,6 +2,7 @@ import { publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { LiveCredential } from '../api/types';
+import type { Refused } from '../core/tables/refused';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -34,6 +35,9 @@ interface TargetCommands {
     target: CheckedTarget,
     options: Readonly<{ id: string | undefined }>,
   ) => ReturnType<Commands['removeImp']>;
+
+  // null for an imp with no parked work
+  readonly readParked: (id: string) => Refused | null;
 }
 
 export interface ImpsAPIWiring {
@@ -68,6 +72,7 @@ export function wireImpsAPIDeps(
     readBaseViews: wiring.views.readBaseViews,
     urls: wiring.views.urls,
     readViewImps: core.readViewImps,
+    readParked: imps.readParked,
     readFields: makeImpFieldReader(publicParts, others, clock),
     commands: {
       listImps: async (sight) => {

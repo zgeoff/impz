@@ -1,6 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { buildImpPaths, buildTestVmPaths, startStubServiceAgent } from '@impz/daemon/test-utils';
+import {
+  buildImpPaths,
+  buildTestVmPaths,
+  startStubServiceAgent,
+  updateImpMove,
+} from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -163,6 +168,75 @@ test('it opens the new imp after a fork from a checkpoint', async () => {
 
   expect(rendered.router.state.location.pathname).toBe(`/imps/${fork.id}`);
   expect(forkDisk).toBe('before the upgrade');
+});
+
+test.each([
+  ['read', []],
+  ['exec', ['Console', 'Sleep', 'Stop']],
+  [
+    'manage',
+    [
+      'Console',
+      'Fork',
+      'Sleep',
+      'Stop',
+      'Destroy',
+      'Save',
+      'Checkpoint now',
+      'Restore',
+      'Fork',
+      'Delete',
+    ],
+  ],
+] as const)(
+  'it shows only the actions that the caller may take, for a caller with %s',
+  async (scope, actions) => {
+    const ctx = await setupTest();
+
+    await ctx.harness.createTestImage('base');
+
+    const web = await createReadyImp(ctx.client, { name: 'web' });
+
+    await ctx.client.checkpoints.create({ name: 'web', label: 'before-upgrade' });
+
+    const token = await ctx.client.tokens.create({ name: 'visitor', scope });
+
+    await ctx.logIn(token.secret);
+
+    const rendered = renderApp(`/imps/${web.id}`);
+
+    await rendered.findByRole('row', { name: /before-upgrade/u });
+
+    const page = within(rendered.getByRole('main'));
+
+    const controls = [
+      ...page.queryAllByRole('link', { name: 'Console' }),
+      ...page.queryAllByRole('button'),
+    ];
+
+    expect(controls.map((control) => control.textContent)).toStrictEqual([...actions]);
+  },
+);
+
+test('it offers no action on an imp that is moving to another host', async () => {
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  const web = await createReadyImp(ctx.client, { name: 'web' });
+
+  await updateImpMove(ctx.harness.db, web.id, 'sending');
+
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${web.id}`);
+
+  await rendered.findByText('No checkpoints yet.');
+
+  const page = within(rendered.getByRole('main'));
+
+  expect(page.queryByRole('button')).not.toBeInTheDocument();
+  expect(page.queryByRole('link', { name: 'Console' })).not.toBeInTheDocument();
 });
 
 test('it says so when the imp does not exist', async () => {

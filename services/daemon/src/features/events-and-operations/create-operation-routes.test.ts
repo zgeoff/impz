@@ -1238,6 +1238,17 @@ test('#imps.update lets the owner change settings while work is parked', async (
   expect([updated.labels, updated.httpPort]).toStrictEqual([{ tier: 'green' }, 8080]);
 });
 
+test('#imps.get allows only a removal for an imp with parked work', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  await ctx.queueAndRestart(imp.id);
+
+  const shown = await ctx.client.imps.get({ name: 'fern' });
+
+  expect(shown.allowedActions).toStrictEqual(['remove']);
+});
+
 test('#imps.wake ignores a parked save of files, which does not hold the imp', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'fern' });

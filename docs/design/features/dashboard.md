@@ -122,6 +122,8 @@ Look beside each tick for the check. Unticked items remain open. Each test path 
       `apps/dashboard/src/routes/imps-page.test.tsx`
 - [x] `it finds a create again after impd restarts` in
       `apps/dashboard/src/routes/imps-page.test.tsx`
-- [ ] "it shows only the actions that the caller may take" passes
+- [x] The page shows only the actions that the caller may take:
+      `it shows only the actions that the caller may take, for a caller with %s` in
+      `apps/dashboard/src/routes/imp-page.test.tsx`
 - [x] If you import the core in the dashboard feature, `bun run lint` fails under
       `daemon-dashboard-dependencies` in [the lint rules](../../../.oxlintrc.json).

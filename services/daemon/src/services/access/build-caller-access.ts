@@ -1,11 +1,17 @@
 import type { PartCaller, Principal } from '../../api/types';
+import { buildImpsTarget } from './build-imps-target';
 import { decide } from './principal/decide';
 import { toAccessRefusal } from './to-access-refusal';
 
 export function buildCallerAccess(principal: Readonly<Principal>): PartCaller['access'] {
-  const decideImp: PartCaller['access']['decideImp'] = (imp, scope, now) =>
+  const decideImp: PartCaller['access']['decideImp'] = (imp, need, now) =>
     toAccessRefusal(
-      decide({ principal, scope, target: { on: 'imps', imps: [imp], becomes: null }, now }),
+      decide({
+        principal,
+        scope: need === 'copy' ? 'manage' : need,
+        target: buildImpsTarget([imp], need === 'copy', null),
+        now,
+      }),
     );
 
   return {
