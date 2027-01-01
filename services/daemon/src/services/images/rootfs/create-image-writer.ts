@@ -3,15 +3,10 @@ import { join } from 'node:path';
 import type { GuestArch } from '@impz/api';
 import type { CommandRunner, StreamedRunner } from '@impz/shared/commands/types';
 import type { Clock } from '@zgeoff/std';
-import type { DiskBudget, WithRoomCredit } from '../../../core/files/disk-budget';
-import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import { buildConflictError } from '../../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { buildImageTarsDir } from '../../../vm/storage/build-imp-paths';
-import type { ImageRecord } from '../storage/create-image';
-import { readHeldImage } from '../storage/read-held-image';
-import type { GuestExec } from '../types';
+import { buildImageConflict } from '../build-image-conflict';
+import { ImageError } from '../image-error';
+import { requireHostArch } from '../require-host-arch';
+import type { GuestExec, ImageRecord, ImageStore, ImageWrites } from '../types';
 import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { readOciConfig } from './read-oci-config';
@@ -27,7 +22,7 @@ interface BuilderImageOptions {
 
 interface GuestImageSource {
   readonly ref: string;
-  readonly check: (db: ImpQueries) => Promise<void>;
+  readonly check: (queries: ImageWrites['queries']) => Promise<void>;
 
   // the platform manifest's digest of a pulled image; null for an image built in the builder
   readonly manifestDigest: string | null;
@@ -62,9 +57,19 @@ interface ImageWrite extends StagedTar {
   readonly withTarRoomCredit: <T>(write: () => Promise<T>) => Promise<T>;
 }
 
+// runs work that has written that many bytes of the room it holds
+type WithRoomCredit = <T>(writtenBytes: number, work: () => Promise<T>) => Promise<T>;
+
+// Holds disk room that grows with the task, and lets go of it when the task ends.
+type WithGrowingRoom = <T>(
+  task: (
+    grow: (totalBytes: number, writtenBytes: number) => Promise<void>,
+    withRoomCredit: WithRoomCredit,
+  ) => Promise<T>,
+) => Promise<T>;
+
 export interface ImageWriterDeps {
   readonly config: {
-    readonly dataDir: string;
     readonly storageBackend: 'xfs' | 'zfs';
     readonly guestArch: GuestArch;
     readonly build: {
@@ -73,10 +78,13 @@ export interface ImageWriterDeps {
       readonly imageMaxFiles: number;
     };
   };
-  readonly db: ImpDatabase;
+
+  // the folder of the tars, which a start of impd empties
+  readonly tarsDir: string;
+  readonly store: Pick<ImageStore, 'readImageByName' | 'updateImageUse'>;
   readonly writeArtifact: (write: Readonly<ImageWrite>) => Promise<ImageRecord>;
 
-  readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
+  readonly diskBudget: { readonly withGrowingRoom: WithGrowingRoom };
 
   readonly clock: Pick<Clock, 'now'>;
 
@@ -112,10 +120,9 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     guest: Readonly<GuestRootfs>,
     withRoomCredit: WithRoomCredit,
   ): Promise<ImageRecord> => {
-    const tarsDir = buildImageTarsDir(deps.config.dataDir);
-    const tarPath = join(tarsDir, `${Bun.randomUUIDv7()}.tar`);
+    const tarPath = join(deps.tarsDir, `${Bun.randomUUIDv7()}.tar`);
 
-    mkdirSync(tarsDir, { recursive: true });
+    mkdirSync(deps.tarsDir, { recursive: true });
     writeFileSync(tarPath, '', { mode: 0o600 });
 
     try {
@@ -123,9 +130,11 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
       guest.signal.throwIfAborted();
 
-      const at = deps.clock.now();
+      // The use goes in before the read, so an image eviction either sees it and keeps the row, or
+      // removed the row first and the read finds nothing.
+      await deps.store.updateImageUse('name', [guest.imageName], deps.clock.now());
 
-      const existing = await readHeldImage(deps.db, guest.imageName, at);
+      const existing = await deps.store.readImageByName(guest.imageName);
 
       requireDockerImage(existing);
 
@@ -238,8 +247,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
 function requireDockerImage(existing: ImageRecord | undefined): void {
   if (existing?.source === 'imp') {
-    throw buildConflictError(
-      'image',
+    throw buildImageConflict(
       existing.name,
       `image ${existing.name} is a template; make it again from an imp, or pick another name`,
     );
@@ -259,12 +267,12 @@ function requireBuilderArch(
   const arch = pickOCIGuestArch(architecture);
 
   if (arch === null) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the builder image ${ref} is for ${architecture}, which impd does not boot`,
     });
   }
 
-  requireGuestArch(`the builder image ${ref}`, arch, host);
+  requireHostArch(`the builder image ${ref}`, arch, host);
 
   return arch;
 }

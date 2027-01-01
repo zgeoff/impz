@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '@impz/shared/commands/types';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 import type { planRootfs } from './plan-rootfs';
 import { readMkfsEnv } from './read-mkfs-env';
 import type { AttributeFix, LinkFix, TarUsage } from './types';
@@ -111,7 +111,7 @@ function formatLinkFix(fix: Readonly<LinkFix>): Buffer[] {
 // A name from the tar is bytes, one character each.
 function quoteName(name: string, encoding: 'latin1' | 'utf8'): Buffer {
   if (name.includes('\n')) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: 'the image has a name with a newline in it, which impd cannot restore',
     });
   }

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { buildImageStore } from '../../impd/build-image-store';
 import { buildImpdLog } from '../../impd/build-impd-log';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -20,12 +21,14 @@ async function setupTest() {
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
   const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
+  const store = buildImageStore(database.db);
 
   return {
     db: database.db,
     dataDir,
     storage,
-    check: createImageFileCheck({ db: database.db, storage, log: buildImpdLog('image') }),
+    store,
+    check: createImageFileCheck({ store, storage, log: buildImpdLog('image') }),
   };
 }
 
@@ -86,7 +89,7 @@ test('#runFileCheck leaves out an image that is removed while it reads the files
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:aa' }));
 
   const check = createImageFileCheck({
-    db: ctx.db,
+    store: ctx.store,
     log: buildImpdLog('image'),
     storage: {
       ...ctx.storage,

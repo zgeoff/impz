@@ -7,29 +7,24 @@ import type { Left } from '../../core/definition/types';
 import type { Files, Holder } from '../../core/files/types';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, Log, Trx } from '../../core/tables/types';
-import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildImageConflict } from './build-image-conflict';
 import { BUILDER_IMAGE } from './constants';
+import { ImageError } from './image-error';
+import { requireHostArch } from './require-host-arch';
 import { resolveSavedImageName } from './resolve-saved-image-name';
 import { SavedImagesSchema } from './saved-images-schema';
-import {
-  listImages,
-  readImageArtifactByDigest,
-  readImageByDigest,
-  updateImageUse,
-} from './storage/create-image';
-import { listNamelessImages } from './storage/list-nameless-images';
-import { writeImageName } from './storage/write-image-name';
-import type { ImageHolds, SavedImage } from './types';
+import type { ImageHolds, ImageStorage, ImageStore, SavedImage } from './types';
 
 interface ImagesHostPartDeps {
-  readonly db: ImpDatabase;
-  readonly readQueries: (trx: Trx) => ImpQueries;
+  readonly store: Pick<ImageStorage, 'transact'>;
+
+  // what the open transaction reads
+  readonly openStore: (trx: Trx) => Pick<ImageStore, 'listImages' | 'listNamelessImages'>;
   readonly files: Pick<Files, 'createFiles'>;
   readonly images: Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
+
+  // the short tag that tells two images of one name apart
+  readonly buildDigestTag: (digest: string) => string;
   readonly guestArch: GuestArch;
   readonly log: Pick<Log, 'warn'>;
 }
@@ -49,26 +44,26 @@ export interface SavedImages extends SavedHostPart {
 export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPart<SavedImages> {
   // The use goes in with the name, so no eviction takes the image that the restore found.
   const tryNameImage = (image: SavedImage, givesName: boolean) =>
-    withImpTransaction(deps.db, async (trx, atMs) => {
-      const existing = await readImageArtifactByDigest(trx, [image.digest]);
+    deps.store.transact(async (store, atMs) => {
+      const existing = await store.readImageArtifactByDigest([image.digest]);
 
       if (existing === undefined) {
-        const free = await resolveSavedImageName(trx, image);
+        const free = await resolveSavedImageName(store, image, deps.buildDigestTag);
 
         return { isHere: false, name: free.name } as const;
       }
 
-      await updateImageUse(trx, 'id', [existing.id], atMs);
+      await store.updateImageUse('id', [existing.id], atMs);
 
       // an imp can't be made from an image without a name
-      if (!givesName && (await readImageByDigest(trx, [image.digest])) !== undefined) {
+      if (!givesName && (await store.readImageByDigest([image.digest])) !== undefined) {
         return { isHere: true, name: image.name } as const;
       }
 
-      const named = await resolveSavedImageName(trx, image);
+      const named = await resolveSavedImageName(store, image, deps.buildDigestTag);
 
       if (!named.isHere) {
-        await writeImageName(trx, existing.id, named.name, { ref: image.ref, atMs });
+        await store.writeImageName(existing.id, named.name, { ref: image.ref, atMs });
       }
 
       return { isHere: true, name: named.name } as const;
@@ -87,7 +82,7 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
     );
 
     if (isRefused(created)) {
-      throw new ImpdError(created.code, { message: created.message });
+      throw new ImageError(created.code, { message: created.message });
     }
 
     await deps.images.publishImage(created.id, {
@@ -97,12 +92,10 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
       arch: image.arch,
       isBuilder: name === BUILDER_IMAGE,
       ...(isTemplate && { sourceImpID: image.sourceImp }),
-      check: (_db, current) =>
+      check: (_queries, current) =>
         current === undefined
           ? Promise.resolve()
-          : Promise.reject(
-              buildConflictError('image', name, `image ${name} was made during the restore`),
-            ),
+          : Promise.reject(buildImageConflict(name, `image ${name} was made during the restore`)),
     });
   };
 
@@ -111,7 +104,7 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
     givesName: boolean,
     fetch: FetchFiles,
   ): Promise<string> => {
-    requireGuestArch(`image ${image.name}`, image.arch, deps.guestArch);
+    requireHostArch(`image ${image.name}`, image.arch, deps.guestArch);
 
     const found = await tryNameImage(image, givesName);
 
@@ -156,10 +149,10 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
     name: 'images',
     isSensitive: false,
     read: async (trx) => {
-      const db = deps.readQueries(trx);
+      const store = deps.openStore(trx);
 
-      const named = await listImages(db);
-      const nameless = await listNamelessImages(db);
+      const named = await store.listImages();
+      const nameless = await store.listNamelessImages();
 
       const images = [
         ...named,

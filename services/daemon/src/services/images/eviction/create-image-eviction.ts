@@ -1,9 +1,5 @@
 import { formatBytes, getErrorMessage } from '@impz/shared';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { FALLBACK_DEFAULT_IMAGE } from '../constants';
-import { listEvictableImages } from '../storage/list-evictable-images';
-import { removeImageName } from '../storage/remove-image-name';
-import { updateImpImageUse } from '../storage/update-imp-image-use';
 import type { DiskRoom, EvictableImage, EvictionMarks, ImagesDeps } from '../types';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';
@@ -15,7 +11,7 @@ export interface ImageEviction {
 
 export type ImageEvictionDeps = Pick<
   ImagesDeps,
-  'config' | 'db' | 'storage' | 'readRetention' | 'clock' | 'log'
+  'config' | 'store' | 'storage' | 'readRetention' | 'clock' | 'log'
 >;
 
 // A pass is bounded, so an image that retention cannot remove never keeps it from ending.
@@ -50,26 +46,21 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
   };
 
   const dropNames = (image: Readonly<EvictableImage>): Promise<boolean> =>
-    withImpTransaction(deps.db, async (trx) => {
-      const [current] = await listEvictableImages(trx, image);
+    deps.store.transact(async (store) => {
+      const [current] = await store.listEvictableImages(image);
 
       if (current === undefined || current.names.some((name) => keptNames.has(name))) {
         return false;
       }
 
-      const user = await trx
-        .selectFrom('imps')
-        .select('id')
-        .where('image_name', 'in', current.names)
-        .limit(1)
-        .executeTakeFirst();
+      const inUse = await store.listUsedNames();
 
-      if (user !== undefined) {
+      if (current.names.some((name) => inUse.includes(name))) {
         return false;
       }
 
       for (const name of current.names) {
-        await removeImageName(trx, current.id, name);
+        await store.removeImageName(current.id, name);
       }
 
       return true;
@@ -113,7 +104,7 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
 
     const at = deps.clock.now();
 
-    await updateImpImageUse(deps.db, at);
+    await deps.store.updateImpImageUse(at);
 
     const first = await deps.storage.readUsage();
 
@@ -132,10 +123,8 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
     let usage = first;
 
     for (let evicted = 0; evicted < MAX_EVICTIONS; evicted += 1) {
-      const images = await listEvictableImages(deps.db);
-      const users = await deps.db.selectFrom('imps').select('image_name').distinct().execute();
-
-      const inUse = users.map((imp) => imp.image_name).filter((name) => name !== null);
+      const images = await deps.store.listEvictableImages();
+      const inUse = await deps.store.listUsedNames();
 
       const next = pickEvictedImage({
         images: images.filter((image) => !failed.has(image.id)),

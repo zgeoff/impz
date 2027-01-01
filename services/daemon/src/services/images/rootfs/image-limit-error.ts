@@ -1,6 +1,6 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 
-export class ImageLimitError extends ImpdError<'BAD_REQUEST'> {
+export class ImageLimitError extends ImageError {
   override readonly name = 'ImageLimitError';
 
   constructor(limit: 'bytes' | 'files', max: number) {

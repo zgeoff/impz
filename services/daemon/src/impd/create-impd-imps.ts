@@ -51,6 +51,7 @@ import { createMemoryReadings } from './create-memory-readings';
 import { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { makeCallerRunner } from './make-caller-runner';
+import { makeImageCall } from './make-image-call';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
@@ -140,18 +141,20 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const writeImageTree: GovernedImps['writeImageTree'] = (tarPath, directory, ociConfig) =>
-    writeTarRootfs(
-      tarPath,
-      directory,
-      { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-      {
-        run: deps.runCommand,
-        spawn: deps.spawn,
-        startTimer: startRealTimer,
-        config: ociConfig,
-      },
-    );
+  const writeImageTree: GovernedImps['writeImageTree'] = makeImageCall(
+    (tarPath, directory, ociConfig) =>
+      writeTarRootfs(
+        tarPath,
+        directory,
+        { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
+        {
+          run: deps.runCommand,
+          spawn: deps.spawn,
+          startTimer: startRealTimer,
+          config: ociConfig,
+        },
+      ),
+  );
 
   const artifactCreate = createArtifactOperation({
     db: deps.db,

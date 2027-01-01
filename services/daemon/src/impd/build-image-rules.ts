@@ -9,6 +9,7 @@ import { toEngineRun } from '../services/images/pull/to-engine-run';
 import { buildImpdLog } from './build-impd-log';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
+import { toImageFailure } from './to-image-failure';
 
 // A build judges an outside image as a pull does.
 export function buildImageRules(): ImageBuildDeps['rules'] {
@@ -29,7 +30,7 @@ export function buildImageRules(): ImageBuildDeps['rules'] {
 
         return null;
       } catch (error) {
-        return toBuildRefusal(error);
+        return toBuildRefusal(toImageFailure(error));
       }
     },
     pickRepoDigest,

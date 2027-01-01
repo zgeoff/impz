@@ -1,20 +1,28 @@
 import { expect, test } from 'bun:test';
+import { buildImageStore } from '../../impd/build-image-store';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
+import { buildDigestTag } from '../../vm/storage/build-digest-tag';
 import { resolveSavedImageName } from './resolve-saved-image-name';
 import { createImage } from './storage/create-image';
 
 async function setupTest() {
   const database = await createTestDatabase();
 
-  return { db: database.db };
+  const store = buildImageStore(database.db);
+
+  return {
+    db: database.db,
+    resolveName: (image: Parameters<typeof resolveSavedImageName>[1]) =>
+      resolveSavedImageName(store, image, buildDigestTag),
+  };
 }
 
 test('it keeps the name of an image this host has no image by', async () => {
   const ctx = await setupTest();
 
-  const name = await resolveSavedImageName(ctx.db, {
+  const name = await ctx.resolveName({
     name: 'web',
     digest: `sha256:${'a1'.repeat(32)}`,
   });
@@ -29,7 +37,7 @@ test('it finds the image that has the name and the digest', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web', digest }));
 
-  const name = await resolveSavedImageName(ctx.db, { name: 'web', digest });
+  const name = await ctx.resolveName({ name: 'web', digest });
 
   expect(name).toStrictEqual({ name: 'web', isHere: true });
 });
@@ -42,7 +50,7 @@ test('it tags the name with the digest when another image has the name', async (
     buildMockNewImage({ name: 'web', digest: `sha256:${'b2'.repeat(32)}` }),
   );
 
-  const name = await resolveSavedImageName(ctx.db, {
+  const name = await ctx.resolveName({
     name: 'web',
     digest: `sha256:${'a1'.repeat(32)}`,
   });
@@ -62,7 +70,7 @@ test('it finds the tagged name that an earlier restore gave', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-a1a1a1a1', digest }));
 
-  const name = await resolveSavedImageName(ctx.db, { name: 'web', digest });
+  const name = await ctx.resolveName({ name: 'web', digest });
 
   expect(name).toStrictEqual({ name: 'web-a1a1a1a1', isHere: true });
 });
@@ -78,7 +86,7 @@ test('it cuts a long name before it adds the digest tag', async () => {
     }),
   );
 
-  const name = await resolveSavedImageName(ctx.db, {
+  const name = await ctx.resolveName({
     name: 'a-name-as-long-as-one-can-be-no',
     digest: `sha256:${'c3'.repeat(32)}`,
   });
@@ -100,7 +108,7 @@ test('it refuses an image whose name and tagged name other images have', async (
   );
 
   await expect(
-    resolveSavedImageName(ctx.db, { name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
+    ctx.resolveName({ name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
   ).rejects.toMatchObject({
     code: 'CONFLICT',
     message:
@@ -114,7 +122,7 @@ test('it tags the name with the digest when an alias has the name', async () => 
 
   seedImageAlias(ctx, 'web', image);
 
-  const name = await resolveSavedImageName(ctx.db, {
+  const name = await ctx.resolveName({
     name: 'web',
     digest: `sha256:${'a1'.repeat(32)}`,
   });
@@ -129,14 +137,14 @@ test('it refuses an image whose tagged name an alias has', async () => {
   seedImageAlias(ctx, 'web-a1a1a1a1', image);
 
   await expect(
-    resolveSavedImageName(ctx.db, { name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
+    ctx.resolveName({ name: 'web', digest: `sha256:${'a1'.repeat(32)}` }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('it names an image that had lost its name by its digest', async () => {
   const ctx = await setupTest();
 
-  const name = await resolveSavedImageName(ctx.db, {
+  const name = await ctx.resolveName({
     name: '01a2b3c4-0000-7000-8000-000000000000',
     digest: `sha256:${'a1'.repeat(32)}`,
   });

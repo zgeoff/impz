@@ -1,13 +1,136 @@
-import type { GuestArch } from '@impz/api';
+import type { GuestArch, ImageSource } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
 import type { FilesID, Log } from '../../core/tables/types';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import type { SavedImagesSchema } from './saved-images-schema';
-import type { ImageRecord } from './storage/image-record';
+
+// An image in the API is one name of an `image` or `template` artifact. Two names of one artifact
+// are two images with one id.
+export interface ImageRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly ref: string;
+
+  // the registry's digest or the build hash, which a move carries; never the artifact's identity
+  readonly digest: string;
+  readonly receivedDigest: string | null;
+  readonly source: ImageSource;
+  readonly arch: GuestArch;
+
+  // the ID of the imp a template was made from; null for an image, and for a template whose source
+  // the upgrade could not find
+  readonly sourceImpID: string | null;
+  readonly sizeBytes: number;
+  readonly createdAt: Date;
+  readonly isPinned: boolean;
+
+  // the name the artifact's files go by on the backend
+  readonly storageKey: string;
+}
+
+// An image this host does not hold, which an imp that a move brought with its whole disk still
+// names: the imp records its name and digest, and is checked against its architecture.
+export interface AbsentImage {
+  readonly kind: 'absent';
+  readonly name: string;
+  readonly digest: string;
+  readonly arch: GuestArch;
+}
+
+// The artifact of an image or a template, with no name: an imp holds the artifact it was cloned
+// from after that artifact has lost its name.
+export interface ImageArtifactRecord {
+  readonly id: string;
+  readonly kind: 'image' | 'template';
+  readonly storageKey: string;
+  readonly digest: string;
+  readonly receivedDigest: string | null;
+  readonly ref: string;
+  readonly source: ImageSource;
+  readonly arch: GuestArch;
+  readonly sourceImpID: string | null;
+  readonly sizeBytes: number;
+  readonly createdAt: Date;
+  readonly lastUsedAt: Date;
+  readonly isPinned: boolean;
+}
+
+// what a check of a caller reads through
+type GuardQueries = NonNullable<Parameters<LiveGuard>[0]>;
+
+// The images of the host, as one connection of the database reads them and records their use
+export interface ImageStore {
+  readonly listImages: () => Promise<ImageRecord[]>;
+
+  // the images that lost their last name, and that an imp with backup on was made from
+  readonly listNamelessImages: () => Promise<ImageArtifactRecord[]>;
+  readonly readImageByName: (name: string) => Promise<ImageRecord | undefined>;
+  readonly readImageByAlias: (alias: string) => Promise<ImageRecord | undefined>;
+
+  // the first name of an artifact that matches a digest, oldest first
+  readonly readImageByDigest: (digests: readonly string[]) => Promise<ImageRecord | undefined>;
+  readonly readImageArtifactByDigest: (
+    digests: readonly string[],
+  ) => Promise<ImageArtifactRecord | undefined>;
+
+  // each name's aliases, sorted; a name with none has no entry
+  readonly listImageAliases: (names: readonly string[]) => Promise<Map<string, string[]>>;
+  readonly probeImageAlias: (name: string) => Promise<boolean>;
+
+  // the imps that were made from an image of this name
+  readonly countImpsUsingImage: (name: string) => Promise<number>;
+
+  // each image name that an imp was made from
+  readonly listUsedNames: () => Promise<readonly string[]>;
+
+  // With `unused`, it lists that image alone, and only while nobody used it after `lastUsedAt`.
+  readonly listEvictableImages: (
+    unused?: Readonly<Pick<EvictableImage, 'id' | 'lastUsedAt'>>,
+  ) => Promise<EvictableImage[]>;
+
+  // a use moves the time forward only
+  readonly updateImageUse: (
+    column: 'id' | 'name',
+    values: readonly string[],
+    atMs: number,
+  ) => Promise<void>;
+
+  // records each image that an imp names as just used
+  readonly updateImpImageUse: (atMs: number) => Promise<void>;
+}
+
+// the same in an open transaction, where the names, the aliases and the pins change too
+export interface ImageWrites extends ImageStore {
+  readonly queries: GuardQueries;
+
+  // Points a name at files, and away from those that had it. A null ref keeps the name's own.
+  readonly writeImageName: (
+    filesID: string,
+    name: string,
+    detail: Readonly<{ ref: string | null; atMs: number }>,
+  ) => Promise<void>;
+
+  // leaves the name when it has moved to other files; the last name takes the pins with it
+  readonly removeImageName: (filesID: string, name: string) => Promise<void>;
+
+  // the ref of each name that the files have
+  readonly listNameRefs: (filesID: string) => Promise<readonly string[]>;
+  readonly writeImageAlias: (alias: string, name: string) => Promise<void>;
+
+  // false when there is no such alias
+  readonly removeImageAlias: (alias: string) => Promise<boolean>;
+  readonly writeImagePin: (filesID: string, subject: string) => Promise<void>;
+
+  // drops every pin of the files, or that of the one subject
+  readonly removeImagePins: (filesID: string, subject: string | null) => Promise<void>;
+}
+
+// the same outside a transaction, where each call commits on its own
+export interface ImageStorage extends ImageStore {
+  readonly transact: <T>(work: (store: ImageWrites, atMs: number) => Promise<T>) => Promise<T>;
+}
 
 // what a backup keeps of an image, under one of its names
 export type SavedImage = z.infer<typeof SavedImagesSchema>[number];
@@ -20,31 +143,40 @@ interface ImageHold<Holder extends string> {
 }
 
 export interface NewImage extends Pick<ImageRecord, 'name' | 'ref' | 'digest' | 'arch'> {
-  readonly check?: (db: ImpQueries, current: ImageRecord | undefined) => Promise<void>;
+  readonly check?: (queries: GuardQueries, current: ImageRecord | undefined) => Promise<void>;
   readonly isBuilder?: boolean;
 
   // the imp whose disk the files are, for a template; null for one whose source nobody recorded
   readonly sourceImpID?: string | null;
 }
 
+export interface ImageMetadata extends Pick<NewImage, 'ref' | 'arch' | 'digest'> {
+  readonly filesID: FilesID;
+  readonly sourceImpID: string | null;
+  readonly lastUsedAtMs: number;
+}
+
+// an open transaction that gives new files their name
+export interface ImagePublishing<Holder extends string> extends ImageWrites {
+  // The files of that kind which the holder keeps with no label; undefined when there are none.
+  readonly readUnpublished: (
+    files: Readonly<{ id: FilesID; holder: Holder; kind: ImageArtifactRecord['kind'] }>,
+  ) => Promise<{ readonly isPublished: boolean } | undefined>;
+  readonly writeMetadata: (image: ImageMetadata) => Promise<void>;
+
+  // a capture waits for its name before it is hashed
+  readonly allowSeal: (id: FilesID) => Promise<void>;
+  readonly dropFiles: (hold: ImageHold<Holder>, id?: FilesID) => Promise<void>;
+}
+
 export interface ImageHoldsDeps<Holder extends string> {
   readonly openHolds: (feature: string) => { readonly buildHolder: (key: string) => Holder };
-  readonly dropFiles: (
-    joined: JoinedTransaction,
-    hold: ImageHold<Holder>,
-    id?: FilesID,
-  ) => Promise<void>;
-  readonly writeMetadata: (
-    joined: JoinedTransaction,
-    row: Readonly<
-      Pick<NewImage, 'ref' | 'arch' | 'digest'> & {
-        files_id: FilesID;
-        received_digest: null;
-        source_imp_id: string | null;
-        last_used_at: number;
-      }
-    >,
-  ) => Promise<void>;
+  readonly transact: <T>(
+    work: (store: ImagePublishing<Holder>, atMs: number) => Promise<T>,
+  ) => Promise<T>;
+
+  // whether the holder keeps files with no label
+  readonly probeUnpublished: (holder: Holder) => Promise<boolean>;
 }
 
 export interface ImageHolds<Holder extends string> {
@@ -240,7 +372,7 @@ export interface ImagesDeps {
     // null: eviction is off
     readonly imageEviction: EvictionMarks | null;
   };
-  readonly db: ImpDatabase;
+  readonly store: ImageStorage;
   readonly storage: {
     readonly readUsage: () => Promise<DiskRoom>;
     readonly readPartState: (

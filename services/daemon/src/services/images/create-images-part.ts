@@ -1,11 +1,9 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
 import type { Handlers, ImageCall, LiveCredential, LiveGuard, Principal } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImageAdds } from './adds/create-image-adds';
-import type { ImageRecord } from './storage/image-record';
 import { toApiImage } from './to-api-image';
-import type { Images } from './types';
+import type { ImageRecord, Images } from './types';
 
 type AddProcedures = Handlers<'images'>['images'];
 
@@ -51,7 +49,10 @@ export interface ImagesPartDeps {
     | 'removeImageAlias'
   > &
     Pick<ImageAdds, 'addImage'>;
-  readonly requireLive: (principal: Principal, queries?: ImpQueries) => Promise<LiveCredential>;
+  readonly requireLive: (
+    principal: Principal,
+    ...queries: Parameters<LiveGuard>
+  ) => Promise<LiveCredential>;
   readonly streamAdd: StreamAdd;
 
   // The call that started a stream has answered before the add ends, so the add records itself.

@@ -1,6 +1,6 @@
 import type { Log } from '../../../core/tables/types';
-import { ImpdError } from '../../../platform/errors/impd-error';
 import { GUEST_BUILD_TAG } from '../constants';
+import { ImageError } from '../image-error';
 import type { GuestExec } from '../types';
 import { formatFailureTail } from './format-failure-tail';
 import { pickRepoDigest, requireImagePlatform } from './pick-repo-digest';
@@ -31,7 +31,7 @@ export async function loadGuestImage(
   );
 
   if (pulled.exitCode !== 0) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the pull of ${ref} in the builder failed: ${formatFailureTail(pulled.stderr)}`,
     });
   }

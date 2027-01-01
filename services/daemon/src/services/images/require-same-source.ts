@@ -1,5 +1,5 @@
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import type { ImageRecord } from './storage/image-record';
+import { buildImageConflict } from './build-image-conflict';
+import type { ImageRecord } from './types';
 
 // Refuses to put a template in the place of an image, or an image in the place of a template.
 export function requireSameSource(
@@ -16,5 +16,5 @@ export function requireSameSource(
       ? 'a template; make it again from an imp, or pick another name'
       : 'a docker image; give the template a name of its own';
 
-  throw buildConflictError('image', name, `image ${name} is ${reason}`);
+  throw buildImageConflict(name, `image ${name} is ${reason}`);
 }
