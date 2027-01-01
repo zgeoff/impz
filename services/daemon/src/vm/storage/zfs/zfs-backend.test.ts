@@ -5816,6 +5816,73 @@ test.each([
   },
 );
 
+test('#streams.receive takes the whole disk again when impd restarts after the first receive', async () => {
+  const ctx = setupTest();
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>([ctx.work]),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+  await ctx.peer.backend.start(live);
+
+  await ctx.peer.backend.writeArtifactTree('before', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'fern');
+
+    return Promise.resolve();
+  });
+
+  await ctx.peer.backend.writeArtifactTree('after', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'moss');
+
+    return Promise.resolve();
+  });
+
+  const sender = ctx.peer.backend.streams;
+  const first = ctx.backend.streams;
+
+  invariant(sender && first);
+
+  const sendBefore = await sender.openSend('before');
+
+  const wireBefore = await new Response(sendBefore.stdout).bytes();
+
+  await sendBefore.done;
+
+  const sendAfter = await sender.openSend('after');
+
+  const wireAfter = await new Response(sendAfter.stdout).bytes();
+
+  await sendAfter.done;
+
+  const stageKey = `fetch-${ctx.work}-`;
+  const request = { stageKey, artifactId: 'disk', quotaBytes: 4096, diskBytes: 4 };
+
+  await first.receive(request, new Blob([wireBefore]).stream());
+
+  ctx.fake.restart(false);
+
+  const restarted = ctx.startBackend();
+
+  await restarted.start(live);
+
+  const second = restarted.streams;
+
+  invariant(second);
+
+  await second.receive(request, new Blob([wireAfter]).stream());
+  await second.commit(stageKey, 'disk');
+
+  const path = await restarted.openPart('disk', 'disk');
+
+  expect(readFileSync(path, 'utf8')).toBe('moss');
+});
+
 test('#streams.receive rejects an overrun and reclaims its stage while cancelling the input is pending', async () => {
   const ctx = setupTest();
 
@@ -6880,6 +6947,34 @@ test.skipIf(readZfsTestPool() === null)(
 test.skipIf(readZfsTestPool() === null)('it repeats file removal after a kill on ZFS', async () => {
   await diskContract.checkRemoval('zfs');
 });
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats disk removal after a kill and keeps the files it was cloned from on ZFS',
+  async () => {
+    await diskContract.checkDiskRemoval('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it finds the files of an open sleep stage again after a kill on ZFS',
+  async () => {
+    await diskContract.checkSleepStage('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it keeps the disk, the saved files and open work through a start that follows a kill on ZFS',
+  async () => {
+    await diskContract.checkStart('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats a sweep after a kill and keeps every live name on ZFS',
+  async () => {
+    await diskContract.checkSweep('zfs');
+  },
+);
 
 test.skipIf(readZfsTestPool() === null)(
   'it repeats markMemoryUsed beside saved memory after a kill on ZFS',

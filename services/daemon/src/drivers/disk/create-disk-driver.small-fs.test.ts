@@ -37,6 +37,34 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 );
 
 test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it repeats disk removal after a kill and keeps the files it was cloned from on XFS',
+  async () => {
+    await diskContract.checkDiskRemoval('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it finds the files of an open sleep stage again after a kill on XFS',
+  async () => {
+    await diskContract.checkSleepStage('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it keeps the disk, the saved files and open work through a start that follows a kill on XFS',
+  async () => {
+    await diskContract.checkStart('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it repeats a sweep after a kill and keeps every live name on XFS',
+  async () => {
+    await diskContract.checkSweep('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
   'it repeats markMemoryUsed beside saved memory after a kill on XFS',
   async () => {
     await diskContract.checkMemoryMark('xfs', 'markMemoryUsed');

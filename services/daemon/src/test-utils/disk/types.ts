@@ -24,6 +24,10 @@ export const DiskCallSchema = z.enum([
   'readDiskBytes',
   'isMemoryUsed',
   'readRoom',
+  'removeDisk',
+  'openStage',
+  'start',
+  'sweep',
 ]);
 
 export type DiskCall = z.infer<typeof DiskCallSchema>;
