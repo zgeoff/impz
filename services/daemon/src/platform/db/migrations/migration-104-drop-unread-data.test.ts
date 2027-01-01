@@ -35,13 +35,11 @@ test('it drops each unread table and column, and keeps the rest of each imp', as
     "INSERT INTO move_sends (imp_id, total_bytes, created_at) VALUES ('i-ash', 1, 1)",
   );
 
-  const readImps = () => ctx.db.selectFrom('imps').selectAll().execute();
-
-  const before: unknown = await readImps();
+  const before = await ctx.db.selectFrom('imps').selectAll().execute();
 
   await runMigrations(ctx.db);
 
-  const [after] = await readImps();
+  const after: unknown = await ctx.db.selectFrom('imps').selectAll().execute();
 
   const tables = await runSql(
     ctx.db,
@@ -49,20 +47,20 @@ test('it drops each unread table and column, and keeps the rest of each imp', as
        'move_send_reads', 'move_tickets', 'set_indexes', 'imp_legacy_vms')`,
   );
 
-  expect({ before, tables }).toStrictEqual({
-    before: [
-      {
-        ...after,
-        image_id: 'img-ash',
-        egress_policy: 'box',
-        egress_allow: '["example.com"]',
-        memory_fork_pending: 1,
-        oops_boot_id: 'boot-ash',
-        kind: 'builder',
-      },
-    ],
-    tables: [],
-  });
+  const dropped = new Set([
+    'image_id',
+    'egress_policy',
+    'egress_allow',
+    'memory_fork_pending',
+    'oops_boot_id',
+    'kind',
+  ]);
+
+  const kept = before.map((imp) =>
+    Object.fromEntries(Object.entries(imp).filter(([column]) => !dropped.has(column))),
+  );
+
+  expect({ after, tables }).toStrictEqual({ after: kept, tables: [] });
 });
 
 test('it keeps the text of every trigger on the imps', async () => {
