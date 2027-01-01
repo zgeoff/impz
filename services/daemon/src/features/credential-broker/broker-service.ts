@@ -4,6 +4,7 @@ import type { EgressMode, EgressPolicy } from '@impz/api';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { GuestAttribution } from '../../host-net/attribution/types';
@@ -81,6 +82,7 @@ export interface BrokerDeps {
 
   readonly imps: {
     readonly followImps: (which: 'all', listener: (news: ImpNews) => void) => () => void;
+    readonly readImp: (id: ImpID) => Promise<Imp | null>;
     readonly writeImp: ImpWriter['writeImp'];
   };
 
@@ -155,7 +157,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   const proxy = createBrokerProxy({
     config,
-    db,
+    readImp: deps.imps.readImp,
     storage: deps.storage,
     secrets,
     readPolicy: deps.readPolicy,

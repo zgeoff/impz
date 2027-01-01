@@ -17,7 +17,6 @@ import type { NewAuditEntry } from '../audit/types';
 import type { TerminatorKey } from '../tls/terminators';
 import { parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';
-import type { BrokerPeer } from './read-broker-peer';
 import { readConnectHead } from './read-connect-head';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;
@@ -30,7 +29,9 @@ export interface AuditedLease {
 }
 
 // the imp behind a connection, with what it may reach now
-interface TunnelPeer extends BrokerPeer {
+interface TunnelPeer extends AuditedImpFields {
+  readonly id: string;
+  readonly name: string;
   readonly egress: EgressPolicy;
 }
 
