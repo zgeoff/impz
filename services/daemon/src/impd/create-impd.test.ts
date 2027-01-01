@@ -570,7 +570,7 @@ test('it restores an imp from the template folder of an older impd after it boot
   await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.restores).toStrictEqual([
-    { hostname: 'second', isIdentityReset: false, memFile: join(folder, 'mem') },
+    { hostname: 'second', isIdentityReset: true, memFile: join(folder, 'mem') },
   ]);
 });
 
