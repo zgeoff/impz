@@ -14,6 +14,7 @@ import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backu
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { createBackups } from './create-backups';
 
 async function setupTest() {
@@ -297,6 +298,28 @@ test('#run answers with what it saved when the backup ends within the wait', asy
       durationMs: expect.toBeNumber(),
     },
     error: null,
+  });
+});
+
+test('it shows the snapshotID of a backup that impd stored with a snapshotId', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  // impd stored this name until v9
+  await runSql(
+    host.db,
+    `UPDATE operations SET result = json_set(json_remove(result, '$.snapshotID'), '$.snapshotId', 'snap1') WHERE kind = 'backup.run'`,
+  );
+
+  const [ended] = await host.client.operations.list({ limit: 1 });
+
+  expect(ended?.result).toStrictEqual({
+    snapshotID: 'snap1',
+    imps: ['dev'],
+    skipped: [],
+    excluded: [],
+    dataAddedBytes: 10,
+    durationMs: expect.toBeNumber(),
   });
 });
 

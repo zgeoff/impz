@@ -1,6 +1,7 @@
 import type { Operation as ApiOperation, ImpAttributes } from '@impz/api';
 import { readOpenOperations, readOperation, readOperationsOfKind } from '@impz/durable';
 import type { Operation, OperationRunner } from '@impz/durable';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { toApiOperation } from '../api/to-api-operation';
 import { toCreateAnswer } from '../api/to-create-answer';
@@ -365,7 +366,18 @@ function toHostOperation(operation: Operation, interruption: string | null): Ope
     return { ...operation, error: { code: 'INTERRUPTED', message: interruption } };
   }
 
-  return toWorkedOperation(operation, null);
+  return { ...toWorkedOperation(operation, null), result: toApiReport(operation.result) };
+}
+
+// impd before v9 stored the report of a backup with the name snapshotId
+function toApiReport(result: Operation['result']): Operation['result'] {
+  if (!isRecord(result) || !('snapshotId' in result)) {
+    return result;
+  }
+
+  const { snapshotId, ...rest } = result;
+
+  return { ...rest, snapshotID: snapshotId };
 }
 
 // whether the operation is open for its caller

@@ -286,6 +286,36 @@ test.each([
   },
 );
 
+test.each([
+  [
+    'an oauth',
+    {
+      kind: 'oauth',
+      rules: BINDING_FIXTURES.npmRules,
+      oauth: { tokenUrl: 'https://auth.example.com/token', clientID: 'relay-client' },
+    },
+    'binding.oauth.clientId',
+  ],
+  [
+    'a github-app',
+    { kind: 'github-app', githubApp: { clientID: 'Iv1.fakeclient' } },
+    'binding.githubApp.clientId',
+  ],
+])(
+  'it fails check on %s binding that spells the client ID as the API does',
+  async (_name, binding, property) => {
+    const ctx = await setupTest();
+
+    const checked = await ctx.provider.check(
+      buildUrn('Secret', 'relay-key'),
+      {},
+      { name: 'relay-key', binding },
+    );
+
+    expect(checked.failures).toStrictEqual([{ property, reason: 'must be spelled clientId' }]);
+  },
+);
+
 test('it reads a secret that pulumi import adopts, with no value and its expanded binding', async () => {
   const ctx = await setupTest();
 
