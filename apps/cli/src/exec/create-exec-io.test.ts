@@ -37,6 +37,15 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
+  // a run from a terminal would send the size of that terminal with each session
+  const isTTY = process.stdout.isTTY;
+
+  process.stdout.isTTY = false;
+
+  onTestFinished(() => {
+    process.stdout.isTTY = isTTY;
+  });
+
   const rootToken = faker.string.alphanumeric(32);
   const requests: unknown[] = [];
 

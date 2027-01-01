@@ -10,6 +10,7 @@ import {
   decodeMessageFrame,
 } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { pick } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { startTestImpd } from '../start-test-impd';
@@ -202,8 +203,8 @@ test('it detaches a client that falls 2 MiB behind the output, and keeps the ses
 
   const listed = await ctx.impd.client.sessions.list({ name: 'box' });
 
-  expect(listed.map((session) => [session.state, session.attached])).toStrictEqual([
-    ['running', false],
+  expect(listed.map((session) => pick(session, ['name', 'state', 'attached']))).toStrictEqual([
+    { name: 'main', state: 'running', attached: false },
   ]);
 });
 
