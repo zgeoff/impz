@@ -1,14 +1,11 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { createPublicKey, verify } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SECRET_PRESETS } from '@impz/api';
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { network } from '@impz/shared/test-utils/network';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createTempDir } from '@zgeoff/testing/fs';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
@@ -16,7 +13,9 @@ import { readImpByName } from '../../../core/rows/list-imps';
 import { withImpTransaction } from '../../../core/rows/with-imp-transaction';
 import { buildImpdLog } from '../../../impd/build-impd-log';
 import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
+import { seedRunningImp } from '../../../test-utils/platform/seed-running-imp';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { buildMockGithubAppKey } from '../../../test-utils/services/build-mock-github-app-key';
 import { collectMints } from '../../../test-utils/services/collect-mints';
@@ -37,21 +36,12 @@ import { parseGithubAppFile } from './github-app-file';
 import type { InstallationSecret } from './installation-tokens';
 
 async function setupTest() {
-  const stack = new AsyncDisposableStack();
+  const directory = createTempDir('installation-tokens-');
 
-  onTestFinished(() => stack.disposeAsync());
+  const database = await createTestDatabase();
+  const storage = await openStandaloneSecretTables(database.db);
 
-  const dataDir = await mkdtemp(join(tmpdir(), 'installation-tokens-'));
-
-  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
-
-  const harness = await startTestImpd(stack, { dataDir });
-
-  await harness.createTestImage('base');
-
-  const storage = await openStandaloneSecretTables(harness.db);
-
-  const files = openSecretFiles(join(dataDir, 'tokens'));
+  const files = openSecretFiles(join(directory.path, 'tokens'));
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
   const github = createFakeGitHub({ clock: { now: () => clock.nowMs } });
   const locks = buildKeyedMutex();
@@ -63,7 +53,7 @@ async function setupTest() {
   // runs when a mint has answered and its outcome is about to be recorded
   const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
 
-  const grants = await resolveTestGrants({ db: harness.db });
+  const grants = await resolveTestGrants({ db: database.db });
 
   const startTokens = () =>
     createInstallationTokens({
@@ -95,7 +85,7 @@ async function setupTest() {
 
     files.write(valueFile, SECRET_KINDS['github-app'].formatValueFile(app.privateKey));
 
-    await seedSecret(harness, {
+    await seedSecret(database, {
       name,
       kind: 'github-app',
       rules: SECRET_PRESETS.github.rules,
@@ -116,8 +106,14 @@ async function setupTest() {
     };
   };
 
+  let nextSlot = 0;
+
   const addImp = async (name: string): Promise<string> => {
-    const imp = await createReadyImp(harness.client, { name });
+    const slot = nextSlot;
+
+    nextSlot += 1;
+
+    const imp = await seedRunningImp(database, { name, slot, ip: `10.66.0.${2 + slot * 4}` });
 
     return imp.id;
   };
@@ -157,12 +153,12 @@ async function setupTest() {
   };
 
   const grant = (impId: string, name: string, scope: GrantScope = all): Promise<void> =>
-    seedGrant({ db: harness.db }, impId, name, { scope });
+    seedGrant({ db: database.db }, impId, name, { scope });
 
   return {
     all,
     hourMs,
-    db: harness.db,
+    db: database.db,
     storage,
     files,
     clock,
@@ -566,7 +562,7 @@ test('it keeps the pins of a grant that a fork copies', async () => {
     tokens: ['ghs_first', 'ghs_other'],
   });
 
-  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets', id: 1000 });
 
   const secret = await ctx.addApp('app', app);
 
@@ -582,7 +578,18 @@ test('it keeps the pins of a grant that a fork copies', async () => {
   invariant(dev);
   invariant(copy);
 
+  const original = await readCopiedGrants(ctx.storage, impId);
+
+  expect(original.scopedGrants.map((grant) => grant.repoPins)).toStrictEqual([
+    [{ name: 'octo-org/widgets', id: 1000 }],
+  ]);
+
   await withImpTransaction(ctx.db, (trx) => copies.copyForkGrants(trx, dev, copy, () => true));
+
+  expect({
+    source: await readCopiedGrants(ctx.storage, impId),
+    fork: await readCopiedGrants(ctx.storage, forkId),
+  }).toStrictEqual({ source: original, fork: original });
 
   ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
