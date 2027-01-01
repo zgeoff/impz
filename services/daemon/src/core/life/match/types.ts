@@ -1,5 +1,4 @@
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { KernelOopsWatch } from '../../../vm/host/create-kernel-oops-watch';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { CpuCgroups } from '../../../vm/runtime';
@@ -7,6 +6,7 @@ import type { DiskOperations } from '../../drivers/disk/types';
 import type { AdoptedVm, VmDriver } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
+import type { ImpRecord } from '../../rows/list-imps';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { SlotLeases } from '../leases/create-slot-leases';

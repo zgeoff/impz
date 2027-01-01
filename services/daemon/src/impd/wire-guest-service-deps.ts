@@ -9,13 +9,13 @@ import {
   SnapshotMetaSchema,
   encodeSnapshotServices,
 } from '../core/life/saved-memory/snapshot-meta';
+import { requireFreeHostLabel } from '../core/rows/require-free-host-label';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import type { OpenGuest } from '../core/uses/types';
 import type { ImpQueries } from '../platform/db/open-database';
-import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
 import { createCallerChecks } from '../services/access/create-caller-checks';

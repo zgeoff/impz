@@ -5,7 +5,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
-import { listImps } from '../platform/db/list-imps';
+import { listImps } from './rows/list-imps';
 
 // the governor counts each stub VM at 300 MiB
 async function setupTest(options: Pick<TestImpdOptions, 'guest'> = {}) {

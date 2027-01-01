@@ -1,4 +1,4 @@
-import type { ClaimToken } from '../platform/db/types';
+import type { ClaimToken } from '../core/rows/types';
 import { ImpdError } from '../platform/errors/impd-error';
 
 const REMOVED_CODES: ReadonlySet<string> = new Set(['CLAIM_CHANGED', 'CLAIM_ENDED', 'NOT_FOUND']);

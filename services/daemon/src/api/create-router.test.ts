@@ -19,16 +19,18 @@ import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { readImpByName } from '../core/rows/list-imps';
 import { readHostIdentity } from '../impd/create-parts';
 import { createImage } from '../impd/images/create-image';
-import { readImpByName } from '../platform/db/list-imps';
+import { openStandaloneAccessTables } from '../impd/open-standalone-access-tables';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
-import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
 import { PEER_HEADER } from '../services/wake-proxy/forwarded-peers';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
+import { listApiCalls } from '../test-utils/identity/list-api-calls';
+import { writeApiCall } from '../test-utils/identity/write-api-call';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
@@ -1554,6 +1556,8 @@ test('it refuses every procedure above read scope for a token removed after the 
   const changed: string[] = [];
   const driven = aboveRead.filter((each) => each in inputs && !(each in undriven));
 
+  const storage = await openStandaloneAccessTables(ctx.db);
+
   for (const [index, procedure] of driven.entries()) {
     const node = procedure
       .split('.')
@@ -1586,7 +1590,7 @@ test('it refuses every procedure above read scope for a token removed after the 
           context: {
             principal: buildRemovedAfterAccessPrincipal(
               buildMockPrincipal({ credentialId: callerRow.id, revokedBy: [callerRow.id] }),
-              () => removeTokenRecord(ctx.db, callerRow.id),
+              () => removeTokenRecord(storage, callerRow.id),
               { afterReads },
             ),
             ends: null,
@@ -1649,9 +1653,11 @@ test('#checkpoints.unpinKept refuses a credential that was removed after the acc
     .where('name', '=', 'manager')
     .executeTakeFirstOrThrow();
 
+  const storage = await openStandaloneAccessTables(ctx.db);
+
   const removed = buildRemovedAfterAccessPrincipal(
     buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
-    () => removeTokenRecord(ctx.db, token.id),
+    () => removeTokenRecord(storage, token.id),
   );
 
   const node = ['checkpoints', 'unpinKept'].reduce<unknown>(

@@ -9,8 +9,6 @@ import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listImps, readImpByName } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
@@ -25,9 +23,11 @@ import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
 import type { TapDevices } from '../../drivers/network/types';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import type { LoggedDatabase } from '../../events/open-imp-database';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { listImps, readImpByName } from '../../rows/list-imps';
 import { buildRefused } from '../../tables/refused';
 import type { StartHooks } from '../hooks/types';
 import { WAKE_KIND } from '../load/wake-params';
@@ -36,7 +36,7 @@ interface TestOptions {
   readonly taps?: TapDevices;
   readonly isJailed?: boolean;
   readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
-  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly wrapDatabase?: (db: LoggedDatabase) => LoggedDatabase;
   readonly hooks?: StartHooks;
 }
 
@@ -944,7 +944,7 @@ test('it stops an imp whose wake failed after its resume when impd dies before i
 });
 
 test('it boots cold from memory that was used, though the database says it wasn’t, on a copy from before the wake', async () => {
-  const copy: { db?: ImpDatabase } = {};
+  const copy: { db?: LoggedDatabase } = {};
 
   const ctx = await setupTest({ wrapDatabase: (db) => copy.db ?? db });
 
@@ -998,7 +998,7 @@ test.each([{ stop: 1 }, { stop: 2 }, { stop: 3 }, { stop: 4 }, { stop: 5 }])(
 
     await counted.client.imps.sleep({ name: 'dev' });
 
-    const copy: { db?: ImpDatabase; bytes?: Buffer } = {};
+    const copy: { db?: LoggedDatabase; bytes?: Buffer } = {};
 
     const watcher = buildOperationKiller({
       stopAt: baseline.countWrites() + row.stop,

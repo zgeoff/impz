@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../platform/db/open-database';
 import type { ImageWrites } from '../services/images/types';
 import { buildImageStore } from './build-image-store';
 import { removeImageName } from './images/remove-image-name';

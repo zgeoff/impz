@@ -1,5 +1,5 @@
-import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readImpById } from '../../rows/list-imps';
 import type { StartHookCalls } from '../hooks/types';
 import { admitColdVm } from './admit-cold-vm';
 import type { BootParams } from './boot-params';

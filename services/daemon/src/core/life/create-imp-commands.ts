@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import { requireTransition } from '../state/require-transition';
 import { isRefused } from '../tables/refused';

@@ -1,7 +1,7 @@
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpById } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { HeldRecord } from '../turns/types';
 
 interface RepairDependencies {

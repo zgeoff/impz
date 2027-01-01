@@ -2,7 +2,7 @@ import invariant from 'tiny-invariant';
 import { readHeldArtifacts } from '../../core/files/artifacts/read-held-artifacts';
 import type { ArtifactService } from '../../core/files/artifacts/types';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { seedImpFact } from '../platform/seed-imp-fact';
 

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import {
   buildCheckpointStore,
   buildCopiedCheckpointStore,
 } from '../../impd/build-checkpoint-store';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';

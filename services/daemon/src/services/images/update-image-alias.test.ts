@@ -4,11 +4,11 @@ import { createImage } from '../../impd/images/create-image';
 import { readImageByAlias } from '../../impd/images/read-image-by-alias';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { requireLiveCredential } from '../access/auth/require-live-credential';
-import { writeTokenRecord } from '../access/storage/list-token-records';
 import { updateImageAlias } from './update-image-alias';
 
 test('it refuses a caller whose token row is gone, and sets no alias', async () => {

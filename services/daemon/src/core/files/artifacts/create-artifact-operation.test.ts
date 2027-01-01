@@ -3,7 +3,7 @@ import { readOperationsOfKind } from '@impz/durable';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';

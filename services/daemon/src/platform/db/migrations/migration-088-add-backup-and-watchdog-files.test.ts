@@ -3,10 +3,10 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOutsideWriteTriggers } from '@impz/durable';
 import { createTempDir } from '@zgeoff/testing/fs';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { REGISTERED_MIGRATIONS } from '../../../impd/registered-migrations';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { runMigrationsTo } from '../run-migrations';
 import { writeConsistentCopy } from '../write-database-copy';
@@ -426,7 +426,7 @@ test.each([
     Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name <= ctx.next),
   );
 
-  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
+  const direct = await openImpDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
@@ -435,7 +435,7 @@ test.each([
     schema: await ctx.readSchema(),
   };
 
-  const reopened = await openDatabase(path, Date.now, undefined, migrations);
+  const reopened = await openImpDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => reopened.destroy());
 

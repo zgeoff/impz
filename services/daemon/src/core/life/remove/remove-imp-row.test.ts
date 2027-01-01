@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImp } from '../../../test-utils/platform/seed-imp';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { removeImpRow } from './remove-imp-row';
 
 test('it reports a removed imp as removed', async () => {

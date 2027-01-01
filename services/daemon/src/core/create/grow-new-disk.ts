@@ -1,6 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { writeImpFact } from '../state/write-imp-fact';
 import type { ImpID } from '../tables/types';
 import type { HeldRecord } from '../turns/types';

@@ -12,10 +12,10 @@ import type {
   Principal,
   SecretRef,
 } from '../../api/types';
+import { buildNotFoundError } from '../../core/errors/build-not-found-error';
 import { buildRefused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { buildCallerAccess } from './build-caller-access';
 import { buildImpsTarget } from './build-imps-target';
 import { findField } from './find-field';

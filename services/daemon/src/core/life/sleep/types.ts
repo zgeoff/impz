@@ -1,7 +1,7 @@
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import type * as z from 'zod';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { SeenSession } from '../../../vm/agent-client/seen-session';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { MemoryWarm } from '../../../vm/runtime';

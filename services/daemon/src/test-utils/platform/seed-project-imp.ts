@@ -1,9 +1,9 @@
 import { faker } from '@faker-js/faker';
 import invariant from 'tiny-invariant';
+import { readImpById } from '../../core/rows/list-imps';
+import type { ImpRecord } from '../../core/rows/list-imps';
 import { createImage } from '../../impd/images/create-image';
 import type { ImageRecord } from '../../impd/images/create-image';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { seedNetworkPolicy } from '../network/seed-network-policy';

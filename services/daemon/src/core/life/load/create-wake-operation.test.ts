@@ -8,7 +8,7 @@ import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uff
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
 import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';

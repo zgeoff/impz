@@ -1,6 +1,6 @@
 import type { OperationRunner } from '@impz/durable';
 import { match } from 'ts-pattern';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { isBackupCapture } from '../capture/read-open-captures';
 import { GROW_KIND, GROW_RECOVERY } from './grow/create-grow-operation';
 import { TEMPLATE_RESTORE_KIND } from './load/wake-params';

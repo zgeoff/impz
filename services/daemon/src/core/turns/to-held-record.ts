@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import { HOLD } from './constants';
 import { isHeldRecord } from './is-held-record';
 import type { HeldRecord } from './types';

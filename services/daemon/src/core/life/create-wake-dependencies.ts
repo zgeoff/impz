@@ -1,11 +1,11 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { findImpHandle } from '../drivers/vm/find-imp-handle';
 import { readArtifact } from '../files/artifacts/read-artifact';
+import { readImpById } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../state/constants';
 import { hasKernelFault } from '../state/decide-imp-change';
 import type { FoundImpFact } from '../state/types';

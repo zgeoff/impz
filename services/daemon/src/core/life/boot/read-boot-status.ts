@@ -1,7 +1,7 @@
 import type { OutdatedPart } from '@impz/api';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { ImpRecord } from '../../rows/list-imps';
 import { readBootIdentity } from '../saved-memory/read-boot-identity';
 import type { SnapshotMeta } from '../saved-memory/snapshot-meta';
 import { collectOutdatedParts } from './collect-outdated-parts';

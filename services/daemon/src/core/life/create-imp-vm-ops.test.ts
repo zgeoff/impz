@@ -16,16 +16,6 @@ import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { buildNetnsRuleset } from '../../drivers/network/build-netns-ruleset';
-import {
-  listImps,
-  readImpById,
-  readImpByName,
-  updateImpActivity,
-  updateImpAddress,
-} from '../../platform/db/list-imps';
-import { observeImpWrites } from '../../platform/db/observe-imp-writes';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -59,9 +49,19 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 import { parsePrefix64 } from '../drivers/network/derive-guest-ip6';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import { readTaggedArtifact } from '../files/artifacts/read-tagged-artifact';
 import { writeTag } from '../files/artifacts/write-tag';
 import { buildSleepTag } from '../files/build-sleep-tag';
+import {
+  listImps,
+  readImpById,
+  readImpByName,
+  updateImpActivity,
+  updateImpAddress,
+} from '../rows/list-imps';
+import { observeImpWrites } from '../rows/observe-imp-writes';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { listSlotLeases } from './leases/list-slot-leases';
@@ -73,7 +73,7 @@ import { BOOT_KIND } from './start/boot-params';
 async function setupTest(
   options: {
     readonly runNft?: (script: string) => Promise<void>;
-    readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+    readonly wrapDatabase?: (db: LoggedDatabase) => LoggedDatabase;
     readonly guest?: TestImpdOptions['guest'];
     readonly cgroups?: TestImpdOptions['cgroups'];
     readonly kernelOops?: KernelOopsWatch;

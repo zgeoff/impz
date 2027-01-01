@@ -9,15 +9,13 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
-import { updateImpSettings } from '../../platform/db/update-imp-settings';
+import { readImpByRef } from '../../core/rows/read-imp-by-ref';
+import { updateImpSettings } from '../../core/rows/update-imp-settings';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
@@ -63,7 +61,11 @@ async function setupTest() {
     impd: harness.impd,
     now: harness.now,
     listCalls: (principal: Principal) =>
-      readCallAudit(harness.impd, { principal, nowMs: harness.now() }, {}),
+      readCallAudit(
+        { audit: harness.impd.audit, imps: harness.impd.tableCore.imps },
+        { principal, nowMs: harness.now() },
+        {},
+      ),
     buildCaller: (principal: Principal) =>
       createImpClient({
         url: 'http://impd.test',

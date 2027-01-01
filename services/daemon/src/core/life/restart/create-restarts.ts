@@ -1,5 +1,5 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { HeldRecord } from '../../turns/types';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { BootDependencies, ChildVmOps } from '../boot/types';

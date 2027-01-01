@@ -1,6 +1,6 @@
 import { pickGuestNic } from '../../core/drivers/network/pick-guest-nic';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 
 interface Nic {

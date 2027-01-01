@@ -9,13 +9,13 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { buildMemoryMax, createCpuCgroups } from '../../../vm/backends/firecracker/cpu-cgroups';
 import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
+import { readImpById } from '../../rows/list-imps';
 import {
   getLowMib,
   getSpareTotalMib,

@@ -10,6 +10,7 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import { requireCreateAccess } from '../services/access/require-create-access';
 import { toCallerError } from '../services/access/to-caller-error';
 import type { ImageRecord } from './images/image-record';
+import { makeSourceReader } from './make-source-reader';
 
 interface FitAnswerDeps {
   readonly db: ImpDatabase;
@@ -69,7 +70,7 @@ async function readCallerRefusal(
   const image = isRefused(found) ? null : found;
 
   return withRefusal(async () => {
-    await requireCreateAccess(deps.db, { input, image, live });
+    await requireCreateAccess(makeSourceReader(deps.db), { input, image, live });
 
     return null;
   });

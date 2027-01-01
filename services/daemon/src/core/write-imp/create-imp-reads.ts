@@ -1,9 +1,6 @@
-import { parseImpRef } from '@impz/api';
-import type { ImpRef } from '@impz/api';
-import { listImps } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { listImps } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { ImpTurns } from '../turns/create-imp-turns';
 
 interface ImpReadDeps {
@@ -18,13 +15,6 @@ export interface ImpReads {
 
   // repairs the state of the imp first, from its VM
   readonly readImp: ImpTurns['readImpForView'];
-  readonly listImpRecords: () => Promise<ImpRecord[]>;
-
-  // the imp that an ID, a name or project/name names; undefined for text that is none of those
-  readonly readImpRecord: (reference: string) => Promise<ImpRecord | undefined>;
-
-  // the imp a caller's reference names, read once for the call that carries it
-  readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
 }
 
 export function createImpReads(deps: ImpReadDeps): ImpReads {
@@ -38,12 +28,5 @@ export function createImpReads(deps: ImpReadDeps): ImpReads {
     },
     repairImp: deps.turns.repairImp,
     readImp: deps.turns.readImpForView,
-    listImpRecords: () => listImps(deps.db),
-    readImpRecord: (reference) => {
-      const ref = parseImpRef(reference);
-
-      return ref === null ? Promise.resolve(undefined) : readImpByRef(deps.db, ref);
-    },
-    readImpRecordByRef: (ref) => readImpByRef(deps.db, ref),
   };
 }

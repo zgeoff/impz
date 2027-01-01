@@ -1,6 +1,6 @@
 import type { ImpChangeReason } from '@impz/api';
 import { P, match } from 'ts-pattern';
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
+import type { ImpLogEntry } from '../events/imp-log-entry';
 
 // a stop or a sleep changes disk use too, as the guest writes its cache and memory out
 const CHANGES_USAGE: ReadonlySet<ImpChangeReason> = new Set([

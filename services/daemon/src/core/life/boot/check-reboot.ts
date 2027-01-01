@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import type { FaultWatch } from '../../state/types';
 import { writeReboot } from '../../state/write-imp-fact';
 import { commitHeldRecord } from '../../turns/commit-held-record';

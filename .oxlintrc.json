@@ -216,7 +216,10 @@
           ],
           // the daemon's own test helpers build queries against real databases
           // the one production opener of the impd database, which only the composition root calls
-          "store-opener": ["services/daemon/src/platform/db/open-database.ts"],
+          "store-opener": [
+            "services/daemon/src/platform/db/open-database.ts",
+            "services/daemon/src/core/events/open-imp-database.ts"
+          ],
           // the test store, which wraps the one production opener for tests
           "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
@@ -308,8 +311,17 @@
           "daemon-usage-inputs": [
             "services/daemon/src/vm/host/{create-usage-starts,host-resources}.ts"
           ],
+          "daemon-core-log": [
+            "services/daemon/src/core/events/{append-imp-event,create-imp-event-log,imp-log-entry}.ts"
+          ],
+          "daemon-core-errors": ["services/daemon/src/core/errors/**"],
+          // without the write of an imp's settings, which only the core's writer makes
+          "daemon-core-rows": [
+            "services/daemon/src/core/errors/**",
+            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
+          ],
           "daemon-core-data": [
-            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**",
+            "services/daemon/src/core/{claims,errors,rows,tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/files/{build-checkpoint-reader,checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
           ],
           // the saved-file store and what reads its rows
@@ -354,7 +366,10 @@
             "services/daemon/src/core/tables/refused.ts"
           ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
-          "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
+          "daemon-memory-input": [
+            "services/daemon/src/core/tables/refused.ts",
+            "services/daemon/src/core/write-imp/to-imp-attributes.ts"
+          ],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
           "daemon-elastic-memory": ["services/daemon/src/core/host-memory/elastic/**"],
           // what a sleep and the imps read of each elastic guest
@@ -376,7 +391,7 @@
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
-          "daemon-turn-input": ["services/daemon/src/platform/db/list-imps.ts"],
+          "daemon-turn-input": ["services/daemon/src/core/rows/list-imps.ts"],
           "daemon-held-record": [
             "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
@@ -387,8 +402,10 @@
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,types}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           // who started a stored operation, and the key they may retry it with, as its row keeps them
@@ -400,8 +417,10 @@
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
@@ -531,8 +550,11 @@
             "services/daemon/src/core/uses/create-use-tracker.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
-            "services/daemon/src/platform/db/{append-imp-event,list-imps,observe-imp-writes,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
-            "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/events/append-imp-event.ts",
+            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts"
           ],
           // the files at the top of the core and of its life folder, which build the core from its parts
           "daemon-core-assembly": [
@@ -582,11 +604,6 @@
           ],
           "daemon-secret-storage": [
             "services/daemon/src/services/secrets-and-grants/storage/{read-secret,list-secrets,upsert-secret}.ts"
-          ],
-          "daemon-secret-table-opener": [
-            "services/daemon/src/services/secrets-and-grants/create-token-secrets.ts",
-            "services/daemon/src/services/secrets-and-grants/storage/open-secret-tables.ts",
-            "services/daemon/src/services/secrets-and-grants/tables.json"
           ],
           "daemon-network-policy-entries": [
             "services/daemon/src/services/network-policy/{egress-service,network-service,resolve-imported-policy,types}.ts"
@@ -648,9 +665,6 @@
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
           "daemon-access": ["services/daemon/src/services/access/**"],
-          "daemon-access-storage-opener": [
-            "services/daemon/src/services/access/storage/resolve-access-tables.ts"
-          ],
           "daemon-access-decision": [
             "services/daemon/src/services/access/principal/decide.ts",
             "services/daemon/src/services/access/{build-imps-target,find-field,make-credential-check,read-placement}.ts"
@@ -661,12 +675,12 @@
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
           "daemon-access-internals": [
             "services/daemon/src/services/access/{build-caller-access,build-checked-call,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
-            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
+            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
-            "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
+            "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,is-move-claim,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
@@ -674,11 +688,8 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,list-imps,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
+            "services/daemon/src/platform/db/{db,open-database}.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
-          ],
-          "daemon-standalone-access-tables": [
-            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts"
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
@@ -686,7 +697,7 @@
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
-            "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
+            "services/daemon/src/core/write-imp/{ask,claim,find-claim-feature,imp,imp-writer,to-imp-attributes}.ts",
             "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
@@ -752,13 +763,8 @@
           "daemon-below-api-server": [
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
-            "services/daemon/src/{platform,vm,imps}/**",
-            "services/daemon/src/core/{create,fits}/**",
-            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
-            "services/daemon/src/core/life/{boot,remove,restore}/**",
-            "services/daemon/src/core/uses/**",
-            "services/daemon/src/core/repair/**",
-            "services/daemon/src/core/turns/**"
+            "services/daemon/src/{platform,vm}/**",
+            "services/daemon/src/core/**"
           ]
         },
         "edges": [
@@ -791,13 +797,13 @@
             "ignore": [
               "services/daemon/src/{main,start-impd}.ts",
               "services/daemon/src/impd/**",
-              "services/daemon/src/platform/db/dump-schema.ts",
+              "services/daemon/src/core/events/open-imp-database.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
               "services/daemon/src/test-utils/platform/run-arrival-migration-cut.ts",
               "services/daemon/src/features/events-and-operations/open-event-stream.test.ts",
               "testing/testing/src/stand-in/platform/open-*.ts"
             ],
-            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
+            "reason": "open the database only in the composition root: take OpenLoggedDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "daemon-layer-platform",
@@ -915,6 +921,7 @@
             "from": ["daemon-core-create"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-imp-disk-holder",
               "daemon-imp-operation-kinds",
               "daemon-operation-starter-format",
@@ -939,6 +946,7 @@
             "from": ["daemon-core-fits"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-fits",
               "daemon-core-host-memory",
               "daemon-memory-input",
@@ -951,6 +959,7 @@
             "from": ["daemon-core-usage"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-usage",
               "daemon-network-contract",
               "daemon-platform",
@@ -1017,6 +1026,8 @@
             "from": ["daemon-core-files"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-log",
+              "daemon-core-rows",
               "daemon-open-removals",
               "daemon-core-files",
               "daemon-platform",
@@ -1028,7 +1039,7 @@
             "name": "daemon-layer-core-startup-steps",
             "from": ["daemon-core-startup-steps"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-startup-step-dependencies", "daemon-platform"],
+            "allow": ["daemon-core-rows", "daemon-startup-step-dependencies", "daemon-platform"],
             "reason": "A step of a start reads what an older impd left on the host. Let no other file of the core depend on those forms."
           },
           {
@@ -1083,6 +1094,8 @@
             "from": ["daemon-core-host-memory"],
             "ignore": ["**/*.test.ts", "services/daemon/src/core/host-memory/elastic/**"],
             "allow": [
+              "daemon-core-log",
+              "daemon-core-rows",
               "daemon-core-host-memory",
               "daemon-platform",
               "daemon-memory-input",
@@ -1098,6 +1111,7 @@
             "from": ["daemon-elastic-memory"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-host-memory",
               "daemon-elastic-memory-dependencies",
               "daemon-platform",
@@ -1126,6 +1140,7 @@
             "from": ["daemon-core-stop"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-operation-starter-format",
               "daemon-core-hooks",
               "daemon-core-stop",
@@ -1210,6 +1225,7 @@
               "services/daemon/src/core/life/saved-memory/import-sleep-snapshots.ts"
             ],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-saved-memory",
               "daemon-saved-memory-dependencies",
               "daemon-disk-contract",
@@ -1225,6 +1241,7 @@
             "from": ["daemon-core-boot"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-boot",
               "daemon-core-saved-memory",
               "daemon-core-vms",
@@ -1242,6 +1259,7 @@
             "from": ["daemon-core-hooks"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-slot-lease",
               "daemon-core-hooks",
               "daemon-stop-input",
@@ -1255,6 +1273,7 @@
             "from": ["daemon-core-leases"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-open-removals",
               "daemon-core-hooks",
               "daemon-core-leases",
@@ -1268,6 +1287,7 @@
             "from": ["daemon-core-vms"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-slot-lease",
               "daemon-core-vms",
               "daemon-platform",
@@ -1280,6 +1300,7 @@
             "from": ["daemon-core-load"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-cold-boots",
               "daemon-slot-lease",
               "daemon-core-leases",
@@ -1297,6 +1318,7 @@
             "from": ["daemon-core-sleep"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-network-contract",
               "daemon-core-boot",
               "daemon-core-saved-memory",
@@ -1319,6 +1341,7 @@
             "from": ["daemon-core-start"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-network-contract",
               "daemon-core-boot",
               "daemon-core-hooks",
@@ -1345,6 +1368,7 @@
               "services/daemon/src/core/life/templates/import-boot-templates.ts"
             ],
             "allow": [
+              "daemon-core-rows",
               "daemon-core-templates",
               "daemon-templates-dependencies",
               "daemon-vm-contract",
@@ -1357,6 +1381,7 @@
             "from": ["daemon-core-wake"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-cold-boots",
               "daemon-network-contract",
               "daemon-guest-link-read",
@@ -1378,6 +1403,7 @@
             "from": ["daemon-core-match"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-open-captures",
               "daemon-open-removals",
               "daemon-cold-boots",
@@ -1404,6 +1430,7 @@
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-imp-disk-holder",
               "daemon-imp-operation-kinds",
               "daemon-core-hooks",
@@ -1425,6 +1452,7 @@
             "from": ["daemon-core-recovery"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-rows",
               "daemon-claim-contract",
               "daemon-core-recovery",
               "daemon-held-record",
@@ -1562,11 +1590,9 @@
           {
             "name": "daemon-access-dependencies",
             "from": ["daemon-access"],
-            "ignore": [
-              "**/*.test.ts",
-              "services/daemon/src/services/access/storage/resolve-access-tables.ts"
-            ],
+            "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-errors",
               "daemon-imp-change",
               "daemon-access",
               "daemon-part-contracts",
@@ -1574,17 +1600,6 @@
               "daemon-exec-budget-refusal"
             ],
             "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
-          },
-          {
-            "name": "daemon-standalone-access-dependencies",
-            "from": ["daemon-access-storage-opener"],
-            "allow": [
-              "daemon-access",
-              "daemon-access-platform",
-              "daemon-standalone-access-tables",
-              "daemon-secret-table-opener"
-            ],
-            "reason": "Only the standalone adapter opens the table catalog of a database copy."
           },
           {
             "name": "daemon-access-decision-owner",
@@ -1664,7 +1679,7 @@
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-access-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/impd/wire-core.ts",
@@ -1694,7 +1709,7 @@
               "services/daemon/src/features/credential-broker/identity/load-or-create-identity.test.ts",
               "services/daemon/src/features/credential-broker/broker-service.test.ts",
               "services/daemon/src/features/credential-broker/proxy/create-broker-proxy.test.ts",
-              "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test,storage/resolve-access-tables}.ts",
+              "services/daemon/src/services/access/{auth/token-store.test,create-access-procedures.test}.ts",
               "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
               "services/daemon/src/core/definition/define-copy-part.test.ts",
               "services/daemon/src/test-utils/platform/{seed-secret,seed-secret.test,seed-secret-env.test,seed-file-removal.test,seed-unparsable-secret-rules.test}.ts",
@@ -1799,6 +1814,7 @@
               "services/daemon/src/api/{build-api-listen-options,create-app,create-implementer,create-router,is-long-rpc-path,read-error-code,to-internal-error,to-orpc-error,with-internal-errors,with-retry-after}.ts"
             ],
             "allow": [
+              "daemon-core-errors",
               "daemon-operation-starter-parse",
               "daemon-open-captures",
               "daemon-api",
@@ -1822,6 +1838,7 @@
             "from": ["daemon-api-server"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-errors",
               "daemon-access-contract",
               "daemon-api",
               "daemon-part-contracts",
@@ -2178,11 +2195,14 @@
           },
           {
             "name": "store-opener-module",
-            "modules": ["@impz/daemon/host/platform/db/open-database"],
+            "modules": [
+              "@impz/daemon/host/platform/db/open-database",
+              "@impz/daemon/host/core/imp-database"
+            ],
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "allow": ["test-store"],
             "allowTypeOnly": true,
-            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
+            "reason": "open the database only in the composition root: take OpenLoggedDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "kysely",
@@ -2393,16 +2413,7 @@
         "**/*.test.ts",
         // the migrations, the row types that they generate, and the script that generates them
         "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
-        "services/daemon/src/platform/db/migrations/**",
-        // the exceptions, by the part that takes each: delete a name with its move. core/events
-        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after}.ts",
-        // the rows of an imp, in the core
-        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
-        "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
-        // the transaction that reports each imp it writes, in the core
-        "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",
-        // the database itself, which has to lose the name of an imp's table
-        "services/daemon/src/platform/db/{open-database,write-database-copy}.ts"
+        "services/daemon/src/platform/db/migrations/**"
       ],
       "rules": { "impz/platform-names": "error" }
     },

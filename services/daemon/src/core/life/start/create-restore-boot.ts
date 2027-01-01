@@ -1,6 +1,6 @@
 import type { OperationRunner } from '@impz/durable';
 import { OperationStepError } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { BootParent } from '../vms/types';
 import type { BootParams } from './boot-params';
 import { RESTORE_BOOT_KIND } from './boot-params';

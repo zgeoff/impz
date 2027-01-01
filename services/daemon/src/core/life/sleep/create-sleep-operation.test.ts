@@ -5,7 +5,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
@@ -16,6 +15,7 @@ import { removeGroupRecord } from '../../../vm/backends/firecracker/group-record
 import { buildImpVmPaths } from '../../../vm/storage/vm-paths';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { readImpByName } from '../../rows/list-imps';
 
 async function setupTest(
   stack: AsyncDisposableStack,

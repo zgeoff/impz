@@ -1,10 +1,10 @@
 import invariant from 'tiny-invariant';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { buildImpHolder } from '../../features/checkpoints/build-imp-holder';
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
 import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readCheckpointById } from './read-checkpoint-by-id';
 
 export interface NewCheckpoint {

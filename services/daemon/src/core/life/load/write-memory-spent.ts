@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { removeHold } from '../../files/artifacts/remove-hold';
 import { buildSleepTag } from '../../files/build-sleep-tag';

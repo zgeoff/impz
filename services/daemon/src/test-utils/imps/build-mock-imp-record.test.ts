@@ -37,8 +37,6 @@ test('it builds a default imp record', () => {
     awakeSince: expect.toBeValidDate(),
     isIdentityResetPending: false,
     isBackedUp: true,
-    moveState: null,
-    moveTicketId: null,
     owner: null,
     project: null,
     labels: {},
@@ -47,9 +45,9 @@ test('it builds a default imp record', () => {
 });
 
 test('it applies overrides on top of the defaults', () => {
-  const imp = buildMockImpRecord({ name: 'dev', state: 'sleeping', moveState: 'moved' });
+  const imp = buildMockImpRecord({ name: 'dev', state: 'sleeping', isBackedUp: false });
 
-  expect(imp).toMatchObject({ name: 'dev', state: 'sleeping', moveState: 'moved' });
+  expect(imp).toMatchObject({ name: 'dev', state: 'sleeping', isBackedUp: false });
 });
 
 test('it grows to its own memory by default', () => {

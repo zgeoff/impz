@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { createTestDatabase } from './create-test-database';
 import { removeImp } from './remove-imp';
 import { seedImp } from './seed-imp';

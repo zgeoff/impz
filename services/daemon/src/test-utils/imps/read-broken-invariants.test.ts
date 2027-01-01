@@ -3,7 +3,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND } from '../../core/life/load/wake-params';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 import { seedOperation } from '../platform/seed-operation';
 import { buildMockWakeParams } from '../vm/build-mock-wake-params';
 import { getStubPid } from './get-stub-pid';

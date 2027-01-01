@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
-import { updateImpActivity } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { AdoptedVm } from '../../drivers/vm/types';
+import { updateImpActivity } from '../../rows/list-imps';
 import { writeUnknownBoot } from '../../state/list-cold-boots';
 import type { FilesID } from '../../tables/types';
 import type { HeldRecord } from '../../turns/types';

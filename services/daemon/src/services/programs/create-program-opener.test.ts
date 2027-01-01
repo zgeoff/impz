@@ -273,7 +273,11 @@ test.each([
     await ctx.createTestImage('ubuntu');
     await ctx.imps.createImp({ name: 'dev' });
 
-    const read = await ctx.imps.readImpRecord('dev');
+    const read = await ctx.impd.tableCore.imps.readImpByRef({
+      kind: 'name',
+      name: 'dev',
+      project: null,
+    });
 
     await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
@@ -287,7 +291,7 @@ test.each([
       { stack: ctx.stack },
     );
 
-    invariant(read !== undefined, 'the read found the first imp');
+    invariant(read !== null, 'the read found the first imp');
 
     const opening = ctx.imps.openExec('dev', example.request, { id: read.id });
 
@@ -306,7 +310,11 @@ test('it fails an attach on an imp read before its name moved to another imp as 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  const read = await ctx.imps.readImpRecord('dev');
+  const read = await ctx.impd.tableCore.imps.readImpByRef({
+    kind: 'name',
+    name: 'dev',
+    project: null,
+  });
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
@@ -320,7 +328,7 @@ test('it fails an attach on an imp read before its name moved to another imp as 
     { stack: ctx.stack },
   );
 
-  invariant(read !== undefined, 'the read found the first imp');
+  invariant(read !== null, 'the read found the first imp');
 
   const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { id: read.id });
 

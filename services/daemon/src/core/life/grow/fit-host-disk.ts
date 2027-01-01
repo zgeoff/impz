@@ -1,6 +1,6 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { VmDriver } from '../../drivers/vm/types';
+import type { ImpRecord } from '../../rows/list-imps';
 import { fitStoppedDisk } from './fit-stopped-disk';
 import type { StoppedDiskFit } from './types';
 

@@ -4,7 +4,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName } from '../rows/list-imps';
 import { listSlotLeases } from './leases/list-slot-leases';
 import { readGuestLink } from './leases/read-guest-link';
 import { writeGuestLink } from './leases/write-guest-link';

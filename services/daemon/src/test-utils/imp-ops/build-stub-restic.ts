@@ -1,8 +1,8 @@
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { buildNotFoundError } from '../../core/errors/build-not-found-error';
 import { parseSnapshots } from '../../features/backups/restic';
 import type { Restic, ResticSnapshot } from '../../features/backups/restic';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 
 interface StubResticOptions {
   readonly repoDir: string;

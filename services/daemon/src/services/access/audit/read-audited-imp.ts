@@ -1,6 +1,5 @@
 import { parseImpRef } from '@impz/api';
 import { toSettledResult } from '@zgeoff/std';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { findField } from '../find-field';
 import type { CallAccessReaders, CallAccessRequest } from '../types';
 import { findImpName, toAuditedImp } from './api-audit';
@@ -24,16 +23,16 @@ export async function readAuditedImp(
   const source = isFork ? findField(call.input, 'source') : null;
   const text = isNew ? source : named;
   const ref = text === null ? null : parseImpRef(text);
-  const reading = ref === null ? Promise.resolve(undefined) : readImp(ref);
+  const reading = ref === null ? Promise.resolve(null) : readImp(ref);
 
   const read = await toSettledResult(reading);
 
-  const record = read.status === 'fulfilled' ? read.value : undefined;
+  const found = read.status === 'fulfilled' ? read.value : null;
 
   return {
     imp: isNew
-      ? toNewAuditedImp(named, source, record, findField(call.input, 'project'))
-      : toAuditedImp(named, record),
+      ? toNewAuditedImp(named, source, found, findField(call.input, 'project'))
+      : toAuditedImp(named, found),
     failure: read.status === 'rejected' ? { reason: read.reason } : null,
   };
 }
@@ -44,7 +43,7 @@ export async function readAuditedImp(
 function toNewAuditedImp(
   text: string | null,
   sourceText: string | null,
-  source: Readonly<ImpRecord> | undefined,
+  source: Readonly<AuditedImp> | null,
   project: string | null,
 ): AuditedImp | null {
   if (text === null) {

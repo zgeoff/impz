@@ -1,6 +1,5 @@
 import type { ImpRef } from '@impz/api';
 import type { LiveCredential, LiveGuard } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditedImp } from './audit/read-audited-imp';
@@ -16,6 +15,7 @@ import type {
   AuditDetail,
   CallAccessReaders,
   CallAccessRequest,
+  CheckedImp,
   DeclaredCall,
 } from './types';
 
@@ -106,7 +106,7 @@ export async function runAccessCall<T>(
 }
 
 function createImpReader(readImp: CallAccessReaders['readImp']): CallAccessReaders['readImp'] {
-  const reads = new Map<string, Promise<ImpRecord | undefined>>();
+  const reads = new Map<string, Promise<CheckedImp | null>>();
 
   return (ref: Readonly<ImpRef>) => {
     const key = ref.kind === 'id' ? ref.id : `${ref.project ?? ''}/${ref.name}`;

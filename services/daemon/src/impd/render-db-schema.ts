@@ -1,11 +1,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openImpDatabase } from '../core/events/open-imp-database';
 import { dumpSchema } from '../platform/db/dump-schema';
 import { REGISTERED_MIGRATIONS } from './registered-migrations';
 
 const path = join(import.meta.dir, '../platform/db/db.ts');
 
-const next = await dumpSchema(REGISTERED_MIGRATIONS);
+// the dump writes no time, so a fixed clock does
+const db = await openImpDatabase(':memory:', () => 0, undefined, REGISTERED_MIGRATIONS);
+const next = await dumpSchema(db);
+
+await db.destroy();
 
 const current = readFileSync(path, { encoding: 'utf8', flag: 'a+' });
 

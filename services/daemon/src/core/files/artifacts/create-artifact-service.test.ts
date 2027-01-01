@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { readImageArtifact } from '../../../impd/images/create-image';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { buildArtifactsDir } from '../../../vm/storage/build-imp-paths';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { ARTIFACT_CREATE_KIND } from './constants';
 
 const IS_ROOT = process.getuid?.() === 0;

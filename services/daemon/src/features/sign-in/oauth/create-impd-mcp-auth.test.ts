@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -26,7 +27,7 @@ async function setupTest() {
 
   const tokens = await loadTokenStore({
     hostId: 'test',
-    db: database.db,
+    storage: await openStandaloneAccessTables(database.db),
     rootToken: 'a-root-token-of-this-test',
     now: Date.now,
     onRemove: revocations.revoke,

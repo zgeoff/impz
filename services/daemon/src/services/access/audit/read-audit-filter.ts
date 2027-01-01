@@ -1,19 +1,14 @@
 import type { ImpAttributes } from '@impz/api';
 import type { Principal } from '../../../api/types';
-import type { ImpRecord } from '../../../platform/db/list-imps';
-import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
+import { toImpAttributes } from '../../../core/write-imp/to-imp-attributes';
 import { hasAllGrant } from '../principal/has-all-grant';
 import { isImpVisible } from '../principal/is-imp-visible';
-import type { AuditedImpRef } from './types';
-
-interface AuditFilterDeps {
-  readonly imps: { readonly listImpRecords: () => Promise<readonly ImpRecord[]> };
-}
+import type { AuditImps, AuditedImpRef } from './types';
 
 // An unnamed audit list shows the rows of the imps the principal's grants reach, and no filter when
 // a grant is on every imp. A removed imp is judged by what its rows recorded.
 export async function readAuditFilter(
-  deps: AuditFilterDeps,
+  imps: Pick<AuditImps, 'listImps'>,
   sight: Readonly<{ principal: Principal; nowMs: number }>,
   name: string | undefined,
 ): Promise<((imp: AuditedImpRef) => boolean) | null> {
@@ -21,9 +16,9 @@ export async function readAuditFilter(
     return null;
   }
 
-  const records = await deps.imps.listImpRecords();
+  const here = await imps.listImps('all');
 
-  const live = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+  const live = new Map<string, ImpAttributes>(here.map((imp) => [imp.id, toImpAttributes(imp)]));
 
   return (imp) => {
     const attributes =

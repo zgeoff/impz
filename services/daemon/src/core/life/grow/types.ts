@@ -1,6 +1,5 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import type { DiskOperations } from '../../drivers/disk/types';
 import type { HeldRecord } from '../../turns/types';
 

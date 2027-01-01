@@ -1,8 +1,8 @@
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../errors/build-not-found-error';
+import type { ImpRecord } from '../rows/list-imps';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { commitHeldRecord } from '../turns/commit-held-record';
 import { isHeldRecord } from '../turns/is-held-record';
 import type { HeldRecord } from '../turns/types';

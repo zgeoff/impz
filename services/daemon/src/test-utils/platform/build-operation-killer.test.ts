@@ -10,7 +10,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { buildOperationKiller } from './build-operation-killer';
 import { createTestDatabase } from './create-test-database';
 

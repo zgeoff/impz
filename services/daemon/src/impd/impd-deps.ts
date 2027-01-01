@@ -5,6 +5,7 @@ import type { Repeat } from '../api/run-image-op';
 import type { DiskOperations } from '../core/drivers/disk/types';
 import type { Ipv6Plan, NetnsDevices, TapDevices } from '../core/drivers/network/types';
 import type { AgentDial } from '../core/drivers/vm/types';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import type { LifeContextDeps } from '../core/life/create-life-context';
 import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
@@ -12,7 +13,6 @@ import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
 import type { LogStore } from '../features/sessions/types';
-import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type { CommandRunner, StreamedRunner } from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
@@ -74,8 +74,8 @@ interface MoveBoundaries {
 }
 
 export interface ImpdDeps {
-  readonly db: ImpDatabase;
-  readonly openDatabase: OpenImpDatabase;
+  readonly db: LoggedDatabase;
+  readonly openDatabase: (path: string, now: () => number) => Promise<LoggedDatabase>;
   readonly rootToken: string;
   readonly disk: DiskOperations;
   readonly storage: StorageBackend;
@@ -149,7 +149,7 @@ export type ImpdBoundaries = Omit<
       path: string,
       now: () => number,
       parts?: 'none',
-    ) => ReturnType<OpenImpDatabase>;
+    ) => Promise<LoggedDatabase>;
     readonly parts?: 'none';
     readonly startParts?: readonly StartPart[];
     readonly stopParts?: readonly StopPart[];

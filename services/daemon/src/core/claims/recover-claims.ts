@@ -1,10 +1,10 @@
 import { createChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { listImps } from '../rows/list-imps';
+import { toClaimKey } from '../rows/to-imp-claim';
 import { readImpSnapshot } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import type { createClaims } from './create-claims';

@@ -2,14 +2,16 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import { buildImageStorage } from '../../impd/build-image-storage';
 import { createImage, readImageByName } from '../../impd/images/create-image';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { requireLiveCredential } from '../access/auth/require-live-credential';
 import { requireImagePin } from '../access/principal/require-image-pin';
-import { updateTokenRecord, writeTokenRecord } from '../access/storage/list-token-records';
+import { updateTokenRecord } from '../access/storage/list-token-records';
 import { updateImagePin } from './update-image-pin';
 
 test('it pins the same image twice and returns it', async () => {
@@ -142,7 +144,9 @@ test.each([[null], ['ghcr.io/other/']])(
       release.resolve();
     });
 
-    const updating = updateTokenRecord(ctx.db, token.id, {
+    const storage = await openStandaloneAccessTables(ctx.db);
+
+    const updating = updateTokenRecord(storage, token.id, {
       imageRefPrefix: prefix,
       check: () => {
         entered.resolve();

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../imps/build-mock-imp-record';
+import { buildMockCoreImp } from '../imps/build-mock-core-imp';
 import { createTestDatabase } from '../platform/create-test-database';
 import { buildMockPrincipal } from './build-mock-principal';
 import { createTestAccess } from './create-test-access';
@@ -24,7 +24,7 @@ test('it refuses a call on an imp that no grant could reach', async () => {
 test('it takes the reads that a test passes in', async () => {
   const database = await createTestDatabase();
 
-  const imp = buildMockImpRecord({ name: 'dev-a' });
+  const imp = buildMockCoreImp({ name: 'dev-a' });
   const access = createTestAccess({ db: database.db, readImp: () => Promise.resolve(imp) });
 
   const resolved = await access.requireCall({

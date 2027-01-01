@@ -1,18 +1,15 @@
 import { expect, mock, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createTestAccess } from '../../test-utils/identity/create-test-access';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import type { CheckedImp } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const readImp = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
-    Promise.resolve(undefined),
-  );
-
+  const readImp = mock<(ref: ImpRef) => Promise<CheckedImp | null>>(() => Promise.resolve(null));
   const record = mock(() => {});
 
   const access = createTestAccess({
@@ -89,7 +86,7 @@ test('it records a destroy whose read of the imp failed once, by the project and
 test('it records a successful create against the imp its handler names, not an imp that the new name reads as', async () => {
   const ctx = await setupTest();
 
-  ctx.readImp.mockResolvedValue(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' }));
+  ctx.readImp.mockResolvedValue(buildMockCoreImp({ name: 'dev-a', id: 'imp-other' }));
 
   await ctx.runCall({ ...ctx.creation, input: { name: 'dev-a' } }, (admitted) => {
     admitted.auditDetail.imp = { name: 'dev-a', id: 'imp-made', project: null };

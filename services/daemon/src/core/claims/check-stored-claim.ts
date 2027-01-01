@@ -1,5 +1,5 @@
-import type { ClaimView } from '../../platform/db/to-imp-claim';
-import { toClaimKey } from '../../platform/db/to-imp-claim';
+import type { ClaimView } from '../rows/to-imp-claim';
+import { toClaimKey } from '../rows/to-imp-claim';
 import { buildRefused } from '../tables/refused';
 import type { ClaimToken } from '../write-imp/claim';
 import { buildClaimToken } from './build-claim-token';

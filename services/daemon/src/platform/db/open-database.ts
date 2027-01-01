@@ -4,27 +4,44 @@ import {
   removeLogIDAfterOutsideWrites,
   writeNewLogID,
 } from '@impz/durable';
+import type { ChangeSignal } from '@impz/durable';
 import { buildSQLiteDialect, buildWorkerSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { isRecord, toSettledResult } from '@zgeoff/std';
 import { Kysely, markAsAbortedTransactionErrorOrThrow } from 'kysely';
-import type { Dialect } from 'kysely';
-import { createImpEventLog } from './create-imp-event-log';
-import type { ImpEventLog } from './create-imp-event-log';
+import type { Dialect, Transaction } from 'kysely';
 import type { DB } from './db';
 import { isSQLiteFull } from './is-sqlite-full';
 import { runMigrations } from './run-migrations';
 
-export type ImpDatabase = Kysely<DB> & { readonly log: ImpEventLog };
-
-// Tests that supply a handle can hook statements on the same connection.
-export type DirectImpDatabase = ImpDatabase & { readonly sqlite: Database };
-
 export type ImpQueries = Kysely<DB>;
 
-// the composition root opens each store and passes the opener down
-export type OpenImpDatabase = (source: string, now: () => number) => Promise<ImpDatabase>;
+export type ImpTransaction = Transaction<DB>;
 
-const LOGGED_TABLES = ['imps', 'artifacts', 'file_holds'] as const satisfies readonly (keyof DB)[];
+// what a database needs of its event log, whatever the events say
+export interface DatabaseLog {
+  // impd's clock, which stamps each event a transaction appends
+  readonly now: () => number;
+
+  // a writer notifies after each commit; a reader of the table waits on it, and reads again
+  readonly changes: ChangeSignal;
+
+  // resolves once the follower holds its cursor, so it misses no write that comes after
+  readonly start: () => Promise<void>;
+  readonly stop: () => Promise<void>;
+}
+
+type WithLog<Log extends DatabaseLog> = ImpQueries & { readonly log: Log };
+
+export type ImpDatabase = WithLog<DatabaseLog>;
+
+interface OpenDatabaseOptions<Log extends DatabaseLog> {
+  readonly createLog: (db: ImpQueries) => Log;
+
+  // a write to one of them from outside impd gives the log a new ID
+  readonly loggedTables: readonly (keyof DB)[];
+  readonly migrations?: Parameters<typeof runMigrations>[1] | undefined;
+  readonly onWorkerError?: ((error: Error) => void) | undefined;
+}
 
 const PRAGMAS = [
   // impd and a script can write to the same file at the same time.
@@ -33,28 +50,23 @@ const PRAGMAS = [
   'PRAGMA foreign_keys = ON',
 ];
 
-export function openDatabase(
+export function openDatabase<Log extends DatabaseLog>(
   source: Database,
-  now: () => number,
-  onWorkerError?: undefined,
-  migrations?: Parameters<typeof runMigrations>[1],
-): Promise<DirectImpDatabase>;
+  options: OpenDatabaseOptions<Log>,
+): Promise<WithLog<Log> & { readonly sqlite: Database }>;
 
-export function openDatabase(
-  source: string,
-  now: () => number,
-  onWorkerError?: (error: Error) => void,
-  migrations?: Parameters<typeof runMigrations>[1],
-): Promise<ImpDatabase>;
-
-export async function openDatabase(
+export function openDatabase<Log extends DatabaseLog>(
   source: string | Database,
-  now: () => number,
-  onWorkerError?: (error: Error) => void,
-  migrations?: Parameters<typeof runMigrations>[1],
-): Promise<ImpDatabase> {
+  options: OpenDatabaseOptions<Log>,
+): Promise<WithLog<Log>>;
+
+export async function openDatabase<Log extends DatabaseLog>(
+  source: string | Database,
+  options: OpenDatabaseOptions<Log>,
+): Promise<WithLog<Log>> {
   const connection = source === ':memory:' ? new Database(source) : source;
   const sqlite = typeof connection === 'string' ? undefined : connection;
+  const onWorkerError = options.onWorkerError;
 
   const dialect =
     typeof connection === 'string'
@@ -69,7 +81,7 @@ export async function openDatabase(
   const builder = new Kysely<DB>({ dialect: withSQLiteCommitRollback(dialect) });
 
   const destroyDriver = builder.destroy.bind(builder);
-  const log = createImpEventLog(builder, now);
+  const log = options.createLog(builder);
 
   const db = Object.assign(builder, {
     log,
@@ -91,8 +103,8 @@ export async function openDatabase(
       }
     }
 
-    await runMigrations(db, migrations);
-    await createOutsideWriteTriggers(db, LOGGED_TABLES);
+    await runMigrations(db, options.migrations);
+    await createOutsideWriteTriggers(db, options.loggedTables);
     await removeLogIDAfterOutsideWrites(db);
     await writeNewLogID(db);
 

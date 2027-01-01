@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { readImpById } from '../../core/rows/list-imps';
 import { isBlockingLease } from './create-lease-store';
 import { buildMockLeaseRecord } from './test-utils/build-mock-lease-record';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
@@ -166,7 +167,7 @@ test('it emits one held event when an acquire changes the deadline', async () =>
 
   const last = await ctx.db.log.readHead();
   const observed = await ctx.readEvents(head);
-  const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
+  const snapshot = await readImpById(ctx.db, createdImp.id);
 
   invariant(snapshot);
 
@@ -361,7 +362,7 @@ test('it emits held for an empty hold release', async () => {
 
   const last = await ctx.db.log.readHead();
   const observed = await ctx.readEvents(head);
-  const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
+  const snapshot = await readImpById(ctx.db, createdImp.id);
 
   invariant(snapshot);
 
@@ -403,7 +404,7 @@ test('it keeps both kinds of hold and counts only the blockers a forced stop rem
     (event) => event.ev === 'ImpChanged' && event.reason === 'released',
   );
 
-  const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
+  const snapshot = await readImpById(ctx.db, createdImp.id);
 
   invariant(snapshot);
 

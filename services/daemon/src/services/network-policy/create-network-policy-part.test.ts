@@ -1,11 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 
-function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) => db) {
+function setupTest(wrapDatabase: (db: LoggedDatabase) => LoggedDatabase = (db) => db) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());

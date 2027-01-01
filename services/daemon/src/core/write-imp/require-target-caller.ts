@@ -1,7 +1,7 @@
 import { toTagged } from '@zgeoff/std';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { formatImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpRecord } from '../rows/list-imps';
+import { formatImpTarget } from '../rows/read-imp-by-target';
 import type { ImpID } from '../tables/types';
 import type { CheckedTarget, RequireCheck } from './ask';
 

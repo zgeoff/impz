@@ -1,5 +1,5 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { VmHandle } from '../drivers/vm/vm-handle';
+import type { ImpRecord } from '../rows/list-imps';
 
 export interface MemoryAdmission {
   readonly admit: (request: AdmissionRequest) => Promise<void>;

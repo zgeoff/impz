@@ -1,6 +1,6 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { ImpRecord } from '../rows/list-imps';
 import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import { listColdBoots } from '../state/list-cold-boots';
 

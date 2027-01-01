@@ -7,11 +7,11 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { readImpById } from '../../rows/list-imps';
+import { joinImpTransaction } from '../../rows/with-imp-transaction';
 import { buildRefused } from '../../tables/refused';
 import type { StopNotice, StopPart } from './types';
 

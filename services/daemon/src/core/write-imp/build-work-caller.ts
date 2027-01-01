@@ -1,7 +1,7 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { formatImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpRecord } from '../rows/list-imps';
+import { formatImpTarget } from '../rows/read-imp-by-target';
 import type { ImpID } from '../tables/types';
 import type { CheckedTarget, RequireCheck, WorkCaller } from './ask';
 

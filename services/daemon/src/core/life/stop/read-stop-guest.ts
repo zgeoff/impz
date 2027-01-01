@@ -1,6 +1,6 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { VmDriver } from '../../drivers/vm/types';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import type { ImpRecord } from '../../rows/list-imps';
 import { dialImpAgent } from '../../uses/dial-imp-agent';
 import type { StopNotice } from './types';
 

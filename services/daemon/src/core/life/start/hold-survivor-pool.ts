@@ -1,8 +1,8 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
+import type { ImpRecord } from '../../rows/list-imps';
 import { getPoolChargeMib } from './get-pool-charge-mib';
 
 interface SurvivorHoldDeps {

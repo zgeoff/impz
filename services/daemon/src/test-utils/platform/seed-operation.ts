@@ -1,8 +1,7 @@
 import { createOperationRunner, defineOperation, queueOperation } from '@impz/durable';
 import type { JsonValue } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 
 interface OperationSeed {
   readonly kind: string;

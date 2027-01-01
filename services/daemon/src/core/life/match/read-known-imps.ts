@@ -1,6 +1,6 @@
-import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { KnownImp } from '../../drivers/vm/types';
+import { listImps } from '../../rows/list-imps';
 
 // Every imp that has a row, by ID, as the adoption of its VM needs it
 export async function readKnownImps(db: ImpDatabase): Promise<ReadonlyMap<string, KnownImp>> {

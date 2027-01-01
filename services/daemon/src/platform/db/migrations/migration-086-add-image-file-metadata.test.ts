@@ -1,10 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { readImageArtifact, readImageByName } from '../../../impd/images/create-image';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { CORE_MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
@@ -107,7 +107,7 @@ test.each([
 
   const legacy = await ctx.readLegacy();
 
-  await expect(openDatabase(path, Date.now)).rejects.toThrow(
+  await expect(openImpDatabase(path, Date.now)).rejects.toThrow(
     'image artifact named has invalid or ambiguous ref or architecture metadata',
   );
 
@@ -141,7 +141,7 @@ test.each([
     await runMigrationsTo(ctx.db, '085_add_artifact_arrivals');
     await runSql(ctx.db, "UPDATE artifacts SET meta = ? WHERE id = 'named'", [row.meta]);
 
-    const upgraded = await openDatabase(path, Date.now);
+    const upgraded = await openImpDatabase(path, Date.now);
 
     onTestFinished(() => upgraded.destroy());
 
@@ -215,11 +215,11 @@ test.each([
     Object.entries(CORE_MIGRATIONS).filter(([name]) => name <= migration),
   );
 
-  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
+  const direct = await openImpDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
-  const retried = await openDatabase(path, Date.now, undefined, migrations);
+  const retried = await openImpDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => retried.destroy());
 

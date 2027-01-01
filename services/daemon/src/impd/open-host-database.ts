@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
-import { openDatabase } from '../platform/db/open-database';
-import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
+import { openImpDatabase } from '../core/events/open-imp-database';
+import type { DirectImpDatabase, LoggedDatabase } from '../core/events/open-imp-database';
 import { requireCompatibleDatabase } from '../platform/db/require-compatible-database';
 import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
 import type { CommandRunner } from '../platform/process/command-runner';
@@ -18,18 +18,18 @@ export function openHostDatabase(
   path: string,
   now: () => number,
   parts?: 'none',
-): Promise<ImpDatabase>;
+): Promise<LoggedDatabase>;
 
 export function openHostDatabase(
   path: Database | string,
   now: () => number,
   parts?: 'none',
-): Promise<ImpDatabase> {
+): Promise<LoggedDatabase> {
   const migrations = parts === 'none' ? CORE_MIGRATIONS : REGISTERED_MIGRATIONS;
 
   return typeof path === 'string'
-    ? openDatabase(path, now, reportWorkerLoss, migrations)
-    : openDatabase(path, now, undefined, migrations);
+    ? openImpDatabase(path, now, reportWorkerLoss, migrations)
+    : openImpDatabase(path, now, undefined, migrations);
 }
 
 interface HostDatabaseCheck {

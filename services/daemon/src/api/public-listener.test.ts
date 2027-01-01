@@ -12,8 +12,8 @@ import { readServiceToken } from '../features/sign-in/test-utils/read-service-to
 import { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { seedTokenOAuthGrant } from '../features/sign-in/test-utils/seed-token-oauth-grant';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
 import { buildStubPublicRoutes } from '../test-utils/surface/build-stub-public-routes';

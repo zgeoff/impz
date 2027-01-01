@@ -4,8 +4,10 @@ import { FRAME_TYPES, StartedSchema, encodeMessageFrame } from '@impz/agent-prot
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
+import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import type { ImpID } from '../../core/tables/types';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
@@ -457,7 +459,7 @@ test.each([{}, { wake: true }, { wake: false }])(
       }),
     ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
 
-    const record = await ctx.imps.readImpRecord(imp.name);
+    const record = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
     expect(record?.state).toBe('sleeping');
   },
@@ -545,7 +547,7 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
 
     await refused;
 
-    const record = await ctx.imps.readImpRecord(imp.name);
+    const record = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
     expect({
       state: record?.state,
@@ -595,7 +597,7 @@ test.each([{}, { wake: true }])(
     onTestFinished(attached.close);
     invariant(attached.output?.continuity === 'offsets');
 
-    const record = await ctx.imps.readImpRecord(imp.name);
+    const record = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
     expect({
       state: record?.state,

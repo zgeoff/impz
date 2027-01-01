@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import invariant from 'tiny-invariant';
-import { commitImpWrites, publishAfterCommit } from '../../platform/db/observe-imp-writes';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { joinImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpQueries, ImpTransaction } from '../../platform/db/open-database';
+import type { LoggedDatabase } from '../events/open-imp-database';
+import { commitImpWrites, publishAfterCommit } from '../rows/observe-imp-writes';
+import { joinImpTransaction } from '../rows/with-imp-transaction';
+import type { JoinedTransaction } from '../rows/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
 import { isRefused } from './refused';
 import type { Refused } from './refused';
@@ -52,7 +53,7 @@ class RollbackError extends Error {
 // `record` is a row that nobody waits for, such as an audit row.
 type WriteKind = 'state' | 'record';
 
-export function createTransactions(db: ImpDatabase) {
+export function createTransactions(db: LoggedDatabase) {
   const changes = db.log.coreEvents;
 
   const writing = new AsyncLocalStorage<{ isOpen: boolean; didMutate: boolean }>();

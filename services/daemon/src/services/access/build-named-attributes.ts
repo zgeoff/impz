@@ -1,6 +1,5 @@
 import type { ImpAttributes, ImpRef } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { toImpAttributes } from '../../core/write-imp/to-imp-attributes';
 import { buildUnknownImp } from './build-unknown-imp';
 
 // An imp that no reference reaches is checked as one with the reference's project and name; an ID
@@ -8,10 +7,10 @@ import { buildUnknownImp } from './build-unknown-imp';
 export function buildNamedAttributes(
   text: string,
   ref: Readonly<ImpRef> | null,
-  record: Readonly<ImpRecord> | undefined,
+  imp: Readonly<ImpAttributes> | null,
 ): ImpAttributes {
-  if (record !== undefined) {
-    return toImpAttributes(record);
+  if (imp !== null) {
+    return toImpAttributes(imp);
   }
 
   if (ref === null) {

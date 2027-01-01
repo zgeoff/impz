@@ -1,6 +1,6 @@
 import type { ColdBootCause, ImpChangeReason, ImpEventDetail, ImpState } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
+import type { ImpRecord } from '../rows/list-imps';
 import type { TransitionVia } from './require-transition';
 
 // a caller's rows that commit in the same transaction as a fact

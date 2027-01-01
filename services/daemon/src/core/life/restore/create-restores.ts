@@ -1,13 +1,13 @@
 import { queueOperation, readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { buildStoppingError } from '../../errors/build-not-found-error';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
+import { readImpById } from '../../rows/list-imps';
+import type { ImpRecord } from '../../rows/list-imps';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import type { HeldRecord } from '../../turns/types';
 import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';

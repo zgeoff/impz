@@ -10,16 +10,15 @@ import type { LiveCredential } from '../api/types';
 import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
 import type { CheckCreate, ImpCreation, StartedCreate } from '../core/create/types';
+import { buildStoppingError } from '../core/errors/build-not-found-error';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
+import { readImpById } from '../core/rows/list-imps';
+import type { ImpRecord } from '../core/rows/list-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import { buildStoppingError } from '../platform/errors/build-not-found-error';
+import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { readShares } from '../platform/process/read-shares';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
@@ -31,6 +30,7 @@ import { requireCreateAccess } from '../services/access/require-create-access';
 import type { NetworkService } from '../services/network-policy/network-service';
 import type { ImageService } from './create-image-service';
 import type { ImpsAPIDeps } from './create-parts';
+import { makeSourceReader } from './make-source-reader';
 import { requireAccepted } from './require-accepted';
 import type { Part } from './types';
 import type { WiredImpViews } from './wire-imp-views';
@@ -218,7 +218,8 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
       queries: ImpQueries,
       live: LiveCredential,
       image: CallerImage | null,
-    ): Promise<void> => requireCreateAccess(queries, { input: params, image, live });
+    ): Promise<void> =>
+      requireCreateAccess(makeSourceReader(queries), { input: params, image, live });
 
     await requireAccess(deps.db, asking, null);
 

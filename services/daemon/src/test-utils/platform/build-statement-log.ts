@@ -1,5 +1,5 @@
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
-import type { DirectImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase } from '../../core/events/open-imp-database';
 import { collectWriteTransaction } from './collect-write-transaction';
 
 // Records each statement the database runs from now on, `begin` and `commit` included, so a test

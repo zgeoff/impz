@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listTokenRecords } from '../../../services/access/storage/list-token-records';
+import { listTokenRecords } from '../../../test-utils/identity/list-token-records';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { runMigrations, runMigrationsTo } from '../run-migrations';

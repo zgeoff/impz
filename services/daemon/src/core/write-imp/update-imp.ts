@@ -1,22 +1,22 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult, toTagged } from '@zgeoff/std';
-import { ImpClashError } from '../../platform/db/imp-clash-error';
-import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { formatImpTarget } from '../../platform/db/read-imp-by-target';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildImpClashError } from '../create/build-imp-clash-error';
 import { requireFreeName } from '../create/require-free-name';
 import { requireProjectImpName } from '../create/require-project-imp-name';
 import { resolveCpuSettings } from '../create/resolve-cpu-settings';
+import { ImpClashError } from '../rows/imp-clash-error';
+import type { CpuSettings, ImpRecord } from '../rows/list-imps';
+import { formatImpTarget } from '../rows/read-imp-by-target';
+import { updateImpSettings } from '../rows/update-imp-settings';
 import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import type { ImpID } from '../tables/types';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import { toHeldRecord } from '../turns/to-held-record';
 import type { CheckedTarget, RequireCheck } from './ask';
 import { resolveImpBecomes } from './resolve-imp-becomes';
+import { toImpAttributes } from './to-imp-attributes';
 
 export interface ImpUpdate {
   readonly cpuLimit?: number | null | undefined;

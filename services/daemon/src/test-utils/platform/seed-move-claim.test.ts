@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import { readImpById } from '../../core/rows/list-imps';
 import { createImage } from '../../impd/images/create-image';
-import { readImpById } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createImp } from './create-imp';
@@ -21,19 +21,18 @@ test('it seeds a sending claim on an imp whose test fixture starts with a moved 
   const seeded = await readImpById(ctx.db, imp.id);
 
   expect(seeded).toMatchObject({
-    moveState: 'sending',
-    claim: { ownerMay: 'keep', isHidden: false },
+    claim: { ownerMay: 'keep', isHidden: false, refusal: { code: 'MOVING' } },
   });
 });
 
 test.each([
-  ['a sending claim on an unclaimed imp', {}, 'sending'],
-  ['a receiving claim on an unclaimed imp', {}, 'receiving'],
-  ['a moved claim in place of a sending one', { moveState: 'sending' }, 'moved'],
-  ['no claim in place of a sending one', { moveState: 'sending' }, null],
-  ['no claim in place of a receiving one', { moveState: 'receiving' }, null],
-  ['no claim in place of a moved one', { moveState: 'moved' }, null],
-] as const)('it seeds %s', async (_kind, start, state) => {
+  ['a sending claim on an unclaimed imp', {}, 'sending', 'MOVING'],
+  ['a receiving claim on an unclaimed imp', {}, 'receiving', 'ARRIVING'],
+  ['a moved claim in place of a sending one', { moveState: 'sending' }, 'moved', 'MOVED'],
+  ['no claim in place of a sending one', { moveState: 'sending' }, null, undefined],
+  ['no claim in place of a receiving one', { moveState: 'receiving' }, null, undefined],
+  ['no claim in place of a moved one', { moveState: 'moved' }, null, undefined],
+] as const)('it seeds %s', async (_kind, start, state, code) => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -44,5 +43,5 @@ test.each([
 
   const seeded = await updateImpMove(ctx.db, imp.id, state);
 
-  expect(seeded.moveState).toBe(state);
+  expect(seeded.claim?.refusal.code).toBe(code);
 });

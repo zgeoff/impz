@@ -7,8 +7,8 @@ import type { ImpID } from '../../core/tables/types';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { createCallerChecks } from './create-caller-checks';
-import { writeTokenRecord } from './storage/list-token-records';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();

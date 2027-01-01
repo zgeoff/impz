@@ -1,8 +1,7 @@
 import { removeHold } from '../../core/files/artifacts/remove-hold';
 import type { ArtifactService, CreateArtifactRequest } from '../../core/files/artifacts/types';
 import { writeImageName } from '../../impd/images/write-image-name';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 
 interface NamedImageArtifactDeps {
   readonly db: ImpDatabase;

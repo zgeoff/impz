@@ -16,13 +16,14 @@ import invariant from 'tiny-invariant';
 import { z } from 'zod';
 import { readRequestFacts } from '../../api/read-request-facts';
 import type { Principal } from '../../api/types';
+import { readImpByName } from '../../core/rows/list-imps';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
-import { readImpByName } from '../../platform/db/list-imps';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
+import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -1226,10 +1227,12 @@ test('it audits an exec ticket that it refuses because the token went during the
     .where('name', '=', 'ci')
     .executeTakeFirstOrThrow();
 
+  const storage = await openStandaloneAccessTables(ctx.db);
+
   // the first read is the access check before the handler, which still lets the caller in
   const removed = buildRemovedAfterAccessPrincipal(
     buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
-    () => removeTokenRecord(ctx.db, token.id),
+    () => removeTokenRecord(storage, token.id),
     { afterReads: 1 },
   );
 

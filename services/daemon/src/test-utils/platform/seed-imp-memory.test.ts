@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import { readImpById } from '../../core/rows/list-imps';
 import { createImage } from '../../impd/images/create-image';
-import { readImpById } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createImp } from './create-imp';

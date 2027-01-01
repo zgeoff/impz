@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { createTestDatabase } from './create-test-database';
 import { seedProjectImp } from './seed-project-imp';
 

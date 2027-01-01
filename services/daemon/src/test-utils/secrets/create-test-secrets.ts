@@ -1,6 +1,6 @@
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import { listImps } from '../../core/rows/list-imps';
 import { buildSecretTools } from '../../impd/build-secret-tools';
-import { listImps } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
 import { createSecretsAndGrants } from '../../services/secrets-and-grants/create-secrets-and-grants';
@@ -9,7 +9,7 @@ import { createTestSecretCore } from './create-test-secret-core';
 import { openSecretFiles } from './open-secret-files';
 
 interface TestSecretsHost {
-  readonly db: ImpDatabase;
+  readonly db: LoggedDatabase;
   readonly dataDir: string;
   readonly tickers: { readonly timer: TickerTimer };
 }

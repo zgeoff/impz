@@ -7,7 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';

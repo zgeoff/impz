@@ -1,16 +1,11 @@
 import type { LiveCredential } from '../../../api/types';
-import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { CheckedImp } from '../types';
 import { readAuditFilter } from './read-audit-filter';
 import { requireAuditImp } from './require-audit-imp';
-import type { AuditedImpRef } from './types';
-
-interface AuditImps {
-  readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;
-  readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
-}
+import type { AuditImps, AuditedImpRef } from './types';
 
 interface AuditView {
-  readonly imp: ImpRecord | undefined;
+  readonly imp: CheckedImp | null;
 
   // null when the caller may see every row
   readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
@@ -23,8 +18,8 @@ export async function readAuditView(
   sight: LiveCredential,
   name: string | undefined,
 ): Promise<AuditView> {
-  const imp = await requireAuditImp({ readImpRecord: imps.readImpRecord }, sight, name, true);
-  const isVisible = await readAuditFilter({ imps }, sight, name);
+  const imp = await requireAuditImp(imps, sight, name, true);
+  const isVisible = await readAuditFilter(imps, sight, name);
 
   return { imp, isVisible };
 }

@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import { buildConflictError } from '../../core/errors/build-not-found-error';
 import type { ArtifactService } from '../../core/files/artifacts/types';
 import { readImageByName } from '../../impd/images/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { createNamedImageArtifact } from './create-named-image-artifact';
 
 interface ImageArtifactWriteDeps {

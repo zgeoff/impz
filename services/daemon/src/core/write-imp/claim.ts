@@ -1,10 +1,10 @@
-import type { ClaimToken } from '../../platform/db/types';
+import type { ClaimToken } from '../rows/types';
 import type { Refused } from '../tables/refused';
 import type { Imp } from './imp';
 
 // Whose claim it is. Only Claims.buildToken makes one, so nobody claims an imp without saying how a
 // restart settles it.
-export type { ClaimToken } from '../../platform/db/types';
+export type { ClaimToken } from '../rows/types';
 
 // a stored mark that keeps everyone without the token off an imp, for as long as it takes
 export interface Claim {

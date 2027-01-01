@@ -23,13 +23,13 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
+import { readImpByName } from '../core/rows/list-imps';
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import { createImage } from '../impd/images/create-image';
 import type { ImpdDeps } from '../impd/impd-deps';
-import { readImpByName } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { listApiCalls } from '../test-utils/identity/list-api-calls';
 import {
   buildTrustedRecord,
   createStubPeerHost,

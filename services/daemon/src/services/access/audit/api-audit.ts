@@ -4,11 +4,10 @@ import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { Principal } from '../../../api/types';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { toApiActor } from '../principal/to-api-actor';
 import { listApiCalls, writeApiCall } from '../storage/list-api-calls';
-import type { AccessTableSource } from '../storage/types';
+import type { AccessTables } from '../storage/types';
 import type { AuditedImpRef } from './types';
 
 const AUDIT_TARGETS = new Map(
@@ -59,7 +58,7 @@ export interface ApiAudit {
 
 interface ApiAuditDeps {
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly db: AccessTableSource;
+  readonly storage: AccessTables;
   readonly now: () => number;
   readonly readErrorCode: (failure: unknown) => string;
 }
@@ -69,7 +68,7 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
     record: (call, failure) => {
       deps.background.run('record an API call', () => writeCall(deps, call, failure));
     },
-    listCalls: (imp, limit, isVisible) => listApiCalls(deps.db, imp, limit, isVisible),
+    listCalls: (imp, limit, isVisible) => listApiCalls(deps.storage, imp, limit, isVisible),
   };
 }
 
@@ -86,14 +85,14 @@ export function findImpName(
   return field === undefined ? null : findField(input, field);
 }
 
-// The imp a reference names: the record it resolved to before the call, or else the project and
-// name the reference spells. An ID that resolved to no imp names none.
+// The imp a reference names: the one it resolved to before the call, or else the project and name
+// the reference spells. An ID that resolved to no imp names none.
 export function toAuditedImp(
   reference: string | null,
-  record: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>> | undefined,
+  found: Readonly<AuditedImp> | null,
 ): AuditedImp | null {
-  if (record !== undefined) {
-    return { id: record.id, project: record.project, name: record.name };
+  if (found !== null) {
+    return { id: found.id, project: found.project, name: found.name };
   }
 
   if (reference === null) {
@@ -126,7 +125,7 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
   const now = deps.now();
 
   try {
-    await writeApiCall(deps.db, {
+    await writeApiCall(deps.storage, {
       at: new Date(now),
       procedure: call.procedure,
       actor: toApiActor(call.actor.kind),

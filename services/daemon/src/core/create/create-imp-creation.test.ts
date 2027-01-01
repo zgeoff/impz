@@ -8,7 +8,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listImps } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
@@ -16,6 +15,7 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { listSlotLeases } from '../life/leases/list-slot-leases';
+import { listImps } from '../rows/list-imps';
 import { toCreateParams } from './to-create-params';
 
 async function setupTest(options: TestImpdOptions = {}) {

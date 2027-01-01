@@ -4,7 +4,9 @@ import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { readColdVMFit } from '../core/life/start/read-cold-vm-fit';
-import type { ImpRecord } from '../platform/db/list-imps';
+import { listImps } from '../core/rows/list-imps';
+import type { ImpRecord } from '../core/rows/list-imps';
+import type { ImpDatabase } from '../platform/db/open-database';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { readShares } from '../platform/process/read-shares';
 import { requireAnswer } from '../platform/process/require-answer';
@@ -17,6 +19,7 @@ import type { FitChecks } from './create-fit-checks';
 import type { ImpdStorage } from './create-impd-storage';
 import type { HostUpkeepDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import { PRIVATE_TABLES } from './private-tables';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import type { ImpdImages, Part } from './types';
 
@@ -31,7 +34,6 @@ interface UpkeepSources {
   readonly storage: Pick<ImpdImages, 'images'> & Pick<ImpdStorage, 'diskBudget'>;
   readonly cleanUp: Work['cleanUp'];
   readonly imps: Omit<Facts['imps'], 'listImps'> & {
-    readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
     readonly countSessions: (imp: ImpRecord) => ReturnType<HostImp['countSessions']>;
     readonly readBootStatus: (imp: ImpRecord) => ReturnType<HostImp['readBootStatus']>;
     readonly bootTemplates?: { readonly readReadyCount: () => Promise<number> } | null | undefined;
@@ -71,7 +73,7 @@ export function wireHostUpkeepDeps(
     systemFiles: deps.systemFiles.info,
     storageKind: deps.storage.kind,
     imps: {
-      listImps: () => listHostImps(sources.imps),
+      listImps: () => listHostImps(deps.db, sources.imps),
       readCpuHost: sources.imps.readCpuHost,
       readRebootReason: sources.imps.readRebootReason,
       isUnmergeable: sources.imps.isUnmergeable,
@@ -94,7 +96,13 @@ export function wireHostUpkeepDeps(
   const work: Work = {
     cleanUp: sources.cleanUp,
     writeDatabaseCopy: (name) =>
-      writeDatabaseCopy(deps.db, { diskBudget, dataDir: config.dataDir, name, now }),
+      writeDatabaseCopy(deps.db, {
+        diskBudget,
+        dataDir: config.dataDir,
+        name,
+        now,
+        privateTables: PRIVATE_TABLES,
+      }),
   };
 
   return {
@@ -110,8 +118,8 @@ export function wireHostUpkeepDeps(
   };
 }
 
-async function listHostImps(imps: UpkeepSources['imps']): Promise<HostImp[]> {
-  const records = await imps.listImpRecords();
+async function listHostImps(db: ImpDatabase, imps: UpkeepSources['imps']): Promise<HostImp[]> {
+  const records = await listImps(db);
 
   return records.map((record) => ({
     id: record.id,

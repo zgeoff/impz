@@ -5,18 +5,18 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../../api/types';
+import { readImpByName } from '../../../core/rows/list-imps';
+import { withImpTransaction } from '../../../core/rows/with-imp-transaction';
 import type { ImpID } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
 import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
-import { readImpByName } from '../../../platform/db/list-imps';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { writeTokenRecord } from '../../../test-utils/identity/write-token-record';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { makeCredentialCheck } from '../../access/make-credential-check';
-import { writeTokenRecord } from '../../access/storage/list-token-records';
 import { listGrantedRules } from '../storage/list-granted-rules';
 import type { NewGrant } from './types';
 
@@ -424,7 +424,10 @@ test('it takes a grant from an imp that a move has claimed', async () => {
   const left = await listGrants(ctx, 'dev');
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ left, move: imp?.moveState }).toStrictEqual({ left: [], move: 'sending' });
+  expect({ left, claimed: imp?.claim?.refusal.code }).toStrictEqual({
+    left: [],
+    claimed: 'MOVING',
+  });
 });
 
 test('it gives no grant to an imp that a move has claimed', async () => {

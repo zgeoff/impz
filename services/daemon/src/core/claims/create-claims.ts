@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { toClaimKey } from '../../platform/db/to-imp-claim';
+import { toClaimKey } from '../rows/to-imp-claim';
 import type { ClaimToken, ClaimsSpec, OpenClaims } from '../write-imp/claim';
 import { buildClaimToken } from './build-claim-token';
 

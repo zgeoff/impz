@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createImage, listImages, readImageArtifact } from './create-image';

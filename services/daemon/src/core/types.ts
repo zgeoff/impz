@@ -1,4 +1,3 @@
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { createCaptureOperation } from './capture/create-capture-operation';
@@ -11,6 +10,7 @@ import type { AgentDial } from './drivers/vm/types';
 import type { LifeContextDeps } from './life/create-life-context';
 import type { StartHookCalls, StartPart } from './life/hooks/types';
 import type { StopPart } from './life/stop/types';
+import type { ImpRecord } from './rows/list-imps';
 import type { Turns } from './turns/create-turns';
 import type { HeldRecord } from './turns/types';
 import type { UseTracker } from './uses/create-use-tracker';

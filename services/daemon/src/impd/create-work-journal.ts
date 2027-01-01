@@ -25,17 +25,15 @@ import type { WorkState } from '../core/events/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../core/life/remove/read-open-removals';
 import { pickRestoreReason } from '../core/life/restore/pick-restore-reason';
+import { readImpById } from '../core/rows/list-imps';
+import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { Trx } from '../core/tables/types';
 import type { HostCheck } from '../core/write-imp/ask';
-import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import type { EventAndOperationDeps } from './create-parts';
 import { toWorkedOperation } from './to-worked-operation';
@@ -52,7 +50,7 @@ export interface WorkJournalCore extends Pick<
 }
 
 export interface WorkJournalSources {
-  readonly listImpRecords: () => Promise<ImpRecord[]>;
+  readonly listImps: (which: 'all') => Promise<readonly ImpAttributes[]>;
   readonly operations: Pick<
     OperationRunner<ImpTransaction>,
     'cancel' | 'readParked' | 'listParked' | 'failParked'
@@ -302,9 +300,9 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
         ),
       ];
 
-      const records = await sources.listImpRecords();
+      const here = await sources.listImps('all');
 
-      const imps = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+      const imps = new Map(here.map((imp) => [imp.id, toImpAttributes(imp)]));
 
       return listed.map((operation) =>
         readStanding(operation, imps.get(operation.targetId ?? '') ?? null),

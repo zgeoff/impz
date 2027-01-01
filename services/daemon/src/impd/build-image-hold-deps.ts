@@ -1,7 +1,7 @@
+import { withImpSavepoint, withImpTransaction } from '../core/rows/with-imp-transaction';
+import type { JoinedTransaction } from '../core/rows/with-imp-transaction';
 import type { FilesID } from '../core/tables/types';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { withImpSavepoint, withImpTransaction } from '../platform/db/with-imp-transaction';
-import type { JoinedTransaction } from '../platform/db/with-imp-transaction';
 import type { ImageHoldsDeps } from '../services/images/types';
 import { buildImageWrites } from './build-image-writes';
 import type { ImpdTables } from './types';

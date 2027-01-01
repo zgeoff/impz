@@ -1,8 +1,8 @@
 import type { Scope } from '@impz/api';
+import { buildNotFoundError } from '../../core/errors/build-not-found-error';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { isMoveNamed } from './is-move-named';
 
 interface HiddenCall {

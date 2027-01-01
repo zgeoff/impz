@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
-import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isDiskFullError } from '../../../vm/storage/disk-full-error';
+import { readImpById } from '../../rows/list-imps';
+import type { ImpRecord } from '../../rows/list-imps';
 import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';
 import type { HeldRecord } from '../../turns/types';

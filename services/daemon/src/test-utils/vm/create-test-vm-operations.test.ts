@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { defineOperation } from '@impz/durable';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { createTestVmOperations } from './create-test-vm-operations';
 
 function setupTest() {

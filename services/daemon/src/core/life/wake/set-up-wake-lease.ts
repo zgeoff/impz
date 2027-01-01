@@ -1,5 +1,5 @@
-import { updateImpAddress } from '../../../platform/db/list-imps';
 import type { SlotLease } from '../../drivers/network/slot-lease';
+import { updateImpAddress } from '../../rows/list-imps';
 import type { HeldRecord } from '../../turns/types';
 import { readGuestLink } from '../leases/read-guest-link';
 import { pickWakeLink } from './pick-wake-link';

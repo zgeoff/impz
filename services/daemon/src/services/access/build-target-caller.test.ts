@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildTargetCaller } from './build-target-caller';
-import { removeTokenRecord, writeTokenRecord } from './storage/list-token-records';
 
 test('it gives a caller whose check answers the grants that its token holds now', async () => {
   const database = await createTestDatabase();

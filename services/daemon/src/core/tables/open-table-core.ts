@@ -1,20 +1,22 @@
+import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ClaimToken } from '../../platform/db/types';
 import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
+import type { LoggedDatabase } from '../events/open-imp-database';
 import { readCorePart } from '../events/read-core-part';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
+import { ClaimViewSchema, toClaimKey } from '../rows/to-imp-claim';
+import type { ImpClaimColumns } from '../rows/to-imp-claim';
+import type { ClaimToken } from '../rows/types';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { Claim } from '../write-imp/claim';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
+import { readReferencedImp } from '../write-imp/read-referenced-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
 import { openTableCatalog } from './open-table-catalog';
@@ -46,7 +48,7 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
 }
 
 export async function openTableCore<const Columns extends ColumnMaps & TableMaps<Columns>>(
-  db: ImpDatabase,
+  db: LoggedDatabase,
   options: TableCoreOptions<Columns>,
 ) {
   const extra = options.extraTablePart;
@@ -124,9 +126,12 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     readViewImps: (ids: readonly string[]) =>
       readCoreImps(transactions.read(), ids, options.activity),
     imps: {
-      listImps: (which: 'shown' | 'all') =>
-        listCoreImps(transactions.read(), which, options.activity),
+      listImps: (which: 'shown' | 'all', trx?: Trx) =>
+        listCoreImps(transactions.read(trx), which, options.activity),
       followImps: followers.followImps,
+
+      // a hidden imp too, with the claim that hides it
+      readImpByRef: (ref: Readonly<ImpRef>) => readReferencedImp(transactions.read(), ref),
       readImp: async (id: ImpID, trx?: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
-import { openDatabase } from '../platform/db/open-database';
+import { openImpDatabase } from '../core/events/open-imp-database';
 import type { ImpQueries } from '../platform/db/open-database';
 import { runMigrationsTo } from '../platform/db/run-migrations';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
@@ -296,7 +296,7 @@ test.each([
   );
 
   // opening it adds the tables of the log too
-  const opened = await openDatabase(ctx.path, Date.now, undefined, previous);
+  const opened = await openImpDatabase(ctx.path, Date.now, undefined, previous);
 
   onTestFinished(() => opened.destroy());
 

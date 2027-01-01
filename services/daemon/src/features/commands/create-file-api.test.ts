@@ -6,8 +6,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import type { ImpID } from '../../core/tables/types';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 
@@ -20,7 +20,7 @@ async function setupTest(options: { customAgent?: boolean } = {}) {
   const requests: AgentRequest[] = [];
   const impReads: string[] = [];
 
-  const wrapDatabase = (db: ImpDatabase): ImpDatabase => {
+  const wrapDatabase = (db: LoggedDatabase): LoggedDatabase => {
     const counted = db.withPlugin({
       transformQuery: (query) => {
         const node = query.node;

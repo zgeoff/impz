@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { readImpById } from '../rows/list-imps';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { commitImpFact, writeImpFact } from './write-imp-fact';
 
 async function setupTest() {

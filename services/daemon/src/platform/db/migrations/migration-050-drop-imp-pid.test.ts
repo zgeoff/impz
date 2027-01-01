@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { readImpById } from '../../../core/rows/list-imps';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it drops the pid column and keeps the vm_id of a stored imp', async () => {

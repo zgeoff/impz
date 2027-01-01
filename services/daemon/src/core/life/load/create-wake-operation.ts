@@ -3,7 +3,7 @@ import type { StepDefinition, StepOutput } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { createMarks } from '../../../platform/process/create-marks';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import type { PageHandlerStats } from '../../drivers/vm/types';

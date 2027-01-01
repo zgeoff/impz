@@ -4,9 +4,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../core/rows/list-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
-import { readImpByName } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -24,7 +24,7 @@ async function setupTest() {
   const answerUnexpected = mock(() => Promise.reject(new Error('Unexpected call.')));
 
   const deps = createSshDeps(
-    { db: harness.db, readViewImps: harness.impd.tableCore.readViewImps },
+    harness.impd.tableCore,
     { background: createTestBackground(), clock: { now: Date.now, schedule: () => () => {} } },
     {
       clients: {

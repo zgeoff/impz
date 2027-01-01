@@ -1,6 +1,6 @@
 import { formatHostLabel, formatImpRef, formatServiceLabel } from '@impz/api';
-import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { ServicePorts } from '../rows/service-ports-schema';
 import { findHttpsLabel } from './find-https-label';
 import type { HttpsHosts } from './find-https-label';
 

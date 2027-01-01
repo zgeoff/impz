@@ -1,18 +1,14 @@
 import type { Imp as ImpView } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { ImpFieldSnapshot } from '../api/types';
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
+import type { ImpRecord } from '../core/rows/list-imps';
 import { buildCoreImp } from '../core/write-imp/read-core-imp';
 import { createBaseViews } from '../features/imps-api/create-base-views';
 import type { BaseViewDeps, SeenImp } from '../features/imps-api/types';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { readShares } from '../platform/process/read-shares';
-
-type SharedImp = Pick<
-  ImpRecord,
-  'id' | 'state' | 'vmId' | 'wakeCount' | 'awakeMs' | 'sleptAt' | 'sleepVMID'
->;
 
 interface ImpViewSources {
   readonly imps: {
@@ -27,7 +23,7 @@ interface ImpViewSources {
   // the fields that each early part measures, by the name of the part
   readonly fieldPresenters: readonly {
     readonly name: string;
-    readonly present: (imp: SharedImp) => Promise<object>;
+    readonly present: (imp: ImpFieldSnapshot) => Promise<object>;
   }[];
   readonly readDiskUsage: BaseViewDeps['readDiskUsage'];
 }
@@ -109,11 +105,11 @@ export function wireImpViews(
 
 export type WiredImpViews = ReturnType<typeof wireImpViews>;
 
-function toSharedImp(imp: SeenImp): SharedImp {
+function toSharedImp(imp: SeenImp): ImpFieldSnapshot {
   return {
     id: imp.id,
     state: imp.state,
-    vmId: imp.vmID,
+    vmID: imp.vmID,
     wakeCount: imp.wakes,
     awakeMs: imp.awakeMs,
     sleptAt: imp.sleptAtMs === null ? null : new Date(imp.sleptAtMs),

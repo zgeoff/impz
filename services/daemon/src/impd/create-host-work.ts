@@ -3,16 +3,15 @@ import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/dura
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { HostCall } from '../api/types';
+import { buildStoppingError } from '../core/errors/build-not-found-error';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
+import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { toJsonValue } from '../platform/db/to-json-value';
-import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import { buildStoppingError } from '../platform/errors/build-not-found-error';
 import type {
   BackupsDeps,
   HostUpkeepDeps,

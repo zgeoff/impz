@@ -1,7 +1,7 @@
 import { durableMigrations } from '@impz/durable';
 import { Migrator } from 'kysely/migration';
+import type { DirectImpDatabase } from '../../core/events/open-imp-database';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
-import type { DirectImpDatabase } from '../../platform/db/open-database';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 
 // Brings a new database to the schema that v9.0.0-rc.16 leaves

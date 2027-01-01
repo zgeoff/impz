@@ -3,16 +3,12 @@ import { toSettledResult, toTagged } from '@zgeoff/std';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import { readTableLayout } from '../../platform/db/read-table-layout';
-import {
-  publishJoined,
-  withImpSavepoint,
-  withImpTransaction,
-} from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { publishJoined, withImpSavepoint, withImpTransaction } from '../rows/with-imp-transaction';
 import type { WritableImp } from '../write-imp/imp';
 import { openTableCore } from './open-table-core';
 import { buildRefused, isRefused } from './refused';

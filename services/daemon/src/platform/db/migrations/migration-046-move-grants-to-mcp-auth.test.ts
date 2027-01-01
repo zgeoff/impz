@@ -6,6 +6,7 @@ import invariant from 'tiny-invariant';
 import type { GrantableSecret } from '../../../api/types';
 import { createImpdMcpAuth } from '../../../features/sign-in/oauth/create-impd-mcp-auth';
 import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
@@ -26,7 +27,7 @@ async function setupTest() {
 
     const tokens = await loadTokenStore({
       hostId: 'test',
-      db,
+      storage: await openStandaloneAccessTables(db),
       rootToken: 'a-root-token-of-this-test',
       now: Date.now,
       onRemove: revocations.revoke,

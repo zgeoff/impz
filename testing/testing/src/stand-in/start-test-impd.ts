@@ -3,10 +3,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm, stat } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
+import { parseImpRef } from '@impz/api';
 import type { GuestArch, ImpContract } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
+import type { DirectImpDatabase, LoggedDatabase } from '@impz/daemon/host/core/imp-database';
+import { readImpById } from '@impz/daemon/host/core/imp-rows';
 import type { Ipv6Plan } from '@impz/daemon/host/core/network-driver';
 import { buildRefused } from '@impz/daemon/host/core/refused';
 import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
@@ -15,8 +18,6 @@ import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import { createImage } from '@impz/daemon/host/impd/images/create-image';
 import type { ImageRecord } from '@impz/daemon/host/impd/images/create-image';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
-import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
-import type { DirectImpDatabase, ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
 import { readText } from '@impz/daemon/host/platform/process/read-text';
@@ -138,7 +139,7 @@ export interface TestImpdOptions {
   readonly poolCap?: PoolCap;
   readonly jails?: Jails;
   readonly rootToken?: string;
-  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly wrapDatabase?: (db: LoggedDatabase) => LoggedDatabase;
 
   // hands each impd its namespace devices through the test, which can hold or cut a call
   readonly wrapNetns?: (devices: NetnsDevices) => NetnsDevices;
@@ -841,7 +842,8 @@ export async function startTestImpd(
         ...buildProgramOpens({
           openProgram: (...opening) => impd.openProgram(null, ...opening),
           readImpID: async (name) => {
-            const imp = await impd.imps.readImpRecord(name);
+            const ref = parseImpRef(name);
+            const imp = ref === null ? null : await impd.tableCore.imps.readImpByRef(ref);
 
             return imp?.id;
           },

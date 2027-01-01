@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
@@ -12,10 +13,9 @@ import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {
   const database = await createTestDatabase();
+  const storage = await openStandaloneAccessTables(database.db);
 
-  const db = database.db;
-
-  return { db };
+  return { db: database.db, storage };
 }
 
 test('#requireLiveCredential returns the principal with the grants its token row holds now', async () => {
@@ -25,7 +25,7 @@ test('#requireLiveCredential returns the principal with the grants its token row
     grants: [{ scope: 'read', on: 'all' }],
   });
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const principal = buildMockPrincipal({
     credentialId: token.id,
@@ -46,8 +46,8 @@ test('#requireLiveCredential refuses a token whose row was removed with UNAUTHOR
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
-  await removeTokenRecord(ctx.db, token.id);
+  await writeTokenRecord(ctx.storage, token, []);
+  await removeTokenRecord(ctx.storage, token.id);
 
   const principal = buildMockPrincipal({
     credentialId: token.id,
@@ -65,7 +65,7 @@ test('#requireLiveCredential refuses a token past its expiry with FORBIDDEN', as
 
   const token = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, token, []);
+  await writeTokenRecord(ctx.storage, token, []);
 
   const principal = buildMockPrincipal({
     credentialId: token.id,
@@ -86,8 +86,8 @@ test('#requireLiveCredential refuses an ssh key whose row was removed while its 
   const token = buildMockTokenRecord();
   const key = buildMockTokenSshKeyRecord({ tokenId: token.id });
 
-  await writeTokenRecord(ctx.db, token, [key]);
-  await removeTokenSshKeyRecord(ctx.db, key.id);
+  await writeTokenRecord(ctx.storage, token, [key]);
+  await removeTokenSshKeyRecord(ctx.storage, key.id);
 
   const principal = buildMockPrincipal({
     kind: 'ssh',

@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
+import type { CpuSettings, ImpRecord } from '../../core/rows/list-imps';
 
 type ImpRecordOverrides = Partial<Omit<ImpRecord, 'cpu'>> & { readonly cpu?: Partial<CpuSettings> };
 
@@ -42,8 +42,6 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     awakeSince: faker.date.recent(),
     isIdentityResetPending: false,
     isBackedUp: true,
-    moveState: null,
-    moveTicketId: null,
     owner: null,
     project: null,
     labels: {},

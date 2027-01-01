@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { seedAwakeUntil } from './seed-awake-until';
 
 test('it writes the supplied awake deadline to an imp', async () => {

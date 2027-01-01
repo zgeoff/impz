@@ -2,7 +2,7 @@ import { onTestFinished } from 'bun:test';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { sql } from 'kysely';
 import type { KyselyPlugin } from 'kysely';
-import type { DirectImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase } from '../../core/events/open-imp-database';
 
 // An impd transaction that begins, waits as one that awaits I/O does, then rolls back. The code
 // under test gets `db`. rollBack first waits until that code tries a statement on the connection:

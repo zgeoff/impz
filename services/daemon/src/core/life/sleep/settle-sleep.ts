@@ -1,7 +1,7 @@
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
-import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { buildStoppingError } from '../../errors/build-not-found-error';
 import type { SleepVMs } from '../vms/types';
 import { SleepOomKillError } from './sleep-oom-kill-error';
 import { FORCED_SLEEP_KIND } from './sleep-params';

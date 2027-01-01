@@ -2,9 +2,9 @@ import { Database } from 'bun:sqlite';
 import { onTestFinished } from 'bun:test';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { Kysely } from 'kysely';
-import { createImpEventLog } from '../../platform/db/create-imp-event-log';
+import { createImpEventLog } from '../../core/events/create-imp-event-log';
+import type { DirectImpDatabase } from '../../core/events/open-imp-database';
 import type { DB } from '../../platform/db/db';
-import type { DirectImpDatabase } from '../../platform/db/open-database';
 
 export function createUnmigratedDatabase(path = ':memory:'): DirectImpDatabase {
   const sqlite = new Database(path, { create: true });

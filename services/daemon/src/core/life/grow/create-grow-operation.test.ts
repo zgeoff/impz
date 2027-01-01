@@ -7,12 +7,12 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
+import { readImpById } from '../../rows/list-imps';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { GROW_KIND, createGrowOperation } from './create-grow-operation';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

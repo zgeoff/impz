@@ -7,18 +7,17 @@ import { toCreateParams } from '../core/create/to-create-params';
 import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
+import { readImpById } from '../core/rows/list-imps';
+import type { ImpRecord } from '../core/rows/list-imps';
+import type { ServicePorts } from '../core/rows/service-ports-schema';
+import { withImpSavepoint } from '../core/rows/with-imp-transaction';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import type { ServicePorts } from '../platform/db/service-ports-schema';
-import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
@@ -31,6 +30,7 @@ import { buildForkInput } from './build-fork-input';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 import { readImageArtifact } from './images/create-image';
+import { makeSourceReader } from './make-source-reader';
 
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 
@@ -94,7 +94,7 @@ export function buildForkDeps(
       checkCreate: async (queries: ImpQueries) => {
         const live = await requireLiveCredential(queries, asked.caller, host.now());
 
-        await requireCreateAccess(queries, {
+        await requireCreateAccess(makeSourceReader(queries), {
           input: { name: fork.name, project: fork.project, labels: fork.labels },
           image: null,
           live,

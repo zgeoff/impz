@@ -4,7 +4,6 @@ import type { ImpState } from '@impz/api';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readShares } from '../platform/process/read-shares';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { collectImpFieldPresenters } from './collect-imp-field-presenters';
 import { createProcedureRegistry } from './create-procedure-registry';
 import type { ApiPart } from './types';
@@ -22,7 +21,19 @@ test.each([
     fields: { name: 'pear', inner: { up: true, restarts: 1 } },
   },
 ])('it discards a presenter’s entire share for $issue', async (example) => {
-  const imps = [buildMockImpRecord({ id: 'original' }), buildMockImpRecord({ id: 'other' })];
+  const awake = {
+    state: 'running',
+    vmID: 'vm',
+    wakeCount: 2,
+    awakeMs: 9000,
+    sleptAt: null,
+    sleepVMID: undefined,
+  } as const;
+
+  const imps = [
+    { ...awake, id: 'original' },
+    { ...awake, id: 'other' },
+  ];
 
   const parts: readonly ApiPart[] = [
     {
@@ -56,14 +67,15 @@ test.each([
 });
 
 test('it gives a presenter the original imp and VM identity, state, wakes and awake time', async () => {
-  const imp = buildMockImpRecord({
+  const imp = {
     id: 'original',
-    name: 'orchard',
     state: 'running',
-    vmId: 'vm',
+    vmID: 'vm',
     wakeCount: 2,
     awakeMs: 9000,
-  });
+    sleptAt: null,
+    sleepVMID: undefined,
+  } as const;
 
   const received: unknown[] = [];
 

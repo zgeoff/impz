@@ -1,5 +1,5 @@
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 // Stands in for a database that fails once: the first transaction that starts after `arm` throws
 // before it runs, and the ones after it go through. `arm(1)` lets one transaction through first.
@@ -19,7 +19,7 @@ export function buildTransactionFailure() {
     armRead: (table: string) => {
       state.readTable = table;
     },
-    wrap: (db: ImpDatabase): ImpDatabase =>
+    wrap: (db: LoggedDatabase): LoggedDatabase =>
       new Proxy(db, {
         get: (target, property) => {
           if (property === 'transaction') {

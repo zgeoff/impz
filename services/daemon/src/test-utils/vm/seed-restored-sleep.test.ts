@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName } from '../../core/rows/list-imps';
 import { readSleepMeta } from './read-sleep-meta';
 import { seedRestoredSleep } from './seed-restored-sleep';
 

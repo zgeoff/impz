@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { listImps } from '../rows/list-imps';
 import { listSleepKeys } from './artifacts/list-sleep-keys';
 
 const REFRESH_DELAY_MS = 10_000;

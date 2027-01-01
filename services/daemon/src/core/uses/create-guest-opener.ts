@@ -1,11 +1,11 @@
 import { ignoreRejection } from '@zgeoff/std';
-import { updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import type { AgentDial, VmDriver } from '../drivers/vm/types';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import { updateImpActivity, updateImpRequest } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
 import type { CheckedTarget, RequireCheck } from '../write-imp/ask';

@@ -1,7 +1,7 @@
 import type { ImpRef } from '@impz/api';
 import type { Caller } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
-import type { Imp } from '../../core/write-imp/imp';
+import type { ReferencedImp } from '../../core/write-imp/imp';
 import { createLoginKeys } from './auth/login-keys';
 import { readEndSignal } from './auth/read-end-signal';
 import type { Revocations } from './auth/revocations';
@@ -33,7 +33,7 @@ interface LoginAccess {
 
   // decides on the name alone, before the imp is read
   readonly couldReach: (caller: Caller, reference: string, ref: ImpRef) => boolean;
-  readonly decideImp: (caller: Caller, imp: Imp, need: LoginNeed) => Refused | null;
+  readonly decideImp: (caller: Caller, imp: ReferencedImp, need: LoginNeed) => Refused | null;
 }
 
 export function createLoginAccess(deps: LoginAccessDeps): LoginAccess {
@@ -59,12 +59,7 @@ export function createLoginAccess(deps: LoginAccessDeps): LoginAccess {
       };
     },
     couldReach: (caller, reference, ref) =>
-      isImpVisible(
-        caller.principal,
-        buildNamedAttributes(reference, ref, undefined),
-        'exec',
-        now(),
-      ),
+      isImpVisible(caller.principal, buildNamedAttributes(reference, ref, null), 'exec', now()),
     decideImp: (caller, imp, need) =>
       buildCallerAccess(caller.principal).decideImp(imp, need.scope, now()),
   };

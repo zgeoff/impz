@@ -1,13 +1,7 @@
 import type { PublicPart } from '@impz/api/public';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { makeImpFieldValidator } from './make-imp-field-validator';
-import type { ApiPart } from './types';
-
-type ImpFieldSource = Pick<
-  ImpRecord,
-  'id' | 'state' | 'vmId' | 'wakeCount' | 'awakeMs' | 'sleptAt' | 'sleepVMID'
->;
+import type { ApiPart, ImpFieldSnapshot } from './types';
 
 export function collectImpFieldPresenters(
   declarations: Readonly<Record<string, PublicPart>>,
@@ -30,17 +24,8 @@ export function collectImpFieldPresenters(
     return [
       {
         name,
-        present: async (imp: ImpFieldSource) => {
-          const share = await present({
-            id: imp.id,
-            state: imp.state,
-            vmID: imp.vmId,
-            wakeCount: imp.wakeCount,
-            awakeMs: imp.awakeMs,
-            sleptAt: imp.sleptAt,
-            sleepVMID: imp.sleepVMID,
-          });
-
+        present: async (imp: ImpFieldSnapshot) => {
+          const share = await present(imp);
           const checked = await validate(imp.id, share);
 
           return checked;

@@ -1,5 +1,5 @@
 import type { OperationRunner } from '@impz/durable';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../platform/db/open-database';
 import { CAPTURE_KIND } from './capture/read-open-captures';
 import { GROW_KIND, RESTORE_KIND } from './events/constants';
 import type { Beginner } from './events/create-beginner';

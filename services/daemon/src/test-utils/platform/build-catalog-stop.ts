@@ -2,10 +2,10 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
 import type { StopPart } from '../../core/life/stop/types';
+import { toClaimKey } from '../../core/rows/to-imp-claim';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Impd } from '../../impd/create-impd';
-import { toClaimKey } from '../../platform/db/to-imp-claim';
 
 export function buildCatalogStop(readCore: () => Impd['tableCore']): StopPart {
   return {

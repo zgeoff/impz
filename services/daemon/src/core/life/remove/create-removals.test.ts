@@ -7,10 +7,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { buildStubMounts } from '../../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../../test-utils/vm/build-stub-uid-processes';
 import { createJails } from '../../../vm/backends/firecracker/create-jails';
+import { readImpByName } from '../../rows/list-imps';
 import { buildRefused, isRefused } from '../../tables/refused';
 import { listSlotLeases } from '../leases/list-slot-leases';
 

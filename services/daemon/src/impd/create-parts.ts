@@ -24,8 +24,7 @@ import { createSignIn } from '../features/sign-in/create-sign-in';
 import type { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import { createSsh } from '../features/ssh/create-ssh';
 import { createTemplates } from '../features/templates/create-templates';
-import type { ImpQueries } from '../platform/db/open-database';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../platform/http/session-cookie';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -164,7 +163,7 @@ export function createParts(
   const rights: readonly Registered[] = [
     createAccessProcedures({
       tokens: access.tokens,
-      imps,
+      imps: tables.imps,
       audit,
       applyGrants: secrets.applyGrants,
     }),
@@ -174,7 +173,7 @@ export function createParts(
       storage: tables.brokerTables,
       identity: firewall.broker.identity,
       buildConflictError: (message) => new ImpdError('CONFLICT', { message }),
-      readAuditView: (sight, name) => readAuditView(imps, sight, name),
+      readAuditView: (sight, name) => readAuditView(tables.imps, sight, name),
     }),
   ];
 
@@ -490,7 +489,7 @@ export function createParts(
       revocations: access.revocations,
       audit,
       readCredential: tables.readCredential,
-      readImp: imps.readImpRecordByRef,
+      readImp: tables.imps.readImpByRef,
       readSecretGeneration: async (name) => {
         const generation = await readSecretGeneration(tables.secretTables, name);
 

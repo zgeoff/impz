@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { shrinkGuest } from '../../host-memory/elastic/shrink-guest';
+import type { ImpRecord } from '../../rows/list-imps';
 import { readPluggedMib } from './read-plugged-mib';
 import type { SleepsDependencies } from './types';
 

@@ -1,4 +1,5 @@
 import { createClaims } from '../../core/claims/create-claims';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { createOpenTables } from '../../core/tables/create-open-tables';
 import { createTransactions } from '../../core/tables/create-transactions';
 import { openTableCatalog } from '../../core/tables/open-table-catalog';
@@ -6,7 +7,6 @@ import type { ImpID, Trx } from '../../core/tables/types';
 import { createImpWriter } from '../../core/write-imp/create-imp-writer';
 import { readCoreImp } from '../../core/write-imp/read-core-imp';
 import { buildImpdLog } from '../../impd/build-impd-log';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { createGrants } from '../../services/secrets-and-grants/grants/create-grants';
 import { openSecretTables } from '../../services/secrets-and-grants/storage/open-secret-tables';
 import declarations from '../../services/secrets-and-grants/tables.json' with { type: 'json' };
@@ -14,7 +14,7 @@ import declarations from '../../services/secrets-and-grants/tables.json' with { 
 // The part of impd's table core that the secrets service runs on, with the grants service on it,
 // for a test that boots no impd. The claims of its imps belong to nobody, so it accepts no claim
 // token.
-export async function createTestSecretCore(db: ImpDatabase) {
+export async function createTestSecretCore(db: LoggedDatabase) {
   const columns = Object.fromEntries(declarations.map((table) => [table.name, table.columns]));
 
   const catalog = await openTableCatalog(db, columns, []);

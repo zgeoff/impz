@@ -1,5 +1,5 @@
-import type { CpuSettings } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { CpuSettings } from '../rows/list-imps';
 
 // Below this limit the VMM thread starves and a boot times out.
 const MIN_CPU_LIMIT = 0.1;

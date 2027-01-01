@@ -1,6 +1,6 @@
 import type { StepContext, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { createMarks } from '../../../platform/process/create-marks';
 import { readStepLease } from '../leases/read-step-lease';
 import type { WakeOperationDeps } from './types';

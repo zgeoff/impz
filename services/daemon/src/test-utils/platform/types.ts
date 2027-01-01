@@ -1,7 +1,7 @@
-import type { DirectImpDatabase, ImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase, LoggedDatabase } from '../../core/events/open-imp-database';
 
 export interface SeedDeps {
-  readonly db: ImpDatabase;
+  readonly db: LoggedDatabase;
 }
 
 export interface DirectSeedDeps {

@@ -2,12 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createTempDir } from '@zgeoff/testing/fs';
 import { sql } from 'kysely';
+import { openImpDatabase } from '../../core/events/open-imp-database';
 import { isCoreTable } from '../../core/tables/open-table-catalog';
 import { openHostDatabase } from '../../impd/open-host-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildPartMigrations } from './build-part-migrations';
-import { openDatabase } from './open-database';
 import { CORE_MIGRATIONS, runMigrations, runMigrationsTo } from './run-migrations';
 
 function setupTest() {
@@ -52,7 +52,7 @@ test('it runs part migrations in order through the database opener', async () =>
     ),
   };
 
-  const opened = await openDatabase(ctx.path, Date.now, undefined, migrations);
+  const opened = await openImpDatabase(ctx.path, Date.now, undefined, migrations);
 
   onTestFinished(() => opened.destroy());
 
@@ -177,7 +177,7 @@ test.each([
 
   await runMigrationsTo(ctx.db, final, migrations);
 
-  const fresh = await openDatabase(':memory:', Date.now, undefined, migrations);
+  const fresh = await openImpDatabase(':memory:', Date.now, undefined, migrations);
 
   onTestFinished(() => fresh.destroy());
 

@@ -1,6 +1,6 @@
 import type { KyselyPlugin, RootOperationNode } from 'kysely';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 interface StepMatch {
   readonly state?: 'queued' | 'running' | 'succeeded' | 'failed';
@@ -66,7 +66,7 @@ export function buildOperationKiller(options: OperationKillerOptions) {
   };
 
   const runTransaction = async <T>(
-    db: ImpDatabase,
+    db: LoggedDatabase,
     run: (trx: ImpTransaction) => Promise<T>,
   ): Promise<T> => {
     if (state.hasStopped) {
@@ -128,7 +128,7 @@ export function buildOperationKiller(options: OperationKillerOptions) {
 
     // how many transactions that write a counted table have committed or died so far
     countWrites: () => state.writes,
-    wrap: (db: ImpDatabase): ImpDatabase => {
+    wrap: (db: LoggedDatabase): LoggedDatabase => {
       if (state.hasStopped) {
         return db;
       }

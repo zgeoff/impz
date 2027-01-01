@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createOutsideWriteTriggers } from '@impz/durable';
 import { createTempDir } from '@zgeoff/testing/fs';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { openDatabase } from '../open-database';
 import type { ImpQueries } from '../open-database';
 import { MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
@@ -138,11 +138,11 @@ test.each([
     Object.entries(MIGRATIONS).filter(([name]) => name <= ctx.arrival),
   );
 
-  const direct = await openDatabase(directPath, Date.now, undefined, migrations);
+  const direct = await openImpDatabase(directPath, Date.now, undefined, migrations);
 
   onTestFinished(() => direct.destroy());
 
-  const reopened = await openDatabase(path, Date.now, undefined, migrations);
+  const reopened = await openImpDatabase(path, Date.now, undefined, migrations);
 
   onTestFinished(() => reopened.destroy());
 

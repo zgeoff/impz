@@ -1,11 +1,11 @@
 import { stat } from 'node:fs/promises';
 import { toSettledResult } from '@zgeoff/std';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import { ImpClashError } from '../../platform/db/imp-clash-error';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { resolveMaxMemoryMib } from '../host-memory/elastic/resolve-max-memory-mib';
+import { ImpClashError } from '../rows/imp-clash-error';
+import type { ImpRecord } from '../rows/list-imps';
+import { requireFreeHostLabel } from '../rows/require-free-host-label';
+import type { ImpClaimColumns } from '../rows/to-imp-claim';
 import { buildImpClashError } from './build-imp-clash-error';
 import { createImpRecord } from './create-imp-record';
 import { requireFreeName } from './require-free-name';

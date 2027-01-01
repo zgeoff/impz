@@ -14,8 +14,8 @@ import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../core/life
 import { REMOVE_KIND } from '../core/life/remove/read-open-removals';
 import { SLEEP_KIND } from '../core/life/sleep/sleep-params';
 import { BOOT_KIND, BootParamsSchema } from '../core/life/start/boot-params';
+import { readImpById } from '../core/rows/list-imps';
 import { createLinuxHostDriver } from '../drivers/host/create-linux-host-driver';
-import { readImpById } from '../platform/db/list-imps';
 import { readStartTicks } from '../platform/process/read-stat-fields';
 import { createStubGovernedHost } from '../test-utils/imp-ops/create-stub-governed-host';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';

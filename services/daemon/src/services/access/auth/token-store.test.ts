@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
@@ -26,6 +27,7 @@ import { loadTokenStore } from './token-store';
 
 async function setupTest() {
   const database = await createTestDatabase();
+  const storage = await openStandaloneAccessTables(database.db);
 
   const removed: string[] = [];
   const grantRemovals: string[] = [];
@@ -34,6 +36,7 @@ async function setupTest() {
 
   return {
     db: database.db,
+    storage,
     removed,
     grantRemovals,
     fileKeys,
@@ -41,7 +44,7 @@ async function setupTest() {
     load: (rootToken: string, now: () => number = Date.now) =>
       loadTokenStore({
         hostId: 'test',
-        db: database.db,
+        storage,
         rootToken,
         now,
         onRemove: (id) => {
@@ -121,7 +124,7 @@ test('#create refuses a caller whose token row is gone, and stores no token', as
 
   await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const stored = await listTokenRecords(ctx.db);
+  const stored = await listTokenRecords(ctx.storage);
 
   expect(stored).toStrictEqual([]);
 });
@@ -132,7 +135,7 @@ test('#create reads the caller first in the transaction that writes the token', 
 
   const callerRecord = buildMockTokenRecord();
 
-  await writeTokenRecord(ctx.db, callerRecord, []);
+  await writeTokenRecord(ctx.storage, callerRecord, []);
 
   const caller = buildMockPrincipal({
     credentialId: callerRecord.id,
@@ -301,7 +304,7 @@ test('#authenticate takes nobody for a stored hash that is not a SHA-256 digest'
   const ctx = await setupTest();
 
   await writeTokenRecord(
-    ctx.db,
+    ctx.storage,
     buildMockTokenRecord({ id: 'abcdefghijklmnop', secretHash: 'abcd' }),
     [],
   );
@@ -533,7 +536,7 @@ test('#load skips a stored key that no longer parses, and keeps its token', asyn
 
   const record = buildMockTokenRecord({ name: 'dev' });
 
-  await writeTokenRecord(ctx.db, record, [
+  await writeTokenRecord(ctx.storage, record, [
     buildMockTokenSshKeyRecord({ tokenId: record.id, publicKey: 'ssh-ed25519 !!!' }),
   ]);
 
@@ -636,7 +639,7 @@ test('#addKey refuses a key that a group-writable authorized_keys lists', async 
   const tokens = await loadTokenStore({
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
-    db: ctx.db,
+    storage: ctx.storage,
     rootToken: 'root-secret',
     now: Date.now,
     onRemove: () => {},
@@ -1275,7 +1278,7 @@ test('#update refuses a token removed from the database since it was loaded', as
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
-  await removeTokenRecord(ctx.db, tokenId);
+  await removeTokenRecord(ctx.storage, tokenId);
 
   await expect(tokens.update('agent', { grantable: [] })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1518,7 +1521,7 @@ test('#create stores the highest scope and the name globs of the grants as scope
     buildMockPrincipal(),
   );
 
-  const records = await listTokenRecords(ctx.db);
+  const records = await listTokenRecords(ctx.storage);
 
   expect(records).toMatchObject([
     {
@@ -1537,7 +1540,7 @@ test('#authenticate gives a token row with no grants the grant of its scope and 
 
   const record = buildMockTokenRecord({ scope: 'exec', imps: ['dev-*'], grants: null });
 
-  await writeTokenRecord(ctx.db, record, []);
+  await writeTokenRecord(ctx.storage, record, []);
 
   const tokens = await ctx.load('root-secret');
 
@@ -1556,7 +1559,7 @@ test.each([
 
     const record = buildMockTokenRecord({ scope: 'read', imps: null });
 
-    await writeTokenRecord(ctx.db, record, []);
+    await writeTokenRecord(ctx.storage, record, []);
     await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, record.id]);
 
     const tokens = await ctx.load('root-secret');

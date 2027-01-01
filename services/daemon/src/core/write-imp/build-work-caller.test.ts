@@ -2,10 +2,10 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import type { SettledClient } from '@impz/testing/stand-in/build-settled-client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImpById } from '../../platform/db/list-imps';
-import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { readImpById } from '../rows/list-imps';
+import { updateImpSettings } from '../rows/update-imp-settings';
 
 type Calls = Pick<SettledClient, 'imps' | 'checkpoints'>;
 

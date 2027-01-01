@@ -1,5 +1,5 @@
 import { P, match } from 'ts-pattern';
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
+import type { ImpLogEntry } from './imp-log-entry';
 
 // An update counts only when it gives the imp another host label, which the listeners key on.
 // Ports and grants follow the logged event, never its API form, so a failure to present an

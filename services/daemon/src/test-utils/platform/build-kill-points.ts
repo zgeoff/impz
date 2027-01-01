@@ -1,8 +1,8 @@
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { CompiledQuery, KyselyPlugin } from 'kysely';
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpEventLog } from '../../core/events/create-imp-event-log';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 type Boundary =
   | { readonly kind: 'commit' | 'write' }
@@ -91,7 +91,7 @@ export function buildKillPoints(stopAt: StopAt) {
     });
   };
 
-  const wrapDatabase = (db: ImpDatabase): ImpDatabase => {
+  const wrapDatabase = (db: LoggedDatabase): LoggedDatabase => {
     if (controller.signal.aborted) {
       return db;
     }

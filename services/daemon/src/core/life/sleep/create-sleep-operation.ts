@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import type { StepDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { createMarks } from '../../../platform/process/create-marks';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';

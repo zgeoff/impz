@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { isArtifactHolder } from './is-artifact-holder';
 import type { HoldArtifactResult } from './types';
 import { writeArtifactHold } from './write-artifact-hold';

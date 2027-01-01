@@ -1,23 +1,22 @@
-import { toTagged } from '@zgeoff/std';
+import type { ImpRef } from '@impz/api';
 import type { Caller, PartAccess } from '../api/types';
+import type { LoggedDatabase } from '../core/events/open-imp-database';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { Check } from '../core/write-imp/ask';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { toMoveClaim } from '../platform/db/to-move-claim';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit, AuditedImp } from '../services/access/audit/api-audit';
 import { createCallerChecks } from '../services/access/create-caller-checks';
+import { isMoveClaim } from '../services/access/is-move-claim';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
 export interface ClientCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
   'imps' | 'transact'
 > {
-  readonly db: ImpDatabase;
+  readonly db: LoggedDatabase;
   readonly readCredential: PartAccess['readCredential'];
 }
 
@@ -38,14 +37,14 @@ interface SocketCall {
 // What a socket's own messages need, because no procedure names, checks and records their imp.
 export function createClientAccess(core: ClientCore, parts: ClientParts) {
   return {
-    readImp: async (ref: Parameters<typeof readImpByRef>[1]) => {
-      const imp = await readImpByRef(core.db, ref);
+    readImp: async (ref: Readonly<ImpRef>) => {
+      const imp = await core.imps.readImpByRef(ref);
 
       // The audit row names the imp that this finds, so a hidden one stays the caller's reference,
       // but for one that a move hides: the check of the open decides what its caller hears.
-      return imp === undefined || (imp.claim?.isHidden === true && toMoveClaim(imp.claim) === null)
+      return imp === null || (imp.claim?.isHidden === true && !isMoveClaim(imp.claim))
         ? null
-        : { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project };
+        : { id: imp.id, name: imp.name, project: imp.project };
     },
     checkStoredImp: (id: ImpID, by: Check) =>
       core.transact(async (trx) => {
@@ -65,7 +64,7 @@ export function createClientAccess(core: ClientCore, parts: ClientParts) {
           {
             procedure: call.procedure,
             actor: call.caller.principal,
-            imp: toAuditedImp(call.reference, call.imp ?? undefined),
+            imp: toAuditedImp(call.reference, call.imp),
             startedAt: call.startedAtMs,
           },
           refusal,

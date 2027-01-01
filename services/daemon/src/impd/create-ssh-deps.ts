@@ -1,3 +1,4 @@
+import type { ImpRef } from '@impz/api';
 import type { Caller } from '../api/types';
 import { IMP_RUN_DIR } from '../core/drivers/vm/imp-run-dir';
 import { toRefused } from '../core/fits/to-refused';
@@ -8,9 +9,7 @@ import { openCountedStream } from '../core/uses/open-counted-stream';
 import { MAX_RELAYS_PER_FORWARD, runGuestListener } from '../core/uses/run-guest-listener';
 import type { OpenGuest } from '../core/uses/types';
 import type { Ask } from '../core/write-imp/ask';
-import type { Imp } from '../core/write-imp/imp';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { readImpByRef } from '../platform/db/read-imp-by-ref';
+import type { ReferencedImp } from '../core/write-imp/imp';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { findSignalNumber, getSignalName } from '../platform/process/get-signal-name';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
@@ -28,8 +27,9 @@ import { toAgentRefusal } from './to-agent-refusal';
 import type { GuestRuntime } from './types';
 
 interface SshCore {
-  readonly db: ImpDatabase;
-  readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
+  readonly imps: {
+    readonly readImpByRef: (ref: Readonly<ImpRef>) => Promise<ReferencedImp | null>;
+  };
 }
 
 interface SshKeys {
@@ -98,17 +98,7 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
         logger.warning(message, fields ?? {});
       },
     },
-    readImp: async (ref) => {
-      const found = await readImpByRef(core.db, ref);
-
-      if (found === undefined) {
-        return null;
-      }
-
-      const [imp] = await core.readViewImps([found.id]);
-
-      return imp ?? null;
-    },
+    readImp: (ref) => core.imps.readImpByRef(ref),
     checkStoredImp: clients.checkStoredImp,
     access: {
       ...loginAccess,

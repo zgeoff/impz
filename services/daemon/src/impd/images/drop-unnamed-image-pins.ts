@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 // A pin that no name is left to unpin would keep the files for good, so it goes with the last name.
 export async function dropUnnamedImagePins(trx: ImpTransaction, filesID: string): Promise<void> {

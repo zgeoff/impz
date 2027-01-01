@@ -1,9 +1,9 @@
 import invariant from 'tiny-invariant';
+import { readImpById } from '../../core/rows/list-imps';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import type { FoundImpFact, ImpFact, ObservedImpFact } from '../../core/state/types';
 import { writeImpFact } from '../../core/state/write-imp-fact';
-import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 
 export function seedImpFact(
   db: ImpDatabase,

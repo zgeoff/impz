@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openImpDatabase } from '../../../core/events/open-imp-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { openDatabase } from '../open-database';
 import { MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
@@ -93,7 +93,7 @@ test.each([
 
   const before = await ctx.readState();
 
-  await expect(openDatabase(ctx.path, Date.now)).rejects.toThrow(row.message);
+  await expect(openImpDatabase(ctx.path, Date.now)).rejects.toThrow(row.message);
 
   const after = await ctx.readState();
 

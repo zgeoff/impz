@@ -6,13 +6,13 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readImpById } from '../../rows/list-imps';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { createStoredStops } from './create-stored-stops';
 import type { StopPart } from './types';
 

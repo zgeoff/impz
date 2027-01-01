@@ -16,17 +16,15 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../api/types';
 import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
+import { readImpById, readImpByName } from '../../core/rows/list-imps';
+import { readImpByRef } from '../../core/rows/read-imp-by-ref';
+import { updateImpSettings } from '../../core/rows/update-imp-settings';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { readImpById, readImpByName } from '../../platform/db/list-imps';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
-import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { readCallAudit } from '../../services/access/audit/read-call-audit';
-import {
-  removeTokenRecord,
-  writeTokenRecord,
-} from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { runForkKillTrial } from '../../test-utils/imp-ops/run-fork-kill-trial';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
@@ -117,6 +115,7 @@ async function setupTest(options: TestImpdOptions = {}) {
   return Object.assign(ctx, {
     image,
     source,
+    callAudit: { audit: ctx.impd.audit, imps: ctx.impd.tableCore.imps },
 
     // each freeze, clone and thaw, in order
     steps,
@@ -1573,7 +1572,7 @@ test('it records a fork by its own ID, which a grant on its owner reaches, not a
   });
 
   const calls = await waitFor(async () => {
-    const found = await readCallAudit(ctx.impd, { principal: reader, nowMs: ctx.now() }, {});
+    const found = await readCallAudit(ctx.callAudit, { principal: reader, nowMs: ctx.now() }, {});
 
     expect(found).not.toBeEmpty();
 
@@ -1602,7 +1601,7 @@ test('it records a fork by its own ID when the caller does not wait for its end'
   });
 
   const forks = await waitFor(async () => {
-    const calls = await readCallAudit(ctx.impd, { principal: reader, nowMs: ctx.now() }, {});
+    const calls = await readCallAudit(ctx.callAudit, { principal: reader, nowMs: ctx.now() }, {});
 
     const found = calls.filter((each) => each.procedure === 'imps.fork');
 
@@ -1629,7 +1628,7 @@ test('it records a failed fork by its new name in the project of its source, not
   const root = { principal: buildMockPrincipal({ revokedBy: [] }), nowMs: ctx.now() };
 
   const forks = await waitFor(async () => {
-    const calls = await readCallAudit(ctx.impd, root, {});
+    const calls = await readCallAudit(ctx.callAudit, root, {});
 
     const found = calls.filter((each) => each.procedure === 'imps.fork');
 
@@ -1638,7 +1637,7 @@ test('it records a failed fork by its new name in the project of its source, not
     return found;
   });
 
-  const named = await readCallAudit(ctx.impd, root, { name: 'dev' });
+  const named = await readCallAudit(ctx.callAudit, root, { name: 'dev' });
 
   expect({
     forks: forks.map((each) => [each.imp, each.outcome]),

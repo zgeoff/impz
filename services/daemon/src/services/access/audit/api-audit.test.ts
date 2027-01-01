@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createImage } from '../../../impd/images/create-image';
+import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
@@ -9,23 +10,23 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestBackground } from '../../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { listApiCalls } from '../storage/list-api-calls';
-import { resolveAccessTables } from '../storage/resolve-access-tables';
 import { createApiAudit, findImpName, toAuditedImp } from './api-audit';
 
 async function setupTest() {
   const database = await createTestDatabase();
+  const storage = await openStandaloneAccessTables(database.db);
 
   const clock = { at: 0 };
 
   const audit = createApiAudit({
     background: createTestBackground(),
-    db: database.db,
+    storage,
     now: () => clock.at,
     readErrorCode: (error) =>
       error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
   });
 
-  return { db: database.db, clock, audit };
+  return { db: database.db, storage, clock, audit };
 }
 
 test.each([
@@ -51,38 +52,38 @@ test.each([
 
 test.each([
   {
-    title: 'the record a reference resolved to',
+    title: 'the imp a reference resolved to',
     reference: 'shop/pr-142',
-    record: { id: 'imp-1', project: 'shop', name: 'pr-142' },
+    found: { id: 'imp-1', project: 'shop', name: 'pr-142' },
     imp: { id: 'imp-1', project: 'shop', name: 'pr-142' },
   },
   {
     title: 'the project and name of a reference to no imp',
     reference: 'shop/pr-142',
-    record: undefined,
+    found: null,
     imp: { id: null, project: 'shop', name: 'pr-142' },
   },
   {
     title: 'the plain name of a reference to no imp',
     reference: 'dev',
-    record: undefined,
+    found: null,
     imp: { id: null, project: null, name: 'dev' },
   },
   {
     title: 'no imp for an ID of no imp',
     reference: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
-    record: undefined,
+    found: null,
     imp: null,
   },
   {
     title: 'the text of a reference that does not parse',
     reference: 'Not An Imp',
-    record: undefined,
+    found: null,
     imp: { id: null, project: null, name: 'Not An Imp' },
   },
-  { title: 'no imp for no reference', reference: null, record: undefined, imp: null },
+  { title: 'no imp for no reference', reference: null, found: null, imp: null },
 ])('#toAuditedImp records $title', (row) => {
-  expect(toAuditedImp(row.reference, row.record)).toStrictEqual(row.imp);
+  expect(toAuditedImp(row.reference, row.found)).toStrictEqual(row.imp);
 });
 
 test('#record writes a call with no failure as ok, with its duration', async () => {
@@ -102,7 +103,12 @@ test('#record writes a call with no failure as ok, with its duration', async () 
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -137,7 +143,12 @@ test('#record writes the code of a refused call', async () => {
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -161,7 +172,12 @@ test('#record writes a call that failed with a plain error as INTERNAL_SERVER_ER
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -187,7 +203,12 @@ test('#createApiAudit records a call that started after the clock reads as takin
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
+    const rows = await listApiCalls(
+      ctx.storage,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(rows).toHaveLength(1);
 
@@ -199,8 +220,6 @@ test('#createApiAudit records a call that started after the clock reads as takin
 
 test('#createApiAudit logs a row it could not write', async () => {
   const ctx = await setupTest();
-
-  await resolveAccessTables(ctx.db);
 
   await ctx.db.schema.dropTable('api_audit').execute();
 

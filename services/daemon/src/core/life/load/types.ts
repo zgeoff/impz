@@ -1,5 +1,5 @@
 import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { SlotLease } from '../../drivers/network/slot-lease';
 import type {
   HugePages,

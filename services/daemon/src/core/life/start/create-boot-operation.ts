@@ -1,5 +1,5 @@
 import { defineOperation } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { createMarks } from '../../../platform/process/create-marks';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import { pickGuestNic } from '../../drivers/network/pick-guest-nic';

@@ -1,10 +1,9 @@
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import { readOperation } from '@impz/durable';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
 import { commitStagedArtifact } from './commit-staged-artifact';

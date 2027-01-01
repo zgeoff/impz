@@ -29,7 +29,7 @@ import type {
   CreateArtifactRequest,
   CreateArtifactResult,
 } from '../../core/files/artifacts/types';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { writeTarRootfs } from '../../services/images/rootfs/write-tar-rootfs';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';

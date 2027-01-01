@@ -3,8 +3,8 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../platform/db/list-imps';
-import { withImpTransaction } from '../platform/db/with-imp-transaction';
+import { readImpByName } from '../core/rows/list-imps';
+import { withImpTransaction } from '../core/rows/with-imp-transaction';
 import { seedSecret } from '../test-utils/platform/seed-secret';
 import { listGrants } from '../test-utils/secrets/list-grants';
 import { seedUncheckedGrant } from '../test-utils/secrets/seed-unchecked-grant';

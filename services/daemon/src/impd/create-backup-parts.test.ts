@@ -7,6 +7,7 @@ import { runMigrationsTo } from '../platform/db/run-migrations';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
 import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../test-utils/platform/run-sql';
+import { seedOpenSignIn } from '../test-utils/platform/seed-open-sign-in';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -21,7 +22,7 @@ async function setupTest() {
 
   const host = await startTestImpd(stack);
 
-  return { ...host.impd.backupWork, copyPath: join(directory, 'copy.sqlite') };
+  return { ...host.impd.backupWork, db: host.db, copyPath: join(directory, 'copy.sqlite') };
 }
 
 test('it brings the secrets back before the tokens, which can name them', async () => {
@@ -89,4 +90,18 @@ test('it migrates a copy from an older impd forward before it reads the copy', a
       keys: [],
     },
   });
+});
+
+test('it keeps the token of an open sign-in out of a copy of the database', async () => {
+  const ctx = await setupTest();
+
+  const token = 'sign-in-token-for-a-backup-test';
+
+  await seedOpenSignIn(ctx, token);
+
+  await ctx.database.writeCopy(ctx.copyPath);
+
+  const bytes = await Bun.file(ctx.copyPath).arrayBuffer();
+
+  expect(Buffer.from(bytes).includes(token)).toBeFalse();
 });

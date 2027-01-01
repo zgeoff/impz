@@ -6,12 +6,14 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
-import { toSettledResult } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildVmId } from '../../core/drivers/vm/vm-handle';
+import { readImpById } from '../../core/rows/list-imps';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
@@ -274,7 +276,7 @@ test('it starts nothing and leaves the imp asleep when an attach has wake disabl
     ctx.imps.openAttach(imp.name, { session: 'main', wake: false }),
   ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
 
-  const record = await ctx.imps.readImpRecord(imp.name);
+  const record = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
   expect({
     state: record?.state,
@@ -1038,7 +1040,7 @@ test('it refuses a required program when the VM changes during set-up', async ()
     stack: ctx.stack,
   });
 
-  const original = await ctx.imps.readImpRecord(imp.name);
+  const original = await readImpById(ctx.db, imp.id);
 
   invariant(original);
 

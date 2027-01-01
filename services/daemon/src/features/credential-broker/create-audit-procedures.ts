@@ -11,7 +11,7 @@ export interface AuditProceduresDeps {
     sight: LiveCredential,
     name: string | undefined,
   ) => Promise<{
-    readonly imp: { readonly id: string } | undefined;
+    readonly imp: { readonly id: string } | null;
     readonly isVisible: AuditQuery['isVisible'];
   }>;
 }

@@ -1,7 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import type { KyselyPlugin, Transaction } from 'kysely';
+import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import type { DB } from '../../platform/db/db';
-import type { ImpDatabase } from '../../platform/db/open-database';
 
 interface WriteMark {
   isTable: boolean;
@@ -46,7 +46,7 @@ export function buildCommitGate(table: string, moment: 'before' | 'after' = 'aft
   };
 
   return {
-    wrap: (db: ImpDatabase): ImpDatabase => {
+    wrap: (db: LoggedDatabase): LoggedDatabase => {
       const gated = db.withPlugin(passThrough);
       const begin = gated.transaction.bind(gated);
 

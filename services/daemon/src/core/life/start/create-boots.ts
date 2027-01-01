@@ -1,5 +1,5 @@
 import type { Operation, OperationRunner } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { requireLeasePlacement } from '../leases/require-lease-placement';
 import { createBootVMs } from '../vms/create-boot-vms';
 import type { VMsDependencies } from '../vms/types';

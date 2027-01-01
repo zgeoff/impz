@@ -23,6 +23,7 @@ import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../../core/rows/list-imps';
 import { listColdBoots } from '../../core/state/list-cold-boots';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
@@ -32,7 +33,6 @@ import {
 } from '../../drivers/session-logs/create-generation-log';
 import { readSessionLogRange } from '../../drivers/session-logs/read-session-log-range';
 import { openHostDatabase } from '../../impd/open-host-database';
-import { readImpByName } from '../../platform/db/list-imps';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
