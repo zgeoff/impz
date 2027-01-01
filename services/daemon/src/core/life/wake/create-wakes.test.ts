@@ -42,7 +42,8 @@ interface TestOptions {
 async function setupTest(options: Readonly<TestOptions> = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, an arrow here keeps the test daemon reachable until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const stubCgroups = buildStubCpuCgroups();
   const isJailed = options.isJailed ?? false;

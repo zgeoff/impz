@@ -38,14 +38,13 @@ import { createRestoreOperation } from './create-restore-operation';
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, a cleanup arrow for either the stack or the gate retains the daemon until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const reached = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
-  onTestFinished(() => {
-    release.resolve();
-  });
+  stack.defer(release.resolve);
 
   const harness = await startTestImpd(stack, {
     ...options,
