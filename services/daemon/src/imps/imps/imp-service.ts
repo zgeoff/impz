@@ -4,6 +4,8 @@ import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import { createResizes } from '../../core/life/grow/create-resizes';
+import type { Resizes } from '../../core/life/grow/create-resizes';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
 import { createMatching } from '../../core/life/match/create-matching';
@@ -49,7 +51,6 @@ import {
   buildCreateCalls,
   buildRemovalSteps,
   createImpCommands,
-  fitHostDisk,
   wireImpTurns,
 } from './imp-commands';
 import { createImpContext } from './imp-context';
@@ -64,6 +65,7 @@ export interface ImpServiceDeps extends ServiceDeps {
     readonly stop: readonly StopPart[];
   };
   readonly storedStops: StoredStops;
+  readonly work: ImpCreateOperations;
 }
 
 interface CallerTurn {
@@ -104,9 +106,7 @@ interface ImpCheckpointHooks {
 
   readonly pausedGuests: ImpVmOps['pausedGuests'];
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
-
-  // the creates that run as durable operations, once the program has the operations' runner
-  readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;
+  readonly creates: ImpCreates;
 }
 
 interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'>, ShutdownSleeps {
@@ -128,6 +128,7 @@ interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'>, ShutdownSl
 }
 
 export type ImpService = ImpCommands & {
+  readonly resizeDisk: Resizes['resizeDisk'];
   readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
   readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
 
@@ -199,23 +200,25 @@ export function createImpService(
   };
 
   const ops = createImpVmOps(context, deps.storedStops, readSnapshotMetadata);
-  let creates: ImpCreates | undefined;
   const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
   const events = context.db.log;
   const removals = connectRemovals(buildRemovalSteps(context));
+  const resizes = createResizes({ ...context, ...deps.work, turns });
 
-  const commands = createImpCommands({
+  const creates = createImpCreates({
+    encodeClaim: deps.encodeClaim,
+    readClaimToken: deps.readClaimToken,
+    createCalls: buildCreateCalls(context),
+    registered: parts,
     context,
     turns,
     ops,
-    startGrow: (imp, bytes, caller) => {
-      invariant(creates);
-
-      return creates.startGrow(imp, bytes, caller);
-    },
-    remove: removals.remove,
+    operations: deps.work,
+    resumeGrow: resizes.resumeGrow,
+    resumeRemoval: removals.resume,
   });
 
+  const commands = createImpCommands({ context, turns, ops, remove: removals.remove });
   const matching = createMatching({ ...context, ...turns, ...ops.matchCalls });
 
   const attempts = createSleepAttempts({
@@ -236,6 +239,7 @@ export function createImpService(
 
   return {
     ...commands,
+    resizeDisk: resizes.resizeDisk,
     ...shutdown,
     ...matching,
     openGuest: createGuestOpener({ ...context, turns, startImp: ops.requireRunningImp }),
@@ -313,22 +317,7 @@ export function createImpService(
     requireRunningImp: ops.requireRunningImp,
     pausedGuests: ops.pausedGuests,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
-    connectCreates: (operations) => {
-      creates = createImpCreates({
-        encodeClaim: deps.encodeClaim,
-        readClaimToken: deps.readClaimToken,
-        createCalls: buildCreateCalls(context),
-        fitHost: (imp) => fitHostDisk(context, imp),
-        registered: parts,
-        context,
-        turns,
-        ops,
-        operations,
-        resumeRemoval: removals.resume,
-      });
-
-      return creates;
-    },
+    creates,
     events,
     lookAtVMs: () => lookAtRunningVMs(context),
     readUsage: context.usage.readUsage,
@@ -342,10 +331,6 @@ export function createImpService(
     readRebootReason: () => (context.kernelOops.isOopsed() ? 'a kernel oops' : null),
     wakeDependencies: createWakeDependencies(context),
     probeAgent: context.vms.probeAgent,
-    startRestart: (imp) => {
-      invariant(creates);
-
-      return creates.startRestart(imp);
-    },
+    startRestart: creates.startRestart,
   };
 }
