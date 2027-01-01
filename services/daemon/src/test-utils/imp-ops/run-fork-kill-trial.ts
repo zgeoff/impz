@@ -33,6 +33,9 @@ interface ForkKillTrial {
 export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
   let points = 0;
 
+  // A killed daemon never answers. Release the client's deadline timer once recovery ends.
+  const controller = new AbortController();
+
   const cut = await runKillTrial({
     stopAt: (point) => {
       if (point.moment === 'after') {
@@ -71,12 +74,15 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
 
       return {
         run: () =>
-          ctx.client.imps.fork({
-            source: 'dev',
-            name: 'copy',
-            ...(trial.checkpoint !== undefined && { checkpoint: trial.checkpoint }),
-            ...(trial.memory !== undefined && { memory: trial.memory }),
-          }),
+          ctx.client.imps.fork(
+            {
+              source: 'dev',
+              name: 'copy',
+              ...(trial.checkpoint !== undefined && { checkpoint: trial.checkpoint }),
+              ...(trial.memory !== undefined && { memory: trial.memory }),
+            },
+            { signal: controller.signal },
+          ),
         read: async () => {
           await waitFor(async () => {
             const open = await readOpenOperations(ctx.db);
@@ -116,6 +122,8 @@ export async function runForkKillTrial(trial: Readonly<ForkKillTrial>) {
         },
       };
     },
+  }).finally(() => {
+    controller.abort();
   });
 
   return { killed: cut.killed, points, ...cut.result };
