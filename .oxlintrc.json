@@ -1866,6 +1866,13 @@
             "reason": "Take the credential read as a RequireLiveCredential from the composition root."
           },
           {
+            "name": "daemon-image-name-write-callers",
+            "from": ["repository"],
+            "to": ["daemon-image-name-write"],
+            "ignore": ["services/daemon/src/{services/images,test-utils}/**", "**/*.test.ts"],
+            "reason": "Name an image through the images service."
+          },
+          {
             "name": "daemon-part-imports",
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["daemon-parts"],
