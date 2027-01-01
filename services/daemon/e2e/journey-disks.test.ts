@@ -102,31 +102,31 @@ test('it grows a disk past its image at the first boot, at once while running, o
       'impz: BAD_REQUEST: a disk of 64.0 GiB is smaller than the disk now; a disk only grows (130 GiB)\n',
   });
 
+  // far more than the filesystem's own growth to 130 GiB writes
+  await runInImp(name, 'dd', 'if=/dev/urandom', 'of=/written', 'bs=1M', 'count=512');
   await runImp('stop', name, '--human');
-
-  // The stop wrote the grown filesystem out and asked for a usage pass that
-  // starts 10 s or more after it, then measures the disk. A count from a pass
-  // that started before the stop does not hold those blocks.
-  const stoppedAt = new Date();
 
   const afterGrows = await runInContainer(['e2fsck', '-fn', disk]);
 
   expect(afterGrows.exitCode, afterGrows.stdout).toBe(0);
 
+  // The stop wrote the file out and asked for a usage pass that starts 10 s or
+  // more after it, then measures the disk.
   const usage = await waitFor(
-    `a usage count for ${name} measured after its stop`,
+    `a usage count for ${name} that holds the written file`,
     async () => {
       const found = await requireImp(name);
 
-      if (found.diskUsage === undefined || found.diskUsage.measuredAt < stoppedAt) {
-        throw new Error(`last count: ${found.diskUsage?.measuredAt.toISOString() ?? 'none'}`);
+      const counted = found.diskUsage;
+
+      if (counted === undefined || counted.bytes < 512 * 1024 * 1024) {
+        throw new Error(`last count: ${String(counted?.bytes ?? 'none')}`);
       }
 
-      return found.diskUsage;
+      return counted;
     },
     { timeoutMs: 45_000 },
   );
 
-  expect(usage.isPartial).toBeFalse();
-  expect(usage.exclusiveBytes).toBeGreaterThan(0);
+  expect(usage.isUpperBound).toBeFalse();
 });

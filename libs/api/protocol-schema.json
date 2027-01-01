@@ -493,32 +493,17 @@
             "diskUsage": {
               "type": "object",
               "properties": {
-                "exclusiveBytes": {
+                "bytes": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
-                },
-                "sharedBytes": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "measuredAt": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "isPartial": {
-                  "type": "boolean"
                 },
                 "isUpperBound": {
                   "type": "boolean"
                 }
               },
               "required": [
-                "exclusiveBytes",
-                "sharedBytes",
-                "measuredAt",
-                "isPartial",
+                "bytes",
                 "isUpperBound"
               ],
               "additionalProperties": false
@@ -964,32 +949,17 @@
           "diskUsage": {
             "type": "object",
             "properties": {
-              "exclusiveBytes": {
+              "bytes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "sharedBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "measuredAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "isPartial": {
-                "type": "boolean"
               },
               "isUpperBound": {
                 "type": "boolean"
               }
             },
             "required": [
-              "exclusiveBytes",
-              "sharedBytes",
-              "measuredAt",
-              "isPartial",
+              "bytes",
               "isUpperBound"
             ],
             "additionalProperties": false
@@ -1678,32 +1648,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -2214,32 +2169,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -2750,32 +2690,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -3286,32 +3211,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -3799,32 +3709,17 @@
           "diskUsage": {
             "type": "object",
             "properties": {
-              "exclusiveBytes": {
+              "bytes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "sharedBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "measuredAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "isPartial": {
-                "type": "boolean"
               },
               "isUpperBound": {
                 "type": "boolean"
               }
             },
             "required": [
-              "exclusiveBytes",
-              "sharedBytes",
-              "measuredAt",
-              "isPartial",
+              "bytes",
               "isUpperBound"
             ],
             "additionalProperties": false
@@ -4401,32 +4296,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -4964,32 +4844,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -5498,32 +5363,17 @@
           "diskUsage": {
             "type": "object",
             "properties": {
-              "exclusiveBytes": {
+              "bytes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "sharedBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "measuredAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "isPartial": {
-                "type": "boolean"
               },
               "isUpperBound": {
                 "type": "boolean"
               }
             },
             "required": [
-              "exclusiveBytes",
-              "sharedBytes",
-              "measuredAt",
-              "isPartial",
+              "bytes",
               "isUpperBound"
             ],
             "additionalProperties": false
@@ -6168,32 +6018,17 @@
           "diskUsage": {
             "type": "object",
             "properties": {
-              "exclusiveBytes": {
+              "bytes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "sharedBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "measuredAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "isPartial": {
-                "type": "boolean"
               },
               "isUpperBound": {
                 "type": "boolean"
               }
             },
             "required": [
-              "exclusiveBytes",
-              "sharedBytes",
-              "measuredAt",
-              "isPartial",
+              "bytes",
               "isUpperBound"
             ],
             "additionalProperties": false
@@ -8446,32 +8281,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -9415,32 +9235,17 @@
                 "diskUsage": {
                   "type": "object",
                   "properties": {
-                    "exclusiveBytes": {
+                    "bytes": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
-                    },
-                    "sharedBytes": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "measuredAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "isPartial": {
-                      "type": "boolean"
                     },
                     "isUpperBound": {
                       "type": "boolean"
                     }
                   },
                   "required": [
-                    "exclusiveBytes",
-                    "sharedBytes",
-                    "measuredAt",
-                    "isPartial",
+                    "bytes",
                     "isUpperBound"
                   ],
                   "additionalProperties": false
@@ -13746,32 +13551,17 @@
                 "diskUsage": {
                   "type": "object",
                   "properties": {
-                    "exclusiveBytes": {
+                    "bytes": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
-                    },
-                    "sharedBytes": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "measuredAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "isPartial": {
-                      "type": "boolean"
                     },
                     "isUpperBound": {
                       "type": "boolean"
                     }
                   },
                   "required": [
-                    "exclusiveBytes",
-                    "sharedBytes",
-                    "measuredAt",
-                    "isPartial",
+                    "bytes",
                     "isUpperBound"
                   ],
                   "additionalProperties": false
@@ -14279,32 +14069,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -14787,32 +14562,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -15461,32 +15221,17 @@
                   "diskUsage": {
                     "type": "object",
                     "properties": {
-                      "exclusiveBytes": {
+                      "bytes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
-                      },
-                      "sharedBytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
-                      "measuredAt": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "isPartial": {
-                        "type": "boolean"
                       },
                       "isUpperBound": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "exclusiveBytes",
-                      "sharedBytes",
-                      "measuredAt",
-                      "isPartial",
+                      "bytes",
                       "isUpperBound"
                     ],
                     "additionalProperties": false
@@ -16440,32 +16185,17 @@
                         "diskUsage": {
                           "type": "object",
                           "properties": {
-                            "exclusiveBytes": {
+                            "bytes": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
-                            },
-                            "sharedBytes": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "measuredAt": {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            "isPartial": {
-                              "type": "boolean"
                             },
                             "isUpperBound": {
                               "type": "boolean"
                             }
                           },
                           "required": [
-                            "exclusiveBytes",
-                            "sharedBytes",
-                            "measuredAt",
-                            "isPartial",
+                            "bytes",
                             "isUpperBound"
                           ],
                           "additionalProperties": false
@@ -16948,32 +16678,17 @@
                         "diskUsage": {
                           "type": "object",
                           "properties": {
-                            "exclusiveBytes": {
+                            "bytes": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
-                            },
-                            "sharedBytes": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "measuredAt": {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            "isPartial": {
-                              "type": "boolean"
                             },
                             "isUpperBound": {
                               "type": "boolean"
                             }
                           },
                           "required": [
-                            "exclusiveBytes",
-                            "sharedBytes",
-                            "measuredAt",
-                            "isPartial",
+                            "bytes",
                             "isUpperBound"
                           ],
                           "additionalProperties": false
@@ -17622,32 +17337,17 @@
                         "diskUsage": {
                           "type": "object",
                           "properties": {
-                            "exclusiveBytes": {
+                            "bytes": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
-                            },
-                            "sharedBytes": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "measuredAt": {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            "isPartial": {
-                              "type": "boolean"
                             },
                             "isUpperBound": {
                               "type": "boolean"
                             }
                           },
                           "required": [
-                            "exclusiveBytes",
-                            "sharedBytes",
-                            "measuredAt",
-                            "isPartial",
+                            "bytes",
                             "isUpperBound"
                           ],
                           "additionalProperties": false

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { buildMockDiskUsage } from '../test-utils/build-mock-disk-usage';
 import { buildMockImp } from '../test-utils/build-mock-imp';
 import { buildMockImpResources } from '../test-utils/build-mock-imp-resources';
 import { formatCpuUse, formatDiskUse, formatRelativeTime } from './format-relative-time';
@@ -38,28 +37,20 @@ test('#formatDiskUse shows a dash over the disk size before a measurement', () =
   expect(formatDiskUse(buildMockImp({ diskMib: 32_768 }))).toBe('— / 32.0 GiB');
 });
 
-test('#formatDiskUse shows the exclusive use over the disk size', () => {
+test('#formatDiskUse shows what the disk takes over its size', () => {
   const imp = buildMockImp({
     diskMib: 32_768,
-    diskUsage: buildMockDiskUsage({
-      exclusiveBytes: 1536 * 1024 * 1024,
-      isPartial: false,
-      isUpperBound: false,
-    }),
+    diskUsage: { bytes: 1536 * 1024 * 1024, isUpperBound: false },
   });
 
   expect(formatDiskUse(imp)).toBe('1.5 GiB / 32.0 GiB');
 });
 
-test('#formatDiskUse marks a use that is an upper bound from a partial pass', () => {
+test('#formatDiskUse marks an upper bound', () => {
   const imp = buildMockImp({
     diskMib: 32_768,
-    diskUsage: buildMockDiskUsage({
-      exclusiveBytes: 1536 * 1024 * 1024,
-      isPartial: true,
-      isUpperBound: true,
-    }),
+    diskUsage: { bytes: 1536 * 1024 * 1024, isUpperBound: true },
   });
 
-  expect(formatDiskUse(imp)).toBe('≤1.5 GiB? / 32.0 GiB');
+  expect(formatDiskUse(imp)).toBe('≤1.5 GiB / 32.0 GiB');
 });

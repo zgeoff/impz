@@ -1,7 +1,7 @@
 import { pickServiceAddresses } from '@impz/api';
 import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
-import { formatBytes, formatMib } from '@impz/shared';
+import { formatMib } from '@impz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -121,10 +121,7 @@ function ImpDetails(props: ImpDetailsProps) {
         {imp.rssMib !== undefined && `, ${formatMib(imp.rssMib)} resident`}
       </dd>
       <dt>Disk</dt>
-      <dd>
-        {formatDiskUse(imp)}
-        {imp.diskUsage !== undefined && `, ${formatBytes(imp.diskUsage.sharedBytes)} shared`}
-      </dd>
+      <dd>{formatDiskUse(imp)}</dd>
       <dt>URL</dt>
       <dd>
         {https !== undefined && (

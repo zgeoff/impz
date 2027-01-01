@@ -15,7 +15,7 @@ export function toImpRow(imp: Imp): Row {
     formatMemory(imp),
     imp.ramMib === undefined ? '-' : `${String(imp.ramMib)} MiB`,
     formatMib(imp.diskMib),
-    ...formatDiskUsage(imp.diskUsage),
+    formatDiskUsage(imp.diskUsage),
     formatCpuUse(imp),
     typeof imp.sessions === 'number' ? String(imp.sessions) : '-',
     imp.ip,

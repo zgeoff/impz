@@ -188,8 +188,7 @@ test('it names the tokens and secrets that a restore brought back from the datab
   expect(requests).toStrictEqual([{ path: '/rpc/backups/restore', body: { json: { all: true } } }]);
 
   expect(result).toStrictEqual({
-    stdout:
-      'NAME  STATE  IMAGE  VCPUS  MEMORY  RAM  DISK  USED  SHARED  CPU  SESSIONS  IP  URL  NOTE\n',
+    stdout: 'NAME  STATE  IMAGE  VCPUS  MEMORY  RAM  DISK  USED  CPU  SESSIONS  IP  URL  NOTE\n',
     stderr:
       'impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings\n' +
       'impz: tokens restored: ci-deploy, laptop\n' +

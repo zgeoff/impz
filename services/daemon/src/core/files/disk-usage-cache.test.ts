@@ -8,7 +8,6 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockImpDiskUsage } from '../../test-utils/vm/build-mock-imp-disk-usage';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
-import { makeStubSlowMeasure } from '../../test-utils/vm/make-stub-slow-measure';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import type { DiskUsageReport, StorageBackend } from '../../vm/storage/storage-backend';
 import { createDiskUsageCache } from './disk-usage-cache';
@@ -113,7 +112,10 @@ test('it measures an imp with the sleep artifacts that hold its memory', async (
   ]);
 });
 
-test('it keeps each count with the time its pass started', async () => {
+test.each([
+  { title: 'a whole pass as it is', isPartial: false, isUpperBound: false },
+  { title: 'a cut-short pass as an upper bound', isPartial: true, isUpperBound: true },
+])('it keeps what the destroy of an imp frees from $title', async (row) => {
   const ctx = await setupTest();
 
   const image = await createImage(ctx.db, {
@@ -134,18 +136,16 @@ test('it keeps each count with the time its pass started', async () => {
     ip: '10.66.0.2',
   });
 
-  const usage = buildMockImpDiskUsage();
-  const clock = createFakeClock({ startMs: 5000 });
-
-  const measureUsage = makeStubSlowMeasure(clock, 4000, {
-    imps: new Map([[imp.id, usage]]),
-    isPartial: true,
-  });
-
   const cache = createDiskUsageCache({
     ...ctx,
-    storage: { measureUsage },
-    now: clock.now,
+    storage: {
+      measureUsage: () =>
+        Promise.resolve({
+          imps: new Map([[imp.id, buildMockImpDiskUsage({ exclusiveBytes: 10 })]]),
+          isPartial: row.isPartial,
+        }),
+    },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -154,13 +154,7 @@ test('it keeps each count with the time its pass started', async () => {
 
   await cache.runPass();
 
-  expect(cache.read(imp.id)).toStrictEqual({
-    exclusiveBytes: usage.exclusiveBytes,
-    sharedBytes: usage.sharedBytes,
-    isUpperBound: false,
-    isPartial: true,
-    measuredAt: new Date(5000),
-  });
+  expect(cache.read(imp.id)).toStrictEqual({ bytes: 10, isUpperBound: row.isUpperBound });
 });
 
 test('it reads no count for an imp before the first pass', async () => {
@@ -254,7 +248,7 @@ test('it keeps the last count when a pass fails', async () => {
 
   await cache.runPass();
 
-  expect(cache.read(imp.id)?.exclusiveBytes).toBe(10);
+  expect(cache.read(imp.id)?.bytes).toBe(10);
 });
 
 test('it logs a pass that fails', async () => {
@@ -277,7 +271,7 @@ test('it logs a pass that fails', async () => {
   expect(logs).toStrictEqual(['WARNING impd.disk disk usage: pool gone']);
 });
 
-test('it keeps the last count of an imp a cut-short pass did not reach', async () => {
+test('it keeps the last count of an imp a cut-short pass did not reach, as an upper bound', async () => {
   const ctx = await setupTest();
 
   const image = await createImage(ctx.db, {
@@ -297,8 +291,6 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
     slot: 0,
     ip: '10.66.0.2',
   });
-
-  const clock = { durationMs: 1000 };
 
   const measureUsage = mock<StorageBackend['measureUsage']>(() =>
     Promise.resolve({
@@ -310,7 +302,7 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
   const cache = createDiskUsageCache({
     ...ctx,
     storage: { measureUsage },
-    now: () => clock.durationMs,
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -318,65 +310,12 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
   });
 
   await cache.runPass();
-
-  clock.durationMs = 9000;
 
   measureUsage.mockImplementation(() => Promise.resolve({ imps: new Map(), isPartial: true }));
 
   await cache.runPass();
 
-  expect(cache.read(imp.id)).toMatchObject({
-    exclusiveBytes: 10,
-    isPartial: false,
-    measuredAt: new Date(1000),
-  });
-});
-
-test('it stamps a count with the time its pass started, not the time it ended', async () => {
-  const ctx = await setupTest();
-
-  const image = await createImage(ctx.db, {
-    name: 'base',
-    ref: 'imp/base:latest',
-    digest: 'sha256:0000',
-    sizeBytes: 1024,
-  });
-
-  const imp = await createImp(ctx.db, {
-    name: 'dev',
-    imageName: image.name,
-    imageArtifactId: image.id,
-    imageDigest: image.digest,
-    vcpus: 1,
-    memoryMib: 512,
-    slot: 0,
-    ip: '10.66.0.2',
-  });
-
-  const clock = { durationMs: 1000 };
-
-  const cache = createDiskUsageCache({
-    ...ctx,
-    storage: {
-      measureUsage: () => {
-        clock.durationMs = 9000;
-
-        return Promise.resolve({
-          imps: new Map([[imp.id, buildMockImpDiskUsage()]]),
-          isPartial: false,
-        });
-      },
-    },
-    now: () => clock.durationMs,
-  });
-
-  onTestFinished(() => {
-    cache.stop();
-  });
-
-  await cache.runPass();
-
-  expect(cache.read(imp.id)?.measuredAt).toStrictEqual(new Date(1000));
+  expect(cache.read(imp.id)).toStrictEqual({ bytes: 10, isUpperBound: true });
 });
 
 test('it runs a refresh asked for during a pass as a pass of its own after it', async () => {
@@ -463,34 +402,17 @@ test('it starts one refresh timer for a burst of refresh requests', async () => 
 test('it starts a pass a full delay after a refresh asked for while an earlier one waits', async () => {
   const ctx = await setupTest();
 
-  const image = await createImage(ctx.db, {
-    name: 'base',
-    ref: 'imp/base:latest',
-    digest: 'sha256:0000',
-    sizeBytes: 1024,
-  });
-
-  const imp = await createImp(ctx.db, {
-    name: 'dev',
-    imageName: image.name,
-    imageArtifactId: image.id,
-    imageDigest: image.digest,
-    vcpus: 1,
-    memoryMib: 512,
-    slot: 0,
-    ip: '10.66.0.2',
-  });
-
   const clock = createFakeClock();
+  const startedAtMs: number[] = [];
 
   const cache = createDiskUsageCache({
     ...ctx,
     storage: {
-      measureUsage: () =>
-        Promise.resolve({
-          imps: new Map([[imp.id, buildMockImpDiskUsage()]]),
-          isPartial: false,
-        }),
+      measureUsage: () => {
+        startedAtMs.push(clock.now());
+
+        return Promise.resolve({ imps: new Map(), isPartial: false });
+      },
     },
     now: clock.now,
     startTimer: clock.schedule,
@@ -509,20 +431,9 @@ test('it starts a pass a full delay after a refresh asked for while an earlier o
 
   clock.advance(9000);
 
-  const measuredAt = await waitFor(
-    () => {
-      const found = cache.read(imp.id)?.measuredAt;
-
-      if (found?.getTime() !== 19_000) {
-        throw new Error(`last count: ${found?.toISOString() ?? 'none'}`);
-      }
-
-      return found;
-    },
-    { timeoutMs: 1000 },
-  );
-
-  expect(measuredAt).toStrictEqual(new Date(19_000));
+  await waitFor(() => {
+    expect(startedAtMs).toStrictEqual([10_000, 19_000]);
+  });
 });
 
 test('it cancels a pending refresh when it stops', async () => {

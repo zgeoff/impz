@@ -48,7 +48,7 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
     diskMib: 8192,
     ramMib: 300,
     cpu: { limit: 0.5, weight: 200 },
-    diskUsage: { exclusiveBytes: 1203 * 1_048_576, isPartial: false, isUpperBound: true },
+    diskUsage: { bytes: 1203 * 1_048_576, isUpperBound: true },
     resources: {
       wakeCount: 0,
       awakeMs: 7_200_000,

@@ -34,7 +34,6 @@ export function formatDiskUse(imp: Imp): string {
   }
 
   const bound = usage.isUpperBound ? '≤' : '';
-  const partial = usage.isPartial ? '?' : '';
 
-  return `${bound}${formatBytes(usage.exclusiveBytes)}${partial} / ${size}`;
+  return `${bound}${formatBytes(usage.bytes)} / ${size}`;
 }

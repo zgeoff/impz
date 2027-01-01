@@ -55,11 +55,10 @@ const ImpFieldsBeforeSessions = {
 
   diskUsage: z
     .object({
-      exclusiveBytes: z.int().nonnegative(),
-      sharedBytes: z.int().nonnegative(),
-      measuredAt: z.date(),
+      // what a destroy of the imp frees
+      bytes: z.int().nonnegative(),
 
-      isPartial: z.boolean(),
+      // another imp may hold some of these bytes too
       isUpperBound: z.boolean(),
     })
     .optional(),
