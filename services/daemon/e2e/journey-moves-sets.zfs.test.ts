@@ -259,9 +259,7 @@ test('it finishes a move when impd on the sender is killed once the imp is on of
     async () => {
       const move = await ctx.client.moves.status({ ticket: sent.ticket });
 
-      if (move.phase !== 'offered') {
-        throw new Error(`the move is ${move.phase}`);
-      }
+      expect(move.phase).toBe('offered');
     },
     { intervalMs: 100 },
   );
@@ -328,9 +326,7 @@ test('it finishes a move when impd on the receiver is killed while it fetches th
     async () => {
       const move = await ctx.clientB.moves.status({ ticket: sent.ticket });
 
-      if (move.phase !== 'fetching') {
-        throw new Error(`the move is ${move.phase}`);
-      }
+      expect(move.phase).toBe('fetching');
     },
     { intervalMs: 100, timeoutMs: 30_000 },
   );
@@ -420,9 +416,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     async () => {
       const move = await ctx.clientB.moves.status({ ticket: sent.ticket });
 
-      if (move.phase !== 'fetching') {
-        throw new Error(`the move is ${move.phase}`);
-      }
+      expect(move.phase).toBe('fetching');
     },
     { intervalMs: 100, timeoutMs: 30_000 },
   );

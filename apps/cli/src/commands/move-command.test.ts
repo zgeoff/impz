@@ -64,7 +64,7 @@ async function setupTest(
       fetch: sendClientRequest,
     });
 
-    return { harness, client, moves: impd.moves };
+    return { harness, client, sendClientRequest, moves: impd.moves };
   };
 
   // each host reaches the other at its own address
@@ -125,6 +125,9 @@ async function setupTest(
     targetHost: target.harness,
     from: source.client,
     to: target.client,
+
+    // serves the source to a CLI in a process of its own, and keeps each call in `calls`
+    receiveFromClient: source.sendClientRequest,
 
     // the source reaches the target's move routes over the tailnet
     receiveFromSource: (request: Request) => targetMoves.respond(request, '100.100.0.1'),
@@ -239,34 +242,36 @@ test('it ends a move whose impz is killed before the target has the imp', async 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
   await ctx.from.imps.stop({ name: 'dev', waitSeconds: 25 });
 
-  const opened = Promise.withResolvers<undefined>();
   const killed = Promise.withResolvers<undefined>();
 
   // the target hears of the move only once impz is dead
   network.use(
-    http.all('http://100.100.0.2:7070/*', async (info) => {
-      if (new URL(info.request.url).pathname === '/move/open') {
-        opened.resolve(undefined);
-
-        await killed.promise;
-      }
-
-      return ctx.receiveFromSource(info.request);
-    }),
+    http.all('http://100.100.0.2:7070/move/open', () => killed.promise),
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
     http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
   );
+
+  const front = Bun.serve({ port: 0, fetch: ctx.receiveFromClient });
+
+  onTestFinished(() => front.stop(true));
 
   writeHostConfig(ctx.configEnv, {
     current: 'box',
     hosts: {
-      box: { url: ctx.sourceHost.url, token: 'root-token' },
+      box: { url: front.url.origin, token: 'root-token' },
       laptop: { url: ctx.targetHost.url, token: 'root-token' },
     },
   });
 
   const child = startCli({ args: ['move', 'dev', 'laptop'], env: ctx.configEnv });
 
-  await opened.promise;
+  // impz has its ticket, and follows it
+  await waitFor(
+    () => {
+      expect(ctx.calls).toContain('a moves/status');
+    },
+    { timeoutMs: 10_000 },
+  );
 
   const [open] = await ctx.from.moves.list();
 
@@ -282,9 +287,16 @@ test('it ends a move whose impz is killed before the target has the imp', async 
   const landed = await ctx.to.imps.get({ name: 'dev' });
   const stayed = await ctx.from.imps.list();
 
-  expect({ signal: child.signalCode, ended, state: landed.state, stayed }).toMatchObject({
+  expect({
+    signal: child.signalCode,
+    phase: ended.phase,
+    why: ended.why,
+    state: landed.state,
+    stayed,
+  }).toStrictEqual({
     signal: 'SIGKILL',
-    ended: { phase: 'removed', why: null },
+    phase: 'removed',
+    why: null,
     state: 'stopped',
     stayed: [],
   });
@@ -303,15 +315,12 @@ test('it leaves the move under way on Ctrl-C, and says how to find the imp', asy
   // the target asks for the imp, and the source never answers
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-    http.all('http://100.100.0.1:7070/*', (info) => {
-      if (new URL(info.request.url).pathname === '/move/accept') {
-        asked.resolve(undefined);
+    http.all('http://100.100.0.1:7070/move/accept', () => {
+      asked.resolve(undefined);
 
-        return new Promise<Response>(() => {});
-      }
-
-      return ctx.receiveFromTarget(info.request);
+      return new Promise<Response>(() => {});
     }),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
   );
 
   writeHostConfig(ctx.configEnv, {
@@ -341,14 +350,14 @@ test('it leaves the move under way on Ctrl-C, and says how to find the imp', asy
   const result = await moving;
   const open = await ctx.from.moves.list();
 
-  expect({ result, open }).toMatchObject({
+  expect({ result, open: open.map((move) => [move.imp.name, move.isOpen]) }).toStrictEqual({
     result: {
       stdout: '',
       stderr:
         'impz: the wait ended but the move goes on; run impz --host box explain dev, or impz --host laptop explain dev once it is there\n',
       code: 130,
     },
-    open: [{ imp: { name: 'dev' }, isOpen: true }],
+    open: [['dev', true]],
   });
 });
 
@@ -364,15 +373,12 @@ test('it fails with the reason of a move that ended after the send had answered'
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
   await ctx.from.imps.stop({ name: 'dev', waitSeconds: 25 });
 
+  // the target fills up once it has said that it would take the imp
   network.use(
-    http.all('http://100.100.0.2:7070/*', (info) => {
-      // the target fills up once it has said that it would take the imp
-      if (new URL(info.request.url).pathname === '/move/open') {
-        space.availableBytes = 0;
-      }
-
-      return ctx.receiveFromSource(info.request);
+    http.all('http://100.100.0.2:7070/move/open', () => {
+      space.availableBytes = 0;
     }),
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
   );
 
   const moving = runMove({

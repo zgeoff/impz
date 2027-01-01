@@ -54,7 +54,7 @@ export const PUBLIC = {
   procedures: {
     moves: {
       // Moves the whole imp, its disk, memory and checkpoints, to a trusted host. It answers once the
-      // imp is stopped and its disk is copied here, and `moves.status` tells how the move ends. `stop`
+      // imp is stopped and its disk is copied here, and the ticket tells how the move ends. `stop`
       // ends the leases of the imp and drops its memory.
       send: procedure({
         access: { on: 'imp', scope: 'manage', fields: ['name'], isCopied: true },

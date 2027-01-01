@@ -598,7 +598,7 @@ test('it answers a status with the phase of the move once its whole wait is over
 
   const seen = await waiting;
 
-  expect(seen).toMatchObject({ ticket, phase: 'offered', isOpen: true });
+  expect([seen.ticket, seen.phase, seen.isOpen]).toStrictEqual([ticket, 'offered', true]);
   expect(ctx.source.now() - before).toBeGreaterThanOrEqual(60_000);
 });
 
@@ -623,9 +623,19 @@ test('it answers a send with its ticket before the target has the imp', async ()
   const ended = await waitForMove(ctx.client, sent.ticket);
   const arrived = await ctx.target.client.imps.get({ name: 'dev' });
 
-  expect({ shown, ended, arrived: arrived.id }).toMatchObject({
-    shown: { ticket: sent.ticket, isOpen: true, why: null },
-    ended: { ticket: sent.ticket, phase: 'removed', isOpen: false, why: null },
+  const ticket = {
+    ticket: sent.ticket,
+    side: 'source',
+    peer: 'target',
+    imp: { id: ctx.id, name: 'dev', project: null },
+    why: null,
+    left: [],
+    changedAtMs: expect.any(Number),
+  } as const;
+
+  expect({ shown, ended, arrived: arrived.id }).toStrictEqual({
+    shown: { ...ticket, phase: expect.toBeOneOf(['preparing', 'offered']), isOpen: true },
+    ended: { ...ticket, phase: 'removed', isOpen: false },
     arrived: ctx.id,
   });
 });
@@ -649,8 +659,8 @@ test('it frees the imp, and says why in the ticket, when the target refuses it a
   const ended = await waitForMove(ctx.client, sent.ticket);
   const left = await ctx.readSource();
 
-  expect({ ended, left }).toMatchObject({
-    ended: { phase: 'aborted', isOpen: false, why: { code: 'DISK_FULL' } },
+  expect({ ended: [ended.phase, ended.isOpen, ended.why?.code], left }).toStrictEqual({
+    ended: ['aborted', false, 'DISK_FULL'],
     left: { state: 'stopped', moves: [], kept: NOTHING_LEFT },
   });
 });
