@@ -338,8 +338,8 @@ The tests are in `create-imps-api.test.ts`, but for the ones that the builder wr
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`.
+Look beside each tick for the check and beside each struck item for the reason. Unticked items
+remain open. Each path starts in `services/daemon/src/`.
 
 Each line is a test of this feature, on the test daemon unless it says more.
 
@@ -347,7 +347,10 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `it answers a $action with its operation before the work ends` and
       `it answers a $action with the imp when the work ends within the wait`, in the rows of a stop,
       in `features/imps-api/create-imps-api.test.ts`
-- [ ] "it changes the size and the labels in one commit, or neither"
+- [x] "it changes the size and the labels in one commit, or neither":
+      `#imps.update changes the size and the labels in one commit` and
+      `#imps.update changes neither the size nor the labels when it refuses the new project` in
+      `features/imps-api/create-imps-api.test.ts`
 - [x] "it answers a change of settings with no operation":
       `#imps.update answers a change of $title with the imp and no operation` in
       `features/imps-api/create-imps-api.test.ts`
@@ -376,8 +379,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
       runs against the real calls, with a fork for `copy`, and the VM of each imp but the running
       one is gone: `it lists for a %s imp the action %s, which impd then takes` in
       `features/imps-api/create-imp-views.test.ts`
-- [ ] No move is refused for the state of an imp that lists `copy`. An imp in `error` lists it, and
-      a move refuses that imp with `INVALID_STATE`.
+- ~~No move is refused for the state of an imp that lists `copy`.~~ Struck, because `copy` stands
+  for a fork too, and an imp in `error` can be forked. A move refuses that imp with `INVALID_STATE`,
+  and says so.
 - [x] A disk smaller than its image's is refused, and a larger one is filled:
       `it refuses a disk smaller than its image filesystem` and
       `it grows the filesystem of a new disk on the host before the first boot` in
@@ -388,7 +392,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [x] "it names no imp that the caller can't see when a name is taken":
       `#imps.create refuses a taken name without naming an imp that the caller cannot see` in
       `features/imps-api/create-imps-api.test.ts`
-- [ ] "it gives a field for each one of the imp's schema", with every part in the list
+- ~~"it gives a field for each one of the imp's schema", with every part in the list.~~ Struck,
+  because the server already refuses an answer that lacks a required field of the schema, and an
+  optional field shows only on an imp that has it.
 - [x] It explains why an imp is awake, by a lease, an open connection and its CPU:
       `it explains that a lease keeps an imp awake` in `features/leases/create-leases.test.ts`, and
       `it explains that an open connection keeps an imp awake` and

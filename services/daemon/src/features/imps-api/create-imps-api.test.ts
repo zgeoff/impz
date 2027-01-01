@@ -19,6 +19,7 @@ import {
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 
@@ -1355,6 +1356,62 @@ test('#imps.update moves an imp into a project and its URL follows', async () =>
     project: 'shop',
     url: expect.stringMatching(/^http:\/\/pr-142--shop\.imp\.localhost:/v),
   });
+});
+
+test('#imps.update changes the size and the labels in one commit', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const created = await createReadyImp(ctx.client, { name: 'dev', image: 'base-1', vcpus: 1 });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.client.imps.update({
+    name: 'dev',
+    vcpus: 2,
+    labels: { tier: 'db' },
+  });
+
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const changes = events.filter((event) => event.ev === 'ImpChanged');
+
+  expect(changes).toMatchObject([{ imp: { id: created.id, vcpus: 2, labels: { tier: 'db' } } }]);
+});
+
+test('#imps.update changes neither the size nor the labels when it refuses the new project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await createReadyImp(ctx.client, { name: 'pr-142', image: 'base-1', project: 'shop' });
+
+  const moving = await createReadyImp(ctx.client, {
+    name: 'pr-142',
+    image: 'base-1',
+    vcpus: 1,
+    labels: { tier: 'web' },
+  });
+
+  await ctx.client.imps.stop({ name: moving.id });
+
+  const before = await ctx.client.imps.get({ name: moving.id });
+
+  await expect(
+    ctx.client.imps.update({
+      name: moving.id,
+      project: 'shop',
+      vcpus: 2,
+      labels: { tier: 'db' },
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const after = await ctx.client.imps.get({ name: moving.id });
+
+  expect(after).toStrictEqual(before);
 });
 
 test('#imps.update refuses a move into a project that holds the name, and changes nothing', async () => {

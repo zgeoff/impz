@@ -511,6 +511,37 @@ test('it reproduces all committed modules from the full daemon in an empty direc
   expect(ctx.tree(ctx.output)).toStrictEqual(ctx.tree());
 });
 
+test('it changes the generated contract when a sibling schema changes', async () => {
+  const ctx = setupTest();
+
+  await Bun.write(join(ctx.source, 'features/fruit/DESIGN.md'), '# Fruit\n');
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/public.ts'),
+    `import { Weight } from './schemas';
+export const PUBLIC={impFields:{orchardWeight:Weight.optional()}};
+`,
+  );
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/schemas.ts'),
+    "import * as z from 'zod';export const Weight=z.number();",
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const before = ctx.tree(ctx.output);
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/schemas.ts'),
+    "import * as z from 'zod';export const Weight=z.number().positive();",
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  expect(ctx.tree(ctx.output)).not.toStrictEqual(before);
+});
+
 test('it merges two owners in one group and preserves refinements across nested re-exports', async () => {
   const ctx = setupTest();
 

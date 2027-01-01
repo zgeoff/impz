@@ -230,6 +230,28 @@ test('it lifts the server idle cutoff for a filtered list and skips audit', () =
   });
 });
 
+test('it leaves one audit row for a lease that it gives and one for a lease that it refuses', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.leases.acquire({ name: 'pine', label: 'job', ttlSeconds: 60 });
+
+  await expect(
+    ctx.client.leases.acquire({ name: 'oak', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({});
+
+    const seen = calls.filter((call) => call.procedure === 'leases.acquire');
+
+    expect(seen.map((call) => call.outcome)).toIncludeSameMembers(['ok', 'NOT_FOUND']);
+  });
+});
+
 test('it records the imp for a release and leaves the filtered list out of the audit log', async () => {
   const ctx = await setupTest();
 

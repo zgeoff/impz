@@ -1,5 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { callerContract, collectProcedureAccess, findOnlySchema, procedureOwners } from '@impz/api';
+import {
+  callerContract,
+  collectProcedureAccess,
+  findOnlySchema,
+  procedureOwners,
+  publicParts,
+} from '@impz/api';
 import type { ApiCall, ImpEvent, Scope } from '@impz/api';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient, waitForOperation } from '@impz/client';
@@ -26,6 +32,7 @@ import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-r
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
+import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -650,6 +657,57 @@ test('it refuses every procedure to a token whose scope is below what it needs',
       entry.scope,
       { status: 'rejected', reason: { code: 'FORBIDDEN' } },
     ]),
+  );
+});
+
+test('it refuses each call on a claimed imp that says so', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'plot-7' });
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const inputs = ctx.buildInputs('none', 'example');
+
+  const refused = Object.entries(procedureOwners)
+    .filter(([path, owner]) => {
+      const leaf = path
+        .split('.')
+        .reduce<unknown>(
+          (node, key) => Reflect.get(new Object(node), key),
+          publicParts[owner].procedures,
+        );
+
+      return (
+        isRecord(leaf) && isRecord(leaf['rules']) && leaf['rules']['onClaimedImp'] === 'refused'
+      );
+    })
+    .map(([path]) => path);
+
+  const outcomes = await Promise.allSettled(
+    refused.map(async (path) => {
+      const procedure = z
+        .function()
+        .parse(
+          path
+            .split('.')
+            .reduce<unknown>((node, key) => Reflect.get(new Object(node), key), ctx.client),
+        );
+
+      const answer: unknown = await Reflect.apply(procedure, undefined, [
+        inputs[path] ?? { name: 'plot-7' },
+      ]);
+
+      return answer;
+    }),
+  );
+
+  expect(refused.length).toBeGreaterThan(20);
+
+  expect(refused.map((path, index) => [path, outcomes[index]])).toMatchObject(
+    refused.map((path) => [path, { status: 'rejected', reason: { code: 'MOVING' } }]),
   );
 });
 
