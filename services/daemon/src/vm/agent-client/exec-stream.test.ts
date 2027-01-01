@@ -76,7 +76,8 @@ test('#openExecStream streams stdin in, then output and the exit out', async () 
 
   const events = await Array.fromAsync(stream.events());
 
-  expect(stream.pid).toBePositive();
+  // the guest counts its PIDs from 101
+  expect(stream.pid).toBe(101);
 
   expect(events).toStrictEqual([
     { type: 'stdout', data: new TextEncoder().encode('hi') },

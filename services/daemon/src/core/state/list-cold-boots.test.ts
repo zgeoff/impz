@@ -368,10 +368,7 @@ test('it names the cold boots in a session’s started output', async () => {
     resume: { kind: 'exact' },
   });
 
-  if (stream.output?.continuity !== 'offsets') {
-    throw new Error('expected output with offsets');
-  }
-
+  invariant(stream.output?.continuity === 'offsets');
   invariant(stream.output.coldBoots[0]);
 
   expect(new Date(stream.output.coldBoots[0].at)).toBeBetween(createdAfter, createdBefore);

@@ -449,7 +449,7 @@ test('it lists a running imp’s sessions from an agent from before output offse
   expect(sessions).toStrictEqual([
     {
       name: 'job',
-      pid: expect.toBePositive(),
+      pid: job.pid,
       argv: ['make'],
       state: 'exited',
       attached: false,
@@ -461,7 +461,7 @@ test('it lists a running imp’s sessions from an agent from before output offse
     },
     {
       name: 'main',
-      pid: expect.toBePositive(),
+      pid: main.pid,
       argv: ['sh'],
       state: 'running',
       attached: true,

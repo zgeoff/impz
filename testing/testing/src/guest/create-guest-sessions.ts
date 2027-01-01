@@ -33,6 +33,9 @@ export interface GuestSessionsOptions {
   readonly readBootId: () => string;
   readonly allocatePid: () => number;
   readonly reportError: (error: unknown) => void;
+
+  // an agent from before the output offsets tells no client its place in the output
+  readonly lacksOffsets?: boolean | undefined;
 }
 
 export interface GuestSessions {
@@ -272,6 +275,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     sendStart(socket, session, {
       created,
       output: { ...place, ...(last !== undefined && { previous: last }) },
+      lacksOffsets: options.lacksOffsets === true,
     });
 
     if (session.exit !== null) {
@@ -366,7 +370,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       return;
     }
 
-    sendStart(socket, session, { created: false, output: place });
+    sendStart(socket, session, { created: false, output: place, lacksOffsets: false });
 
     session.tapped = session.ring.end();
     session.isTapless = false;
@@ -526,7 +530,7 @@ function isHeldForTap(session: Session): boolean {
 function sendStart(
   socket: Socket,
   session: Session,
-  start: Readonly<{ created: boolean; output: OutputPlace }>,
+  start: Readonly<{ created: boolean; output: OutputPlace; lacksOffsets: boolean }>,
 ): void {
   writeFrame(
     socket,
@@ -534,7 +538,7 @@ function sendStart(
       pid: session.pid,
       session: session.name,
       ...(start.created && { created: true }),
-      output: start.output,
+      ...(!start.lacksOffsets && { output: start.output }),
     }),
   );
 

@@ -8,6 +8,7 @@ import {
   PingSchema,
   RequestSchema,
   decodeMessageFrame,
+  encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type {
@@ -43,10 +44,13 @@ export interface TestGuestsOptions {
 
   // answers a request in place of the guest, such as with a fault; false leaves it to the guest
   readonly answerFirst?: (socket: Socket, request: Request) => boolean;
-  readonly readInner?: () => MessageInitShape<typeof InnerStatusSchema>;
+  readonly readInner?: () => MessageInitShape<typeof InnerStatusSchema> | undefined;
 
   // the guest waits in a boot template, and serves once it is claimed
   readonly isParked?: boolean;
+
+  // an agent from before the output offsets, which has no session.tap and no offset fields
+  readonly lacksOffsets?: boolean | undefined;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
@@ -87,7 +91,12 @@ interface Guest {
 
   // what reads each frame after a connection's request
   readonly readers: Map<Socket, (frame: AgentFrame) => void>;
-  readonly vm: { readBootId: () => string | undefined; startedAtMs: number; isParked: boolean };
+  readonly vm: {
+    readBootId: () => string | undefined;
+    startedAtMs: number;
+    isParked: boolean;
+    bootSteps: readonly { readonly name: string; readonly ms: number }[];
+  };
   server: { readonly close: () => void } | null;
 }
 
@@ -124,6 +133,7 @@ export function createTestGuests(
       readBootId: () => {},
       startedAtMs: options.clock.now(),
       isParked: options.isParked === true,
+      bootSteps: [],
     };
 
     const guest: Guest = {
@@ -150,6 +160,7 @@ export function createTestGuests(
         readBootId: () => vm.readBootId() ?? '',
         allocatePid,
         reportError,
+        lacksOffsets: options.lacksOffsets,
       }),
       sockets: new Set<Socket>(),
       execs: new Map<Socket, GuestExec>(),
@@ -258,7 +269,9 @@ export function createTestGuests(
         return;
       }
 
-      if (!isOneOf(request.op, GUEST_OPERATIONS)) {
+      const isTooNew = options.lacksOffsets === true && request.op === 'session.tap';
+
+      if (isTooNew || !isOneOf(request.op, GUEST_OPERATIONS)) {
         sendRefusal(socket, 'UNKNOWN_OP', `the test guest has no op ${request.op}`);
 
         return;
@@ -288,14 +301,29 @@ export function createTestGuests(
               ok: true,
               version: options.readAgentVersion(),
               uptimeMs,
-              inner: options.readInner?.() ?? { up: true, restarts: 0 },
-              bootId: guest.vm.readBootId(),
-              bootSteps: [],
-              ...(guest.vm.isParked && { stage: 'template' }),
+
+              // a parked guest has started no container, and the host reads no boot ID from it
+              ...(guest.vm.isParked
+                ? { stage: 'template' }
+                : {
+                    inner: options.readInner?.() ?? { up: true, restarts: 0 },
+                    bootId: guest.vm.readBootId(),
+                    bootSteps: [...guest.vm.bootSteps],
+                  }),
             }),
           );
         })
         .with('activity', () => {
+          if (options.lacksOffsets === true) {
+            sendOldActivity(
+              socket,
+              guest.execs.size + guest.sessions.countAttached(),
+              guest.sessions.list(),
+            );
+
+            return;
+          }
+
           socket.end(
             encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
               tcpEstablished: 0,
@@ -478,6 +506,9 @@ function sendRefusal(socket: Socket, code: AgentErrorCode, message: string): voi
   );
 }
 
+// claim.go's AddEntropy
+const SEED_BYTES = 32;
+
 // agent/internal/feature/claim/claim.go's serveParked
 function claimGuest(guest: Guest, socket: Socket, request: Request): void {
   if (request.op !== 'claim') {
@@ -492,7 +523,53 @@ function claimGuest(guest: Guest, socket: Socket, request: Request): void {
     return;
   }
 
+  const seedBytes = request.claim.seed.byteLength;
+
+  if (seedBytes < SEED_BYTES) {
+    sendRefusal(
+      socket,
+      'INTERNAL',
+      `entropy: a seed of ${String(seedBytes)} bytes; want at least ${String(SEED_BYTES)}`,
+    );
+
+    return;
+  }
+
   guest.vm.isParked = false;
 
+  guest.vm.bootSteps = [
+    { name: 'claim', ms: 3 },
+    { name: 'mount', ms: 40 },
+    { name: 'ready', ms: 2 },
+  ];
+
   socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+}
+
+// The schema's encoder always writes the offset fields, so this answer is plain JSON.
+function sendOldActivity(
+  socket: Socket,
+  execSessions: number,
+  sessions: readonly MessageInitShape<typeof SessionInfoSchema>[],
+): void {
+  socket.end(
+    encodeJsonFrame(FRAME_TYPES.response, {
+      tcp_established: 0,
+      exec_sessions: execSessions,
+      load1: 0,
+      sessions: sessions.map((session) => ({
+        name: session.name ?? '',
+        pid: session.pid ?? 0,
+        argv: session.argv ?? [],
+        state: session.state ?? '',
+        attached: session.attached ?? false,
+        cols: session.cols ?? 0,
+        rows: session.rows ?? 0,
+        started_unix_ms: Number(session.startedUnixMs ?? 0),
+        ...(session.exit !== undefined && {
+          exit: { code: session.exit.code ?? 0, signal: session.exit.signal ?? 0 },
+        }),
+      })),
+    }),
+  );
 }

@@ -11,6 +11,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
@@ -516,10 +517,12 @@ test('it never sends the requirement to the agent', async () => {
 
   stream.close();
 
-  const sent = agent.received.map((frame) => decodeJsonPayload(frame));
+  const exec = agent.received
+    .map((frame) => decodeJsonPayload(frame))
+    .find((sent) => isRecord(sent) && sent['op'] === 'exec');
 
-  expect(sent).toPartiallyContain({ op: 'exec' });
-  expect(sent).not.toPartiallyContain({ require: expect.anything() });
+  expect(exec).toMatchObject({ op: 'exec', argv: ['true'] });
+  expect(exec).not.toHaveProperty('require');
 });
 
 test('it refuses an env that replaces a broker variable, and names it', async () => {

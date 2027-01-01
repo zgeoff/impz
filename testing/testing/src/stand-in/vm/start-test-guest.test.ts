@@ -70,9 +70,12 @@ test('it answers a ping with the version, the boot and the inner container it wa
 
   const reply = await ctx.readReply({ op: 'ping' });
 
-  expect(reply).toMatchObject({
+  expect(reply).toStrictEqual({
+    ok: true,
     version: '0.17.0',
+    uptime_ms: expect.toBeNumber(),
     boot_id: 'boot-0',
+    boot_steps: [],
     inner: { up: false, restarts: 3 },
   });
 });
@@ -85,7 +88,7 @@ test('it takes the place of a guest that listens on the socket already', async (
 
   const reply = await ctx.readReply({ op: 'ping' });
 
-  expect(reply).toMatchObject({ boot_id: 'boot-1' });
+  expect(reply).toHaveProperty('boot_id', 'boot-1');
 });
 
 test('it keeps the first frame of each connection, and the request it holds', async () => {
@@ -108,15 +111,16 @@ test('it keeps the first frame of each connection, and the request it holds', as
   ]);
 });
 
-test('it answers an op that its agent lacks with UNKNOWN_OP, and serves the others', async () => {
+test('it answers an op that its agent lacks with UNKNOWN_OP', async () => {
   const ctx = setupTest();
 
   await ctx.startGuest({ lacks: ['session.kill'] });
 
-  const kill = await ctx.readReply({ op: 'session.kill', session: 'main' });
-  const ping = await ctx.readReply({ op: 'ping' });
+  const reply = await ctx.readReply({ op: 'session.kill', session: 'main' });
 
-  expect([kill, ping]).toMatchObject([{ error: { code: 'UNKNOWN_OP' } }, { ok: true }]);
+  expect(reply).toStrictEqual({
+    error: { code: 'UNKNOWN_OP', message: 'unknown op session.kill' },
+  });
 });
 
 test('it answers every request of an op with the error it was told', async () => {
@@ -137,18 +141,20 @@ test('it leaves the output places out of its sessions as an agent from before th
   const ctx = setupTest();
 
   await ctx.startGuest({ lacksOffsets: true });
-  await ctx.openSession('main');
 
+  const stream = await ctx.openSession('main');
   const reply = await ctx.readReply({ op: 'activity' });
+
+  expect(stream.output).toStrictEqual({ continuity: 'none' });
 
   expect(reply).toStrictEqual({
     tcp_established: 0,
-    exec_sessions: 0,
+    exec_sessions: 1,
     load1: 0,
     sessions: [
       {
         name: 'main',
-        pid: expect.toBePositive(),
+        pid: stream.pid,
         argv: ['sh'],
         state: 'running',
         attached: true,
@@ -157,6 +163,18 @@ test('it leaves the output places out of its sessions as an agent from before th
         started_unix_ms: expect.toBePositive(),
       },
     ],
+  });
+});
+
+test('it has no session.tap as an agent from before the output places', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ lacksOffsets: true });
+
+  const reply = await ctx.readReply({ op: 'session.tap', session: 'main' });
+
+  expect(reply).toStrictEqual({
+    error: { code: 'UNKNOWN_OP', message: 'the test guest has no op session.tap' },
   });
 });
 
@@ -210,48 +228,126 @@ test('it loses its sessions and draws a new boot ID on a reboot', async () => {
 
   expect(guest.readBootId()).not.toBe(bootId);
   expect(guest.readSession('main')).toBeUndefined();
+
+  expect(() => {
+    guest.writeOutput('main', 'late');
+  }).toThrow();
 });
 
-test('it takes a new boot ID with each identity, and answers a repeat with the first', async () => {
+test('it takes a new boot ID with a new identity', async () => {
   const ctx = setupTest();
 
   const guest = await ctx.startGuest({ bootId: 'boot-0' });
-  const first = await ctx.readReply(ctx.buildReidentify('claim-1'));
+  const reply = await ctx.readReply(ctx.buildReidentify('claim-1'));
 
-  const bootId = guest.readBootId();
-
-  const repeat = await ctx.readReply(ctx.buildReidentify('claim-1'));
-
-  await ctx.readReply(ctx.buildReidentify('claim-2'));
-
-  expect(bootId).not.toBe('boot-0');
-  expect(guest.readBootId()).not.toBe(bootId);
-  expect([first, repeat]).toStrictEqual([{ boot_id: bootId }, { boot_id: bootId }]);
-  expect(guest.readClaims()).toStrictEqual(['claim-1', 'claim-2']);
+  expect(guest.readBootId()).not.toBe('boot-0');
+  expect(guest.readClaims()).toStrictEqual(['claim-1']);
+  expect(reply).toStrictEqual({ boot_id: guest.readBootId() });
 });
 
-test('it waits in its template until a claim, and serves from then on', async () => {
+test('it answers a repeat of the last claim with the boot ID it took', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+  const first = await ctx.readReply(ctx.buildReidentify('claim-1'));
+  const repeat = await ctx.readReply(ctx.buildReidentify('claim-1'));
+
+  expect(repeat).toStrictEqual(first);
+  expect(guest.readClaims()).toStrictEqual(['claim-1']);
+});
+
+test('it takes a claim from before the last one as a new identity', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  await ctx.readReply(ctx.buildReidentify('claim-1'));
+  await ctx.readReply(ctx.buildReidentify('claim-2'));
+
+  const reply = await ctx.readReply(ctx.buildReidentify('claim-1'));
+
+  expect(reply).toStrictEqual({ boot_id: guest.readBootId() });
+  expect(guest.readClaims()).toStrictEqual(['claim-1', 'claim-2', 'claim-1']);
+});
+
+test('it takes the last claim as a new identity after a reboot', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  await ctx.readReply(ctx.buildReidentify('claim-1'));
+  await guest.reboot();
+
+  const reply = await ctx.readReply(ctx.buildReidentify('claim-1'));
+
+  expect(reply).toStrictEqual({ boot_id: guest.readBootId() });
+  expect(guest.readClaims()).toStrictEqual(['claim-1', 'claim-1']);
+});
+
+test('it says it waits in its template, with no container and no boot ID', async () => {
   const ctx = setupTest();
 
   await ctx.startGuest({ isParked: true });
 
-  const parked = await ctx.readReply({ op: 'ping' });
-  const refused = await ctx.readReply({ op: 'activity' });
-  const empty = await ctx.readReply({ op: 'claim' });
+  const reply = await ctx.readReply({ op: 'ping' });
 
-  await ctx.readReply({ op: 'claim', claim: { hostname: 'alpha', ip: '10.100.0.2' } });
+  expect(reply).toStrictEqual({
+    ok: true,
+    version: expect.toBeString(),
+    uptime_ms: expect.toBeNumber(),
+    boot_steps: [],
+    stage: 'template',
+  });
+});
 
-  const claimed = await ctx.readReply({ op: 'ping' });
-  const served = await ctx.readReply({ op: 'activity' });
+test.each([
+  { title: 'an op other than claim', request: { op: 'activity' }, code: 'UNKNOWN_OP' },
+  { title: 'a claim with no identity', request: { op: 'claim' }, code: 'BAD_REQUEST' },
+  {
+    title: 'a claim with a short seed',
+    request: {
+      op: 'claim',
+      claim: { hostname: 'alpha', ip: '10.100.0.2', seed: new Uint8Array(31) },
+    },
+    code: 'INTERNAL',
+  },
+])('it refuses $title while it waits in its template', async (row) => {
+  const ctx = setupTest();
 
-  expect([parked, refused, empty, served]).toMatchObject([
-    { stage: 'template' },
-    { error: { code: 'UNKNOWN_OP' } },
-    { error: { code: 'BAD_REQUEST' } },
-    { sessions: [] },
+  await ctx.startGuest({ isParked: true });
+
+  const reply = await ctx.readReply(row.request);
+
+  expect(reply).toStrictEqual({ error: { code: row.code, message: expect.toBeString() } });
+});
+
+test('it serves once it is claimed, and lists the steps of its boot', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ isParked: true, bootId: 'boot-0' });
+
+  const claimed = await ctx.readReply({
+    op: 'claim',
+    claim: { hostname: 'alpha', ip: '10.100.0.2', seed: new Uint8Array(32) },
+  });
+
+  const ping = await ctx.readReply({ op: 'ping' });
+
+  expect([claimed, ping]).toStrictEqual([
+    { ok: true },
+    {
+      ok: true,
+      version: expect.toBeString(),
+      uptime_ms: expect.toBeNumber(),
+      boot_id: 'boot-0',
+      boot_steps: [
+        { name: 'claim', ms: 3 },
+        { name: 'mount', ms: 40 },
+        { name: 'ready', ms: 2 },
+      ],
+      inner: { up: true, restarts: 0 },
+    },
   ]);
-
-  expect(claimed).not.toHaveProperty('stage');
 });
 
 test('it answers no connection once it is closed', async () => {
