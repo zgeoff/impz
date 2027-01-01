@@ -3,7 +3,6 @@ import type { Prefix64 } from './derive-guest-ip6';
 import type { SlotAddress, Subnet } from './derive-slot-address';
 import type { GuestLink, NetAttachment } from './slot-lease';
 
-// the user and the group that may open a guest's tap
 export interface DeviceOwner {
   readonly uid: number;
   readonly gid: number;
