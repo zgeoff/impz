@@ -500,7 +500,7 @@
           ],
           "daemon-image-service-inputs": [
             "services/daemon/src/services/images/adds/create-image-adds.ts",
-            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,to-engine-run}.ts",
+            "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,run-guest-pull,to-engine-run}.ts",
             "services/daemon/src/services/images/rootfs/create-image-writer.ts"
           ],
           "daemon-image-service": [

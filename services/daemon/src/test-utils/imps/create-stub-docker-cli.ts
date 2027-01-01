@@ -12,7 +12,12 @@ interface StubDockerInspect {
   readonly Size?: number;
 }
 
-type StubDockerPull = 'ok' | 'lost' | 'hang' | { readonly stderr: string };
+// a pull with stderr fails every time, or only its first `failures` times, then lands the image
+type StubDockerPull =
+  | 'ok'
+  | 'lost'
+  | 'hang'
+  | { readonly stderr: string; readonly failures?: number };
 
 export interface StubDockerImage {
   readonly refs: readonly string[];
@@ -166,9 +171,19 @@ function buildPullArm(index: number, ref: string, pull: StubDockerPull, state: s
     return `  ${formatShellWord(`pull --quiet ${ref}`)}) echo ${formatShellWord(ref)} ;;`;
   }
 
+  const land = `touch ${formatShellWord(join(state, `pulled-${String(index)}`))}; echo ${formatShellWord(ref)}`;
+
   if (pull === 'ok') {
-    return `  ${formatShellWord(`pull --quiet ${ref}`)}) touch ${formatShellWord(join(state, `pulled-${String(index)}`))}; echo ${formatShellWord(ref)} ;;`;
+    return `  ${formatShellWord(`pull --quiet ${ref}`)}) ${land} ;;`;
   }
 
-  return `  ${formatShellWord(`pull --quiet ${ref}`)}) printf '%s\\n' ${formatShellWord(pull.stderr)} >&2; exit 1 ;;`;
+  const fail = `printf '%s\\n' ${formatShellWord(pull.stderr)} >&2; exit 1`;
+
+  if (pull.failures === undefined) {
+    return `  ${formatShellWord(`pull --quiet ${ref}`)}) ${fail} ;;`;
+  }
+
+  const count = formatShellWord(join(state, `pull-count-${String(index)}`));
+
+  return `  ${formatShellWord(`pull --quiet ${ref}`)}) echo >>${count}; [ "$(wc -l <${count})" -gt ${String(pull.failures)} ] || { ${fail}; }; ${land} ;;`;
 }

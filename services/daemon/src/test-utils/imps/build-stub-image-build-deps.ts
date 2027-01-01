@@ -12,6 +12,7 @@ export function buildStubImageBuildDeps(): ImageBuildDeps {
       checkPlatform: refuseCall,
       pickRepoDigest: refuseCall,
       formatFailure: refuseCall,
+      runPull: refuseCall,
     },
     withRoom: refuseCall,
     settings: { uploadFolder: '/nonexistent', maxContextBytes: 0 },

@@ -270,6 +270,33 @@ test('it fails a pull with the stderr it was given', async () => {
   expect(result).toStrictEqual({ exitCode: 1, stdout: '', stderr: 'no such registry\n' });
 });
 
+test('it fails the first pulls it was told to fail, then lands the image', async () => {
+  const ctx = await setupTest();
+
+  const docker = createStubDockerCli({
+    directory: ctx.directoryPath,
+    images: [
+      {
+        refs: ['busybox:1.37'],
+        inspects: [{ Id: 'sha256:1' }],
+        isOnHost: false,
+        pull: { stderr: 'failed to copy: unexpected EOF', failures: 2 },
+      },
+    ],
+  });
+
+  const pull = () =>
+    runCommand(['docker', 'pull', '--quiet', 'busybox:1.37'], { env: { PATH: docker.path } });
+
+  const results = [await pull(), await pull(), await pull()];
+
+  expect(results).toStrictEqual([
+    { exitCode: 1, stdout: '', stderr: 'failed to copy: unexpected EOF\n' },
+    { exitCode: 1, stdout: '', stderr: 'failed to copy: unexpected EOF\n' },
+    { exitCode: 0, stdout: 'busybox:1.37\n', stderr: '' },
+  ]);
+});
+
 test('it holds a hanging pull until its kill', async () => {
   const ctx = await setupTest();
 

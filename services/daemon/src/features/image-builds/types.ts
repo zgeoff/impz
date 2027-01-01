@@ -58,6 +58,13 @@ export interface ImageRules {
   ) => Refused | null;
   readonly pickRepoDigest: (ref: string, repoDigests: readonly string[]) => string | null;
   readonly formatFailure: (output: string) => string;
+
+  // runs a docker pull, again while it fails to copy a blob, and gives the last pull's result
+  readonly runPull: (
+    exec: GuestExec,
+    argv: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<GuestRun>;
 }
 
 interface NewImage {
