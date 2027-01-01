@@ -118,25 +118,31 @@ test('#readSession rejects a valid session with its signature lengthened', () =>
 });
 
 test('#buildSessionCookie sets an http-only strict cookie over plain HTTP', () => {
-  expect(buildSessionCookie('v', false)).toStrictEqual({
-    name: 'imp_session',
+  const names = { plain: 'session', secure: '__Host-session' };
+
+  expect(buildSessionCookie(names, 'v', false)).toStrictEqual({
+    name: 'session',
     value: 'v',
     options: { path: '/', maxAge: 2_592_000, httpOnly: true, sameSite: 'strict', secure: false },
   });
 });
 
 test('#buildSessionCookie sets a Secure __Host- cookie behind TLS', () => {
-  expect(buildSessionCookie('v', true)).toStrictEqual({
-    name: '__Host-imp_session',
+  const names = { plain: 'session', secure: '__Host-session' };
+
+  expect(buildSessionCookie(names, 'v', true)).toStrictEqual({
+    name: '__Host-session',
     value: 'v',
     options: { path: '/', maxAge: 2_592_000, httpOnly: true, sameSite: 'strict', secure: true },
   });
 });
 
 test('#buildClearedSessionCookies clears the plain cookie over plain HTTP', () => {
-  expect(buildClearedSessionCookies(false)).toStrictEqual([
+  const names = { plain: 'session', secure: '__Host-session' };
+
+  expect(buildClearedSessionCookies(names, false)).toStrictEqual([
     {
-      name: 'imp_session',
+      name: 'session',
       value: '',
       options: { path: '/', maxAge: 0, httpOnly: true, sameSite: 'strict', secure: false },
     },
@@ -144,14 +150,16 @@ test('#buildClearedSessionCookies clears the plain cookie over plain HTTP', () =
 });
 
 test('#buildClearedSessionCookies clears both cookies behind TLS', () => {
-  expect(buildClearedSessionCookies(true)).toStrictEqual([
+  const names = { plain: 'session', secure: '__Host-session' };
+
+  expect(buildClearedSessionCookies(names, true)).toStrictEqual([
     {
-      name: 'imp_session',
+      name: 'session',
       value: '',
       options: { path: '/', maxAge: 0, httpOnly: true, sameSite: 'strict', secure: false },
     },
     {
-      name: '__Host-imp_session',
+      name: '__Host-session',
       value: '',
       options: { path: '/', maxAge: 0, httpOnly: true, sameSite: 'strict', secure: true },
     },

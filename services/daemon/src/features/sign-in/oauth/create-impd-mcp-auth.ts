@@ -7,12 +7,12 @@ import type {
   MCPAuth,
   MCPAuthAdmin,
   MCPAuthAdminOptions,
+  MCPAuthOptions,
+  SecurityEvent,
 } from '@zgeoff/mcp-auth';
 import type { Principal } from '../../../api/types';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { Revocations } from '../../../services/access/auth/revocations';
-import type { TokenStore } from '../../../services/access/auth/token-store';
+import type { Log } from '../../../core/tables/types';
+import type { LiveQueries, Reach, Revocations, Tokens } from '../types';
 import { buildImpGrantLimits } from './build-imp-grant-limits';
 import { buildOAuthCaller } from './build-oauth-caller';
 import { buildServiceCaller } from './build-service-caller';
@@ -20,6 +20,7 @@ import { findApproverID } from './find-approver-id';
 import type { ImpLimits } from './imp-limits-schema';
 import { isApproverGone } from './is-approver-gone';
 import { pickGrantCheck } from './pick-grant-check';
+import type { HeldGrant } from './pick-grant-check';
 import type { PublicMcpConfig } from './public-mcp-config';
 import { SERVICE_TOKEN_PREFIX, readServiceSettings } from './read-service-settings';
 import type { ServiceClients, ServiceSettings } from './read-service-settings';
@@ -42,29 +43,47 @@ export interface ImpdMcpAuth {
   // The library's expired rows, and each grant that outlived the token that approved it: impd died
   // between the two removals.
   readonly removeExpired: () => Promise<void>;
+  readonly recordEvent: (event: SecurityEvent) => void;
 }
 
 interface ImpdMcpAuthDeps {
-  readonly db: ImpDatabase;
-  readonly tokens: Pick<TokenStore, 'findById'>;
+  // where the library keeps its clients, grants and passkeys
+  readonly database: MCPAuthAdminOptions<Scope>['database'];
+
+  // who approved the grant, read in `live` when a write has a transaction open; null for a grant
+  // that is gone
+  readonly readApprover: (grantID: string, live: LiveQueries | null) => Promise<string | null>;
+  readonly tokens: Pick<Tokens, 'findById'>;
+  readonly toReach: (approver: Principal) => Reach;
   readonly revocations: Pick<Revocations, 'revoke'>;
   readonly config: PublicMcpConfig | null;
   readonly now: () => number;
   readonly hostId: string;
+  readonly log: Log;
 }
 
 export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promise<ImpdMcpAuth> {
-  const log = getImpdLogger('oauth');
+  const recordEvent = (event: SecurityEvent) => {
+    recordSecurityEvent(deps.log, event);
+  };
 
   const options = {
-    database: deps.db,
+    database: deps.database,
     scopes: ScopeSchema.options,
     tables: TABLES,
     clock: { now: deps.now },
     onGrantRevoked: (grantID: string) => {
       deps.revocations.revoke(grantID);
-      log.info('grant {id} revoked', { id: grantID });
+      deps.log.info('grant {id} revoked', { id: grantID });
     },
+  };
+
+  const resolveGrant = (grant: HeldGrant) => {
+    const tokenID = findApproverID(grant.approvedBy);
+    const approver = tokenID === null ? null : deps.tokens.findById(tokenID);
+    const covers = approver === null ? null : deps.toReach(approver);
+
+    return { approver, check: pickGrantCheck(grant, covers) };
   };
 
   const config = deps.config;
@@ -80,7 +99,10 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
   const opened =
     config === null
       ? { server: null, admin: await openMCPAuthAdmin(options) }
-      : await openImpdServer(options, config, deps.tokens, service);
+      : await openImpdServer(options, config, service, {
+          grantLimits: buildImpGrantLimits((grant) => resolveGrant(grant).check),
+          security: { record: recordEvent },
+        });
 
   const serviceClients: ServiceClients = service?.clients ?? {};
   const server = opened.server;
@@ -99,6 +121,7 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
   return {
     admin,
     server,
+    recordEvent,
     removeTokenGrants: (tokenID) =>
       removeGrants((grant) => findApproverID(grant.approvedBy) === tokenID),
     removeExpired: async () => {
@@ -111,35 +134,29 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
         return buildServiceCaller(access, serviceClients, deps.hostId);
       }
 
-      const findCaller = async (queries: Pick<ImpQueries, 'selectFrom'>) => {
-        const grant = await queries
-          .selectFrom('user')
-          .select('approvedBy')
-          .where('id', '=', access.grantID)
-          .executeTakeFirst();
-
-        const approvedBy = grant?.approvedBy ?? null;
+      const findCaller = async (live: LiveQueries | null) => {
+        const approvedBy = await deps.readApprover(access.grantID, live);
 
         if (approvedBy === null) {
           return null;
         }
 
-        const tokenID = findApproverID(approvedBy);
-        const approver = tokenID === null ? null : deps.tokens.findById(tokenID);
-        const check = pickGrantCheck({ ...access, approvedBy }, approver);
+        const grant = resolveGrant({ ...access, approvedBy });
 
-        return check.kind === 'revoke' ? null : buildOAuthCaller(access, approver, deps.hostId);
+        return grant.check.kind === 'revoke'
+          ? null
+          : buildOAuthCaller(access, grant.approver, deps.hostId);
       };
 
-      const principal = await findCaller(deps.db);
+      const principal = await findCaller(null);
 
       if (principal === null) {
         return null;
       }
 
       // The library's own reads wait for impd's open transaction, so this one reads the row in it.
-      const readLive = async (queries: Pick<ImpQueries, 'selectFrom'>) => {
-        const current = await findCaller(queries);
+      const readLive = async (live: LiveQueries) => {
+        const current = await findCaller(live);
 
         return current !== null;
       };
@@ -152,19 +169,18 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
 async function openImpdServer(
   options: Readonly<MCPAuthAdminOptions<Scope>>,
   config: Readonly<PublicMcpConfig>,
-  tokens: Pick<TokenStore, 'findById'>,
   service: Readonly<ServiceSettings> | null,
+  rules: Readonly<Pick<MCPAuthOptions<Scope, ImpLimits>, 'grantLimits' | 'security'>>,
 ) {
   const server = await openMCPAuth<Scope, ImpLimits>({
     ...options,
+    ...rules,
     origin: config.origin,
     productName: 'imp',
     paths: DEFAULT_PATHS,
-    grantLimits: buildImpGrantLimits({ findToken: tokens.findById }),
     ...(service === null
       ? {}
       : { serviceTokens: { prefix: SERVICE_TOKEN_PREFIX, file: service.tokens } }),
-    security: { record: recordSecurityEvent },
   });
 
   return { server, admin: server };

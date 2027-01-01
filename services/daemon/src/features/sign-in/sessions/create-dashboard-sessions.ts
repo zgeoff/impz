@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { Revocations } from '../../../services/access/auth/revocations';
-import type { TokenStore } from '../../../services/access/auth/token-store';
-import type { AuthAnswer, WayIn } from '../../../services/access/auth/types';
+import type { AuthAnswer, Revocations, Tokens, WayIn } from '../types';
 import { SESSION_MAX_AGE_S, buildSessionValue, readSession } from './session-cookie';
 import type { DashboardSession } from './types';
 
 interface SessionDeps {
-  readonly tokens: Pick<TokenStore, 'findById'>;
+  readonly tokens: Pick<Tokens, 'findById'>;
   readonly revocations: Pick<Revocations, 'isRevoked'>;
   readonly rootToken: string;
   readonly now: () => number;

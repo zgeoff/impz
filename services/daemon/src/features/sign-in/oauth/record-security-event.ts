@@ -1,7 +1,7 @@
 import type { SecurityEvent } from '@zgeoff/mcp-auth';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 
-export function recordSecurityEvent(event: SecurityEvent): void {
+export function recordSecurityEvent(log: Log, event: SecurityEvent): void {
   const fields = {
     kind: event.kind,
     outcome: event.outcome,
@@ -11,10 +11,9 @@ export function recordSecurityEvent(event: SecurityEvent): void {
   };
 
   const isRefusal = event.outcome === 'rejected' || event.outcome === 'failed';
-  const log = getImpdLogger('oauth');
 
   if (isRefusal) {
-    log.warning('{kind} {outcome} ({reason}) at {path} for {client}', fields);
+    log.warn('{kind} {outcome} ({reason}) at {path} for {client}', fields);
   } else {
     log.info('{kind} {outcome} at {path} for {client}', fields);
   }

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildOAuthDeps } from '../../../impd/build-oauth-deps';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -34,8 +35,8 @@ async function setupTest() {
   });
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(held.db),
     hostId: 'test',
-    db: held.db,
     tokens,
     revocations,
     config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles: null },
@@ -67,8 +68,8 @@ async function setupTest() {
 
   const openServiceAuth = async (serviceFiles: ServiceFiles) => {
     const opened = await createImpdMcpAuth({
+      ...buildOAuthDeps(held.db),
       hostId: 'test',
-      db: held.db,
       tokens,
       revocations,
       config: { origin: 'https://imp.example', host: 'imp.example', port: 7171, serviceFiles },
@@ -96,13 +97,20 @@ test('it reads the principal of a grant the owner approved, limited to the imps 
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated).toMatchObject({
+  expect(authenticated).toStrictEqual({
+    id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
     kind: 'oauth',
     display: expect.toEndWith(`/${grant.grantID}`),
     leaseDisplay: expect.toEndWith(' via passkey'),
     grants: [{ scope: 'exec', on: { names: ['dev-*', 'web'] } }],
     grantable: [],
+    imageRefPrefix: null,
+    credentialId: grant.grantID,
     revokedBy: [grant.grantID],
+    ownCredential: { id: grant.grantID, readLive: expect.any(Function) },
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -131,12 +139,20 @@ test('it reads the principal of a grant an imp token approved, under that token'
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated).toMatchObject({
-    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
+  expect(authenticated).toStrictEqual({
     id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
     kind: 'oauth',
+    display: expect.toEndWith(`/${grant.grantID}`),
+    leaseDisplay: expect.toEndWith(' via laptop'),
+    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
+    grantable: [],
+    imageRefPrefix: null,
     credentialId: grant.grantID,
     revokedBy: [grant.grantID, tokenID],
+    ownCredential: { id: grant.grantID, readLive: expect.any(Function) },
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -241,8 +257,8 @@ test('it opens the admin calls alone when impd serves no public route', async ()
   const database = await createTestDatabase();
 
   const oauth = await createImpdMcpAuth({
+    ...buildOAuthDeps(database.db),
     hostId: 'test',
-    db: database.db,
     tokens: { findById: () => null },
     revocations: createRevocations(),
     config: null,

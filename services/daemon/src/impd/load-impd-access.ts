@@ -7,6 +7,7 @@ import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { Revocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
+import { buildOAuthDeps } from './build-oauth-deps';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {
@@ -43,7 +44,7 @@ export async function loadImpdAccess(
   });
 
   const oauth = await createImpdMcpAuth({
-    db: deps.db,
+    ...buildOAuthDeps(deps.db),
     tokens,
     revocations,
     config: config.publicMcp,

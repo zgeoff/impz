@@ -34,6 +34,7 @@ import { createMcp } from '../features/mcp/create-mcp';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import { createSessions } from '../features/sessions/create-sessions';
 import { createSignIn } from '../features/sign-in/create-sign-in';
+import type { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import { createEndedSessions } from '../features/sign-in/sessions/create-ended-sessions';
 import { createSsh } from '../features/ssh/create-ssh';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
@@ -45,6 +46,7 @@ import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
+import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../platform/http/session-cookie';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { writeFileDurably, writeToDisk } from '../platform/process/write-file-durably';
@@ -78,6 +80,7 @@ import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
 import { assembleTelemetry } from './assemble-telemetry';
+import { buildImpdLog } from './build-impd-log';
 import { buildLeaseDeps } from './build-lease-deps';
 import { createCommandDeps } from './create-command-deps';
 import { createProgramAccess } from './create-program-access';
@@ -150,6 +153,8 @@ export type ImpsAPIDeps = Parameters<typeof createImpsAPI>[0];
 export type LeaseDeps = Parameters<typeof createLeases>[0];
 
 export type McpDeps = Parameters<typeof createMcp>[0];
+
+export type OAuthDeps = Parameters<typeof createImpdMcpAuth>[0];
 
 export type TunnelDeps = Parameters<typeof createTunnels>[0];
 
@@ -463,7 +468,10 @@ export function createParts(
         ...wiring.access,
         sessions: wiring.access.dashboardSessions,
         endedSessions,
+        cookieNames: { plain: SESSION_COOKIE, secure: SECURE_SESSION_COOKIE },
         transact: core.transact,
+        buildBadRequest: (message) => new ImpdError('BAD_REQUEST', { message }),
+        log: buildImpdLog('public'),
       }),
       createCheckpoints({ ...wiring.checkpoints, pins: checkpointPins }),
       createBackups({ service: wiring.backups, requireLive }),

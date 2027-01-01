@@ -1,11 +1,12 @@
-import type { AuthAnswer, WayIn } from '../../../services/access/auth/types';
+import type { AuthAnswer, WayIn } from '../types';
 import type { ImpdMcpAuth } from './create-impd-mcp-auth';
-import { recordSecurityEvent } from './record-security-event';
 
 const ABSENT: AuthAnswer = { kind: 'absent' };
 
 // An access token that the OAuth server gave a client, or a service client's token.
-export function createOAuthWayIn(oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller'>): WayIn {
+export function createOAuthWayIn(
+  oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller' | 'recordEvent'>,
+): WayIn {
   return {
     on: ['public'],
     authenticate: async (request) => {
@@ -14,7 +15,7 @@ export function createOAuthWayIn(oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller
       }
 
       const recordRefusal = (reason: string) => {
-        recordSecurityEvent({
+        oauth.recordEvent({
           kind: 'bearer',
           outcome: 'rejected',
           reason,

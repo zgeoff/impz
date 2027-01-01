@@ -2,15 +2,15 @@ import invariant from 'tiny-invariant';
 import type { Refused } from '../../../core/tables/refused';
 import type { OpenTables } from '../../../core/tables/tables';
 import type { Trx } from '../../../core/tables/types';
-import type { Revocations } from '../../../services/access/auth/revocations';
 import { GENERATED_TABLES } from '../generated-tables';
 import type { Rows } from '../generated-tables';
+import type { Revocations } from '../types';
 import type { DashboardSession } from './types';
 
 interface EndedSessionDeps {
   readonly openTables: OpenTables;
   readonly transact: (write: (trx: Trx) => Promise<void>) => Promise<void | Refused>;
-  readonly revocations: Pick<Revocations, 'isRevoked' | 'revoke'>;
+  readonly revocations: Revocations;
   readonly now: () => number;
 }
 

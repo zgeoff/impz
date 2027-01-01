@@ -1,6 +1,6 @@
-import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from '../../../platform/http/session-cookie';
-import { isValidSignature } from '../../../platform/secrets/is-valid-signature';
-import { sign } from '../../../platform/secrets/sign';
+import type { SessionCookieNames } from '../types';
+import { isValidSignature } from './is-valid-signature';
+import { sign } from './sign';
 
 export const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
 const VERSION = 'v2';
@@ -33,12 +33,7 @@ export function readSession(value: string, rootToken: string, nowMs: number): Se
     return null;
   }
 
-  return isValidSignature(
-    buildSessionKey(rootToken),
-    buildSignedText(tokenId, expiry),
-    signature,
-    'base64url',
-  )
+  return isValidSignature(buildSessionKey(rootToken), buildSignedText(tokenId, expiry), signature)
     ? { tokenId, expiresAt: Number(expiry) }
     : null;
 }
@@ -55,24 +50,39 @@ export interface SessionCookie {
   };
 }
 
-export function buildSessionCookie(value: string, secure: boolean): SessionCookie {
-  return buildCookie(value, SESSION_MAX_AGE_S, secure);
+export function buildSessionCookie(
+  names: SessionCookieNames,
+  value: string,
+  secure: boolean,
+): SessionCookie {
+  return {
+    name: secure ? names.secure : names.plain,
+    value,
+    options: {
+      path: '/',
+      maxAge: SESSION_MAX_AGE_S,
+      httpOnly: true,
+      sameSite: 'strict',
+      secure,
+    },
+  };
 }
 
-export function buildClearedSessionCookies(secure: boolean): readonly SessionCookie[] {
+export function buildClearedSessionCookies(
+  names: SessionCookieNames,
+  secure: boolean,
+): readonly SessionCookie[] {
+  const plain = buildClearedCookie(names, false);
+
   // a session set over plain HTTP reaches the HTTPS origin too, and over HTTP
   // a browser neither sets nor clears a __Host- cookie
-  return secure
-    ? [buildCookie('', 0, false), buildCookie('', 0, true)]
-    : [buildCookie('', 0, false)];
+  return secure ? [plain, buildClearedCookie(names, true)] : [plain];
 }
 
-function buildCookie(value: string, maxAgeS: number, secure: boolean): SessionCookie {
-  return {
-    name: secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE,
-    value,
-    options: { path: '/', maxAge: maxAgeS, httpOnly: true, sameSite: 'strict', secure },
-  };
+function buildClearedCookie(names: SessionCookieNames, secure: boolean): SessionCookie {
+  const cookie = buildSessionCookie(names, '', secure);
+
+  return { ...cookie, options: { ...cookie.options, maxAge: 0 } };
 }
 
 function buildSignature(rootToken: string, tokenId: string, expiry: string): string {

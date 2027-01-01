@@ -7,8 +7,7 @@ import type { Handlers, HostCall } from '../../../api/types';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
 import type { HostCheck } from '../../../core/write-imp/ask';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import type { TokenStore } from '../../../services/access/auth/token-store';
+import type { Tokens } from '../types';
 import type { ImpdMcpAuth } from './create-impd-mcp-auth';
 import { findApproverID } from './find-approver-id';
 import { isApproverGone } from './is-approver-gone';
@@ -17,8 +16,11 @@ import { pickOAuthClient } from './pick-oauth-client';
 
 interface AuthProcedureDeps {
   readonly oauth: Pick<ImpdMcpAuth, 'admin' | 'server'>;
-  readonly tokens: Pick<TokenStore, 'findById'>;
+  readonly tokens: Pick<Tokens, 'findById'>;
   readonly transact: (check: HostCheck) => Promise<Refused | null>;
+
+  // Every call may answer BAD_REQUEST, so no procedure declares it and a handler throws it.
+  readonly buildBadRequest: (message: string) => Error;
 }
 
 type AuthProcedures = Omit<Handlers<'sign-in'>['auth'], 'login' | 'logout'>;
@@ -36,6 +38,30 @@ export function createAuthProcedures(deps: Readonly<AuthProcedureDeps>): AuthPro
     const refused = await deps.transact(call.by);
 
     return refused ?? run();
+  };
+
+  const withClientErrors = async <T>(
+    name: string,
+    run: () => Promise<T | Refused>,
+  ): Promise<T | Refused> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (!(error instanceof MCPAuthError)) {
+        throw error;
+      }
+
+      return match(error.code)
+        .with('conflict', () => buildConflict(name, `oauth-client ${name} already exists`))
+        .with('not-found', () => buildMissing('oauth-client', name))
+        .with('invalid-client-name', 'invalid-redirect-uri', () => {
+          throw deps.buildBadRequest(error.message);
+        })
+        .with('invalid-setup', () => {
+          throw error;
+        })
+        .exhaustive();
+    }
   };
 
   return {
@@ -142,40 +168,6 @@ export function createAuthProcedures(deps: Readonly<AuthProcedureDeps>): AuthPro
   };
 }
 
-function toOAuthClient(client: Readonly<ClientView>): OAuthClient {
-  return {
-    name: client.name,
-    clientId: client.clientID,
-    redirectUris: client.redirectURIs,
-    createdAt: new Date(client.createdAt),
-  };
-}
-
-async function withClientErrors<T>(
-  name: string,
-  run: () => Promise<T | Refused>,
-): Promise<T | Refused> {
-  try {
-    return await run();
-  } catch (error) {
-    if (!(error instanceof MCPAuthError)) {
-      throw error;
-    }
-
-    return match(error.code)
-      .with('conflict', () => buildConflict(name, `oauth-client ${name} already exists`))
-      .with('not-found', () => buildMissing('oauth-client', name))
-      .with('invalid-client-name', 'invalid-redirect-uri', () => {
-        // Every call may answer BAD_REQUEST, so no procedure declares it and a handler throws it.
-        throw new ImpdError('BAD_REQUEST', { message: error.message });
-      })
-      .with('invalid-setup', () => {
-        throw error;
-      })
-      .exhaustive();
-  }
-}
-
 function buildConflict(name: string, message: string): Refused {
   return buildRefused('CONFLICT', message, { kind: 'oauth-client', name });
 }
@@ -185,6 +177,15 @@ function buildMissing(
   name: string,
 ): Refused {
   return buildRefused('NOT_FOUND', `${kind} ${name} not found`, { kind, name });
+}
+
+function toOAuthClient(client: Readonly<ClientView>): OAuthClient {
+  return {
+    name: client.name,
+    clientId: client.clientID,
+    redirectUris: client.redirectURIs,
+    createdAt: new Date(client.createdAt),
+  };
 }
 
 async function resolveClient(
@@ -208,10 +209,7 @@ async function resolveClient(
     .exhaustive();
 }
 
-function toOAuthGrant(
-  grant: Readonly<GrantView>,
-  tokens: Pick<TokenStore, 'findById'>,
-): OAuthGrant {
+function toOAuthGrant(grant: Readonly<GrantView>, tokens: Pick<Tokens, 'findById'>): OAuthGrant {
   const tokenID = findApproverID(grant.approvedBy);
   const approver = tokenID === null ? null : tokens.findById(tokenID);
 

@@ -3,7 +3,7 @@ import { sign } from './sign';
 
 test('it signs text with HMAC-SHA256', () => {
   // test case 2 of RFC 4231
-  expect(sign('Jefe', 'what do ya want for nothing?').toString('hex')).toBe(
+  expect(sign('Jefe', 'what do ya want for nothing?').toString('hex')).toStrictEqual(
     '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
   );
 });

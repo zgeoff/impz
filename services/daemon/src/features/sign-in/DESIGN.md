@@ -38,7 +38,6 @@ loop removes it.
 
 ## Changing OAuth clients, grants and passkeys
 
-The OAuth library writes its own tables through its own connection, so its write can't share a
-transaction with impd's check of the caller. Each change checks the caller in a transaction right
-before it calls the library. A caller whose token is removed between the two still gets that one
-change.
+The OAuth library writes its own tables, and its calls take no transaction, so its write can't share
+one with impd's check of the caller. Each change checks the caller in a transaction right before it
+calls the library. A caller whose token is removed between the two still gets that one change.
