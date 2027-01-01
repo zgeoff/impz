@@ -90,7 +90,7 @@ async function setupTest(
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
-      githubApp: { clientId: app.clientID },
+      githubApp: { clientID: app.clientID },
     });
 
     await harness.client.secrets.add({
@@ -916,7 +916,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
     kind: 'github-app',
     value: app.privateKey,
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read' },
     },
   });
@@ -967,7 +967,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     kind: 'github-app',
     rules: SECRET_PRESETS.github.rules,
     env: SECRET_PRESETS.github.env,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile,
   });
 
@@ -1137,7 +1137,7 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     kind: 'github-app',
     value: app.privateKey,
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read', pull_requests: 'write' },
     },
   });
@@ -1155,7 +1155,7 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     createdAt: expect.any(Date),
     generation: expect.any(String),
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read', pull_requests: 'write' },
       status: 'ready',
       lastMintAt: expect.any(Date),
@@ -1188,7 +1188,7 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
@@ -1238,7 +1238,7 @@ test('it refuses a github-app secret whose test fails with GitHub’s status and
       kind: 'github-app',
       value: key.privateKeyPem,
       githubApp: {
-        clientId: 'Iv1.fakeclient',
+        clientID: 'Iv1.fakeclient',
         permissions: { actions: 'write' },
       },
     })
@@ -1274,7 +1274,7 @@ test('it answers a test that gets no status from GitHub with a null status', asy
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
     })
     .catch((error: unknown) => error);
 
@@ -1288,7 +1288,7 @@ test('it leaves a github-app secret as it was when a replace fails its test', as
   const ctx = await setupTest();
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
-  const githubApp = { clientId: 'Iv1.fakeclient' };
+  const githubApp = { clientID: 'Iv1.fakeclient' };
 
   const added = await ctx.client.secrets.add({
     name: 'app',
@@ -1334,7 +1334,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
       name: 'app',
       kind: 'github-app',
       value: app.privateKey,
-      githubApp: { clientId: 'Iv1.fakeclient', permissions },
+      githubApp: { clientID: 'Iv1.fakeclient', permissions },
       ...flags,
     });
 
@@ -1380,7 +1380,7 @@ test('it records the outcome of a refresh of a github-app secret, with GitHub’
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   // the App's key was replaced on GitHub, and then put back
@@ -1817,10 +1817,10 @@ test('it leaves the imp running and stores an event when the install fails', asy
         v: 1,
         at: expect.any(Date),
         seq: expect.any(Number),
-        logId: expect.any(String),
+        logID: expect.any(String),
         ev: 'broker.setup-failed',
         name: 'dev',
-        impId: imp.id,
+        impID: imp.id,
         reason: 'ENOENT: no such file or directory',
       },
     ],

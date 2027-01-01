@@ -181,7 +181,7 @@ test('it mints no token for a request outside the filter of a github-app grant',
     name: 'app',
     kind: 'github-app',
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app.a1',
   });
 
@@ -217,7 +217,7 @@ test.each([
       name: 'app',
       kind: 'github-app',
       rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
       valueFile: 'app.a1',
     });
 
@@ -248,7 +248,7 @@ test('it finds no credential when the grant goes while its token is minted', asy
     name: 'app',
     kind: 'github-app',
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app.a1',
   });
 
@@ -397,7 +397,7 @@ test('it forgets a rejected installation token, and answers that the request may
     name: 'app',
     kind: 'github-app',
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app.a1',
   });
 
@@ -426,7 +426,7 @@ test('it forgets a rejected installation token whose grant is gone, and mints no
     name: 'app',
     kind: 'github-app',
     rules: [buildMockBrokerRule({ host: 'api.github.com' })],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app.a1',
   });
 

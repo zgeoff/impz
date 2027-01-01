@@ -31,7 +31,7 @@ type PartEvent = Exclude<
 >;
 
 type WithoutEnvelope<Event> = Event extends unknown
-  ? Omit<Event, 'v' | 'at' | 'seq' | 'logId'>
+  ? Omit<Event, 'v' | 'at' | 'seq' | 'logID'>
   : never;
 
 export interface EventPlace {

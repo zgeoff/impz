@@ -2245,7 +2245,7 @@ test('it refuses, before any imp sleeps, a host with open work that the image ca
         {
           id: 'op_fir',
           kind: 'vm.fork-memory',
-          impId: 'i_fir',
+          impID: 'i_fir',
           endedAt: null,
           steps: [{ name: 'pause' }, { name: 'copy' }],
         },

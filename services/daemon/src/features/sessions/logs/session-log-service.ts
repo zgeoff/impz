@@ -184,7 +184,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     const identity = {
       executionGeneration: output.executionGeneration,
       session: entry.session,
-      bootId: output.bootId,
+      bootId: output.bootID,
     };
 
     if (!store.isLogIdentity(identity)) {
@@ -218,7 +218,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         imp,
         generation: output.executionGeneration,
         session: entry.session,
-        bootId: output.bootId,
+        bootId: output.bootID,
         life,
       });
     } catch (error) {

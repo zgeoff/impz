@@ -20,7 +20,7 @@ export type ColdBootCause = z.infer<typeof ColdBootCauseSchema>;
 /* @internal */
 export const ColdBootSchema = z
   .object({
-    bootId: z.string(),
+    bootID: z.string(),
     cause: ColdBootCauseSchema,
     at: z.iso.datetime(),
   })
@@ -71,7 +71,7 @@ export const SessionOutputSchema = z
     z.object({ continuity: z.literal('none') }),
     z.object({
       continuity: z.literal('offsets'),
-      bootId: z.string(),
+      bootID: z.string(),
       executionGeneration: ExecutionGenerationSchema,
 
       bufferStart: OffsetSchema,
@@ -93,7 +93,7 @@ export type SessionOutput = z.infer<typeof SessionOutputSchema>;
 
 export const NoSessionDataSchema = z
   .object({
-    bootId: z.string(),
+    bootID: z.string(),
     coldBoots: ColdBootsSchema,
     previous: PreviousGenerationSchema.optional(),
   })

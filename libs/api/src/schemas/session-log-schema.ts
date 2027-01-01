@@ -11,7 +11,7 @@ export const SessionLogSchema = z
     session: SessionNameSchema,
     executionGeneration: ExecutionGenerationSchema,
 
-    bootId: z.string(),
+    bootID: z.string(),
 
     state: z.enum(['live', 'ended']),
 

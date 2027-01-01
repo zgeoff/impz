@@ -46,7 +46,7 @@ test('#SessionSchema accepts a session with offsets and a log', () => {
     exit: { code: 0, signal: null },
     continuity: 'offsets',
     executionGeneration: '0123456789abcdef0123456789abcdef',
-    bootId: 'boot-1',
+    bootID: 'boot-1',
     end: 4096,
     endObservedAt: new Date('2026-01-02T03:05:00.000Z'),
     log: true,

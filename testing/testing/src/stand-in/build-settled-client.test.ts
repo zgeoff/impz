@@ -40,7 +40,7 @@ test('it throws the failure of a change that had begun', async () => {
 
   await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
-    data: { operationId: expect.any(String) },
+    data: { operationID: expect.any(String) },
   });
 });
 
@@ -60,6 +60,6 @@ test('it throws the same failure for a removal that parks after the call has ans
   await expect(removing).rejects.toMatchObject({
     code: 'PARKED',
     message: 'The removal needs recovery before it can finish.',
-    data: { operationId: expect.any(String) },
+    data: { operationID: expect.any(String) },
   });
 });

@@ -51,7 +51,7 @@ export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves 
     if (plan.forced !== undefined && parked !== null) {
       throw new ImpdError('PARKED', {
         message: 'The forced sleep is parked.',
-        data: { operationId, why: parked.why },
+        data: { operationID: operationId, why: parked.why },
       });
     }
 

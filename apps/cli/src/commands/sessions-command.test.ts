@@ -262,7 +262,7 @@ test('it lists the logs of an imp as JSON', async () => {
     {
       session: 'main',
       executionGeneration: generation,
-      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bootID: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
       state: 'ended',
       logStart: 4,
       logEnd: 10,
@@ -556,7 +556,7 @@ test('it lists the detached session of a sleeping imp without waking it', async 
       startedAt: expect.toBeDateString(),
       continuity: 'offsets',
       executionGeneration: expect.toBeString(),
-      bootId: expect.toBeString(),
+      bootID: expect.toBeString(),
       end: 0,
       endObservedAt: expect.toBeDateString(),
     },

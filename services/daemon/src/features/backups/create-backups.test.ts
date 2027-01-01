@@ -248,8 +248,8 @@ test('#run answers with its operation before the backup ends, and the backup is 
     ended: {
       id: answer.operationID ?? '',
       kind: 'backup.run',
-      impId: null,
-      parentId: null,
+      impID: null,
+      parentID: null,
       principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
       retryKey: null,
       state: 'succeeded',
@@ -263,7 +263,7 @@ test('#run answers with its operation before the backup ends, and the backup is 
         },
       ],
       result: {
-        snapshotId: 'snap2',
+        snapshotID: 'snap2',
         imps: ['dev'],
         skipped: [],
         excluded: [],
@@ -289,7 +289,7 @@ test('#run answers with what it saved when the backup ends within the wait', asy
     operationID: expect.any(String),
     state: 'succeeded',
     result: {
-      snapshotId: 'snap2',
+      snapshotID: 'snap2',
       imps: ['dev'],
       skipped: [],
       excluded: [],

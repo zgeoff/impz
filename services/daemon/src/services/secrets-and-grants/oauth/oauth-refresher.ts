@@ -143,7 +143,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     const fields = {
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
-      client_id: config.clientId,
+      client_id: config.clientID,
     };
 
     const headers = new Headers({ accept: 'application/json' });

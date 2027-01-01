@@ -7,11 +7,11 @@ export interface CanonicalBinding {
   readonly env: readonly string[];
   readonly oauth: {
     readonly tokenUrl: string;
-    readonly clientId: string;
+    readonly clientID: string;
     readonly tokenFormat: string;
   } | null;
   readonly githubApp: {
-    readonly clientId: string;
+    readonly clientID: string;
 
     // sorted by name, so the order a caller writes them in never counts as a change
     readonly permissions: readonly (readonly [string, string])[] | null;
@@ -51,7 +51,7 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
       env: [...preset.env].toSorted(),
       oauth: null,
       githubApp: {
-        clientId: binding.githubApp.clientId,
+        clientID: binding.githubApp.clientID,
         permissions: buildCanonicalPermissions(binding.githubApp.permissions),
       },
     };
@@ -86,14 +86,14 @@ export function buildCanonicalSecret(secret: Readonly<Secret>): CanonicalBinding
         ? null
         : {
             tokenUrl: secret.oauth.tokenUrl,
-            clientId: secret.oauth.clientId,
+            clientID: secret.oauth.clientID,
             tokenFormat: secret.oauth.tokenFormat,
           },
     githubApp:
       secret.githubApp === undefined
         ? null
         : {
-            clientId: secret.githubApp.clientId,
+            clientID: secret.githubApp.clientID,
             permissions: buildCanonicalPermissions(secret.githubApp.permissions),
           },
   };

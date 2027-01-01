@@ -50,7 +50,7 @@ test('it lists two boots of the same millisecond in the order they were written,
 
   const boots = await listColdBoots(ctx.db, imp.id);
 
-  expect(boots.map((boot) => boot.bootId)).toStrictEqual(['boot-a', 'boot-b']);
+  expect(boots.map((boot) => boot.bootID)).toStrictEqual(['boot-a', 'boot-b']);
 });
 
 test('#writeMovedBootRows keeps the order and the times of the boots, and calls a cause that this host lacks unknown', async () => {
@@ -72,8 +72,8 @@ test('#writeMovedBootRows keeps the order and the times of the boots, and calls 
   const kept = await listColdBoots(ctx.db, imp.id);
 
   expect(kept).toStrictEqual([
-    { bootId: 'boot-a', cause: 'unknown', at: new Date(9000).toISOString() },
-    { bootId: 'boot-b', cause: 'watchdog', at: new Date(1000).toISOString() },
+    { bootID: 'boot-a', cause: 'unknown', at: new Date(9000).toISOString() },
+    { bootID: 'boot-b', cause: 'watchdog', at: new Date(1000).toISOString() },
   ]);
 });
 
@@ -126,8 +126,8 @@ test('it records a wake that falls back to a cold boot as wake_fallback, with a 
   invariant(typeof imp?.vmId === 'string');
 
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['wake_fallback', 'start']);
-  expect(boots[0]?.bootId).toBe(buildStubBootId(getStubPid(ctx.fake, imp)));
-  expect(new Set(boots.map((boot) => boot.bootId)).size).toBe(2);
+  expect(boots[0]?.bootID).toBe(buildStubBootId(getStubPid(ctx.fake, imp)));
+  expect(new Set(boots.map((boot) => boot.bootID)).size).toBe(2);
 });
 
 test('it keeps the last 4 cold boots, newest first', async () => {
@@ -251,7 +251,7 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
   await expect(ctx.imps.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: '22222222-2222-4222-8222-222222222222',
+      bootID: '22222222-2222-4222-8222-222222222222',
       coldBoots: [{ cause: 'recovery' }, { cause: 'start' }],
       previous: {
         executionGeneration: program.output.executionGeneration,
@@ -353,7 +353,7 @@ test('it names the cold boots in a session’s started output', async () => {
 
   expect(stream.output).toStrictEqual({
     continuity: 'offsets',
-    bootId: '22222222-2222-4222-8222-222222222222',
+    bootID: '22222222-2222-4222-8222-222222222222',
     executionGeneration,
     bufferStart: 0,
     end: 5,
@@ -361,7 +361,7 @@ test('it names the cold boots in a session’s started output', async () => {
     prelude: 0,
     coldBoots: [
       {
-        bootId: buildStubBootId(getStubPid(ctx.fake, imp)),
+        bootID: buildStubBootId(getStubPid(ctx.fake, imp)),
         cause: 'start',
         at: expect.toBeDateString(),
       },
@@ -421,7 +421,7 @@ test('it records a VM impd adopts with a boot it has no record of as unknown', a
   const boots = await listColdBoots(ctx.db, created.id);
 
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['unknown', 'start']);
-  expect(boots[0]?.bootId).toBe('boot-before');
+  expect(boots[0]?.bootID).toBe('boot-before');
 });
 
 test('it records a memory wake into a boot impd has no record of as unknown', async () => {
@@ -441,7 +441,7 @@ test('it records a memory wake into a boot impd has no record of as unknown', as
   const boots = await listColdBoots(ctx.db, created.id);
 
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['unknown']);
-  expect(boots[0]?.bootId).toBe(booted.bootId);
+  expect(boots[0]?.bootID).toBe(booted.bootID);
 });
 
 test('it records the next boot of a sleeping imp whose snapshot is gone as wake_fallback', async () => {

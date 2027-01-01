@@ -7,7 +7,7 @@ function setupTest() {
       name: 'app',
       generation: 'g1',
       valueFile: 'app.1',
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
     },
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' } as const,
   };

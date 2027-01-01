@@ -70,7 +70,7 @@ test('it gives a fork a github-app grant from before scopes as it is', async () 
     name: 'app',
     kind: 'github-app',
     rules: [],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     valueFile: 'app.a1',
   });
 

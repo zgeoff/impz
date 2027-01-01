@@ -252,7 +252,7 @@ export function createStoredStops(deps: StopDeps) {
       if (parked !== null) {
         throw new ImpdError('PARKED', {
           message: `Stop ${id} is parked`,
-          data: { operationId: id, why: parked.why },
+          data: { operationID: id, why: parked.why },
         });
       }
 

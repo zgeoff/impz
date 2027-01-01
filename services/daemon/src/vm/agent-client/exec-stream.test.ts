@@ -484,7 +484,7 @@ test("#openAttachStream places the session's output from STARTED", async () => {
 
   expect(stream.output).toStrictEqual({
     continuity: 'offsets',
-    bootId: '11111111-1111-4111-8111-111111111111',
+    bootID: '11111111-1111-4111-8111-111111111111',
     executionGeneration: 'e'.repeat(32),
     bufferStart: 10,
     end: 20,
@@ -523,7 +523,7 @@ test("#openAttachStream rejects with NO_SESSION carrying the agent's data in the
   ).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
-      bootId: '11111111-1111-4111-8111-111111111111',
+      bootID: '11111111-1111-4111-8111-111111111111',
       coldBoots: [],
       previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
     },
@@ -646,7 +646,7 @@ test('#openTapStream reports the log as on when a logged STARTED says so', async
 
   expect(stream.output).toStrictEqual({
     continuity: 'offsets',
-    bootId: '11111111-1111-4111-8111-111111111111',
+    bootID: '11111111-1111-4111-8111-111111111111',
     executionGeneration: 'e'.repeat(32),
     bufferStart: 0,
     end: 9,

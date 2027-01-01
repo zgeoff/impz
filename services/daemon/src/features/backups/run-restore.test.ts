@@ -110,7 +110,7 @@ async function setupTest() {
 
       const run = await openBackups(source).runBackup();
 
-      return { one, two, snapshotId: run.snapshotId };
+      return { one, two, snapshotID: run.snapshotID };
     },
 
     // stops impd while a restore of every imp waits at the file it reads from `directory`
@@ -161,7 +161,7 @@ test('#restoreBackup finishes a restore of a version 1 backup that a restart cut
   const ctx = await setupTest();
   const seeded = await ctx.createBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, seeded.snapshotId));
+  writeLegacySnapshot(join(ctx.repoDir, seeded.snapshotID));
 
   await ctx.cutOffRestore('database');
 
@@ -444,7 +444,7 @@ test('#restoreBackup goes on with the backup a cut-off restore read when the hos
 
   const result = await backups.restoreBackup({ all: true });
 
-  expect(result.backup?.id).toBe(seeded.snapshotId);
+  expect(result.backup?.id).toBe(seeded.snapshotID);
   expect(result.imps.map((imp) => imp.name)).toStrictEqual(['two']);
 });
 
@@ -461,7 +461,7 @@ test('#restoreBackup reads the newest backup again once a cut-off restore is fin
   const newest = await backups.runBackup();
   const result = await backups.restoreBackup({ all: true, merge: true });
 
-  expect(result.backup?.id).toBe(newest.snapshotId);
+  expect(result.backup?.id).toBe(newest.snapshotID);
 });
 
 test('#restoreBackup refuses to finish a cut-off restore whose backup the repository no longer holds', async () => {
@@ -789,7 +789,7 @@ test('#restoreBackup restores every imp when the backup holds no copy of one imp
 
   const run = await ctx.openBackups(ctx.source).runBackup();
 
-  writeLegacySnapshot(join(ctx.repoDir, run.snapshotId), (manifest) => ({
+  writeLegacySnapshot(join(ctx.repoDir, run.snapshotID), (manifest) => ({
     ...manifest,
     images: manifest.images.filter((image) => image.digest !== tools.digest),
   }));
@@ -810,7 +810,7 @@ test('#runBackup forgets old backups again after a merged restore of the newest 
   const backups = ctx.openBackups(ctx.fresh);
 
   // the disk of `one` is damaged in the repository, so no rerun brings it back
-  rmSync(join(ctx.repoDir, seeded.snapshotId, 'imps', seeded.one.id), { recursive: true });
+  rmSync(join(ctx.repoDir, seeded.snapshotID, 'imps', seeded.one.id), { recursive: true });
 
   await backups.restoreBackup({ all: true });
   await backups.runBackup();
@@ -837,7 +837,7 @@ test('#restoreBackup goes on with the same backup when the time it names has pas
 
   const result = await backups.restoreBackup({ all: true, at });
 
-  expect(result.backup?.id).toBe(seeded.snapshotId);
+  expect(result.backup?.id).toBe(seeded.snapshotID);
   expect(result.imps.map((imp) => imp.name)).toStrictEqual(['two']);
 });
 
@@ -845,7 +845,7 @@ test('#runBackup forgets old backups after a restore was refused for tokens that
   const ctx = await setupTest();
   const seeded = await ctx.createBackup();
 
-  const path = join(ctx.repoDir, seeded.snapshotId, 'manifest.json');
+  const path = join(ctx.repoDir, seeded.snapshotID, 'manifest.json');
   const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
   const access = { value: { tokens: [], keys: [], limits: [] }, files: [] };
 
@@ -927,8 +927,8 @@ test.each([
     resumed: resumed.backup?.id,
     names: resumed.imps.map((imp) => imp.name),
   }).toStrictEqual({
-    points: [seeded.snapshotId, run.snapshotId].toSorted(),
-    resumed: seeded.snapshotId,
+    points: [seeded.snapshotID, run.snapshotID].toSorted(),
+    resumed: seeded.snapshotID,
     names: ['two'],
   });
 });

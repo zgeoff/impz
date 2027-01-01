@@ -56,7 +56,7 @@ export function findPackKey(listing: string): string | undefined {
 const SkipSchema = z.object({ name: z.string(), reason: z.string() });
 
 const BackupRunSchema = z.object({
-  snapshotId: z.string(),
+  snapshotID: z.string(),
   imps: z.array(z.string()),
   skipped: z.array(SkipSchema),
   excluded: z.array(SkipSchema),

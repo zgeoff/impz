@@ -114,7 +114,7 @@ test('it keeps an oauth secret’s token endpoint', () => {
       rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
       oauth: {
         tokenUrl: 'https://auth.example.com/oauth/token',
-        clientId: 'fake-client',
+        clientID: 'fake-client',
         tokenFormat: 'json',
       },
     }),
@@ -124,7 +124,7 @@ test('it keeps an oauth secret’s token endpoint', () => {
     env: [],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     },
   });
@@ -136,7 +136,7 @@ test('it gives a github-app secret the github preset’s rules and variables and
       name: 'app',
       kind: 'github-app',
       value: '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n',
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      githubApp: { clientID: 'Iv1.fakeclient' },
     }),
   ).toStrictEqual({
     kind: 'github-app',
@@ -147,6 +147,6 @@ test('it gives a github-app secret the github preset’s rules and variables and
     ],
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
     oauth: null,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 });

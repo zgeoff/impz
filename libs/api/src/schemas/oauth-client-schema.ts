@@ -31,7 +31,7 @@ export const OAuthClientReferenceSchema = z.string().min(1).max(200);
 export const OAuthClientSchema = z.object({
   name: z.string(),
 
-  clientId: z.string(),
+  clientID: z.string(),
   redirectUris: z.array(z.string()).readonly(),
   createdAt: z.date(),
 });

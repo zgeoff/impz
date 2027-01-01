@@ -645,7 +645,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const rotatedKey = buildMockGithubAppKey().privateKeyPem;
@@ -709,7 +709,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
   const listed = await ctx.client.secrets.list();
 
   expect(rebound.code).toBe(0);
-  expect(listed).toMatchObject([{ name: 'app', githubApp: { clientId: 'Iv1.otherclient' } }]);
+  expect(listed).toMatchObject([{ name: 'app', githubApp: { clientID: 'Iv1.otherclient' } }]);
 });
 
 test('it stores nothing when stdin gives no github-app private key', async () => {
@@ -804,7 +804,7 @@ test('it prints a refreshed oauth secret that is ready', async () => {
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     },
   });
@@ -853,7 +853,7 @@ test('it exits 1 for a refreshed oauth secret that is not ready', async () => {
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     },
   });
@@ -875,7 +875,7 @@ test('it exits 1 for a refreshed oauth secret that is not ready', async () => {
     generation: expect.any(String),
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
       status: 'pending',
       expiresAt: null,
@@ -910,7 +910,7 @@ test('it shows a state column on secrets list, with a dash for other kinds', asy
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     },
   });
@@ -1215,7 +1215,7 @@ test('it exits 1 for a refreshed github-app secret whose test fails, and shows t
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   // the App's key was replaced on GitHub, so the stored one no longer signs for it

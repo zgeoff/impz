@@ -179,7 +179,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
     forkChecks,
     isHostnameNew: forkHost !== sourceHost && forkHost === fork,
     isMachineIdNew: forkMachine !== sourceMachine,
-    isBootIDNew: forkBoot.bootId !== sourceBoot.bootId,
+    isBootIDNew: forkBoot.bootID !== sourceBoot.bootID,
   }).toStrictEqual({
     forkChecks: 'value=changed\ndisk=captured\nrunner=alive\nlistener=hello',
     isHostnameNew: true,
@@ -362,7 +362,7 @@ test('it lets the paused source of a memory fork run on when impd dies while the
   expect({
     killExit: killing.exitCode,
     fork: cut.status,
-    isBootKept: recoveredBoot.bootId === sourceBoot.bootId,
+    isBootKept: recoveredBoot.bootID === sourceBoot.bootID,
     wokenValue,
     imps: imps.map((row) => row.name).filter((name) => name.startsWith(`${ctx.prefix}cut-`)),
   }).toStrictEqual({

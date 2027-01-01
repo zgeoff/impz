@@ -15,7 +15,7 @@ export async function readExplanation(deps: ExplainDeps, imp: Imp): Promise<Expl
     claimed: refusal === undefined ? null : { code: refusal.code, message: refusal.message },
     parked: deps.findParked(imp.id),
     lastColdBoots: imp.coldBoots.toReversed().map((boot) => ({
-      bootId: boot.bootID,
+      bootID: boot.bootID,
       cause: ColdBootCauseSchema.safeParse(boot.cause).data ?? 'unknown',
       at: new Date(boot.atMs).toISOString(),
     })),

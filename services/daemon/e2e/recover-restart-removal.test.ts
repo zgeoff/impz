@@ -30,7 +30,7 @@ async function setupTest() {
   const readRemovals = async (id: string) => {
     const page = await client.events.list({
       after: cursor.after,
-      logId: cursor.logId,
+      logID: cursor.logID,
       limit: 500,
     });
 
@@ -83,7 +83,7 @@ test('it finishes a parked disk removal on restart without another request', asy
 
     const operations = await ctx.client.operations.list({});
 
-    const removal = operations.find((work) => work.impId === imp.id && work.kind === 'imp.remove');
+    const removal = operations.find((work) => work.impID === imp.id && work.kind === 'imp.remove');
 
     expect(removal).toMatchObject({ state: 'parked', currentStep: 'disk' });
 

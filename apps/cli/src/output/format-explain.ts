@@ -52,7 +52,7 @@ function formatMove(move: ExplainedMove): string {
 
   const why = move.why === undefined ? '' : `: ${escapeText(move.why)}`;
 
-  return `${move.kind} ${direction} ${escapeText(move.peer)}, ${move.phase}${why} (ticket ${move.ticketId})`;
+  return `${move.kind} ${direction} ${escapeText(move.peer)}, ${move.phase}${why} (ticket ${move.ticketID})`;
 }
 
 // a free-text value stays on its own line

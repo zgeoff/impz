@@ -105,9 +105,9 @@ function isNamedBy(ref: Readonly<ImpRef>, imp: Readonly<Imp>): boolean {
 // alone, which a namesake in another project shares, so it goes to the watch of either.
 function isOfFollowed(
   followed: Readonly<{ id: string | null; name: string | null }>,
-  named: Readonly<{ name: string; impId?: string | undefined }>,
+  named: Readonly<{ name: string; impID?: string | undefined }>,
 ): boolean {
-  return named.impId === undefined
+  return named.impID === undefined
     ? followed.name !== null && named.name === followed.name
-    : named.impId === followed.id;
+    : named.impID === followed.id;
 }

@@ -61,7 +61,7 @@ export type ImpEventDetail = z.infer<typeof ImpEventDetailSchema>;
 const SeqSchema = z.int().nonnegative();
 
 // oxlint-disable-next-line id-length -- `v` is the event format's version field
-const envelope = { v: z.literal(EVENT_VERSION), at: z.date(), seq: SeqSchema, logId: z.string() };
+const envelope = { v: z.literal(EVENT_VERSION), at: z.date(), seq: SeqSchema, logID: z.string() };
 
 // The imp an event names, by its ID. A name is no one imp's, since a project can hold the name too.
 // Absent on an event logged before impd stored the ID.
@@ -119,19 +119,19 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
     ...envelope,
     ev: z.literal('CheckpointAdded'),
     name: NameSchema,
-    impId: IMP_ID_FIELD,
+    impID: IMP_ID_FIELD,
     checkpoint: CheckpointSchema,
   }),
   z.object({
     ...envelope,
     ev: z.literal('CheckpointRemoved'),
     name: NameSchema,
-    impId: IMP_ID_FIELD,
+    impID: IMP_ID_FIELD,
     checkpoint: CheckpointSchema,
   }),
 
-  z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS, impId: IMP_ID_FIELD }),
-  z.object({ ...envelope, ...AGENT_EXEC_FIELDS, impId: IMP_ID_FIELD }),
+  z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS, impID: IMP_ID_FIELD }),
+  z.object({ ...envelope, ...AGENT_EXEC_FIELDS, impID: IMP_ID_FIELD }),
 
   // A move takes the imp from its owner, or gives it back. ImpRemoved follows once another host has
   // the imp.
@@ -139,12 +139,12 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
     ...envelope,
     ev: z.enum(['MoveStarted', 'MoveAborted']),
     name: NameSchema,
-    impId: z.string(),
+    impID: z.string(),
   }),
 
   // a start could not install this host's certificate, so programs that already run in the imp may
   // have no working proxy
-  z.object({ ...envelope, ...BROKER_SETUP_FAILED_FIELDS, impId: IMP_ID_FIELD }),
+  z.object({ ...envelope, ...BROKER_SETUP_FAILED_FIELDS, impID: IMP_ID_FIELD }),
 
   // the reader's cursor names no event this log still holds, so the reader takes a new snapshot
   z.object({ ...envelope, ev: z.literal('Reset') }),
@@ -158,7 +158,7 @@ export type ImpEvent = z.infer<typeof ImpEventSchema>;
 
 export const EventCursorSchema = z.strictObject({
   after: SeqSchema,
-  logId: z.string().optional(),
+  logID: z.string().optional(),
 });
 
 export type EventCursor = z.infer<typeof EventCursorSchema>;
@@ -167,7 +167,7 @@ export const EventSnapshotSchema = z.object({
   imps: z.array(ImpSchema),
 
   // the log's end before the imps were read, for the stream that goes on from here
-  position: z.object({ after: SeqSchema, logId: z.string() }),
+  position: z.object({ after: SeqSchema, logID: z.string() }),
 });
 
 export type EventSnapshot = z.infer<typeof EventSnapshotSchema>;
@@ -175,7 +175,7 @@ export type EventSnapshot = z.infer<typeof EventSnapshotSchema>;
 export const EventPageSchema = z.object({
   events: z.array(ImpEventSchema),
   after: SeqSchema,
-  logId: z.string(),
+  logID: z.string(),
   hasMore: z.boolean(),
 });
 

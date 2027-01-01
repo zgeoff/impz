@@ -7,7 +7,7 @@ export function formatOperations(operations: readonly Operation[]): string {
     operations.map((operation) => [
       operation.id,
       operation.kind,
-      operation.impId ?? '-',
+      operation.impID ?? '-',
       operation.state,
       operation.currentStep ?? '-',
       operation.createdAt.toISOString(),

@@ -62,10 +62,20 @@ export function parseKind(kind: string): SecretKind {
   return SecretKindSchema.parse(kind);
 }
 
+// A stored binding says clientId where the API says clientID.
+const StoredClientSchema = z.looseObject({ clientId: z.string() }).transform((stored) => {
+  const { clientId, ...rest } = stored;
+
+  return { ...rest, clientID: clientId };
+});
+
+const StoredGithubAppSchema = StoredClientSchema.pipe(GithubAppConfigSchema);
+const StoredOAuthSchema = StoredClientSchema.pipe(OAuthConfigSchema);
+
 export function parseGithubApp(json: string | null): GithubAppConfig | null {
-  return json === null ? null : GithubAppConfigSchema.parse(JSON.parse(json));
+  return json === null ? null : StoredGithubAppSchema.parse(JSON.parse(json));
 }
 
 function parseOAuth(json: string | null): OAuthConfig | null {
-  return json === null ? null : OAuthConfigSchema.parse(JSON.parse(json));
+  return json === null ? null : StoredOAuthSchema.parse(JSON.parse(json));
 }

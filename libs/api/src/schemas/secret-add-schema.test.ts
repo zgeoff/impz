@@ -21,7 +21,7 @@ test('#SecretAddSchema accepts an oauth secret with its token endpoint', () => {
     kind: 'oauth',
     value: 'fake-refresh',
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
-    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
   });
 
   expect(result.data).toStrictEqual({
@@ -31,7 +31,7 @@ test('#SecretAddSchema accepts an oauth secret with its token endpoint', () => {
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'form',
     },
   });
@@ -124,7 +124,7 @@ test('#SecretBindingSchema refuses a static secret with a token endpoint', () =>
   const result = SecretBindingSchema.safeParse({
     kind: 'static',
     rules: [{ host: 'api.example.com', header: 'x-token', scheme: 'raw' }],
-    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -214,7 +214,7 @@ test('#SecretBindingSchema refuses an upstream on an oauth secret’s rule', () 
         upstream: 'http://172.17.0.1:18081',
       },
     ],
-    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
+    oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientID: 'fake-client' },
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -257,7 +257,7 @@ test('#SecretAddSchema reports the field of an oauth secret it refuses', () => {
     rules: [{ host: 'chatgpt.com', header: 'authorization', scheme: 'bearer' }],
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'xml',
     },
   });
@@ -282,7 +282,7 @@ test('#SecretAddSchema accepts a github-app secret with its App, installation an
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   } as const;
 
   expect(SecretAddSchema.safeParse(payload).data).toStrictEqual(payload);
@@ -296,7 +296,7 @@ test.each([
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
     ...extra,
   });
 
@@ -315,7 +315,7 @@ test.each([
     name: 'app',
     kind: 'github-app',
     value,
-    githubApp: { clientId: 'Iv1.fakeclient', ...extra },
+    githubApp: { clientID: 'Iv1.fakeclient', ...extra },
   });
 
   expect(result.success).toBeFalse();
@@ -327,7 +327,7 @@ test('#SecretAddSchema accepts a github-app secret with a permission set', () =>
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'write', pull_requests: 'read' },
     },
   } as const;
@@ -352,7 +352,7 @@ test.each([
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', permissions },
+    githubApp: { clientID: 'Iv1.fakeclient', permissions },
   });
 
   expect(result.success).toBeFalse();
@@ -365,7 +365,7 @@ test('#SecretAddSchema refuses a permission set that has an own __proto__ key', 
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', permissions },
+    githubApp: { clientID: 'Iv1.fakeclient', permissions },
   });
 
   expect(result.error?.issues).toPartiallyContain({

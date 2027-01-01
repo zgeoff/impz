@@ -471,7 +471,7 @@ export function createSessions(deps: SessionsDeps) {
     const session = {
       name: stream.session,
       executionGeneration: output.executionGeneration,
-      bootId: output.bootId,
+      bootId: output.bootID,
     };
 
     const lifetime = readLifetime(imp.id);

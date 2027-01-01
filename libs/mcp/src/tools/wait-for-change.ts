@@ -52,18 +52,18 @@ async function readOutcome(
   if (ended.status === 'rejected') {
     if (ended.reason instanceof OperationError) {
       // the error says why the work failed, which the guard may keep from this session
-      await readListedImp(context, ended.reason.operation.impId, signal);
+      await readListedImp(context, ended.reason.operation.impID, signal);
     }
 
     throw ended.reason;
   }
 
   // work on the host, such as a clean-up, has no imp
-  if (ended.value.impId === null) {
+  if (ended.value.impID === null) {
     return `Operation ${id} succeeded.`;
   }
 
-  const imp = await readListedImp(context, ended.value.impId, signal);
+  const imp = await readListedImp(context, ended.value.impID, signal);
 
   if (imp === null) {
     return `Operation ${id} succeeded, and its imp is gone.`;

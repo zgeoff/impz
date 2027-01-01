@@ -1,14 +1,18 @@
 import { GithubAppKeySchema, SecretBindingSchema, SecretNameSchema } from '@impz/api';
 import * as z from 'zod';
+import { isRecord } from '../values/is-record';
 
 // the older `kind: <preset>` and `kind: 'custom'` forms of a binding are no part of the provider
-const BindingSchema = SecretBindingSchema.refine(
-  (binding) =>
-    binding.kind === undefined ||
-    binding.kind === 'static' ||
-    binding.kind === 'oauth' ||
-    binding.kind === 'github-app',
-  'must be a static, oauth or github-app binding, or a preset such as { preset: "github" }',
+const BindingSchema = z.preprocess(
+  toApiBinding,
+  SecretBindingSchema.refine(
+    (binding) =>
+      binding.kind === undefined ||
+      binding.kind === 'static' ||
+      binding.kind === 'oauth' ||
+      binding.kind === 'github-app',
+    'must be a static, oauth or github-app binding, or a preset such as { preset: "github" }',
+  ),
 );
 
 export const SecretInputsSchema = z.strictObject({
@@ -27,3 +31,25 @@ export const SecretInputsSchema = z.strictObject({
 });
 
 export type SecretInputs = z.infer<typeof SecretInputsSchema>;
+
+// Programs and saved state say clientId, the provider's own property, where impd's API says
+// clientID.
+function toApiBinding(binding: unknown): unknown {
+  return isRecord(binding)
+    ? {
+        ...binding,
+        ...('oauth' in binding && { oauth: toApiClient(binding['oauth']) }),
+        ...('githubApp' in binding && { githubApp: toApiClient(binding['githubApp']) }),
+      }
+    : binding;
+}
+
+function toApiClient(config: unknown): unknown {
+  if (!isRecord(config) || !('clientId' in config)) {
+    return config;
+  }
+
+  const { clientId, ...rest } = config;
+
+  return { ...rest, clientID: clientId };
+}

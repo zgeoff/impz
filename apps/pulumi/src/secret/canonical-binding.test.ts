@@ -77,7 +77,7 @@ test('it counts a change of the env alone as no rebind', () => {
 
 test('it counts a change of the rules, the kind or the oauth settings as a rebind', () => {
   const ctx = setupTest();
-  const oauth = { tokenUrl: 'https://auth.example.com/token', clientId: 'relay-client' };
+  const oauth = { tokenUrl: 'https://auth.example.com/token', clientID: 'relay-client' };
   const base = ctx.parseBinding({ kind: 'oauth', rules: BINDING_FIXTURES.npmRules, oauth });
 
   const newRules = ctx.parseBinding({
@@ -89,7 +89,7 @@ test('it counts a change of the rules, the kind or the oauth settings as a rebin
   const newClient = ctx.parseBinding({
     kind: 'oauth',
     rules: BINDING_FIXTURES.npmRules,
-    oauth: { ...oauth, clientId: 'other-client' },
+    oauth: { ...oauth, clientID: 'other-client' },
   });
 
   const asStatic = ctx.parseBinding({ kind: 'static', rules: BINDING_FIXTURES.npmRules });
@@ -106,13 +106,13 @@ test('it expands a github-app binding to the github preset’s rules and env, wi
 
   const binding = ctx.parseBinding({
     kind: 'github-app',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   expect(binding).toMatchObject({
     kind: 'github-app',
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   expect(binding.rules.map((rule) => rule.host)).toStrictEqual([
@@ -127,12 +127,12 @@ test('it counts a change of the client as a rebind', () => {
 
   const before = ctx.parseBinding({
     kind: 'github-app',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const otherClient = ctx.parseBinding({
     kind: 'github-app',
-    githubApp: { clientId: 'Iv1.otherclient' },
+    githubApp: { clientID: 'Iv1.otherclient' },
   });
 
   expect([isRebind(before, otherClient), isRebind(before, before)]).toStrictEqual([true, false]);
@@ -143,7 +143,7 @@ test('it tells a github-app binding from the github preset', () => {
 
   const app = ctx.parseBinding({
     kind: 'github-app',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   expect(isRebind(app, ctx.parseBinding({ preset: 'github' }))).toBe(true);
@@ -156,7 +156,7 @@ test('it counts a change of a github-app binding’s permissions as a rebind, an
     ctx.parseBinding({
       kind: 'github-app',
       githubApp: {
-        clientId: 'Iv1.fakeclient',
+        clientID: 'Iv1.fakeclient',
         ...(permissions !== undefined && { permissions }),
       },
     });

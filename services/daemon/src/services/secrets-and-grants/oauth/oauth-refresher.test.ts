@@ -72,7 +72,7 @@ test('it sends the refresh token and the client id as a form', async () => {
     rules: [buildMockBrokerRule()],
     oauth: buildMockOAuthConfig({
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'form',
     }),
     valueFile,
@@ -115,7 +115,7 @@ test('it sends a JSON body for the json format', async () => {
     rules: [buildMockBrokerRule()],
     oauth: buildMockOAuthConfig({
       tokenUrl: 'https://auth.example.com/oauth/token',
-      clientId: 'fake-client',
+      clientID: 'fake-client',
       tokenFormat: 'json',
     }),
     valueFile,

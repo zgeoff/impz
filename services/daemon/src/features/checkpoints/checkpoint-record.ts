@@ -124,6 +124,6 @@ export function toApiKeptCheckpoint(
 ): KeptCheckpoint {
   return {
     ...toApiCheckpointDetail(detail, toCheckpoint),
-    originImpId: detail.checkpoint.impId,
+    originImpID: detail.checkpoint.impId,
   };
 }

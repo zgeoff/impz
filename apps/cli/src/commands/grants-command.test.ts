@@ -240,7 +240,7 @@ test('it grants a github-app secret for the repos given, and shows them in the g
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const granted = await runCLIInProcess({
@@ -290,7 +290,7 @@ test('it grants a github-app secret for every repo of an owner with --repos owne
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({
@@ -329,7 +329,7 @@ test('it lists each grant with its repos', async () => {
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
@@ -403,7 +403,7 @@ test('it refuses a github-app grant without --repos and says to pass it', async 
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({ args: ['grants', 'add', 'dev', 'app', '--human'], env });
@@ -450,7 +450,7 @@ test('it refuses --repos on a secret of another kind', async () => {
     name: 'app',
     kind: 'github-app',
     value: app.privateKey,
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({

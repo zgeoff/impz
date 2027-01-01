@@ -145,7 +145,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
       const boots = await listColdBoots(harness.db, imp.id);
 
-      return boots.map((boot) => boot.bootId);
+      return boots.map((boot) => boot.bootID);
     },
 
     // the reason of every fresh boot that a wake fell back to

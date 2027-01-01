@@ -26,11 +26,11 @@ export async function waitForImpChange(
 
   const ended = await waitForChangeEnd(client, changed, options);
 
-  if (ended === null || ended.impId === null) {
+  if (ended === null || ended.impID === null) {
     throw new Error('impd gave neither the imp that it changed nor its ID');
   }
 
   const callOptions = options.signal === undefined ? {} : { signal: options.signal };
 
-  return client.imps.get({ name: ended.impId }, callOptions);
+  return client.imps.get({ name: ended.impID }, callOptions);
 }

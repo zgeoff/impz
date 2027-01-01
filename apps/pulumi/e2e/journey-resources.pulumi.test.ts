@@ -429,7 +429,7 @@ new impz.Secret('relay', {
       value: oauth.value,
       kind: oauth.kind,
       rules: oauth.rules,
-      oauth: oauth.oauth,
+      oauth: { tokenUrl: oauth.oauth.tokenUrl, clientID: oauth.oauth.clientId },
       replace: true,
     });
 

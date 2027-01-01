@@ -79,7 +79,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
 
   const tokens = await runSignIn({
     origin: ctx.origin,
-    clientId: added.clientId,
+    clientId: added.clientID,
     redirect: ctx.redirect,
     authenticator,
     scopes: ['read', 'exec'],

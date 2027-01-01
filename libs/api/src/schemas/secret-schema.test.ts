@@ -205,12 +205,12 @@ test('#SecretValueSchema rejects an empty secret value', () => {
 test('#OAuthConfigSchema defaults an oauth config to a form token request', () => {
   const result = OAuthConfigSchema.safeParse({
     tokenUrl: 'https://auth.example.com/token',
-    clientId: 'client-1',
+    clientID: 'client-1',
   });
 
   expect(result.data).toStrictEqual({
     tokenUrl: 'https://auth.example.com/token',
-    clientId: 'client-1',
+    clientID: 'client-1',
     tokenFormat: 'form',
   });
 });
@@ -218,7 +218,7 @@ test('#OAuthConfigSchema defaults an oauth config to a form token request', () =
 test('#OAuthConfigSchema rejects an oauth token URL over plain http', () => {
   const result = OAuthConfigSchema.safeParse({
     tokenUrl: 'http://auth.example.com/token',
-    clientId: 'client-1',
+    clientID: 'client-1',
     tokenFormat: 'json',
   });
 
@@ -228,12 +228,12 @@ test('#OAuthConfigSchema rejects an oauth token URL over plain http', () => {
 test('#OAuthConfigSchema rejects an oauth client id with a space', () => {
   const result = OAuthConfigSchema.safeParse({
     tokenUrl: 'https://auth.example.com/token',
-    clientId: 'client 1',
+    clientID: 'client 1',
     tokenFormat: 'json',
   });
 
   expect(result.error?.issues).toPartiallyContain({
-    path: ['clientId'],
+    path: ['clientID'],
     message: 'must be printable ASCII without spaces',
   });
 });
@@ -241,7 +241,7 @@ test('#OAuthConfigSchema rejects an oauth client id with a space', () => {
 test('#OAuthConfigSchema rejects an unknown oauth token format', () => {
   const result = OAuthConfigSchema.safeParse({
     tokenUrl: 'https://auth.example.com/token',
-    clientId: 'client-1',
+    clientID: 'client-1',
     tokenFormat: 'xml',
   });
 
@@ -323,7 +323,7 @@ test('#SecretSchema accepts an oauth secret with its state', () => {
     generation: 'g1',
     oauth: {
       tokenUrl: 'https://auth.example.com/token',
-      clientId: 'imp-client',
+      clientID: 'imp-client',
       tokenFormat: 'json',
       status: 'ready',
       expiresAt: new Date('2026-01-02T04:04:05.000Z'),
@@ -433,7 +433,7 @@ test('#SecretSchema rejects an oauth state of an unknown status', () => {
     generation: 'g1',
     oauth: {
       tokenUrl: 'https://auth.example.com/token',
-      clientId: 'imp-client',
+      clientID: 'imp-client',
       tokenFormat: 'json',
       status: 'expired',
       expiresAt: null,
@@ -855,9 +855,9 @@ test.each([
     'an oauth config',
     OAuthConfigSchema,
     OAuthConfigInputSchema,
-    { tokenUrl: 'https://example.com/token', clientId: 'abc' },
+    { tokenUrl: 'https://example.com/token', clientID: 'abc' },
   ],
-  ['a github app config', GithubAppConfigSchema, GithubAppConfigInputSchema, { clientId: 'abc' }],
+  ['a github app config', GithubAppConfigSchema, GithubAppConfigInputSchema, { clientID: 'abc' }],
   ['a grant filter', GrantFilterSchema, GrantFilterInputSchema, { methods: ['GET'] }],
 ])(
   'it refuses a key of %s that its input does not define, and keeps it in the stored one',
@@ -942,7 +942,7 @@ test('#SecretSchema shows a github-app secret’s mint state and permissions', (
     imps: [],
     createdAt: new Date(0),
     githubApp: {
-      clientId: 'Iv1.fakeclient',
+      clientID: 'Iv1.fakeclient',
       permissions: { contents: 'read' },
       status: 'failed',
       lastMintAt: new Date(5),

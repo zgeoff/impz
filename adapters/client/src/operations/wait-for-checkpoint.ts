@@ -27,13 +27,13 @@ export async function waitForCheckpoint(
 
   const ended = await waitForChangeEnd(client, changed, options);
 
-  if (ended === null || ended.impId === null) {
+  if (ended === null || ended.impID === null) {
     throw new Error('impd gave neither the checkpoint that it made nor its imp');
   }
 
   const callOptions = options.signal === undefined ? {} : { signal: options.signal };
 
-  const checkpoints = await client.checkpoints.list({ name: ended.impId }, callOptions);
+  const checkpoints = await client.checkpoints.list({ name: ended.impID }, callOptions);
 
   const made = pickMadeCheckpoint(checkpoints, ended);
 

@@ -963,7 +963,7 @@ test('it parks the restore behind a surviving template guest, then boots once wh
   await expect(harness.imps.stopImp(ctx.target)).rejects.toMatchObject({
     code: 'PARKED',
     data: {
-      operationId: ctx.id,
+      operationID: ctx.id,
       why: 'Recovery must finish the child boot before the restore can continue.',
     },
   });

@@ -5,13 +5,13 @@ import { readImpEnv } from './run-imp';
 const TIMEOUT_MS = 60_000;
 
 const ColdBootSchema = z
-  .object({ bootId: z.string(), cause: z.string(), at: z.string() })
+  .object({ bootID: z.string(), cause: z.string(), at: z.string() })
   .readonly();
 
 const OutputSchema = z
   .object({
     continuity: z.literal('offsets'),
-    bootId: z.string(),
+    bootID: z.string(),
     executionGeneration: z.string(),
     bufferStart: z.number(),
     end: z.number(),
@@ -168,7 +168,7 @@ export function requireOutput(opened: Readonly<SessionSocket>): SessionOutput {
 
 const SessionErrorDataSchema = z
   .object({
-    bootId: z.string().optional(),
+    bootID: z.string().optional(),
     state: z.string().optional(),
     coldBoots: z.array(ColdBootSchema).readonly(),
   })

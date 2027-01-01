@@ -9,7 +9,7 @@ test.each(['Reset', 'Position'] as const)('it builds a %s at the seq and log it 
     v: 1,
     at: new Date(1_800_000_000_000),
     seq: 9120,
-    logId: 'log-a',
+    logID: 'log-a',
     ev,
   });
 });

@@ -104,7 +104,7 @@ test.each(['', 'Dev', '*dev', 'dev*x', '2dev'])(
 test('#OAuthClientSchema accepts a client', () => {
   const payload = {
     name: 'claude',
-    clientId: 'c-123',
+    clientID: 'c-123',
     redirectUris: ['https://claude.ai/cb'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   } as const;
@@ -115,7 +115,7 @@ test('#OAuthClientSchema accepts a client', () => {
 test('#OAuthClientSchema accepts a stored name that a new client may not take', () => {
   const payload = {
     name: 'Spaced Orchard',
-    clientId: 'c-123',
+    clientID: 'c-123',
     redirectUris: ['https://claude.ai/cb'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   };

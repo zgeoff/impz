@@ -16,7 +16,7 @@ test('it stores a grant with the repository IDs that a mint pinned', async () =>
     kind: 'github-app',
     rules: [],
     valueFile: 'gh',
-    githubApp: { clientId: 'Iv1.fakeclient' },
+    githubApp: { clientID: 'Iv1.fakeclient' },
   });
 
   await seedUncheckedGrant(ctx, imp.name, 'gh', {

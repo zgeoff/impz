@@ -29,7 +29,7 @@ test.each([
     format: 'JSON',
     args: [],
     stdout:
-      '{"snapshotId":"a1b2c3d4e5f6","imps":["web"],"skipped":[],"dataAddedBytes":2097152,"durationMs":1000,"warning":"Could not apply backup retention. See the daemon log for details."}\n',
+      '{"snapshotID":"a1b2c3d4e5f6","imps":["web"],"skipped":[],"dataAddedBytes":2097152,"durationMs":1000,"warning":"Could not apply backup retention. See the daemon log for details."}\n',
   },
 ])('it reports a backup run warning and exits successfully with $format output', async (row) => {
   const stack = new AsyncDisposableStack();
@@ -43,7 +43,7 @@ test.each([
           operationID: 'op-1',
           state: 'succeeded',
           result: {
-            snapshotId: 'a1b2c3d4e5f6',
+            snapshotID: 'a1b2c3d4e5f6',
             imps: ['web'],
             skipped: [],
             dataAddedBytes: 2_097_152,

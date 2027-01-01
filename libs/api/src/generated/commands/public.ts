@@ -44,7 +44,7 @@ export const PUBLIC = {
       })
         .input(ImpRefInputSchema)
         .output(
-          z.object({ ticket: z.string(), expiresAt: z.date(), impId: z.string().optional() }),
+          z.object({ ticket: z.string(), expiresAt: z.date(), impID: z.string().optional() }),
         ),
     },
     files: {

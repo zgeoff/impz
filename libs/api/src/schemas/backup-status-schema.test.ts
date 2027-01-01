@@ -105,7 +105,7 @@ test('#BackupStatusSchema accepts a check that passed', () => {
 
 test('#BackupRunSchema accepts a run that skipped an imp', () => {
   const payload = {
-    snapshotId: 'a1b2c3',
+    snapshotID: 'a1b2c3',
     imps: ['dev'],
     skipped: [{ name: 'web', reason: 'being created' }],
     dataAddedBytes: 2048,
@@ -117,7 +117,7 @@ test('#BackupRunSchema accepts a run that skipped an imp', () => {
 
 test('#BackupRunSchema preserves a warning on a successful run', () => {
   const payload = {
-    snapshotId: 'a1b2c3',
+    snapshotID: 'a1b2c3',
     imps: ['dev'],
     skipped: [],
     dataAddedBytes: 2048,
@@ -130,7 +130,7 @@ test('#BackupRunSchema preserves a warning on a successful run', () => {
 
 test('#BackupRunSchema rejects a negative byte count', () => {
   const result = BackupRunSchema.safeParse({
-    snapshotId: 'a1b2c3',
+    snapshotID: 'a1b2c3',
     imps: ['dev'],
     skipped: [{ name: 'web', reason: 'being created' }],
     dataAddedBytes: -1,
@@ -142,7 +142,7 @@ test('#BackupRunSchema rejects a negative byte count', () => {
 
 test('#BackupRunSchema rejects a fractional duration', () => {
   const result = BackupRunSchema.safeParse({
-    snapshotId: 'a1b2c3',
+    snapshotID: 'a1b2c3',
     imps: ['dev'],
     skipped: [{ name: 'web', reason: 'being created' }],
     dataAddedBytes: 2048,

@@ -5,7 +5,7 @@ export function formatOperation(operation: Operation): string {
   const rows = [
     ['operation', operation.id],
     ['kind', operation.kind],
-    ['imp', operation.impId ?? '-'],
+    ['imp', operation.impID ?? '-'],
     ['state', operation.state],
     ['created', operation.createdAt.toISOString()],
     ['ended', operation.endedAt?.toISOString() ?? '-'],
