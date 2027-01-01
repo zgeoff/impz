@@ -23,7 +23,8 @@ import { buildSleepTag } from '../../files/build-sleep-tag';
 async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'wrapDatabase'> = {}) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, an arrow here keeps the test daemon reachable until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const harness = await startTestImpd(stack, { env: readImpEnv(), ...options });
 

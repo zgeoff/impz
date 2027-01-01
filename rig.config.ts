@@ -6,20 +6,17 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
 
-  // A worker keeps the memory of each file it ran, under a 1.8 GB cap, and each bunfig gets a fresh
-  // bun process once the main unit workers exit. The life trials alone reached the cap in one shard,
-  // so the heavy files, at 490 to 930 MB each, run in three processes.
+  // Run the old-paths check and lifecycle trials together now that cleanup releases the
+  // daemon between cases. Keep the other recovery trials separate under the 1,792 MiB cap.
+  // On 53056007184, diet reported "1.6 GB of 1.8 GB" for their first shard alone.
   bunfigs: [
     {
       path: 'bunfig.toml',
       files: [
         'scripts/ci/check-old-paths.test.ts',
         'services/daemon/src/core/life/{boot,grow,hooks,leases,match,remove,stop}/**/*.test.ts',
+        'services/daemon/src/core/life/{load,restart,restore,sleep,start,wake}/**/*.test.ts',
       ],
-    },
-    {
-      path: 'bunfig.life.toml',
-      files: ['services/daemon/src/core/life/{load,restart,restore,sleep,start,wake}/**/*.test.ts'],
     },
     {
       path: 'bunfig.isolated.toml',
