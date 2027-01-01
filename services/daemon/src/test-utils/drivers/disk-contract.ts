@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { StageMark, WorkID } from '../../core/drivers/disk/types';
+import type { StageMark } from '../../core/drivers/disk/types';
 import type { FilesID } from '../../core/tables/types';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import type { LiveStorage, StorageBackend } from '../../vm/storage/storage-backend';
@@ -21,10 +21,19 @@ import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { withNamedImp } from '../core/with-named-imp';
 import { seedLegacyZfsCheckpoint } from '../vm/seed-legacy-zfs-checkpoint';
-import { CAPTURE_ID, CHECKPOINT_ID, DISK_ID, FILES_ID, LIVE, WORK_ID } from './constants';
+import {
+  CAPTURE_ID,
+  CHECKPOINT_ID,
+  DISK_ID,
+  ENDED_WORK_ID,
+  FILES_ID,
+  LIVE,
+  WORK_ID,
+} from './constants';
 import { createDiskFixture } from './create-disk-fixture';
 import { createFixtureStorage } from './create-fixture-storage';
 import { DISK_CALLS } from './disk-calls';
+import { diskEffects } from './disk-effects';
 import { runDiskReplay } from './run-disk-replay';
 import { seedDiskRetention } from './seed-disk-retention';
 import type { DiskFixture } from './types';
@@ -60,17 +69,7 @@ export const diskContract = {
     const driver = await runDiskReplay(ctx, 'swapDisk', undefined, mark);
     const result = await DISK_CALLS.swapDisk(driver, mark);
 
-    const file = ctx.resource.root === null ? 'disk.ext4' : 'rootfs.ext4';
-    const old = join(ctx.resource.dataDir, 'staging', `old-${WORK_ID}`, file);
-
-    expect(result).toStrictEqual({
-      kind: 'swapped',
-      diskBytes: 6,
-      needsFiles: ctx.resource.root !== null,
-    });
-
-    expect(readFileSync(driver.resolveDisk(DISK_ID), 'utf8')).toBe('source');
-    expect(readFileSync(old, 'utf8')).toBe('before');
+    diskEffects.swapDisk({ ...ctx, driver }, result);
   },
   async checkDrop(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -86,9 +85,7 @@ export const diskContract = {
 
     await DISK_CALLS.dropStage(driver);
 
-    expect(existsSync(join(ctx.resource.dataDir, 'staging', `old-${WORK_ID}`))).toBeFalse();
-    expect(existsSync(join(ctx.resource.dataDir, 'staging', `op-${WORK_ID}`))).toBeFalse();
-    expect(readFileSync(driver.resolveDisk(DISK_ID), 'utf8')).toBe('source');
+    diskEffects.dropStage({ ...ctx, driver });
   },
   async checkLostStage(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -390,7 +387,7 @@ export const diskContract = {
     await DISK_CALLS.growDisk(driver);
     await driver.growDisk(DISK_ID, 2);
 
-    expect(statSync(driver.resolveDisk(DISK_ID)).size).toBe(4096);
+    diskEffects.growDisk({ ...ctx, driver });
 
     await expect(driver.readDiskBytes(DISK_ID)).resolves.toBe(4096);
   },
@@ -404,10 +401,7 @@ export const diskContract = {
     });
 
     await DISK_CALLS.captureDisk(driver);
-
-    const path = await driver.storage.openPart(toStageKey(WORK_ID), 'disk');
-
-    expect(readFileSync(path, 'utf8')).toBe('before');
+    await diskEffects.captureDisk({ ...ctx, driver });
   },
   async checkCommit(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -419,14 +413,7 @@ export const diskContract = {
     const driver = await runDiskReplay(ctx, 'commitStage');
 
     await DISK_CALLS.commitStage(driver);
-
-    const path = await driver.storage.openPart(CAPTURE_ID, 'disk');
-
-    expect(readFileSync(path, 'utf8')).toBe('before');
-
-    await expect(driver.storage.readPartState(toStageKey(WORK_ID), 'disk')).resolves.toBe(
-      'missing',
-    );
+    await diskEffects.commitStage({ ...ctx, driver });
   },
   async checkRemoval(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -436,8 +423,7 @@ export const diskContract = {
     const driver = await runDiskReplay(ctx, 'removeFiles');
 
     await DISK_CALLS.removeFiles(driver);
-
-    await expect(driver.storage.readPartState(FILES_ID, 'disk')).resolves.toBe('missing');
+    await diskEffects.removeFiles({ ...ctx, driver });
   },
   async checkDiskRemoval(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -482,23 +468,16 @@ export const diskContract = {
     await seedFiles(ctx.driver.storage);
 
     await DISK_CALLS.captureDisk(ctx.driver);
-
-    const ended = toTagged<WorkID>('7b1f3f0e-52f5-4c1b-8d83-6a9a4f0f2f11');
-
-    await ctx.driver.captureDisk(DISK_ID, ended);
+    await ctx.driver.captureDisk(DISK_ID, ENDED_WORK_ID);
 
     const driver = await runDiskReplay(ctx, 'start');
 
-    await expect(driver.storage.readPartState(toStageKey(ended), 'disk')).resolves.toBe('missing');
+    await expect(driver.storage.readPartState(toStageKey(ENDED_WORK_ID), 'disk')).resolves.toBe(
+      'missing',
+    );
 
     await DISK_CALLS.start(driver);
-
-    const captured = await driver.storage.openPart(toStageKey(WORK_ID), 'disk');
-    const source = await driver.storage.openPart(FILES_ID, 'disk');
-
-    expect(readFileSync(driver.resolveDisk(DISK_ID), 'utf8')).toBe('before');
-    expect(readFileSync(captured, 'utf8')).toBe('before');
-    expect(readFileSync(source, 'utf8')).toBe('source');
+    await diskEffects.start({ ...ctx, driver });
   },
   async checkSweep(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);

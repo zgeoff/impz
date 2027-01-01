@@ -14,7 +14,7 @@ import type { Resource } from './types';
 export function createFixtureStorage(
   resource: Readonly<Resource>,
   run: CommandRunner = resource.kind === 'stub-zfs' ? createPoolRunner(resource) : runCommand,
-  cut?: string,
+  visit?: (point: 'cloned' | 'saved') => void,
   flush = writeToDisk,
 ): StorageBackend {
   if (resource.root !== null) {
@@ -28,15 +28,16 @@ export function createFixtureStorage(
       run: async (argv, options) => {
         const result = await run(argv, options);
 
-        const isCloned = cut === 'cloned' && argv[1] === 'clone';
+        if (result.exitCode === 0 && argv[1] === 'clone') {
+          visit?.('cloned');
+        }
 
-        const isSaved =
-          cut === 'saved' &&
+        if (
+          result.exitCode === 0 &&
           argv[1] === 'rename' &&
-          argv.at(-1)?.endsWith(`/old-${WORK_ID}`) === true;
-
-        if ((isCloned || isSaved) && result.exitCode === 0) {
-          process.kill(process.pid, 'SIGKILL');
+          argv.at(-1)?.endsWith(`/old-${WORK_ID}`) === true
+        ) {
+          visit?.('saved');
         }
 
         return result;
@@ -56,8 +57,8 @@ export function createFixtureStorage(
     writeToDisk: (paths) => {
       flush(paths);
 
-      if (cut === 'saved' && paths.includes(join(resource.dataDir, 'staging', `old-${WORK_ID}`))) {
-        process.kill(process.pid, 'SIGKILL');
+      if (paths.includes(join(resource.dataDir, 'staging', `old-${WORK_ID}`))) {
+        visit?.('saved');
       }
     },
     run,

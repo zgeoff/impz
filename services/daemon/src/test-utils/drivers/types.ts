@@ -32,6 +32,8 @@ export const DiskCallSchema = z.enum([
 
 export type DiskCall = z.infer<typeof DiskCallSchema>;
 
+export type DiskCut = 'before' | 'cloned' | 'saved' | 'after';
+
 export type DiskFixture = Resource['kind'];
 
 export interface RestoreTrial {

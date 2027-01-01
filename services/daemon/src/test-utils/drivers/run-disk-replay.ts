@@ -1,44 +1,68 @@
-import { onTestFinished } from 'bun:test';
+import { expect, onTestFinished } from 'bun:test';
+import { readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import type { StageMark } from '../../core/drivers/disk/types';
+import { buildDiskStages } from '../../vm/storage/build-disk-stages';
+import { buildStubZfsFiles } from '../vm/build-stub-zfs-files';
+import { DISK_ID, WORK_ID } from './constants';
 import type { createDiskFixture } from './create-disk-fixture';
+import { diskEffects } from './disk-effects';
 import { startDiskImpd } from './start-disk-impd';
-import type { DiskCall } from './types';
+import type { DiskCall, DiskCut, Resource } from './types';
+
+type Fixture = Awaited<ReturnType<typeof createDiskFixture>>;
 
 export async function runDiskReplay(
-  fixture: Awaited<ReturnType<typeof createDiskFixture>>,
+  fixture: Fixture,
   call: DiskCall,
   afterEffect?: () => void,
   mark?: StageMark,
 ) {
   const resource = fixture.resource;
-  const moments = pickMoments(call, resource.root !== null);
+  const isUnit = resource.kind === 'stand-in' || resource.kind === 'stub-zfs';
 
-  for (const moment of moments) {
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        join(import.meta.dir, 'run-disk-cut.ts'),
-        JSON.stringify(resource),
-        call,
-        moment,
-        mark ?? '',
-      ],
-      { env: { ...process.env, TMPDIR: resource.directory }, stderr: 'pipe', stdout: 'ignore' },
-    );
+  await interrupt(resource, call, 'before', mark);
 
-    onTestFinished(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL');
-      }
-    });
+  // Opening impd already swept storage before the explicit start. The next child could repair it.
+  if (isUnit && call === 'start') {
+    await diskEffects.start(fixture);
+  }
 
-    const error = await new Response(child.stderr).text();
+  if (call === 'swapDisk') {
+    await interrupt(resource, call, 'saved', mark);
 
-    await child.exited;
+    if (resource.kind === 'stand-in') {
+      const paths = buildDiskStages(join(resource.dataDir, 'staging'), WORK_ID);
 
-    invariant(child.signalCode === 'SIGKILL', error);
+      expect(readFileSync(join(paths.old, 'disk.ext4'), 'utf8')).toBe('before');
+    } else if (resource.kind === 'stub-zfs') {
+      const paths = buildDiskStages(`${resource.root}/staging`, WORK_ID);
+
+      expect(readUnmountedDisk(resource, paths.old, 'rootfs.ext4')).toBe('before');
+    }
+  }
+
+  if (resource.root !== null && (call === 'createDisk' || call === 'stageDisk')) {
+    await interrupt(resource, call, 'cloned');
+
+    if (resource.kind === 'stub-zfs') {
+      const paths = buildDiskStages(`${resource.root}/staging`, WORK_ID);
+      const clone = call === 'createDisk' ? `${resource.root}/disks/${DISK_ID}` : paths.stage;
+
+      expect(readUnmountedDisk(resource, clone, 'disk.ext4')).toBe('source');
+    }
+  }
+
+  const result = await interrupt(resource, call, 'after', mark);
+
+  if (isUnit) {
+    if (call === 'start') {
+      expect(result).toStrictEqual({ explicitStarts: 1 });
+    }
+
+    await diskEffects[call](fixture, result);
   }
 
   afterEffect?.();
@@ -46,12 +70,44 @@ export async function runDiskReplay(
   return startDiskImpd(fixture.stack, resource);
 }
 
-function pickMoments(call: DiskCall, isZFS: boolean) {
-  if (call === 'swapDisk') {
-    return ['before', 'saved', 'after'];
-  }
+async function interrupt(resource: Resource, call: DiskCall, moment: DiskCut, mark?: StageMark) {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      join(import.meta.dir, 'run-disk-cut.ts'),
+      JSON.stringify(resource),
+      call,
+      moment,
+      mark ?? '',
+    ],
+    { env: { ...process.env, TMPDIR: resource.directory }, stderr: 'pipe', stdout: 'ignore' },
+  );
 
-  return isZFS && (call === 'createDisk' || call === 'stageDisk')
-    ? ['before', 'cloned', 'after']
-    : ['before', 'after'];
+  onTestFinished(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL');
+    }
+  });
+
+  const error = await new Response(child.stderr).text();
+
+  await child.exited;
+
+  invariant(child.signalCode === 'SIGKILL', `expected SIGKILL ${moment} ${call}: ${error}`);
+
+  const file = join(resource.directory, 'cut');
+
+  const cut = z
+    .object({ call: z.literal(call), moment: z.literal(moment), value: z.unknown().optional() })
+    .parse(JSON.parse(readFileSync(file, 'utf8')));
+
+  unlinkSync(file);
+
+  return cut.value;
+}
+
+function readUnmountedDisk(resource: Resource, dataset: string, file: string) {
+  const files = buildStubZfsFiles(resource.dataDir, new Map());
+
+  return readFileSync(join(files.buildStashDir(dataset), file), 'utf8');
 }
