@@ -64,6 +64,7 @@ export const publicParts = {
 
 export const partFlagGaps = {
   backups: publicParts.backups.flags.backups,
+  secretIdentity: publicParts['credential-broker'].flags.secretIdentity,
   memoryForks: publicParts.forks.flags.memoryForks,
   leases: publicParts.leases.flags.leases,
 } as const;
@@ -124,6 +125,10 @@ export const procedureOwners = {
   'exec.ticket': 'commands',
   'files.write': 'commands',
   'files.remove': 'commands',
+  'audit.list': 'credential-broker',
+  'audit.refused': 'credential-broker',
+  'identity.jwks': 'credential-broker',
+  'identity.stageKey': 'credential-broker',
   'operations.get': 'events-and-operations',
   'operations.list': 'events-and-operations',
   'operations.wait': 'events-and-operations',

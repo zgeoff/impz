@@ -72,7 +72,6 @@ async function setupTest() {
 
   const access = createTestAccess({
     db: harness.db,
-    imps,
     readImp: imps.readImpRecordByRef,
     readImage: harness.impd.images.readImage,
     audit: harness.impd.audit,

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { toSettledResult, toTagged } from '@zgeoff/std';
+import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import { createImp } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
@@ -123,6 +124,42 @@ test('it projects logical checkpoint fields from the migrated database', async (
       sizeBytes: null,
     },
   ]);
+});
+
+test('it lists the rows past the ones a limit skips, up to its count', async () => {
+  const ctx = await setupTest();
+
+  await ctx.core.transact(async (trx) => {
+    for (const createdAtMs of [1, 2, 3, 4, 5]) {
+      const id = `link-${String(createdAtMs)}`;
+
+      await ctx.tables.put(trx, 'networks', { id, name: id, createdAtMs });
+    }
+  });
+
+  const rows = await ctx.tables
+    .select()
+    .from('networks')
+    .orderBy('createdAtMs', 'desc')
+    .limit(2, 1)
+    .list();
+
+  expect(rows).toStrictEqual([
+    { id: 'link-4', name: 'link-4', createdAtMs: 4 },
+    { id: 'link-3', name: 'link-3', createdAtMs: 3 },
+  ]);
+});
+
+test('it wakes the readers of the event log when a feature changes a row of its state', async () => {
+  const ctx = await setupTest();
+
+  const change = ctx.db.log.changes.next(new AbortController().signal);
+
+  await ctx.core.transact((trx) =>
+    ctx.tables.put(trx, 'networks', { id: 'link', name: 'private', createdAtMs: 9 }),
+  );
+
+  expect(peek.status(change)).toBe('fulfilled');
 });
 
 test('it scopes empty revocation to exactly one imp even after a claim', async () => {

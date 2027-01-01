@@ -1,11 +1,11 @@
 import type { AuditRefusal } from '@impz/api';
 import { isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
-import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import type {
   Completed,
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
+import type { NewAuditEntry } from '../audit/types';
 
 export interface AdmitDeps {
   readonly impId: string;

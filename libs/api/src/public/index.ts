@@ -34,6 +34,12 @@ export {
 } from '../schemas/host-key-schema';
 
 export { IdentitySchema } from '../schemas/identity-schema';
+
+export {
+  IdentityStageKeyInputSchema,
+  IdentityTrustDocumentSchema,
+} from '../schemas/identity-trust-document-schema';
+
 export { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 export { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 export { ImageOpEventSchema } from '../schemas/image-op-event-schema';
@@ -59,9 +65,11 @@ export {
 export { SecretAddSchema } from '../schemas/secret-add-schema';
 
 export {
+  AuditEntrySchema,
   GrantFilterInputSchema,
   GrantSchema,
   GrantScopeInputSchema,
+  RefusedRequestSchema,
   SecretAddedSchema,
   SecretNameSchema,
   SecretSchema,

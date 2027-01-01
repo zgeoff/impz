@@ -20,7 +20,6 @@ import type {
 } from '../../api/types';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
@@ -153,13 +152,6 @@ interface CheckedCallRequest extends DeclaredCall {
   readonly recordDetail: ImageCall['recordDetail'];
 }
 
-interface AuditView {
-  readonly imp: ImpRecord | undefined;
-
-  // null when the caller may see every row
-  readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
-}
-
 export interface CallerOptions {
   readonly listener: 'api' | 'public';
   readonly peer: string | null;
@@ -193,9 +185,6 @@ export interface Access {
   readonly isHostManager: typeof isHostManager;
   readonly isImpVisible: typeof isImpVisible;
   readonly isOperationVisible: typeof isOperationVisible;
-
-  // the imp that an audit list is about, and which rows of the list the caller may see
-  readonly readAuditView: (sight: LiveCredential, name: string | undefined) => Promise<AuditView>;
 
   readonly requireAllowed: typeof requireAllowed;
   readonly requireNetworkScope: typeof requireNetworkScope;

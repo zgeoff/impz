@@ -1,26 +1,17 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
-import type {
-  AuditEntry,
-  EgressMode,
-  EgressPolicy,
-  IdentityTrustDocument,
-  RefusedRequest,
-} from '@impz/api';
-import { match } from 'ts-pattern';
+import type { EgressMode, EgressPolicy } from '@impz/api';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import { listImps } from '../../platform/db/list-imps';
-import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
+import type { BrokerTables } from './audit/types';
 import type { BrokerConfig } from './broker-config';
 import {
   buildBrokerEnv,
@@ -36,18 +27,6 @@ import { loadOrCreateBrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 
 export interface BrokerService {
-  readonly listAudit: (
-    impId: string | null,
-    limit: number,
-    isVisible: ((imp: AuditedImpRef) => boolean) | null,
-  ) => Promise<AuditEntry[]>;
-
-  readonly listRefused: (
-    impId: string | null,
-    limit: number,
-    isVisible: ((imp: AuditedImpRef) => boolean) | null,
-  ) => Promise<RefusedRequest[]>;
-
   readonly readExecEnv: ReadBrokerExecEnv;
 
   // Forgets the imp's trust and drops the proxy state of the lease, whatever its grants say, so a
@@ -63,12 +42,8 @@ export interface BrokerService {
 
   readonly closeTunnels: ReturnType<typeof createBrokerProxy>['closeTunnels'];
 
-  // null: the feature is off
-  readonly readIdentityIssuer: () => string | null;
-
-  // These two refuse while the feature is off.
-  readonly readIdentityDocument: () => IdentityTrustDocument;
-  readonly stageIdentityKey: (at: Date) => IdentityTrustDocument;
+  // null while impd has no issuer
+  readonly identity: Identity | null;
 
   readonly listen: (port: number) => Promise<number>;
   readonly stop: () => Promise<void>;
@@ -77,6 +52,7 @@ export interface BrokerService {
 export interface BrokerDeps {
   readonly config: BrokerConfig;
   readonly db: ImpDatabase;
+  readonly storage: BrokerTables;
 
   // the owner of every secret, which answers each request with a finished credential
   readonly secrets: Pick<
@@ -149,6 +125,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const proxy = createBrokerProxy({
     config,
     db,
+    storage: deps.storage,
     secrets,
     readPolicy: deps.readPolicy,
     now,
@@ -186,12 +163,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   };
 
   return {
-    listAudit: (impId, limit, isVisible) =>
-      listAuditEntries(db, impId, Math.min(limit, 1000), isVisible),
-
-    listRefused: (impId, limit, isVisible) =>
-      listRefusedRequests(db, impId, Math.min(limit, 1000), isVisible),
-
     readExecEnv: async (imp, dial, signal) => {
       const variables = await secrets.listVariables(imp.id);
 
@@ -224,33 +195,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     hasRefusalCount: proxy.hasRefusalCount,
     drainSource: proxy.drainSource,
 
-    readIdentityIssuer: () => identity?.issuer ?? null,
-
-    readIdentityDocument: () => requireIdentity(identity).readDocument(),
-
-    stageIdentityKey: (at) => {
-      const live = requireIdentity(identity);
-      const outcome = live.stageKey(Math.floor(at.getTime() / 1000));
-
-      if (outcome.kind === 'staged') {
-        return live.readDocument();
-      }
-
-      throw match(outcome)
-        .with(
-          { kind: 'already-staged' },
-          () =>
-            new ImpdError('CONFLICT', {
-              message:
-                'a key change is already staged; it has no cancel, and the next stage waits for its switch time',
-            }),
-        )
-        .with(
-          { kind: 'not-in-future' },
-          () => new ImpdError('BAD_REQUEST', { message: 'the switch time must be in the future' }),
-        )
-        .exhaustive();
-    },
+    identity,
 
     closeTunnels: proxy.closeTunnels,
 
@@ -264,14 +209,4 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await proxy.stop();
     },
   };
-}
-
-function requireIdentity(identity: Identity | null): Identity {
-  if (identity === null) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: 'identity is off on this impd; set IMP_IDENTITY_ISSUER and restart it',
-    });
-  }
-
-  return identity;
 }

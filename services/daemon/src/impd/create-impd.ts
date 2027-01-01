@@ -447,7 +447,7 @@ async function startImpdParts(
 
   const networks = firewall.networks;
   const fitChecks = createFitChecks(config, deps, { host, stored, egress, networks });
-  const network = { broker, egress, readTailscale };
+  const network = { egress, readTailscale };
   const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
   const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
   const mcp = createMcpLink(deps.clock, access.oauth.server?.issuer ?? null);
@@ -499,7 +499,6 @@ async function startImpdParts(
     imps: { ...imps, ...deps.agent },
     readBuilderRemovalToken: builders.readRemovalToken,
     governed,
-    broker,
     secretTables: core.secretTables,
     networks,
     peers,

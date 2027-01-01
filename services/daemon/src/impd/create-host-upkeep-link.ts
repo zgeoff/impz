@@ -36,7 +36,6 @@ interface UpkeepSources {
   };
   readonly fitChecks: Pick<FitChecks, 'others'>;
   readonly network: {
-    readonly broker: Pick<Facts, 'readIdentityIssuer'>;
     readonly egress: { readonly isEnforced: () => boolean };
     readonly readTailscale: Facts['readTailscale'];
   };
@@ -71,7 +70,6 @@ export function createHostUpkeepLink(
     readDiskStatus: diskBudget.readStatus,
     readTailscale: network.readTailscale,
     readKsmStats: sources.host.ksm?.readHostStats ?? null,
-    readIdentityIssuer: network.broker.readIdentityIssuer,
     findDefaultImage: images.findDefaultImage,
     checkArtifactFiles: governed.artifacts.checkFiles,
     isEgressEnforced: network.egress.isEnforced,

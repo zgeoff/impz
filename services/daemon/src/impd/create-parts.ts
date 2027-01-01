@@ -15,6 +15,8 @@ import { createCheckpointPins } from '../features/checkpoints/create-checkpoint-
 import { createCheckpointRemoval } from '../features/checkpoints/create-checkpoint-removal';
 import { createCheckpoints } from '../features/checkpoints/create-checkpoints';
 import { createCommands } from '../features/commands/create-commands';
+import { openBrokerTables } from '../features/credential-broker/audit/open-broker-tables';
+import { createCredentialBrokerPart } from '../features/credential-broker/create-credential-broker-part';
 import { createDashboard } from '../features/dashboard/create-dashboard';
 import { readDashboardFile } from '../features/dashboard/read-dashboard-file';
 import { createEventsAndOperations } from '../features/events-and-operations/create-events-and-operations';
@@ -45,6 +47,7 @@ import type { StartTimer } from '../platform/process/start-timer';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import { readAuditView } from '../services/access/audit/read-audit-view';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { createRevocations } from '../services/access/auth/revocations';
 import type { Revocations } from '../services/access/auth/revocations';
@@ -83,6 +86,7 @@ import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { addBrokerSetUp } from './programs/add-broker-set-up';
 import { requireRegisteredParts } from './require-registered-parts';
+import { TABLES_ONLY_OWNERS } from './tables-only-owners';
 import type {
   CommandDrivers,
   GuestAssemblies,
@@ -211,6 +215,7 @@ interface RuntimeWiring {
 interface RightsCalls {
   readonly secrets: Parameters<typeof createSecretsAndGrantsPart>[0];
   readonly policy: Parameters<typeof createNetworkPolicyPart>[0];
+  readonly broker: Pick<Parameters<typeof createCredentialBrokerPart>[0], 'identity'>;
 }
 
 type RuntimeHost = Pick<SshDeps, 'background'> & {
@@ -234,6 +239,7 @@ export function createParts(
 ) {
   const secretTables = openSecretTables(core);
   const policyTables = openPolicyTables(core);
+  const brokerTables = openBrokerTables(core);
   const access = openAccessTables({ ...core, ...createTokenSecrets(secretTables) });
   const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
 
@@ -265,6 +271,11 @@ export function createParts(
     }),
     createSecretsAndGrantsPart(rights.secrets),
     createNetworkPolicyPart(rights.policy),
+    createCredentialBrokerPart({
+      storage: brokerTables,
+      identity: rights.broker.identity,
+      readAuditView: (sight, name) => readAuditView(wiring.imps, sight, name),
+    }),
   ];
 
   const wakeProxy = createWakeProxy(core.wakeProxy);
@@ -294,17 +305,7 @@ export function createParts(
     const createRuntimeParts: RuntimeParts = (_config, _host, ...args) => assembleRights(...args);
 
     core.checkList();
-
-    core.requireOwners(
-      new Set([
-        'access',
-        'images',
-        'network-policy',
-        'programs',
-        'public-exposure',
-        'secrets-and-grants',
-      ]),
-    );
+    core.requireOwners(TABLES_ONLY_OWNERS);
 
     return {
       earlyParts: [],
@@ -320,6 +321,7 @@ export function createParts(
       access,
       secretTables,
       policyTables,
+      brokerTables,
       moves: null,
       writeImageMetadata,
       wakeProxy,
@@ -381,7 +383,6 @@ export function createParts(
     watchdog ?? { name: 'watchdog' },
     idleSleep ?? { name: 'idle-sleep' },
     publicExposure,
-    { name: 'credential-broker' },
     assembleTelemetry(core, () => running.parts),
     sessions,
     createCommands(createCommandDeps(core, programAccess)),
@@ -394,7 +395,9 @@ export function createParts(
   const dataDir = core.dataDir;
 
   const earlyParts: readonly Part[] = [
-    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'forks'].map((name) => ({ name })),
+    ...['images', 'dashboard', 'mcp', 'secrets-and-grants', 'credential-broker', 'forks'].map(
+      (name) => ({ name }),
+    ),
     { name: 'checkpoints', hooks: createCheckpointRemoval(core) },
     { name: 'network-policy' },
     { name: 'image-builds', beforeImps: () => emptyUploadFolder(core.uploadFolder) },
@@ -497,6 +500,7 @@ export function createParts(
     access,
     secretTables,
     policyTables,
+    brokerTables,
     moves,
     writeImageMetadata,
     wakeProxy,

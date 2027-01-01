@@ -79,7 +79,6 @@ export interface HostFacts {
   readonly readTailscale: () => Promise<TailnetStatus>;
   readonly readKsmStats: (() => KsmStats | null | Promise<KsmStats | null>) | null;
   readonly hardware: HardwareSources;
-  readonly readIdentityIssuer: () => string | null;
   readonly findDefaultImage: () => Promise<{ readonly name: string } | undefined>;
   readonly checkArtifactFiles: () => Promise<NonNullable<SystemInfo['artifacts']>>;
   readonly isEgressEnforced: () => boolean;

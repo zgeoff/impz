@@ -21,7 +21,6 @@ export interface ImpdAppParts {
   readonly services: ImpdServices;
   readonly imps: Imps;
   readonly readBuilderRemovalToken: (imp: ImpRecord) => ClaimToken | undefined;
-  readonly broker: AppDeps['broker'];
   readonly secretTables: SecretTables;
   readonly networks: NetworkService;
   readonly peers: AppDeps['peers'];
@@ -46,7 +45,6 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
     revocations: parts.access.revocations,
     audit: parts.services.audit,
     readCredential: parts.apiParts.readCredential,
-    imps: parts.imps,
     readImp: parts.imps.readImpRecordByRef,
     readSecretGeneration: async (name) => {
       const generation = await readSecretGeneration(parts.secretTables, name);
@@ -81,7 +79,6 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
     creates: parts.governed.creates,
     operations: parts.governed.operations,
     images: parts.storage.images,
-    broker: parts.broker,
     networks: parts.networks,
     storage: deps.storage,
     isReady: parts.isReady,

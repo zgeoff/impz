@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import invariant from 'tiny-invariant';
-import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
+import { commitImpWrites, publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { joinImpTransaction, withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { joinImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
 import { isRefused } from './refused';
@@ -49,6 +49,9 @@ class RollbackError extends Error {
   }
 }
 
+// `record` is a row that nobody waits for, such as an audit row.
+type WriteKind = 'state' | 'record';
+
 export function createTransactions(db: ImpDatabase) {
   const changes = db.log.coreEvents;
 
@@ -65,6 +68,7 @@ export function createTransactions(db: ImpDatabase) {
 
   const live = new WeakMap<Trx, Transaction>();
   const tails = new WeakMap<Trx, Promise<void>>();
+  const written = new WeakMap<Trx, Set<WriteKind>>();
 
   const requireOpen = (trx: Trx) => {
     requireActiveTransaction(trx);
@@ -86,10 +90,23 @@ export function createTransactions(db: ImpDatabase) {
     return db;
   };
 
-  const write = async <T>(trx: Trx, work: (current: Transaction) => Promise<T>): Promise<T> => {
+  // The caller may write any row through it, so its commit counts as a change of state.
+  const readLegacyQueries = (trx: Trx): ImpQueries => {
+    const queries = requireOpen(trx).db;
+
+    written.get(trx)?.add('state');
+
+    return queries;
+  };
+
+  const write = async <T>(
+    trx: Trx,
+    work: (current: Transaction) => Promise<T>,
+    kind: WriteKind = 'state',
+  ): Promise<T> => {
     requireOpen(trx);
     invariant(writing.getStore()?.isOpen !== true, 'A write check cannot start another write.');
-
+    written.get(trx)?.add(kind);
     const previous = tails.get(trx);
     const done = Promise.withResolvers<void>();
 
@@ -127,8 +144,12 @@ export function createTransactions(db: ImpDatabase) {
     try {
       let didAppend = false;
 
+      const kinds = new Set<WriteKind>();
+
       const runWork = async (connection: ImpTransaction, atMs: number) => {
         const trx: Trx = { [OPEN]: true };
+
+        written.set(trx, kinds);
 
         live.set(
           trx,
@@ -164,8 +185,14 @@ export function createTransactions(db: ImpDatabase) {
 
       const answer =
         joined === undefined
-          ? await withImpTransaction(db, runWork)
+          ? await commitImpWrites(db, (connection) => runWork(connection, db.log.now()))
           : await joinImpTransaction(db, joined, (connection) => runWork(connection, db.log.now()));
+
+      const hasOnlyRecords = kinds.has('record') && !kinds.has('state');
+
+      if (joined === undefined && !hasOnlyRecords) {
+        db.log.changes.notify();
+      }
 
       if (didAppend && joined === undefined) {
         changes.publish();
@@ -181,7 +208,7 @@ export function createTransactions(db: ImpDatabase) {
     }
   };
 
-  return { read, write, transact, follow: changes.subscribe };
+  return { read, readLegacyQueries, write, transact, follow: changes.subscribe };
 }
 
 function createTransaction(

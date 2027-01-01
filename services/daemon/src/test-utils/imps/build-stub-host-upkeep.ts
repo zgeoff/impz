@@ -33,7 +33,6 @@ export function buildStubHostUpkeep(): HostUpkeepDeps {
       readDiskStatus: refuseCall,
       readTailscale: refuseCall,
       readKsmStats: null,
-      readIdentityIssuer: refuseCall,
       findDefaultImage: refuseCall,
       checkArtifactFiles: refuseCall,
       isEgressEnforced: refuseCall,

@@ -14,8 +14,6 @@ import {
 } from '../../../host-net/net/resolve-tunnel-target';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokerPeer } from '../../../platform/db/read-broker-peer';
-import { writeAuditEntry } from '../../../platform/db/write-audit-entry';
-import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type {
@@ -23,6 +21,8 @@ import type {
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
 import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
+import type { BrokerTables, NewAuditEntry } from '../audit/types';
+import { writeAuditEntry } from '../audit/write-audit-entry';
 import type { BrokerConfig } from '../broker-config';
 import type { Identity } from '../identity/load-or-create-identity';
 import type { BrokerCa } from '../tls/broker-ca';
@@ -57,6 +57,7 @@ interface BrokerProxy {
 interface BrokerProxyDeps {
   readonly config: BrokerConfig;
   readonly db: ImpDatabase;
+  readonly storage: BrokerTables;
   readonly secrets: Pick<SecretsAndGrants, 'isGranted' | 'readCredential' | 'rejectCredential'>;
   readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
   readonly now: () => number;
@@ -122,7 +123,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     imp: AuditedLease['imp'],
   ): Promise<void> => {
     try {
-      await writeAuditEntry(db, entry, imp);
+      await writeAuditEntry(deps.storage, entry, imp);
     } catch (error) {
       getImpdLogger('broker').warning('audit write failed: {error}', {
         error: getErrorMessage(error),

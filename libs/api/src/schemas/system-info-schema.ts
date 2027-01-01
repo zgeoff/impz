@@ -124,10 +124,6 @@ const SystemFeaturesSchema = z.object({
   // imp holds the name.
   destroyIdCheck: z.boolean().optional(),
 
-  // True on an impd that reads a rule's `identity` and has an issuer. An impd
-  // without it drops the field unread and sends the guest's own header.
-  secretIdentity: z.boolean().optional(),
-
   // An impd without this drops the stream's cursor unread and starts each stream with a snapshot.
   eventCursor: z.boolean().optional(),
 

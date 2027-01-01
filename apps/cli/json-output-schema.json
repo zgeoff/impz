@@ -590,6 +590,9 @@
               "backups": {
                 "type": "boolean"
               },
+              "secretIdentity": {
+                "type": "boolean"
+              },
               "memoryForks": {
                 "type": "boolean"
               },
@@ -672,9 +675,6 @@
                 "type": "boolean"
               },
               "destroyIdCheck": {
-                "type": "boolean"
-              },
-              "secretIdentity": {
                 "type": "boolean"
               },
               "eventCursor": {

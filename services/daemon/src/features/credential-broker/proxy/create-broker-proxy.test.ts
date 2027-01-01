@@ -17,13 +17,13 @@ import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
 import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
 import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
+import { openTestBrokerTables } from '../../../test-utils/network/open-test-broker-tables';
 import { sendStubBrokerRawRequest } from '../../../test-utils/network/send-stub-broker-raw-request';
 import { startStubBrokerGuestBridge } from '../../../test-utils/network/start-stub-broker-guest-bridge';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
@@ -42,6 +42,7 @@ import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { seedUncheckedGrant } from '../../../test-utils/secrets/seed-unchecked-grant';
 import { buildStubDial } from '../../../test-utils/vm/build-stub-dial';
+import { listAuditEntries } from '../audit/list-audit-entries';
 import { loadOrCreateBrokerCa } from '../tls/broker-ca';
 
 async function setupTest() {
@@ -355,7 +356,7 @@ test('it records an audit row for a forwarded request', async () => {
   await ctx.guest.curl('https://api.github.com/user?x=1');
 
   const audit: unknown = await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const rows = await ctx.client.audit.list({ name: dev.name });
 
     expect(rows).toHaveLength(1);
 
@@ -402,17 +403,18 @@ test('it records a request to a host the imp used before under the project and l
   await ctx.guest.curl('https://api.github.com/later');
 
   await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, null, 10, null);
+    const rows = await ctx.client.audit.list({});
 
     expect(rows).toHaveLength(2);
   });
 
-  const matching = await listAuditEntries(
-    ctx.db,
-    null,
-    10,
-    (imp) => imp.project === 'garden' && imp.labels['tier'] === 'web',
-  );
+  const storage = await openTestBrokerTables(ctx.db);
+
+  const matching = await listAuditEntries(storage, {
+    impID: null,
+    limit: 10,
+    isVisible: (imp) => imp.project === 'garden' && imp.labels['tier'] === 'web',
+  });
 
   expect(matching.map((row) => [row.path, row.status])).toStrictEqual([['/later', 200]]);
 });
@@ -462,12 +464,18 @@ test('it records a websocket to a host the imp used before under the project the
   });
 
   await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, null, 10, null);
+    const rows = await ctx.client.audit.list({});
 
     expect(rows).toHaveLength(2);
   });
 
-  const inGarden = await listAuditEntries(ctx.db, null, 10, (imp) => imp.project === 'garden');
+  const storage = await openTestBrokerTables(ctx.db);
+
+  const inGarden = await listAuditEntries(storage, {
+    impID: null,
+    limit: 10,
+    isVisible: (imp) => imp.project === 'garden',
+  });
 
   expect(inGarden.map((row) => [row.path, row.status])).toStrictEqual([['/later', 101]]);
 });
@@ -513,7 +521,7 @@ test('it records the audit row of a request that ends after its imp was destroye
   await request;
 
   const audit: unknown = await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, null, 10, null);
+    const rows = await ctx.client.audit.list({});
 
     expect(rows).toHaveLength(1);
 
@@ -563,7 +571,7 @@ test('it streams a large upload through and counts its bytes', async () => {
   await ctx.guest.curl('https://api.github.com/upload', ['--data-binary', `@${body}`]);
 
   const audit = await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, null, 10, null);
+    const rows = await ctx.client.audit.list({});
 
     expect(rows).toHaveLength(1);
 
@@ -668,7 +676,7 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
 
   const audit = await waitFor(
     async () => {
-      const rows = await listAuditEntries(ctx.db, null, 10, null);
+      const rows = await ctx.client.audit.list({});
 
       expect(rows).toHaveLength(3);
 
@@ -1644,7 +1652,7 @@ test('it audits a request sent to a rule’s upstream under the guest’s host',
   await ctx.guest.curl('https://svc.imp.internal/v1/ping');
 
   const audit = await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const rows = await ctx.client.audit.list({ name: dev.name });
 
     expect(rows).toHaveLength(1);
 
@@ -2348,7 +2356,7 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
   await ctx.guest.curl('https://api.github.com/user');
 
   const rows = await waitFor(async () => {
-    const found = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const found = await ctx.client.audit.list({ name: dev.name });
 
     expect(found).toHaveLength(1);
 
@@ -2395,7 +2403,7 @@ test('it answers 502 with GitHub’s status and message when no token can be min
   const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
 
   const refused = await waitFor(async () => {
-    const found = await listRefusedRequests(ctx.db, null, 10, null);
+    const found = await ctx.client.audit.refused({});
 
     expect(found).toHaveLength(1);
 
@@ -2792,7 +2800,7 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
   const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
 
   const refused = await waitFor(async () => {
-    const found = await listRefusedRequests(ctx.db, null, 10, null);
+    const found = await ctx.client.audit.refused({});
 
     expect(found).toHaveLength(1);
 
@@ -3393,7 +3401,7 @@ test('it records an audit row when a websocket opens and another with its bytes 
   });
 
   const opened = await waitFor(async () => {
-    const listed = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const listed = await ctx.client.audit.list({ name: dev.name });
 
     expect(listed).toHaveLength(1);
 
@@ -3414,7 +3422,7 @@ test('it records an audit row when a websocket opens and another with its bytes 
   socket.close();
 
   const all = await waitFor(async () => {
-    const listed = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const listed = await ctx.client.audit.list({ name: dev.name });
 
     expect(listed).toHaveLength(2);
 
@@ -3490,7 +3498,7 @@ test('it answers 502 and records the failure when the upstream refuses the webso
   ]);
 
   const entries = await waitFor(async () => {
-    const listed = await listAuditEntries(ctx.db, dev.id, 10, null);
+    const listed = await ctx.client.audit.list({ name: dev.name });
 
     expect(listed).toHaveLength(1);
 
@@ -3852,7 +3860,7 @@ test('it names the imp as it is now in the token and the audit row of a host the
   ]);
 
   await waitFor(async () => {
-    const rows = await listAuditEntries(ctx.db, null, 10, null);
+    const rows = await ctx.client.audit.list({});
 
     expect(rows.map((row) => [row.path, row.imp])).toIncludeSameMembers([
       ['/earlier', 'dev'],

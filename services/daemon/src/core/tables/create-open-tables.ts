@@ -50,7 +50,7 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         );
       }
 
-      await transactions.write(trx, async (active) => {
+      const run = async (active: Transaction) => {
         const id = getID?.(active);
         const impColumn = table.columns.get('impID');
 
@@ -100,7 +100,9 @@ export function createOpenTables(catalog: Catalog, transactions: Transactions): 
         }
 
         await query.execute();
-      });
+      };
+
+      await transactions.write(trx, run, pickWriteKind(table));
     };
 
     return {
@@ -172,6 +174,10 @@ function requireValue(value: unknown): void {
   );
 }
 
+function pickWriteKind(table: Table) {
+  return table.rule === 'outlives' ? 'record' : 'state';
+}
+
 interface Condition {
   readonly column: string;
   readonly operator: 'is' | 'is not' | '<' | '<=' | '>' | '>=' | 'in';
@@ -189,11 +195,16 @@ interface Source {
   readonly table: Table;
 }
 
+interface Page {
+  readonly count: number;
+  readonly skip: number;
+}
+
 function buildQuery<Item>(
   source: Source,
   conditions: readonly Condition[],
   order: readonly Order[],
-  limit?: number,
+  limit?: Page,
 ): Query<Item> {
   const table = source.table;
 
@@ -223,10 +234,11 @@ function buildQuery<Item>(
         [...order, { column: requireColumn(table, field), direction }],
         limit,
       ),
-    limit: (count) => {
+    limit: (count, skip = 0) => {
       invariant(Number.isSafeInteger(count) && count >= 0, 'Expected a nonnegative integer limit.');
+      invariant(Number.isSafeInteger(skip) && skip >= 0, 'Expected a nonnegative integer skip.');
 
-      return buildQuery(source, conditions, order, count);
+      return buildQuery(source, conditions, order, { count, skip });
     },
     list: async () => {
       const db = source.transactions.read(source.trx).$extendTables<Record<string, Row>>();
@@ -244,7 +256,9 @@ function buildQuery<Item>(
         query = query.orderBy(item.column, item.direction);
       }
 
-      const rows = await (limit === undefined ? query : query.limit(limit)).execute();
+      const page = limit === undefined ? query : query.limit(limit.count).offset(limit.skip);
+
+      const rows = await page.execute();
 
       return toRows<Item>(
         rows.map((row) =>
@@ -282,7 +296,7 @@ async function appendRows(
 
   invariant(Number.isSafeInteger(keep) && keep > 0, 'Expected a positive retention count.');
 
-  await transactions.write(trx, async (active) => {
+  const run = async (active: Transaction) => {
     const db = active.db.$extendTables<Record<string, Row>>();
 
     active.markMutation();
@@ -303,5 +317,7 @@ async function appendRows(
         .where(id, '<=', position - keep)
         .execute();
     }
-  });
+  };
+
+  await transactions.write(trx, run, pickWriteKind(table));
 }

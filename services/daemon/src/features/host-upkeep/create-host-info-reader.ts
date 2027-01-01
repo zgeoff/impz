@@ -17,7 +17,6 @@ export function createHostInfoReader(deps: HostInfoDeps) {
 
   const readFlags = (): typeof SYSTEM_FEATURES => ({
     ...SYSTEM_FEATURES,
-    secretIdentity: facts.readIdentityIssuer() !== null,
     moveSets: config.moves.sets,
     ...answers.flags,
   });
@@ -55,7 +54,6 @@ export function createHostInfoReader(deps: HostInfoDeps) {
         rebootReason: () => Promise.resolve(imps.readRebootReason()),
         egress: () => Promise.resolve({ isEnforced: facts.isEgressEnforced() }),
         ksm: () => readKsmInfo(facts, running, usage.headroomMib),
-        identity: () => Promise.resolve(readIdentityInfo(facts)),
       }),
     ]);
 
@@ -127,10 +125,4 @@ async function readKsmInfo(
     headroomMib,
     unmergeable: running.filter((imp) => facts.imps.isUnmergeable(imp.id)).length,
   };
-}
-
-function readIdentityInfo(facts: HostFacts): SystemInfo['identity'] {
-  const issuer = facts.readIdentityIssuer();
-
-  return issuer === null ? undefined : { issuer };
 }

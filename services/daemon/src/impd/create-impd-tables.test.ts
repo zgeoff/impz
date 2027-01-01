@@ -238,6 +238,7 @@ test('it opens SSH with its original settings after assembling another part list
   const rights = {
     secrets: { ...grants, ...buildStubSecretStore() },
     policy: buildStubPolicyCalls(),
+    broker: { identity: null },
   };
 
   const runtime = assembly.createRuntimeParts(config, host, runtimeWiring, rights);

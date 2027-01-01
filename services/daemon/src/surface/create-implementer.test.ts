@@ -207,12 +207,12 @@ test('it runs a procedure whose metadata lets the caller in', async () => {
     throw new Error('the handler ran');
   });
 
-  const procedure = ctx.implementer.identity.jwks.handler(handler);
+  const procedure = ctx.implementer.imps.list.handler(handler);
 
   await expect(
     call(procedure, undefined, {
       context: { principal: buildMockPrincipal(), ends: null },
-      path: ['identity', 'jwks'],
+      path: ['imps', 'list'],
     }),
   ).rejects.toThrow();
 
@@ -226,14 +226,14 @@ test('it refuses a procedure without access metadata at a path the contract rule
     throw new Error('the handler ran');
   });
 
-  const implemented = ctx.implementer.identity.jwks.handler(handler);
+  const implemented = ctx.implementer.imps.list.handler(handler);
 
   const stripped = new Procedure({ ...implemented['~orpc'], meta: {} });
 
   await expect(
     call(stripped, undefined, {
       context: { principal: buildMockPrincipal(), ends: null },
-      path: ['identity', 'jwks'],
+      path: ['imps', 'list'],
     }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'this call has no access rule' });
 

@@ -11,12 +11,14 @@ for grants, admission and the audit.
 
 | Folder      | Job                                                                                                                   |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| `audit/`    | the rows of the requests sent and refused, and the caps on how many are kept                                          |
 | `identity/` | the signing key of the host, and the tokens that name an imp to a service                                             |
 | `guest/`    | the certificate bundle and the variables that a guest's programs need                                                 |
 | `tls/`      | the certificate authority, one TLS server for each lease and host, and the forwarding of each request to the far side |
 | `proxy/`    | the listener that guests connect to, the plain tunnels and the count of refused requests                              |
 
 A folder imports only itself and the ones above it in this table. `broker-service.ts` joins them.
+`create-credential-broker-part.ts` answers the `audit.list`, `audit.refused` and `identity` calls.
 
 ## Who is calling
 
@@ -60,21 +62,24 @@ Find what the line asks for in
 - [ ] `it installs once more after a kill between the install and its row`
 - [ ] `it keeps a slot taken while a connection of its old guest is open`
 - [ ] `it closes a websocket when its grant goes, before the revoke answers`
-- [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest audit rows of each imp`
+- [x] At most 1000 rows of a kind are kept for one imp: `it keeps the newest sent rows of each imp`
       and `it keeps the newest refused rows of each imp` in
-      `features/credential-broker/broker-service.test.ts`
+      `features/credential-broker/audit/write-audit-entry.test.ts`
 - [ ] `it ends a sleeping guest's connections, and none of the guest that wakes`
 - [x] `audit.list` for all imps shows a removed imp's rows to a caller whose grant selects only the
       imp's project, or only the name of an imp in no project:
       `#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only`
       and
       `#audit.list keeps showing the broker entries of a destroyed plain imp to a names grant matching its name`
-      in `surface/create-audit-routes.test.ts`
+      in `features/credential-broker/create-audit-procedures.test.ts`
 - [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its labels` in
-      `surface/create-audit-routes.test.ts`
+      `features/credential-broker/create-audit-procedures.test.ts`
 - [x] `#audit.list keeps showing the broker entries of a destroyed imp to a grant on its owner` in
-      `surface/create-audit-routes.test.ts`
-- [ ] `it names IMP_IDENTITY_ISSUER when no issuer is set`
+      `features/credential-broker/create-audit-procedures.test.ts`
+- [x] `it names IMP_IDENTITY_ISSUER when no issuer is set`:
+      `#identity.jwks names IMP_IDENTITY_ISSUER when no issuer is set` and
+      `#identity.stageKey names IMP_IDENTITY_ISSUER when no issuer is set` in
+      `features/credential-broker/create-credential-broker-part.test.ts`
 - [ ] The listed tests that are kept pass against the new folder.
 - [x] On real Firecracker, `scripts/test-e2e.sh --only connectors` passes: both tests in
       `services/daemon/e2e/journey-connectors-github.test.ts` and the one in

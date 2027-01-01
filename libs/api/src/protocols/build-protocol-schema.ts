@@ -128,7 +128,7 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
   const order = new Map([
     ['moves', ['operations']],
     [
-      'audit',
+      'tokens',
       [
         'checkpoints',
         'backups',
@@ -139,22 +139,31 @@ function collectProtocolProcedures(): Record<string, ProcedureSchema> {
         'files',
         'secrets',
         'networks',
+        'audit',
+        'events',
+        'system',
+        'identity',
+        'auth',
       ],
     ],
-    ['identity', ['events', 'system']],
-    ['tokens', ['auth']],
     ['leases', ['hosts']],
   ]);
 
-  const images = registered.get('images');
+  // the calls that two parts share a group for, with the calls that come last in it
+  for (const [name, last] of [
+    ['images', 'build'],
+    ['audit', 'calls'],
+  ] as const) {
+    const group = registered.get(name);
 
-  // a render without the image parts has no such group
-  if (typeof images === 'object' && images !== null) {
-    const calls = Object.entries(images).toSorted(
-      ([one], [other]) => Number(one.startsWith('build')) - Number(other.startsWith('build')),
-    );
+    // a render without the group's parts has no such group
+    if (typeof group === 'object' && group !== null) {
+      const calls = Object.entries(group).toSorted(
+        ([one], [other]) => Number(one.startsWith(last)) - Number(other.startsWith(last)),
+      );
 
-    registered.set('images', Object.fromEntries(calls));
+      registered.set(name, Object.fromEntries(calls));
+    }
   }
 
   const groups = new Map<string, unknown>();

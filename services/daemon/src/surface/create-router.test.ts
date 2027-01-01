@@ -15,7 +15,6 @@ import * as z from 'zod';
 import { readHostIdentity } from '../impd/create-parts';
 import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
-import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
 import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
@@ -26,7 +25,6 @@ import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-r
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
-import { buildMockNewAuditEntry } from '../test-utils/platform/build-mock-new-audit-entry';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
@@ -139,6 +137,7 @@ async function setupTest() {
         !Object.hasOwn(imageInputs, path) &&
         !Object.hasOwn(hostInputs, path) &&
         !path.startsWith('auth.') &&
+        !path.startsWith('identity.') &&
         !path.startsWith('secrets.'),
     );
 
@@ -1050,53 +1049,6 @@ test('it lists a token limited to dev-* the API calls of the imp it names and no
   const calls = await dev.audit.calls({ name: 'dev-a' });
 
   expect(calls.map((call) => call.procedure)).not.toContain('imps.shop-only');
-});
-
-test('it lists a token limited to dev-* only the refused broker requests of its imps', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const devA = await createReadyImp(ctx.client, { name: 'dev-a' });
-  const prod = await createReadyImp(ctx.client, { name: 'prod' });
-
-  await writeAuditEntry(
-    ctx.db,
-    buildMockNewAuditEntry({
-      impId: devA.id,
-      impName: 'dev-a',
-      secretName: null,
-      path: null,
-      status: 403,
-      reason: 'egress-policy',
-    }),
-    null,
-  );
-
-  await writeAuditEntry(
-    ctx.db,
-    buildMockNewAuditEntry({
-      impId: prod.id,
-      impName: 'prod',
-      secretName: null,
-      path: null,
-      status: 403,
-      reason: 'egress-policy',
-    }),
-    null,
-  );
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
-
-  const dev = createImpClient({
-    url: 'http://impd.test',
-    token: made.secret,
-    fetch: ctx.sendToImpd,
-  });
-
-  const seen = await dev.audit.refused({});
-
-  expect(seen.map((entry) => entry.imp)).toStrictEqual(['dev-a']);
 });
 
 test('it lists a token limited to dev-* only the API calls on its imps', async () => {

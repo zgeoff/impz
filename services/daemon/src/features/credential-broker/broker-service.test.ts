@@ -19,12 +19,6 @@ import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { createReachPolicy } from '../../host-net/net/reach-policy';
 import { readImpByName } from '../../platform/db/list-imps';
-import {
-  AUDIT_ROWS_PER_IMP,
-  listAuditEntries,
-  listRefusedRequests,
-  writeAuditEntry,
-} from '../../platform/db/write-audit-entry';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
 import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
@@ -34,9 +28,9 @@ import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-r
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
 import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
+import { openTestBrokerTables } from '../../test-utils/network/open-test-broker-tables';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
-import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
@@ -101,7 +95,16 @@ async function setupTest(
     return app;
   };
 
-  return Object.assign(harness, { stack, installs, unreachable, github, createScopedApp });
+  const brokerTables = await openTestBrokerTables(harness.db);
+
+  return Object.assign(harness, {
+    stack,
+    installs,
+    unreachable,
+    github,
+    createScopedApp,
+    brokerTables,
+  });
 }
 
 test('it stores a secret value in an owner-only file the row names', async () => {
@@ -991,6 +994,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1593,206 +1597,6 @@ test('it installs again for the same VM ID after the imp stops', async () => {
   expect(ctx.installs).toStrictEqual([vsockPath, vsockPath]);
 });
 
-test('it keeps the newest audit rows of each imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  for (let index = 0; index < AUDIT_ROWS_PER_IMP + 5; index += 1) {
-    await writeAuditEntry(
-      ctx.db,
-      buildMockNewAuditEntry({ impId: dev.id, path: `/${String(index)}` }),
-      null,
-    );
-  }
-
-  const rows = await listAuditEntries(ctx.db, dev.id, 2000, null);
-
-  expect(rows).toHaveLength(AUDIT_ROWS_PER_IMP);
-  expect(rows[0]?.path).toBe(`/${String(AUDIT_ROWS_PER_IMP + 4)}`);
-});
-
-test('it keeps the sent rows of an imp whose refused rows pass the cap', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
-
-  for (let index = 0; index < AUDIT_ROWS_PER_IMP + 1; index += 1) {
-    await writeAuditEntry(
-      ctx.db,
-      buildMockNewAuditEntry({
-        impId: dev.id,
-        secretName: null,
-        method: 'CONNECT',
-        path: null,
-        status: 403,
-        reason: 'egress-policy',
-      }),
-      null,
-    );
-  }
-
-  const rows = await listAuditEntries(ctx.db, dev.id, 2000, null);
-
-  expect(rows.map((row) => row.path)).toStrictEqual(['/sent']);
-});
-
-test('it keeps the newest refused rows of each imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  for (let index = 0; index < AUDIT_ROWS_PER_IMP + 1; index += 1) {
-    await writeAuditEntry(
-      ctx.db,
-      buildMockNewAuditEntry({
-        impId: dev.id,
-        secretName: null,
-        method: 'CONNECT',
-        host: `h${String(index)}.test`,
-        path: null,
-        status: 403,
-        reason: 'egress-policy',
-      }),
-      null,
-    );
-  }
-
-  const rows = await listRefusedRequests(ctx.db, dev.id, 2000, null);
-
-  expect(rows).toHaveLength(AUDIT_ROWS_PER_IMP);
-  expect(rows[0]?.host).toBe(`h${String(AUDIT_ROWS_PER_IMP)}.test`);
-});
-
-test('it lists only the sent requests in the audit, and only the refused ones as refused', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
-
-  await writeAuditEntry(
-    ctx.db,
-    buildMockNewAuditEntry({
-      impId: dev.id,
-      impName: 'dev',
-      secretName: null,
-      method: 'CONNECT',
-      host: 'exfil.test',
-      path: null,
-      status: 403,
-      durationMs: 2,
-      reason: 'egress-policy',
-    }),
-    null,
-  );
-
-  const sent = await ctx.client.audit.list({ name: 'dev' });
-  const refused: unknown = await ctx.client.audit.refused({ name: 'dev' });
-
-  expect(sent.map((entry) => entry.path)).toStrictEqual(['/sent']);
-
-  expect(refused).toStrictEqual([
-    {
-      at: expect.toBeValidDate(),
-      imp: 'dev',
-      method: 'CONNECT',
-      host: 'exfil.test',
-      path: null,
-      status: 403,
-      durationMs: 2,
-      reason: 'egress-policy',
-      detail: null,
-    },
-  ]);
-});
-
-test('it lists the audit rows of an imp newest first, up to the limit', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  for (const path of ['/a', '/b', '/c']) {
-    await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path }), null);
-  }
-
-  const listed = await ctx.client.audit.list({ name: 'dev', limit: 2 });
-
-  expect(listed.map((row) => row.path)).toStrictEqual(['/c', '/b']);
-});
-
-test('it caps an audit listing at 1000 rows whatever the limit asked', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-  const other = await createReadyImp(ctx.client, { name: 'other' });
-
-  for (const impId of [dev.id, other.id]) {
-    for (let index = 0; index < 550; index += 1) {
-      await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId }), null);
-    }
-  }
-
-  const rows = await ctx.impd.broker.listAudit(null, 5000, null);
-
-  expect(rows).toHaveLength(1000);
-});
-
-test('it lists only the audit rows of imps the filter accepts', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-  const other = await createReadyImp(ctx.client, { name: 'other' });
-
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, impName: 'dev' }), null);
-
-  await writeAuditEntry(
-    ctx.db,
-    buildMockNewAuditEntry({ impId: other.id, impName: 'other' }),
-    null,
-  );
-
-  const rows = await ctx.impd.broker.listAudit(null, 10, (imp) => imp.name === 'dev');
-
-  expect(rows.map((row) => row.imp)).toStrictEqual(['dev']);
-});
-
-test('it keeps the audit rows of a destroyed imp under its name', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  const dev = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await writeAuditEntry(
-    ctx.db,
-    buildMockNewAuditEntry({ impId: dev.id, impName: 'dev', path: '/kept' }),
-    null,
-  );
-
-  await ctx.client.imps.remove({ name: 'dev' });
-
-  const left = await listAuditEntries(ctx.db, null, 10, null);
-
-  expect(left.map((row) => [row.imp, row.path])).toStrictEqual([['dev', '/kept']]);
-});
-
 test('it keeps the old value and makes no new file when a replace clashes', async () => {
   const ctx = await setupTest();
 
@@ -1938,6 +1742,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -1996,6 +1801,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2056,6 +1862,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2109,6 +1916,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2190,6 +1998,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     now: () => nowMs,
@@ -2227,7 +2036,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   await refuse();
 
   const rows = await waitFor(async () => {
-    const refused = await listRefusedRequests(ctx.db, imp.id, 2000, null);
+    const refused = await ctx.client.audit.refused({ name: 'dev', limit: 1000 });
 
     expect(refused).toHaveLength(21);
 
@@ -2270,6 +2079,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2332,6 +2142,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2412,6 +2223,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2509,6 +2321,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets(ctx),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2592,6 +2405,7 @@ test('it counts no refusal for a lease that retired while its request was under 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
+    storage: ctx.brokerTables,
     secrets: await createTestSecrets({
       db: gate.wrap(ctx.db),
       dataDir: ctx.dataDir,
@@ -2682,6 +2496,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    storage: ctx.brokerTables,
     secrets,
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
@@ -2758,6 +2573,7 @@ test.each([
       ...guests.deps,
       config: ctx.config,
       db: ctx.db,
+      storage: ctx.brokerTables,
       secrets,
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,
