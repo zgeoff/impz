@@ -295,12 +295,12 @@ A ticked line names the test that proves it. A struck line gives the reason. Eac
       `drivers/disk/create-disk-driver.test.ts`, and the same on XFS in
       `drivers/disk/create-disk-driver.small-fs.test.ts` and on ZFS in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [x] A disk that arrives as a ZFS stream is received again after a kill. Only ZFS has the call, so
-      the shared suite leaves it out:
-      `#streams.receive takes the whole disk again when impd dies after the first receive` in
+- [x] A disk that arrives as a ZFS stream is received again after a restart. Only ZFS has the call,
+      so the shared suite leaves it out:
+      `#streams.receive takes the whole disk again when impd restarts after the first receive` in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [x] A boot, a wake and a sleep are killed before and after each commit, in place of a kill in the
-      VM suite:
+- [x] A boot, a wake and a sleep are killed before and after each write of their operations, in
+      place of a kill in the VM suite:
       `it leaves a stopped imp stopped with no VM when impd dies in write $stop $moment of its start, and the next start boots it once`
       in `core/life/start/create-starts.test.ts`,
       `it wakes an imp once, from its memory, when impd dies in write $stop $moment of its wake` in
@@ -308,12 +308,12 @@ A ticked line names the test that proves it. A struck line gives the reason. Eac
       `it leaves the imp $state with $vms VMs when impd dies in write $stop $moment of a sleep with force $force, and its guest lives through the next wake, sleep and wake`
       in `core/life/sleep/create-sleeps.test.ts`
 - ~~The suites also make these calls twice and after a kill.~~ Each is struck for its own reason:
-  - `buildLease` of the network, `readHeadroomMib` and `readFlag` of the host, and `measureUse`,
-    `estimateBytes` and `openSend` of the disk change nothing, so a kill leaves nothing behind.
-  - `openFiles` of the disk leaves views, which the next start removes, and a base snapshot that
-    belongs to the saved files and that the next call finds again. The removal of the views has a
-    test: `#start drops the clones and copies of a backup run a crash cut short` in
-    `vm/storage/zfs/zfs-backend.test.ts`.
+  - `buildLease` of the network, `readHeadroomMib` and `readFlag` of the host, and `measureUse` of
+    the disk change nothing, so a kill leaves nothing behind.
+  - `openFiles`, `estimateBytes` and `openSend` of the disk may leave a base snapshot, which belongs
+    to the saved files, and which the next call finds again. `openFiles` also leaves views, which
+    the next start removes: `#start drops the clones and copies of a backup run a crash cut short`
+    in `vm/storage/zfs/zfs-backend.test.ts`.
   - `templates.build` of the VM never [comes twice](#every-call-may-come-twice).
 - [x] Nothing boots on the disk of a VM that survived its stop:
       `it retries stop against a surviving process before allowing new disk access` in
@@ -357,9 +357,8 @@ A ticked line names the test that proves it. A struck line gives the reason. Eac
 - ~~On a host with KVM: after such a kill, a VM that no row names at all is stopped, or kept with
   its record when it won't die.~~ This is struck because no kill of impd leaves such a VM. The row
   of a boot holds the VM's ID before the process starts. A VM won't die only when the kernel holds
-  its process through `SIGKILL`, or when impd can't prove that the process is the VM's, and a test
-  could get either only by damaging the host. The stand-ins prove both halves in
-  `core/life/match/create-matching.test.ts`:
+  its process through `SIGKILL`, or when impd can't prove that the process is the VM's. A kill of
+  impd causes neither. The stand-ins prove both halves in `core/life/match/create-matching.test.ts`:
   `it stops a VM whose ID no imp row and no open operation holds` and
   `it writes the surviving VM into the row of an imp in error after a second restart, so a stop kills it`.
 - [x] On a host with a pool, ZFS passes the disk suite: each test whose name ends in `on ZFS` in
