@@ -1,23 +1,21 @@
 import { join } from 'node:path';
-import { exportImp } from '../../core/definition/export-imp';
-import { parseCopy } from '../../core/definition/parse-copy';
 import { isRefused } from '../../core/tables/refused';
 import { BackupError } from './backup-error';
 import { ABSENT_IMAGE } from './constants';
 import type { LegacyImp, LegacyManifest } from './legacy-manifest';
 import type { BackupPorts, RestorableDisk } from './types';
 
-type BuildDigestTag = BackupPorts['buildDigestTag'];
+type ManifestPorts = Pick<BackupPorts, 'buildDigestTag' | 'copies'>;
 
 // Turns a manifest of version 1 into the form of version 2, so that one reader restores both. What
 // version 1 never recorded is null.
-export function toBackupManifest(legacy: LegacyManifest, buildDigestTag: BuildDigestTag) {
+export function toBackupManifest(legacy: LegacyManifest, ports: ManifestPorts) {
   const createdAtMs = legacy.createdAt.getTime();
 
   return {
     imps: legacy.imps.map((imp) => ({
       ...toSavedImp(legacy, imp),
-      copy: toCopyJson(legacy, imp, buildDigestTag),
+      copy: toCopyJson(legacy, imp, ports),
     })),
     excluded: legacy.excluded.map((imp) => ({ id: imp.id, project: imp.project, name: imp.name })),
     skipped: [],
@@ -81,7 +79,7 @@ function toSavedImp(legacy: LegacyManifest, imp: LegacyImp) {
   };
 }
 
-function toCopyJson(legacy: LegacyManifest, imp: LegacyImp, buildDigestTag: BuildDigestTag) {
+function toCopyJson(legacy: LegacyManifest, imp: LegacyImp, ports: ManifestPorts) {
   const { absentImageName, ...fields } = imp;
 
   const saved =
@@ -93,9 +91,9 @@ function toCopyJson(legacy: LegacyManifest, imp: LegacyImp, buildDigestTag: Buil
   const named = saved?.name ?? absentImageName;
 
   const imageName =
-    named === undefined || named === '' ? `image-${buildDigestTag(imp.imageDigest)}` : named;
+    named === undefined || named === '' ? `image-${ports.buildDigestTag(imp.imageDigest)}` : named;
 
-  const copy = parseCopy('kept', { imp: fields, imageName });
+  const copy = ports.copies.parseLegacyCopy(fields, imageName);
 
   if (isRefused(copy)) {
     throw new BackupError(
@@ -108,5 +106,7 @@ function toCopyJson(legacy: LegacyManifest, imp: LegacyImp, buildDigestTag: Buil
     return copy.toJson();
   }
 
-  return exportImp('kept', copy.definition, copy.parts, [...copy.left, ABSENT_IMAGE]).toJson();
+  const left = [...copy.left, ABSENT_IMAGE];
+
+  return ports.copies.exportCopy(copy.definition, copy.parts, left).toJson();
 }

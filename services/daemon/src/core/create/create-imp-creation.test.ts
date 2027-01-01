@@ -78,7 +78,7 @@ test.each(
 test('it makes an imp that starts stopped, with its disk and no VM', async () => {
   const ctx = await setupTest();
 
-  const created = await ctx.impd.backupWork.runCreate({
+  const created = await ctx.impd.copyWork.creates.runCreate({
     params: toCreateParams({ name: 'web' }),
     principal: null,
     start: 'stopped',
@@ -104,7 +104,7 @@ test('it cancels a create whose caller left before the imp was stored', async ()
   const caller = new AbortController();
 
   const ended = await toSettledResult(
-    ctx.impd.backupWork.runCreate({
+    ctx.impd.copyWork.creates.runCreate({
       params: toCreateParams({ name: 'web' }),
       principal: null,
       signal: caller.signal,

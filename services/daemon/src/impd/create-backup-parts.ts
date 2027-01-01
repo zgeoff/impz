@@ -5,7 +5,8 @@ import type { Files } from '../core/files/types';
 import type { Transactions } from '../core/tables/create-transactions';
 import { isRefused } from '../core/tables/refused';
 import type { Json } from '../core/tables/types';
-import type { ImpDatabase } from '../platform/db/open-database';
+import { listImps } from '../platform/db/list-imps';
+import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createAccessHostPart } from '../services/access/create-access-host-part';
 import { resolveAccessTables } from '../services/access/storage/resolve-access-tables';
@@ -18,10 +19,14 @@ import { buildImageStorage } from './build-image-storage';
 import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
 import type { ImpdStorage } from './create-impd-storage';
+import type { DatabaseCopy } from './create-parts';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
+import { toBackupHostImp } from './to-backup-host-imp';
 
 interface BackupPartsDeps {
   readonly db: ImpDatabase;
+  readonly openDatabase: OpenImpDatabase;
+  readonly now: () => number;
   readonly guestArch: GuestArch;
   readonly transactions: Pick<Transactions, 'read'>;
   readonly files: Pick<Files, 'createFiles'>;
@@ -52,18 +57,35 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
     },
 
     // A backup of version 1 keeps its secrets and tokens only in its copy of the database.
-    readCopiedParts: async (copy: ImpDatabase): Promise<Readonly<Record<string, Json>>> => {
-      const secretTables = await openStandaloneSecretTables(copy);
-      const accessTables = await resolveAccessTables(copy);
-
-      const secrets = createSecretsHostPart(secretTables);
-      const access = createAccessHostPart(accessTables, deps.tokens);
+    openCopy: async (path: string): Promise<DatabaseCopy> => {
+      const copy = await deps.openDatabase(path, deps.now);
 
       return {
-        [secrets.name]: await readPartValue(secretTables, secrets),
-        [access.name]: await readPartValue(accessTables, access),
+        listImps: async () => {
+          const imps = await listImps(copy);
+
+          return imps.map((imp) => toBackupHostImp(imp));
+        },
+        readParts: () => readCopiedParts(copy, deps.tokens),
+        close: () => copy.destroy(),
       };
     },
+  };
+}
+
+async function readCopiedParts(
+  copy: ImpDatabase,
+  tokens: BackupPartsDeps['tokens'],
+): Promise<Readonly<Record<string, Json>>> {
+  const secretTables = await openStandaloneSecretTables(copy);
+  const accessTables = await resolveAccessTables(copy);
+
+  const secrets = createSecretsHostPart(secretTables);
+  const access = createAccessHostPart(accessTables, tokens);
+
+  return {
+    [secrets.name]: await readPartValue(secretTables, secrets),
+    [access.name]: await readPartValue(accessTables, access),
   };
 }
 

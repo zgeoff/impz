@@ -1,11 +1,10 @@
 import type { ImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { LeftOutImp, RestorableImp } from './types';
+import type { HostImp, LeftOutImp, RestorableImp } from './types';
 
 type NamedImp = Pick<RestorableImp, 'id' | 'name' | 'project'>;
 
-type CopiedImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>;
+type CopiedImp = Pick<HostImp, 'id' | 'name' | 'project' | 'isBackedUp'>;
 
 // What one snapshot says about the imp a restore names. Every disk entry records its imp's ID and
 // project; a manifest from before projects leaves the project out, which reads as none, because no

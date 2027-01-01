@@ -1,12 +1,17 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { exportImp } from '../../core/definition/export-imp';
 import type { Left } from '../../core/definition/types';
 import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
 import { ABSENT_IMAGE } from './constants';
-import type { BackupImp } from './read-backup-imp';
-import type { BackupPorts, BackupTree, HeldHostParts, HeldPartFile, SavedImage } from './types';
+import type {
+  BackupImp,
+  BackupPorts,
+  BackupTree,
+  HeldHostParts,
+  HeldPartFile,
+  SavedImage,
+} from './types';
 
 export interface CapturedDisk {
   readonly id: string;
@@ -24,6 +29,8 @@ export interface ArchivedImp {
 }
 
 interface BackupContents extends Pick<BackupPorts, 'buildDigestTag' | 'layout'> {
+  readonly exportCopy: BackupPorts['copies']['exportCopy'];
+
   // the files that are up for the upload, and the folder they are in
   readonly tree: Pick<BackupTree, 'checkpointIds' | 'imageDigests' | 'impIds'>;
   readonly treePath: string;
@@ -91,8 +98,7 @@ function readSavedImp(
     });
   }
 
-  const copy = exportImp(
-    'kept',
+  const copy = contents.exportCopy(
     {
       ...imp.definition,
       imageName: pickImageName(contents, imp, ownImages),

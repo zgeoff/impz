@@ -1,32 +1,33 @@
 import invariant from 'tiny-invariant';
 import type { Files, Hold } from '../../core/files/types';
 import type { FilesID, Trx } from '../../core/tables/types';
-import type { ImpQueries } from '../../platform/db/open-database';
-import { readImageArtifact } from '../../services/images/storage/create-image';
-import type { BackupHostParts, HeldHostParts, HeldPart, HeldPartFile, SavedImage } from './types';
+import type {
+  BackupHostParts,
+  BackupStore,
+  HeldHostParts,
+  HeldPart,
+  HeldPartFile,
+  SavedImage,
+} from './types';
 
 interface ReadHostPartsDeps {
   readonly hostParts: BackupHostParts;
   readonly files: Pick<Files, 'holdFiles'>;
+  readonly store: Pick<BackupStore, 'requireImageFiles'>;
   readonly runHold: Hold;
-}
-
-interface HostPartReads {
-  readonly trx: Trx;
-  readonly db: ImpQueries;
 }
 
 // What the host has besides imps, all of one moment. `hasSensitive` brings the parts that only a
 // backup with the copy of the database may have.
 export async function readHostParts(
   deps: ReadHostPartsDeps,
-  reads: HostPartReads,
+  trx: Trx,
   hasSensitive: boolean,
 ): Promise<HeldHostParts> {
   const parts: Record<string, HeldPart> = {};
   const imagesPart = deps.hostParts.images;
 
-  const read = await imagesPart.read(reads.trx);
+  const read = await imagesPart.read(trx);
 
   const saved = imagesPart.parse(read.value);
 
@@ -34,12 +35,12 @@ export async function readHostParts(
 
   parts[imagesPart.name] = {
     value: read.value,
-    files: await holdPartFiles(deps, reads, read.files, saved.images),
+    files: await holdPartFiles(deps, trx, read.files, saved.images),
   };
 
   for (const part of deps.hostParts.others) {
     if (!part.isSensitive || hasSensitive) {
-      const other = await part.read(reads.trx);
+      const other = await part.read(trx);
 
       invariant(other.files.length === 0, `The part ${part.name} has files, and only images may.`);
 
@@ -53,7 +54,7 @@ export async function readHostParts(
 // Leaves out files that the host has lost.
 async function holdPartFiles(
   deps: ReadHostPartsDeps,
-  reads: HostPartReads,
+  trx: Trx,
   ids: readonly FilesID[],
   images: readonly SavedImage[],
 ): Promise<HeldPartFile[]> {
@@ -64,23 +65,15 @@ async function holdPartFiles(
 
     invariant(image, `The part of images names no image with the files ${id}.`);
 
-    const refused = await deps.files.holdFiles(reads.trx, id, deps.runHold);
+    const refused = await deps.files.holdFiles(trx, id, deps.runHold);
 
     if (refused !== null) {
       continue;
     }
 
-    const held = await readImageArtifact(reads.db, id);
+    const held = await deps.store.requireImageFiles(trx, id);
 
-    invariant(held, `The run holds the files ${id}.`);
-
-    files.push({
-      id,
-      digest: image.digest,
-      storageKey: held.storageKey,
-      origin: held.sourceImpID,
-      createdAtMs: held.createdAt.getTime(),
-    });
+    files.push({ ...held, digest: image.digest });
   }
 
   return files;

@@ -115,6 +115,8 @@ import type { ImpsAPIWiring } from './wire-imps-api-deps';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
 
 export { createBackupOperations } from '../features/backups/create-backup-operations';
+export type { BackupImp, BackupPorts, DatabaseCopy } from '../features/backups/types';
+export type { HeldImp as HeldBackupImp } from '../features/backups/types';
 export { createCleanUpOperation } from '../features/host-upkeep/create-clean-up-operation';
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export type { HostSelf } from '../features/moves/trust/types';
@@ -135,6 +137,8 @@ export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
 export type BackupsDeps = Parameters<typeof createBackups>[0];
+
+export type BackupServiceDeps = NonNullable<BackupsDeps['service']>;
 
 export type CheckpointDeps = Omit<Parameters<typeof createCheckpoints>[0], 'pins'>;
 

@@ -9,6 +9,11 @@ import type { ExposureStore } from '../features/public-exposure/create-exposure-
 import type { Imps } from '../imps/imps/imp-service';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import {
+  readDatabaseBytes,
+  removePartialCopy,
+  writeScrubbedCopy,
+} from '../platform/db/write-database-copy';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { TokenStore } from '../services/access/auth/token-store';
@@ -16,7 +21,9 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
+import { buildBackupImps } from './build-backup-imps';
 import { buildBackupPorts } from './build-backup-ports';
+import { buildBackupStore } from './build-backup-store';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildCheckpointStore, buildCopiedCheckpointStore } from './build-checkpoint-store';
@@ -31,6 +38,7 @@ import type { ImpdStorage } from './create-impd-storage';
 import { createImpdTemplates } from './create-impd-templates';
 import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import { readRestoredImage } from './read-restored-image';
 
 export function createImpdServices(
   config: Config,
@@ -131,10 +139,21 @@ export function createImpdServices(
   const hostWork = createHostWork(gc, { ...work, db });
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
+  // what the copy of an imp is read and made with, whichever part makes it
+  const copyWork = {
+    grants: parts.grantCopies,
+    checkpoints: { readCopied: readCopiedCheckpoints, writeCopied: writeCopiedCheckpoint },
+    creates: work.creates,
+    captureDisk: capture.captureDisk,
+    transactions,
+  };
+
   const backupWork = {
     ...buildBackupPorts(config),
     ...createBackupParts({
       db,
+      openDatabase: deps.openDatabase,
+      now: deps.clock.now,
       guestArch: config.guestArch,
       transactions,
       files: saved.files,
@@ -143,18 +162,27 @@ export function createImpdServices(
       accessTables: parts.accessTables,
       tokens: parts.tokens,
     }),
-    grants: parts.grantCopies,
-    checkpoints: { readCopied: readCopiedCheckpoints, writeCopied: writeCopiedCheckpoint },
-    policies: parts.policies,
-    readLeft: parts.exposures.readLeft,
-    captureDisk: capture.captureDisk,
+    store: buildBackupStore({ db, transactions }),
+    database: {
+      readBytes: () => readDatabaseBytes(db),
+      writeCopy: (path: string) => writeScrubbedCopy(db, path, deps.clock.now),
+      removePartialCopy,
+    },
+    imps: buildBackupImps({
+      ...copyWork,
+      db,
+      now: deps.clock.now,
+      imps: parts.imps,
+      policies: parts.policies,
+      readLeft: parts.exposures.readLeft,
+    }),
+    readImage: (image: Readonly<{ digest: string; name: string }>) =>
+      readRestoredImage(db, image, deps.clock.now()),
     files: saved.files,
-    transactions,
+    transact: transactions.transact,
     runHold: saved.runHold,
     restoreHold: saved.restoreHold,
     keptHolder: saved.keptHolder,
-    requireCreatable: work.creates.requireCreatable,
-    runCreate: work.creates.runCreate,
     storage,
     diskBudget: parts.storage.diskBudget,
     now: deps.clock.now,
@@ -167,6 +195,7 @@ export function createImpdServices(
     gc,
     cleanUp: hostWork.cleanUp,
     vmLogs,
+    copyWork,
     backupWork,
     backupCalls: { begin: work.beginner.begin, runOperation: hostWork.runBackupOperation },
     audit: parts.audit,

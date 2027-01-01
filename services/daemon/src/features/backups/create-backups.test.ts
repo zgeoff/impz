@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
@@ -37,9 +36,6 @@ async function setupTest() {
       service: {
         ...host.impd.backupWork,
         runCommand,
-        db: host.db,
-        openDatabase: openDatabaseFile,
-        imps: host.imps,
         storage: host.storage,
         diskBudget: host.diskBudget,
         restic: restic.restic,

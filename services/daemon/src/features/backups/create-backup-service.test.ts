@@ -17,7 +17,6 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -26,6 +25,7 @@ import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import { createDiskBudget } from '../../core/files/disk-budget';
 import type { ImpID } from '../../core/tables/types';
+import { readRestoredImage } from '../../impd/read-restored-image';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listImps, readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -49,6 +49,7 @@ import { createTestCatalog } from '../../test-utils/platform/create-test-catalog
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readImageLastUsed } from '../../test-utils/platform/read-image-last-used';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedArtifactGone } from '../../test-utils/platform/seed-artifact-gone';
 import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
@@ -121,9 +122,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const createBackupDeps = (): Omit<Parameters<typeof createBackupService>[0], 'backup'> => ({
     ...host.impd.backupWork,
     runCommand,
-    db: host.db,
-    openDatabase: openDatabaseFile,
-    imps: host.imps,
     storage: host.storage,
     diskBudget: host.diskBudget,
     restic: restic.restic,
@@ -1540,30 +1538,6 @@ test('#restoreBackup downloads a checkpoint whose files a cleanup is removing, u
 test('#restoreBackup downloads a checkpoint whose files go just before it holds them', async () => {
   const ctx = await setupTest();
 
-  const files = ctx.deps.files;
-
-  const backups = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig(),
-    files: {
-      ...files,
-      createFiles: (request, write) =>
-        files.createFiles(request, write, async (trx) => {
-          await ctx.deps.transactions.write(trx, async (active) => {
-            active.markMutation();
-
-            await active.db
-              .deleteFrom('artifacts')
-              .where('id', '=', request.id ?? '')
-              .where('kind', '=', 'checkpoint')
-              .execute();
-          });
-
-          return null;
-        }),
-    },
-  });
-
   await ctx.createTestImage('base');
 
   seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
@@ -1573,6 +1547,26 @@ test('#restoreBackup downloads a checkpoint whose files go just before it holds 
   writeFileSync(buildImpPaths(ctx.dataDir, imp.id).disk, 'before');
 
   const saved = await ctx.client.checkpoints.create({ name: imp.id });
+
+  const files = ctx.deps.files;
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    files: {
+      ...files,
+      createFiles: (request, write) =>
+        files.createFiles(request, write, async (trx) => {
+          await ctx.impd.copyWork.transactions.write(trx, async (active) => {
+            active.markMutation();
+
+            await seedArtifactGone(active, { artifactId: saved.id });
+          });
+
+          return null;
+        }),
+    },
+  });
 
   await backups.runBackup();
   await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
@@ -1990,18 +1984,28 @@ test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
 );
 
 test('#restoreBackup with the preceding reader refuses a newer database copy and can restore an individual imp', async () => {
-  const ctx = await setupTest();
-
-  const source = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig({ database: true }),
-  });
-
   const previous = '088_add_backup_and_watchdog_files';
 
   const migrations = Object.fromEntries(
     Object.entries(REGISTERED_MIGRATIONS).filter(([name]) => name <= previous),
   );
+
+  const ctx = await setupTest({
+    boundaries: {
+      openDatabase: async (path) => {
+        const copy = createUnmigratedDatabase(path);
+
+        await runMigrationsTo(copy, previous, migrations);
+
+        return copy;
+      },
+    },
+  });
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ database: true }),
+  });
 
   await ctx.createTestImage('base');
 
@@ -2009,30 +2013,18 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
 
   await ctx.imps.createImp({ name: 'rowan', start: false });
 
-  const run = await source.runBackup();
+  const run = await backups.runBackup();
 
   writeLegacySnapshot(join(ctx.repoDir, run.snapshotId));
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
 
-  const preceding = createBackupService({
-    ...ctx.deps,
-    backup: buildMockBackupConfig({ database: true }),
-    openDatabase: async (path) => {
-      const copy = createUnmigratedDatabase(path);
-
-      await runMigrationsTo(copy, previous, migrations);
-
-      return copy;
-    },
-  });
-
-  await expect(preceding.restoreBackup({ all: true })).rejects.toThrow(
+  await expect(backups.restoreBackup({ all: true })).rejects.toThrow(
     "the database is at migration 104_drop_unread_data, newer than this impd's last, 088_add_backup_and_watchdog_files",
   );
 
   const missing = await readImpByName(ctx.db, 'rowan');
-  const restored = await preceding.restoreBackup({ name: 'rowan' });
+  const restored = await backups.restoreBackup({ name: 'rowan' });
 
   expect({ before: missing, restored: restored.imps.map((imp) => imp.name) }).toStrictEqual({
     before: undefined,
@@ -2363,10 +2355,12 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
     gate.release();
   });
 
+  const gatedDb = gate.wrap(ctx.db);
+
   const backups = createBackupService({
     ...ctx.deps,
-    db: gate.wrap(ctx.db),
     backup: buildMockBackupConfig(),
+    readImage: (saved) => readRestoredImage(gatedDb, saved, ctx.now()),
   });
 
   await ctx.createTestImage('web-1111111');
@@ -2853,9 +2847,6 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2906,9 +2897,6 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2954,9 +2942,6 @@ test.each(['web', 'api--web'])(
     const freshBackups = createBackupService({
       runCommand,
       backup: buildMockBackupConfig(),
-      db: fresh.db,
-      openDatabase: openDatabaseFile,
-      imps: fresh.imps,
       ...fresh.impd.backupWork,
       diskBudget: fresh.diskBudget,
       restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -2999,9 +2984,6 @@ test('#restoreBackup brings an imp back without its image when both names the im
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -3121,9 +3103,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -4477,9 +4456,6 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -5205,9 +5181,6 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5284,9 +5257,6 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5341,9 +5311,6 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
@@ -5480,9 +5447,6 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
@@ -5519,9 +5483,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   const freshBackups = createBackupService({
     runCommand,
     backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: fresh.imps,
     ...fresh.impd.backupWork,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,

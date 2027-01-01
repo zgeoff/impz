@@ -1,14 +1,11 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
-import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { Files, Hold, Holder } from '../../core/files/types';
-import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
-import type { ImpQueries } from '../../platform/db/open-database';
-import type { BackupPorts } from './types';
+import type { BackupPorts, BackupStore, Transact } from './types';
 
 const BackupStateSchema = z.object({
   lastRunAt: z.coerce.date().nullable().default(null),
@@ -64,36 +61,20 @@ export function createBackupState(
   return { readState, writeState };
 }
 
-export async function readBackupDiskRevision(
-  db: ImpQueries,
-  impID: string,
-): Promise<number | null> {
-  const row = await db
-    .selectFrom('backup_disk_revisions')
-    .select('revision')
-    .where('imp_id', '=', impID)
-    .executeTakeFirst();
-
-  return row?.revision ?? null;
-}
-
 export async function readLastBackupAt(
-  db: ImpQueries,
+  store: Pick<BackupStore, 'readLastSuccessMs'>,
   state: Pick<BackupStateFile, 'readState'>,
 ): Promise<Date | null> {
-  const row = await db
-    .selectFrom('backup_last_success')
-    .select('finished_at_ms')
-    .where('id', '=', 1)
-    .executeTakeFirst();
+  const finishedAtMs = await store.readLastSuccessMs();
 
-  return row === undefined
+  return finishedAtMs === null
     ? state.readState({ allowUnreadable: true }).lastRunAt
-    : new Date(row.finished_at_ms);
+    : new Date(finishedAtMs);
 }
 
 interface BackupSuccessDeps {
-  readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
+  readonly transact: Transact;
+  readonly store: Pick<BackupStore, 'listDiskRevisions' | 'writeCopyRevision' | 'writeLastSuccess'>;
   readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly keptHolder: Holder;
   readonly runHold: Hold;
@@ -116,17 +97,10 @@ export async function writeBackupSuccess(
   deps: Readonly<BackupSuccessDeps>,
   success: Readonly<BackupSuccess>,
 ): Promise<void> {
-  await deps.transactions.transact(async (trx) => {
-    const db = deps.transactions.read(trx);
+  await deps.transact(async (trx) => {
+    const live = await deps.store.listDiskRevisions(trx);
 
-    const live = await db
-      .selectFrom('imps')
-      .innerJoin('backup_disk_revisions', 'backup_disk_revisions.imp_id', 'imps.id')
-      .select(['imps.id', 'imps.state', 'imps.vm_id', 'backup_disk_revisions.revision'])
-      .where('imps.backup', '=', 1)
-      .execute();
-
-    const byID = new Map(live.map((imp) => [imp.id, imp]));
+    const byID = new Map(live.map((disk) => [disk.impID, disk]));
 
     const kept = await deps.files.listFiles({ holder: deps.keptHolder, kind: 'backup' }, trx);
 
@@ -144,41 +118,18 @@ export async function writeBackupSuccess(
     }
 
     for (const impID of success.archived) {
-      const disk = success.copies.get(impID);
-      const imp = byID.get(impID);
+      const copy = success.copies.get(impID);
+      const disk = byID.get(impID);
 
-      invariant(disk);
+      invariant(copy);
 
-      if (
-        imp === undefined ||
-        imp.vm_id !== null ||
-        imp.state === 'running' ||
-        disk.revision !== imp.revision
-      ) {
+      if (disk?.isAtRest !== true || copy.revision !== disk.revision) {
         continue;
       }
 
-      const row = await db
-        .selectFrom('artifacts')
-        .select('meta')
-        .where('id', '=', disk.id)
-        .executeTakeFirstOrThrow();
+      await deps.store.writeCopyRevision(trx, copy.id, disk.revision);
 
-      const meta: unknown = row.meta === null ? null : JSON.parse(row.meta);
-
-      invariant(isRecord(meta));
-
-      await deps.transactions.write(trx, async (active) => {
-        active.markMutation();
-
-        await active.db
-          .updateTable('artifacts')
-          .set({ meta: JSON.stringify({ ...meta, backupDiskRevision: disk.revision }) })
-          .where('id', '=', disk.id)
-          .execute();
-      });
-
-      const refusal = await deps.files.holdFiles(trx, disk.id, {
+      const refusal = await deps.files.holdFiles(trx, copy.id, {
         holder: deps.keptHolder,
         label: impID,
       });
@@ -186,18 +137,7 @@ export async function writeBackupSuccess(
       invariant(!isRefused(refusal), refusal?.message);
     }
 
-    await deps.transactions.write(trx, async (active) => {
-      active.markMutation();
-
-      const values = { snapshot_id: success.snapshotID, finished_at_ms: success.finishedAtMs };
-
-      await active.db
-        .insertInto('backup_last_success')
-        .values({ id: 1, ...values })
-        .onConflict((conflict) => conflict.column('id').doUpdateSet(values))
-        .execute();
-    });
-
+    await deps.store.writeLastSuccess(trx, success);
     await deps.files.dropFiles(trx, deps.runHold);
   });
 }

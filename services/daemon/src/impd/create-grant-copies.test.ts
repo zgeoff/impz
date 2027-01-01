@@ -30,7 +30,7 @@ async function setupTest() {
   invariant(dev);
   invariant(copy);
 
-  return Object.assign(harness, { dev, copy, copies: harness.impd.backupWork.grants });
+  return Object.assign(harness, { dev, copy, copies: harness.impd.copyWork.grants });
 }
 
 test('it reports a fork whose grants cannot be copied, and logs the cause', async () => {

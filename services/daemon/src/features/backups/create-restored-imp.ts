@@ -1,12 +1,8 @@
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
-import { toCreateParams } from '../../core/create/to-create-params';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildRestoredInput } from './build-restored-input';
 import { createRestoredFiles } from './create-restored-files';
+import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
 import type { ResticSnapshot } from './restic';
 import type {
   LoweredCpuLimit,
@@ -43,82 +39,49 @@ export async function createRestoredImp(
   options: CreateRestoredImpOptions,
 ): Promise<CreatedImp> {
   const imp = options.imp;
-  const target = options.target;
+  const name = options.target.name;
+  const definition = imp.copy.definition;
 
-  const original = await readImpById(deps.db, imp.id);
+  const original = await deps.store.readImp(imp.id);
 
-  const log = deps.buildLog(target.name);
+  const isSecond = original !== undefined;
+  const cpu = resolveRestoredCpuLimit(definition.cpuLimit, deps.imps.readHostCpus());
 
-  const wanted = buildRestoredInput({
-    imp,
-    name: target.name,
-    image: target.image,
-    newID: original === undefined ? null : Bun.randomUUIDv7(),
-    hostCpus: deps.imps.readCpuHost().hostCpus,
-    onUnknownPolicy: (mode) => {
-      log.warn('unknown egress policy {egressPolicy}; imported as none', {
-        egressPolicy: JSON.stringify(mode),
-      });
-    },
+  const createImp = await deps.imps.prepareImp({
+    id: isSecond ? Bun.randomUUIDv7() : imp.id,
+    name,
+    copy: imp.copy,
+    image: options.target.image,
+    needsNewIdentity: isSecond || definition.needsNewIdentity,
+    cpuLimit: cpu.limit,
   });
-
-  await deps.requireCreatable(wanted.input);
-
-  const skipped: SkippedGrant[] = [];
 
   try {
     const files = await createRestoredFiles(deps, options);
-
-    const restored = await deps.runCreate({
-      params: toCreateParams({
-        name: target.name,
-        project: imp.project,
-        labels: imp.copy.definition.labels,
-      }),
-      principal: null,
-      start: 'stopped',
-      readInput: async () => {
-        // the download can take hours, and the image can be removed or give up its name in them
-        const saved = target.image.saved;
-        const image = saved === undefined ? undefined : await deps.readImage(saved);
-
-        return {
-          ...wanted.input,
-          ...(image !== undefined && { image }),
-          networks: wanted.networks,
-          makesNetworks: true,
-          diskFiles: files.disk,
-          onInserted: async (trx: ImpTransaction, created: ImpRecord) => {
-            for (const checkpoint of files.checkpoints) {
-              await deps.checkpoints.writeCopied(trx, created.id, checkpoint, deps.db.log.now());
-            }
-
-            const left = await deps.grants.writeCopied(trx, created.id, wanted.grants);
-
-            for (const grant of left) {
-              skipped.push({ imp: target.name, secret: grant.secret, reason: grant.reason });
-            }
-          },
-        };
-      },
-    });
+    const created = await createImp(files);
 
     const loweredCpuLimit =
-      wanted.loweredCpu === null
+      cpu.lowered === null
         ? null
-        : { imp: formatImpRef({ project: imp.project, name: target.name }), ...wanted.loweredCpu };
+        : { imp: formatImpRef({ project: imp.project, name }), ...cpu.lowered };
 
-    const made = { id: restored.id, name: restored.name, project: restored.project };
-
-    return { imp: made, skippedGrants: skipped, loweredCpuLimit };
+    return {
+      imp: created.imp,
+      skippedGrants: created.refused.map((grant) => ({
+        imp: name,
+        secret: grant.secret,
+        reason: grant.reason,
+      })),
+      loweredCpuLimit,
+    };
   } finally {
     const dropped = await toSettledResult(
-      deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.restoreHold)),
+      deps.transact((trx) => deps.files.dropFiles(trx, deps.restoreHold)),
     );
 
     // the next start drops it too
     if (dropped.status === 'rejected') {
-      log.warn('the restored files are still held: {error}', {
+      deps.buildLog(name).warn('the restored files are still held: {error}', {
         error: getErrorMessage(dropped.reason),
       });
     }

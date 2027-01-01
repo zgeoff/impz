@@ -12,7 +12,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
@@ -77,9 +76,6 @@ async function setupTest() {
       ...host.impd.backupWork,
       runCommand,
       backup: buildMockBackupConfig({ database: true }),
-      db: host.db,
-      openDatabase: openDatabaseFile,
-      imps: host.imps,
       storage: host.storage,
       diskBudget: host.diskBudget,
       restic: stub.restic,
@@ -402,9 +398,6 @@ test.each([
         ...host.impd.backupWork,
         runCommand,
         backup: buildMockBackupConfig(),
-        db: host.db,
-        openDatabase: openDatabaseFile,
-        imps: host.impd.imps,
         restic,
         now: host.now,
       }).restoreBackup({ name }),

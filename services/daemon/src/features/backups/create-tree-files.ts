@@ -1,18 +1,11 @@
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import {
-  readDatabaseBytes,
-  removePartialCopy,
-  writeScrubbedCopy,
-} from '../../platform/db/write-database-copy';
 import type { BackupManifest } from './backup-manifest';
-import type { BackupPorts, BackupRoom } from './types';
+import type { BackupPorts, BackupRoom, DatabaseFiles } from './types';
 
 interface TreeFilesDeps
   extends Pick<BackupPorts, 'layout' | 'paths'>, Pick<BackupRoom, 'withRoom'> {
-  readonly db: ImpDatabase;
-  readonly now: () => number;
+  readonly database: DatabaseFiles;
 }
 
 export interface TreeFiles {
@@ -37,7 +30,8 @@ export function createTreeFiles(deps: TreeFilesDeps): TreeFiles {
   const older = join(deps.paths.directoryPath, 'db.sqlite');
 
   rmSync(older, { force: true });
-  removePartialCopy(older);
+
+  deps.database.removePartialCopy(older);
 
   return {
     removeDatabase,
@@ -53,10 +47,10 @@ export function createTreeFiles(deps: TreeFilesDeps): TreeFiles {
     writeDatabase: async () => {
       mkdirSync(dirname(database), { recursive: true, mode: 0o700 });
 
-      const databaseBytes = await readDatabaseBytes(deps.db);
+      const databaseBytes = await deps.database.readBytes();
 
       // SQLite can keep the copied database, a rewrite, and a rollback journal during the scrub.
-      await deps.withRoom(3 * databaseBytes, () => writeScrubbedCopy(deps.db, database, deps.now));
+      await deps.withRoom(3 * databaseBytes, () => deps.database.writeCopy(database));
 
       return { path: deps.layout.database, sizeBytes: statSync(database).size };
     },

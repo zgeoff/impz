@@ -623,7 +623,7 @@ test('it removes an unpublished template capture after restart', async () => {
   await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
   const captured = await ctx.imps.withImp({ kind: 'name', name: 'birch' }, (imp) =>
-    ctx.impd.backupWork.captureDisk(imp, {
+    ctx.impd.copyWork.captureDisk(imp, {
       id: 'unfinished-template',
       kind: 'template',
       holds: [{ holder: 'images:new', label: null }],

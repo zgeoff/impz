@@ -153,7 +153,7 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
 
   const results = await Promise.allSettled([
     withImpTransaction(ctx.db, (trx) =>
-      ctx.impd.backupWork.grants.copyForkGrants(trx, dev, copy, () => true),
+      ctx.impd.copyWork.grants.copyForkGrants(trx, dev, copy, () => true),
     ),
     ctx.client.grants.add({ name: 'copy', secret: 'gh-api' }),
     ctx.client.grants.add({ name: 'dev', secret: 'npm' }),
