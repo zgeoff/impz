@@ -1,6 +1,6 @@
 import type { KyselyPlugin, RootOperationNode } from 'kysely';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 interface StepMatch {
   readonly state?: 'queued' | 'running' | 'succeeded' | 'failed';

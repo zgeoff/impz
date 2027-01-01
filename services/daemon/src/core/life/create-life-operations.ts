@@ -5,7 +5,7 @@ import type {
   OperationIdSource,
   OperationRunner,
 } from '@impz/durable';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { createMemoryCapture } from '../capture/create-memory-capture';
 import type { MemoryCapture } from '../capture/create-memory-capture';
 import { defineCreateOperation } from '../create/define-create-operation';

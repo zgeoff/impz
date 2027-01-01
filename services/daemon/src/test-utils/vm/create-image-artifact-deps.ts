@@ -7,8 +7,7 @@ import { createArtifactOperation } from '../../core/files/artifacts/create-artif
 import { createArtifactSealer } from '../../core/files/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../../core/files/artifacts/create-artifact-service';
 import type { ArtifactService } from '../../core/files/artifacts/types';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { writeTarRootfs } from '../../services/images/rootfs/write-tar-rootfs';
 import type { StorageBackend } from '../../vm/storage/storage-backend';

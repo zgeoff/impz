@@ -1,5 +1,4 @@
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildBoot } from '../boot/types';

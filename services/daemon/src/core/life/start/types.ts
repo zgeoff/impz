@@ -1,7 +1,6 @@
 import type { GuestArch } from '@impz/api';
 import type { OperationDefinition } from '@impz/durable';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';

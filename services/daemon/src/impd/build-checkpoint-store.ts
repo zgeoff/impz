@@ -5,8 +5,7 @@ import { buildCheckpointReader } from '../core/files/build-checkpoint-reader';
 import { appendImpEvent } from '../platform/db/append-imp-event';
 import type { LoggedCheckpoint } from '../platform/db/imp-log-entry';
 import { readImpById } from '../platform/db/list-imps';
-import type { ImpQueries } from '../platform/db/open-database';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildConflictError } from '../platform/errors/build-not-found-error';
 
 // The rows that checkpoints reads and writes through one connection

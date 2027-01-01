@@ -1,7 +1,7 @@
 import { appendImpEvent } from '../../../platform/db/append-imp-event';
 import { readImpById } from '../../../platform/db/list-imps';
 import { captureImpBefore } from '../../../platform/db/observe-imp-writes';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { buildImpDiskHolder } from '../../files/artifacts/build-imp-disk-holder';
 
 export async function removeImpRow(trx: ImpTransaction, id: string, at: number): Promise<boolean> {

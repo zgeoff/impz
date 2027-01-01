@@ -10,7 +10,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import { readImpByName } from '../../platform/db/list-imps';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';

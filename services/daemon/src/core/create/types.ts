@@ -8,9 +8,8 @@ import type {
 } from '@impz/durable';
 import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { DiskOperations } from '../drivers/disk/types';
 import type { GuestLink } from '../drivers/network/slot-lease';

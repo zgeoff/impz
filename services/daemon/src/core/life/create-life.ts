@@ -3,10 +3,10 @@ import type { Operation, OperationIdSource, OperationRunner } from '@impz/durabl
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { MemoryWarm } from '../../vm/runtime';
 import { createNewImps } from '../create/create-new-imps';

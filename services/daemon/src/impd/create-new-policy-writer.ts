@@ -4,9 +4,9 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import { isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { ImpWriter } from '../core/write-imp/imp-writer';
+import type { ImpTransaction } from '../platform/db/open-database';
 import type { ClaimToken } from '../platform/db/types';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { NewImpPolicy, WriteNewImpPolicy } from '../services/network-policy/types';
 
 export type NewPolicyCore = Pick<Awaited<ReturnType<typeof openTableCore>>, 'transact'> & {

@@ -2,7 +2,7 @@ import { defineOperation } from '@impz/durable';
 import type { StepDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import {
   FORCED_SLEEP_KIND,

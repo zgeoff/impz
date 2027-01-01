@@ -10,9 +10,9 @@ import type { ImpID, Trx } from '../core/tables/types';
 import type { WritableImp } from '../core/write-imp/imp';
 import type { ImpWriter } from '../core/write-imp/imp-writer';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpTransaction } from '../platform/db/open-database';
 import type { ClaimToken } from '../platform/db/types';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { CopiedGrants, Grants } from '../services/secrets-and-grants/grants/types';
 

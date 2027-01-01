@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { pickHoldRefusal } from './pick-hold-refusal';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifactState } from './read-artifact-state';

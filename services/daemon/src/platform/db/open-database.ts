@@ -8,12 +8,14 @@ import type { ChangeSignal } from '@impz/durable';
 import { buildSQLiteDialect, buildWorkerSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { isRecord, toSettledResult } from '@zgeoff/std';
 import { Kysely, markAsAbortedTransactionErrorOrThrow } from 'kysely';
-import type { Dialect } from 'kysely';
+import type { Dialect, Transaction } from 'kysely';
 import type { DB } from './db';
 import { isSQLiteFull } from './is-sqlite-full';
 import { runMigrations } from './run-migrations';
 
 export type ImpQueries = Kysely<DB>;
+
+export type ImpTransaction = Transaction<DB>;
 
 // what a database needs of its event log, whatever the events say
 export interface DatabaseLog {

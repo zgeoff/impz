@@ -1,6 +1,6 @@
 import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import type { Imp } from '../write-imp/imp';
 import { readColdBoots } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';

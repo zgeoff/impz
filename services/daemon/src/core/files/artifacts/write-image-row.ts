@@ -1,7 +1,7 @@
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { ArtifactCreateParams } from './types';
 
 const ImageMetaSchema = z.object({

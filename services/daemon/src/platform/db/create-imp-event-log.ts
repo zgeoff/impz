@@ -9,10 +9,9 @@ import type { EventBus } from './event-bus';
 import type { ImpLogEntry, LoggedImpEvent } from './imp-log-entry';
 import { readImpById } from './list-imps';
 import { commitImpWrites } from './observe-imp-writes';
-import type { DatabaseLog, ImpQueries } from './open-database';
+import type { DatabaseLog, ImpQueries, ImpTransaction } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
-import type { ImpTransaction } from './with-imp-transaction';
 
 // It answers null for an entry that is no fact of the core's.
 type ReadCorePart = (trx: ImpTransaction, entry: Readonly<ImpLogEntry>) => Promise<object | null>;

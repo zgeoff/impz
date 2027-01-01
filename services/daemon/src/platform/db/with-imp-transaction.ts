@@ -1,17 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { sql } from 'kysely';
-import type { Transaction } from 'kysely';
 import invariant from 'tiny-invariant';
-import type { DB } from './db';
 import {
   buildImpRollback,
   commitImpWrites,
   publishAfterCommit,
   requireSameDatabase,
 } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
-
-export type ImpTransaction = Transaction<DB>;
+import type { ImpDatabase, ImpTransaction } from './open-database';
 
 // Each write that appends an event runs here: the readers of the log learn of the event only
 // once its row is committed. `at` is impd's clock once the transaction holds the database, the time

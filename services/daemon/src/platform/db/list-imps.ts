@@ -2,7 +2,7 @@ import type { ImpState, PrincipalId } from '@impz/api';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
-import type { ImpDatabase, ImpQueries } from './open-database';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
@@ -11,7 +11,6 @@ import { toImpRecord } from './to-imp-record';
 import type { MoveState } from './to-move-claim';
 import type { ImpKind } from './types';
 import { withImpTransaction } from './with-imp-transaction';
-import type { ImpTransaction } from './with-imp-transaction';
 
 export interface CpuSettings {
   readonly limit: number | null;

@@ -1,7 +1,7 @@
 import type { ArtifactFiles } from '@impz/api';
 import type { JsonValue } from '@impz/durable';
 import type * as z from 'zod';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { FilePart, PartName, StagedArtifactKind } from '../../../vm/storage/types';
 import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 

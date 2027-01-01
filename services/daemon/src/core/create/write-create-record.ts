@@ -1,7 +1,7 @@
 import { writeStepUndo } from '@impz/durable';
 import type { JsonValue, Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 
 interface CreateRecord {
   readonly step: 'disk' | 'boot';

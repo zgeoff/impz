@@ -1,7 +1,7 @@
 import type { StepContext, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type * as z from 'zod';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { createMarks } from '../../../platform/process/create-marks';
 import { WrongGuestError } from '../../drivers/vm/wrong-guest-error';
 import { readStepLease } from '../leases/read-step-lease';

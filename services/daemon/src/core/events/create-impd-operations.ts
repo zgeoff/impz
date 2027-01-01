@@ -6,8 +6,7 @@ import type {
   OperationRunner,
 } from '@impz/durable';
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 interface OperationRunnerDeps {

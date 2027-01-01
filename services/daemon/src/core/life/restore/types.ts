@@ -1,5 +1,4 @@
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import type { DiskOperations } from '../../drivers/disk/types';
 import type { ArtifactService } from '../../files/artifacts/types';
 import type { ObservedImpFact } from '../../state/types';

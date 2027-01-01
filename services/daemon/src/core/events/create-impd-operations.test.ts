@@ -4,7 +4,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
 import { openImpdTables } from '../../impd/open-impd-tables';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { seedMoveClaim } from '../../test-utils/platform/seed-move-claim';
 import { createImpdOperations } from './create-impd-operations';

@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { withImpSavepoint } from '../../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { isRefused } from '../../tables/refused';
 import { prepareStop } from './prepare-stop';

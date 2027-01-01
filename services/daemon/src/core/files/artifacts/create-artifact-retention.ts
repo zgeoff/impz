@@ -1,8 +1,7 @@
 import { defineReconciler } from '@impz/durable';
 import type { ReconcileResult, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 

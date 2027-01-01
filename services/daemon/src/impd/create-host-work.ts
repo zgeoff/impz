@@ -8,10 +8,9 @@ import { formatOperationPrincipal } from '../core/events/format-operation-princi
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { toJsonValue } from '../platform/db/to-json-value';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../platform/errors/build-not-found-error';
 import type {
   BackupsDeps,

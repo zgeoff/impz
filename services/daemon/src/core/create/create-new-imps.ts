@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { VmDriver } from '../drivers/vm/types';

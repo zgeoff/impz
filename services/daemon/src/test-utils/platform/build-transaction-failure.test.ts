@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation, readOpenOperations } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { buildTransactionFailure } from './build-transaction-failure';
 import { createTestDatabase } from './create-test-database';
 

@@ -3,7 +3,7 @@ import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import type { LoggedDatabase } from '../../../core/events/open-imp-database';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 
 const [dataDir, clockMs, cookie, moment] = process.argv.slice(2);
 

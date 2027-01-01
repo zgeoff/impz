@@ -1,8 +1,7 @@
 import { writeImpRow } from '../../platform/db/list-imps';
 import type { ImpRecord, NewImp } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { allocateSlot } from './allocate-slot';
 
 interface FreeSlots {

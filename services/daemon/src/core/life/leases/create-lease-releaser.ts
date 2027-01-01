@@ -1,6 +1,6 @@
 import { defineReconciler } from '@impz/durable';
 import type { ReconcilerDefinition } from '@impz/durable';
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import type { SlotLeases } from './create-slot-leases';
 import { releaseRetiringLeases } from './release-retiring-leases';
 

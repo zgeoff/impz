@@ -1,9 +1,9 @@
 import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { countSlots } from '../drivers/network/derive-slot-address';
 import type { GuestLink } from '../drivers/network/slot-lease';

@@ -1,7 +1,6 @@
 import type { ImpEventLog } from './create-imp-event-log';
 import type { ImpLogEntry } from './imp-log-entry';
-import type { ImpDatabase, ImpQueries } from './open-database';
-import type { ImpTransaction } from './with-imp-transaction';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from './open-database';
 
 type Publish = () => void;
 

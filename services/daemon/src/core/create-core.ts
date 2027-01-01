@@ -5,7 +5,7 @@ import type {
   OperationRunner,
 } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createCaptures } from './create-captures';

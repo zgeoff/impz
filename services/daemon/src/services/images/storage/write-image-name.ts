@@ -1,4 +1,4 @@
-import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../../platform/db/open-database';
 import { dropUnnamedImagePins } from './drop-unnamed-image-pins';
 
 interface ImageNameDetail {

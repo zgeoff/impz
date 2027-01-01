@@ -1,7 +1,7 @@
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import invariant from 'tiny-invariant';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
 

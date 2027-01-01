@@ -3,11 +3,10 @@ import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
 import { readImpById } from '../../platform/db/list-imps';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { toImpRecord } from '../../platform/db/to-imp-record';
 import type { MoveState } from '../../platform/db/to-move-claim';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
 export function updateImpMove(db: ImpDatabase, id: string, state: MoveState | null) {
   return withImpTransaction(db, (trx, at) => seedMoveClaim(trx, at, id, state));

@@ -2,13 +2,12 @@ import { formatHostLabel } from '@impz/api';
 import { appendImpChange } from './append-imp-change';
 import type { CpuSettings, ImpRecord } from './list-imps';
 import { captureImpBefore } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpTransaction } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { parseServicePorts } from './service-ports-schema';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
-import type { ImpTransaction } from './with-imp-transaction';
 
 interface ImpSettings {
   readonly cpu: Readonly<CpuSettings>;
