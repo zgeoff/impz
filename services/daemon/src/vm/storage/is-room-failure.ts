@@ -6,9 +6,6 @@ const ROOM_CODES = new Set(['ENOSPC', 'EDQUOT']);
 // A subprocess such as cp or zfs prints these diagnostics without the filesystem error code.
 const ROOM_MESSAGES = ['No space left on device', 'Disk quota exceeded', 'out of space'];
 
-const ZFS_RECEIVE_QUOTA =
-  /(?:^|: )cannot receive new filesystem stream: destination \S[\S ]* space quota exceeded\.?$/mu;
-
 export function isRoomFailure(error: unknown): boolean {
   if (isDiskFullError(error)) {
     return true;
@@ -24,10 +21,7 @@ export function isRoomFailure(error: unknown): boolean {
     return true;
   }
 
-  if (
-    ROOM_MESSAGES.some((message) => error.message.includes(message)) ||
-    ZFS_RECEIVE_QUOTA.test(error.message)
-  ) {
+  if (ROOM_MESSAGES.some((message) => error.message.includes(message))) {
     return true;
   }
 

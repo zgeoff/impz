@@ -15,7 +15,7 @@ import {
   readOperationsOfKind,
 } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
-import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
+import { runCommand, runStreamed } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -168,7 +168,6 @@ test.each([
       fetch,
       runCommand,
       runStreamed,
-      createStreamRunner,
       spawn: Bun.spawn,
       spawnSync: Bun.spawnSync,
       clock: createFakeClock(),
@@ -304,7 +303,6 @@ test.each([
     fetch,
     runCommand,
     runStreamed,
-    createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
     clock: createFakeClock(),
@@ -1476,7 +1474,6 @@ test.each([
       fetch,
       runCommand,
       runStreamed,
-      createStreamRunner,
       spawn: Bun.spawn,
       spawnSync: Bun.spawnSync,
       openDatabase: openDatabaseFile,
@@ -1678,7 +1675,6 @@ test('it answers /health without a token, not ready before the default image is 
     fetch,
     runCommand,
     runStreamed,
-    createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
     openDatabase: openDatabaseFile,
@@ -2987,7 +2983,6 @@ test('it parks work of a kind it does not know, keeps its zfs stage and starts e
         dataDir,
         root,
         run: zfs.run,
-        streams: zfs.streams,
         readMounts: zfs.readMounts,
         readModuleVersion: () => '2.4.4',
       }),

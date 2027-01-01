@@ -2,7 +2,6 @@ import { runCommand } from '@impz/process-bun';
 import type { CommandOptions, CommandResult } from '../../platform/process/command-runner';
 import { buildStubDatasetGUID } from './build-stub-dataset-guid';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
-import { buildStubZfsStreams } from './build-stub-zfs-streams';
 import { readPropertyArgs } from './read-property-args';
 
 export const STUB_EPOCH_S = 1_790_985_600;
@@ -525,28 +524,11 @@ export function buildStubZfs(options: FakeZfsOptions) {
       return runDestroy(last, rest[0] === '-d');
     }
 
-    if (verb === 'send') {
-      return snapshots.has(last)
-        ? buildSuccess(`full\t${last}\t1048576\nsize\t1048576\n`)
-        : buildFailure(`cannot open '${last}': dataset does not exist`);
-    }
-
     return buildFailure(`fake zfs: unknown command ${argv.join(' ')}`);
   };
 
-  const streams = buildStubZfsStreams({
-    datasets,
-    snapshots,
-    state,
-    commands,
-    findSnapshotsOf,
-    readSnapshotFiles: files.readSnapshotFiles,
-    writeReceivedFiles: files.writeReceivedFiles,
-  });
-
   return {
     commands,
-    streams,
 
     run: async (
       argv: readonly string[],

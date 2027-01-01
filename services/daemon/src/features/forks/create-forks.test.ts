@@ -1361,7 +1361,6 @@ test.each([
       createStorage: () =>
         createZfsBackend({
           ...host,
-          streams: zfs.streams,
           readMounts: zfs.readMounts,
           readModuleVersion: () => '2.4.4',
         }),

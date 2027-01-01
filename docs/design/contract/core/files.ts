@@ -1,11 +1,6 @@
-import type {
-  DiskUse,
-  ReceiveLimits,
-  SweepRequest,
-  Swept,
-} from '@impz/daemon/host/core/disk-driver';
+import type { DiskUse, SweepRequest, Swept } from '@impz/daemon/host/core/disk-driver';
 import type { Refused } from '@impz/daemon/host/core/refused';
-import type { Bytes, FilesID, ImpID, Json, Stop, Trx } from '@impz/daemon/host/core/types';
+import type { FilesID, ImpID, Json, Stop, Trx } from '@impz/daemon/host/core/types';
 
 declare const holderBrand: unique symbol;
 
@@ -85,12 +80,6 @@ export interface NewFiles {
   readonly roomBytes: number;
 }
 
-export interface StagePaths extends FilePaths {
-  // When both drivers use the same form, pass the stream and the disk length from the checked
-  // metadata. A driver without a stream form gives null.
-  readonly receive: ((body: Bytes, limits: ReceiveLimits) => Promise<void>) | null;
-}
-
 export interface FilesFilter {
   readonly id?: FilesID;
   readonly origin?: ImpID;
@@ -102,19 +91,6 @@ export interface FilesFilter {
 export interface OpenedFiles {
   readonly paths: ReadonlyMap<FilesID, FilePaths>;
   readonly close: () => Promise<void>;
-}
-
-export interface FileStream {
-  // a bound, for the room that the other host needs
-  readonly maxBytes: number;
-  readonly body: Bytes;
-}
-
-export interface FileStreams {
-  readonly form: string;
-
-  // the same files give the same bytes each time
-  readonly open: (id: FilesID) => Promise<FileStream>;
 }
 
 export interface DiskRoom {
@@ -133,7 +109,7 @@ export interface HostDiskUse {
 }
 
 export type WriteStage = (
-  to: StagePaths,
+  to: FilePaths,
   growRoom: (bytes: number) => Promise<void>,
 ) => Promise<void>;
 
@@ -162,9 +138,6 @@ export interface Files {
 
   // room for work that ends in no saved files, such as an upload
   readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T | Refused>;
-
-  // the disk as one stream in the disk driver's own form, such as ZFS's
-  readonly streams: FileStreams | null;
 
   // Removes at once what nobody holds. Files and disks that no row names are only listed, unless
   // "removesUnknown". A dry run removes nothing.

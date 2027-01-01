@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { runCommand } from '@impz/process-bun';
 import { loadConfig } from '../../config';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import {
@@ -116,7 +116,7 @@ test('#createStorageBackend refuses a data dir another backend marked', async ()
         IMP_STORAGE_BACKEND: 'zfs',
         IMP_ZFS_ROOT: 'tank/imp',
       }),
-      { now: Date.now, run: runCommand, streams: createStreamRunner() },
+      { now: Date.now, run: runCommand },
     ),
   ).toThrowWithMessage(Error, /holds xfs storage, but IMP_STORAGE_BACKEND is zfs/u);
 });
@@ -131,10 +131,7 @@ test('#createStorageBackend refuses the zfs backend with no root dataset', async
   });
 
   expect(() =>
-    createStorageBackend(
-      { ...config, zfsRoot: null },
-      { now: Date.now, run: runCommand, streams: createStreamRunner() },
-    ),
+    createStorageBackend({ ...config, zfsRoot: null }, { now: Date.now, run: runCommand }),
   ).toThrowWithMessage(Error, 'IMP_STORAGE_BACKEND=zfs needs IMP_ZFS_ROOT');
 });
 
@@ -148,7 +145,6 @@ test('#createStorageBackend writes no marker when start fails', async () => {
     {
       now: Date.now,
       run: zfs.run,
-      streams: zfs.streams,
       zfs: {
         readMounts: zfs.readMounts,
         readModuleVersion: () => null,
@@ -180,7 +176,6 @@ test('#createStorageBackend marks the data dir xfs once start succeeds', async (
   const backend = createStorageBackend(loadConfig({ IMP_DATA_DIR: ctx.dataDir }), {
     now: Date.now,
     run: runCommand,
-    streams: createStreamRunner(),
     xfsReserveFileBytes: 0,
   });
 
@@ -206,7 +201,6 @@ test('#createStorageBackend accepts a data dir with imps and no marker, and mark
   const backend = createStorageBackend(loadConfig({ IMP_DATA_DIR: ctx.dataDir }), {
     now: Date.now,
     run: runCommand,
-    streams: createStreamRunner(),
     xfsReserveFileBytes: 0,
   });
 
@@ -232,7 +226,6 @@ test('#createStorageBackend marks the data dir zfs once start succeeds', async (
     {
       now: Date.now,
       run: zfs.run,
-      streams: zfs.streams,
       zfs: {
         readMounts: zfs.readMounts,
         readModuleVersion: () => '2.4.4',
@@ -262,7 +255,6 @@ test('#createStorageBackend refuses a zfs module with the zfs_uiomove bug by def
     {
       now: Date.now,
       run: zfs.run,
-      streams: zfs.streams,
       zfs: {
         readMounts: zfs.readMounts,
         readModuleVersion: () => '2.4.1',
@@ -305,7 +297,6 @@ test('#createStorageBackend starts on a zfs module with the zfs_uiomove bug with
     {
       now: Date.now,
       run: zfs.run,
-      streams: zfs.streams,
       zfs: {
         readMounts: zfs.readMounts,
         readModuleVersion: () => '2.4.1',

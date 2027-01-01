@@ -1016,34 +1016,6 @@ test('#buildStubZfs prints the userland and kernel versions it was given', async
   });
 });
 
-test('#buildStubZfs estimates every send stream at 1 MiB', async () => {
-  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
-
-  await fake.run(['zfs', 'create', 'tank/imp/a']);
-  await fake.run(['zfs', 'snapshot', 'tank/imp/a@one']);
-  await fake.run(['zfs', 'snapshot', 'tank/imp/a@two']);
-
-  const result = await fake.run(['zfs', 'send', '-nP', '-i', 'tank/imp/a@one', 'tank/imp/a@two']);
-
-  expect(result).toStrictEqual({
-    exitCode: 0,
-    stdout: 'full\ttank/imp/a@two\t1048576\nsize\t1048576\n',
-    stderr: '',
-  });
-});
-
-test('#buildStubZfs refuses a send estimate of a snapshot that does not exist', async () => {
-  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
-
-  const result = await fake.run(['zfs', 'send', '-nP', 'tank/imp@one']);
-
-  expect(result).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: "cannot open 'tank/imp@one': dataset does not exist",
-  });
-});
-
 test('#buildStubZfs fails a command it does not know', async () => {
   const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
 
@@ -1056,19 +1028,13 @@ test('#buildStubZfs fails a command it does not know', async () => {
   });
 });
 
-test('#buildStubZfs records each command it runs, streamed ones included', async () => {
+test('#buildStubZfs records each command it runs', async () => {
   const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
 
   await fake.run(['zfs', 'create', 'tank/imp/a']);
   await fake.run(['zfs', 'snapshot', 'tank/imp/a@one']);
 
-  await new Response(fake.streams.readFrom(['zfs', 'send', 'tank/imp/a@one']).stdout).text();
-
-  expect(fake.commands).toStrictEqual([
-    'zfs create tank/imp/a',
-    'zfs snapshot tank/imp/a@one',
-    'zfs send tank/imp/a@one',
-  ]);
+  expect(fake.commands).toStrictEqual(['zfs create tank/imp/a', 'zfs snapshot tank/imp/a@one']);
 });
 
 test('#buildStubZfs holds a matching command until it is released', async () => {

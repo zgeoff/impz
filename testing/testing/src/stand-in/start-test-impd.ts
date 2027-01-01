@@ -49,7 +49,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
 import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
-import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
+import { runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -551,7 +551,6 @@ export async function startTestImpd(
 
       // the real subprocess adapter, because the stand-ins run real commands unless a test passes its own
       ...(registry?.buildFetchRunners(commands) ?? commands),
-      createStreamRunner: extra.createStreamRunner ?? createStreamRunner,
 
       // Bun's own spawn, because the stand-ins start real stub programs unless a test passes its own
       spawn: extra.spawn ?? Bun.spawn,

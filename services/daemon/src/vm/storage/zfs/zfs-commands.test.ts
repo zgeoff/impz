@@ -1,10 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import {
-  buildReceiveArgv,
-  buildSendArgv,
   createZfsCommands,
-  parseSendSize,
   parseZfsList,
   parseZfsMounts,
   parseZfsRelease,
@@ -139,45 +136,6 @@ test('#parseZfsSpace reads a creation it cannot parse as no time', () => {
       clones: [],
     },
   ]);
-});
-
-test('#parseSendSize reads the size line of a full send estimate', () => {
-  expect(parseSendSize('full\ttank/imp/disks/a@cp-one\t1048576\nsize\t1048576\n')).toBe(1_048_576);
-});
-
-test('#parseSendSize reads the size line of an incremental send estimate', () => {
-  expect(parseSendSize('incremental\tcp-one\ttank/imp/disks/a@cp-two\t4096\nsize\t4096\n')).toBe(
-    4096,
-  );
-});
-
-test('#parseSendSize refuses an estimate with no size line', () => {
-  expect(() => parseSendSize('nothing\n')).toThrowWithMessage(
-    Error,
-    'zfs send -nP: no size in "nothing"',
-  );
-});
-
-test.each([
-  ['a full send', null, ['zfs', 'send', 'tank/imp/disks/a@mv-1']],
-  [
-    'an incremental send',
-    'tank/imp/disks/a@cp-1',
-    ['zfs', 'send', '-i', 'tank/imp/disks/a@cp-1', 'tank/imp/disks/a@mv-1'],
-  ],
-])('#buildSendArgv builds %s', (_label, base, expected) => {
-  expect(buildSendArgv('tank/imp/disks/a@mv-1', base)).toStrictEqual(expected);
-});
-
-test.each([
-  ['an unmounted receive', null, ['zfs', 'recv', '-u', 'tank/imp/staging/mv-a']],
-  [
-    'a receive of a clone that names its origin',
-    'tank/imp/images/abc@base',
-    ['zfs', 'recv', '-u', '-o', 'origin=tank/imp/images/abc@base', 'tank/imp/staging/mv-a'],
-  ],
-])('#buildReceiveArgv builds %s', (_label, origin, expected) => {
-  expect(buildReceiveArgv('tank/imp/staging/mv-a', origin)).toStrictEqual(expected);
 });
 
 test('#create makes a dataset with the properties given', async () => {
@@ -379,32 +337,6 @@ test('#listSpace lists the space of every dataset and snapshot under the root', 
   ]);
 
   expect(space.map((entry) => entry.used)).toStrictEqual([2048]);
-});
-
-test('#estimateSend estimates an incremental send', async () => {
-  const run = mock<CommandRunner>(() =>
-    Promise.resolve({
-      exitCode: 0,
-      stdout: 'incremental\tcp-1\ttank/imp/disks/a@mv-1\t4096\nsize\t4096\n',
-      stderr: '',
-    }),
-  );
-
-  const bytes = await createZfsCommands(run).estimateSend(
-    'tank/imp/disks/a@mv-1',
-    'tank/imp/disks/a@cp-1',
-  );
-
-  expect(run).toHaveBeenCalledExactlyOnceWith([
-    'zfs',
-    'send',
-    '-nP',
-    '-i',
-    'tank/imp/disks/a@cp-1',
-    'tank/imp/disks/a@mv-1',
-  ]);
-
-  expect(bytes).toBe(4096);
 });
 
 test('#readWritten reads the bytes written before a snapshot', async () => {

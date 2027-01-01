@@ -26,7 +26,6 @@ export function buildStubZfsStorage(
       dataDir,
       root,
       run: zfs.run,
-      streams: zfs.streams,
       readMounts: zfs.readMounts,
       readModuleVersion: () => moduleVersion,
       isUiomoveBugAllowed: options.isUiomoveBugAllowed === true,

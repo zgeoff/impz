@@ -75,8 +75,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
     ctx.removeMountDir(directory);
 
-    // A stream's staging holds the received dataset as its child. Nothing clones from staging, so
-    // it goes whole, where a retired child would keep an unmarked `@base` that no reclaim removes.
+    // An older release left the dataset of a `zfs recv` as a child of its staging. Nothing clones
+    // from staging, so it goes whole, where a retired child would keep an unmarked `@base` that no
+    // reclaim removes.
     if (entries.some((entry) => entry.name.startsWith(`${name}/`))) {
       await ctx.removeMountsUnder(name);
       await ctx.zfs.destroyRecursive(name);

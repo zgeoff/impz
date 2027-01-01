@@ -1,13 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import invariant from 'tiny-invariant';
 
@@ -80,42 +71,6 @@ export function buildStubZfsFiles(rootDir: string, mounts: ReadonlyMap<string, s
       }
 
       rmSync(stash, { recursive: true, force: true });
-    },
-
-    // A stream carries the top-level files of its snapshot, by name, as base64.
-    readSnapshotFiles: (snapshot: string): Record<string, string> => {
-      const directory = buildStashDir(snapshot);
-
-      if (!existsSync(directory)) {
-        return {};
-      }
-
-      return Object.fromEntries(
-        readdirSync(directory)
-          .toSorted()
-          .flatMap((name) => {
-            const path = join(directory, name);
-
-            return lstatSync(path).isFile() ? [[name, readFileSync(path).toString('base64')]] : [];
-          }),
-      );
-    },
-
-    // A receive gives a stream's files to the dataset and its snapshot, as a clone does.
-    writeReceivedFiles: (snapshot: string, files: Readonly<Record<string, string>>): void => {
-      const [dataset = ''] = snapshot.split('@');
-
-      if (Object.keys(files).length === 0) {
-        return;
-      }
-
-      for (const directory of [readFilesDir(dataset), buildStashDir(snapshot)]) {
-        mkdirSync(directory, { recursive: true });
-
-        for (const [name, base64] of Object.entries(files)) {
-          writeFileSync(join(directory, name), Buffer.from(base64, 'base64'));
-        }
-      }
     },
   };
 }

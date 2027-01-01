@@ -14,7 +14,6 @@ export function createImpdDisk(
     createStorageBackend(config, {
       now: boundaries.clock.now,
       run: boundaries.runCommand,
-      streams: boundaries.createStreamRunner(),
       zfs: { isKernelOopsed },
     });
 

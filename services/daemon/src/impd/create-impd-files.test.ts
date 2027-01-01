@@ -2,19 +2,15 @@ import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult, toTagged } from '@zgeoff/std';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildArtifactManifest } from '../core/files/artifacts/build-artifact-manifest';
-import { readLiveStorage } from '../core/files/read-live-storage';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
-import { buildExitError } from '../platform/process/build-exit-error';
-import { buildMockSendBegin } from '../test-utils/vm/build-mock-send-begin';
 import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { seedLegacyNativeArtifact } from '../test-utils/vm/seed-legacy-native-artifact';
@@ -131,7 +127,7 @@ test('it keeps a warm arrival’s older drive when no live imp uses it', async (
   });
 });
 
-test('it strips inherited memory from a disk-only zfs clone before sending it', async () => {
+test('it strips inherited memory from a disk-only zfs clone', async () => {
   const zfs = buildStubZfsStorage('tank/review');
 
   const ctx = await setupTest({
@@ -174,27 +170,17 @@ test('it strips inherited memory from a disk-only zfs clone before sending it', 
     },
   );
 
-  await ctx.impd.files.createFiles(
+  const cloned = await ctx.impd.files.createFiles(
     { id: child, base, kind: 'image', hold, roomBytes: 4096 },
     (paths) => writeFile(paths.disk, 'child'),
   );
 
-  const streams = ctx.impd.files.streams;
+  const disk = await ctx.readDiskPath(child);
 
-  invariant(streams);
-
-  const sent = await streams.open(child);
-
-  const received = await ctx.impd.files.createFiles(
-    { kind: 'image', hold, roomBytes: 0 },
-    async (paths) => {
-      invariant(paths.receive);
-
-      await paths.receive(sent.body, { maxBytes: sent.maxBytes, diskBytes: 5 });
-    },
-  );
-
-  expect(received).toMatchObject({ diskBytes: 5, memory: null });
+  expect({ cloned, entries: await readdir(dirname(disk)) }).toMatchObject({
+    cloned: { diskBytes: 5, memory: null },
+    entries: ['rootfs.ext4'],
+  });
 });
 
 test('it never removes a disk a legacy writer published at the same logical ID', async () => {
@@ -318,192 +304,6 @@ test('it starts and clears unrelated read views when one stale mount is busy', a
   expect(views).toStrictEqual(['read-busy']);
 });
 
-test('it allows a native send to exceed the zfs dry-run estimate', async () => {
-  const zfs = buildStubZfsStorage('tank/review');
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
-    createStorage: (dataDir) => {
-      const backend = zfs.createStorage(dataDir);
-
-      invariant(backend.streams);
-
-      return {
-        ...backend,
-        streams: { ...backend.streams, estimateArtifact: () => Promise.resolve(312) },
-      };
-    },
-  });
-
-  const id = toTagged<FilesID>('f-small-estimate');
-  const owner = ctx.impd.openHolds('review-files');
-
-  await ctx.impd.files.createFiles(
-    { id, kind: 'image', hold: { holder: owner.buildHolder('estimate') }, roomBytes: 4096 },
-    (paths) => writeFile(paths.disk, 'disk'),
-  );
-
-  const streams = ctx.impd.files.streams;
-
-  invariant(streams);
-
-  const sent = await streams.open(id);
-
-  let sentBytes = 0;
-
-  for await (const chunk of sent.body.output) {
-    sentBytes += chunk.byteLength;
-  }
-
-  expect({
-    sent: sentBytes > 312,
-    bounded: sentBytes <= sent.maxBytes,
-    advertisedBytes: sent.maxBytes,
-  }).toStrictEqual({
-    sent: true,
-    bounded: true,
-    advertisedBytes: Math.ceil(312 * 1.1) + 64 * 1024 ** 2,
-  });
-});
-
-test('it releases the arrival and reservation when a stalled native sender is canceled', async () => {
-  const zfs = buildStubZfsStorage('tank/review');
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
-    createStorage: zfs.createStorage,
-  });
-
-  const id = toTagged<FilesID>('f-interrupted-header');
-  const owner = ctx.impd.openHolds('review-files');
-  const reached = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-
-  const controller = new AbortController();
-
-  const limits = { maxBytes: 4096, diskBytes: 4, signal: controller.signal };
-
-  const receiving = ctx.impd.files.createFiles(
-    { id, kind: 'image', hold: { holder: owner.buildHolder('stalled') }, roomBytes: 0 },
-    async (paths) => {
-      invariant(paths.receive);
-
-      await paths.receive(
-        {
-          output: {
-            async *[Symbol.asyncIterator]() {
-              yield Uint8Array.of(1);
-              reached.resolve();
-
-              await release.promise;
-            },
-          },
-          close: () => {
-            release.resolve();
-          },
-        },
-        limits,
-      );
-    },
-  );
-
-  const result = toSettledResult(receiving);
-
-  ctx.stack.defer(async () => {
-    release.resolve();
-
-    await result;
-  });
-
-  await reached.promise;
-
-  controller.abort(new Error('sender disconnected'));
-
-  const outcome = await waitFor(() => result, { timeoutMs: 500 });
-
-  expect({
-    outcome,
-    stages: await ctx.impd.storage.readArtifactKeys('new-'),
-    arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
-  }).toStrictEqual({
-    outcome: {
-      status: 'rejected',
-      reason: expect.objectContaining({ message: 'sender disconnected' }),
-    },
-    stages: [],
-    arrivals: [],
-  });
-});
-
-test('it releases native receive storage when the subprocess stops reading', async () => {
-  const runner = createStreamRunner();
-  const started = Promise.withResolvers<void>();
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
-    createStorage: (dataDir) => {
-      const root = 'tank/review';
-      const zfs = buildStubZfs({ root, rootDir: dataDir });
-
-      return createZfsBackend({
-        dataDir,
-        root,
-        run: zfs.run,
-        readMounts: zfs.readMounts,
-        readModuleVersion: () => '2.4.4',
-        streams: {
-          ...zfs.streams,
-          writeTo: (_argv, _input, options) => {
-            const blocked = new Blob([new Uint8Array(1024 * 1024)]).stream();
-
-            started.resolve();
-
-            return runner.writeTo(['sleep', '1'], blocked, options);
-          },
-        },
-      });
-    },
-  });
-
-  const id = toTagged<FilesID>('f-interrupted-recv');
-  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('recv') };
-
-  const controller = new AbortController();
-  const stream = new Blob([buildMockSendBegin()]).stream();
-
-  const receiving = toSettledResult(
-    ctx.impd.files.createFiles({ id, kind: 'image', hold, roomBytes: 0 }, async (paths) => {
-      invariant(paths.receive);
-
-      await paths.receive(
-        { output: stream, close: () => {} },
-        { maxBytes: 2 * 1024 ** 2, diskBytes: 4, signal: controller.signal },
-      );
-    }),
-  );
-
-  ctx.stack.defer(async () => {
-    await receiving;
-  });
-
-  await started.promise;
-
-  controller.abort(new Error('disk receiver canceled'));
-
-  const result = await waitFor(() => receiving, { timeoutMs: 500 });
-
-  expect({
-    result,
-    stages: await ctx.impd.storage.readArtifactKeys('new-'),
-  }).toStrictEqual({
-    result: {
-      status: 'rejected',
-      reason: expect.objectContaining({ message: 'disk receiver canceled' }),
-    },
-    stages: [],
-  });
-});
-
 test('it fetches the Files digest of a legacy disk with extra manifest metadata', async () => {
   const ctx = await setupTest();
 
@@ -575,32 +375,20 @@ test('it proves legacy native artifacts by their disk without rewriting the stor
   });
 
   const id = toTagged<FilesID>('md-legacy-wire');
-  const streams = ctx.impd.storage.streams;
+  const wire = 'the zfs send of the disk';
 
-  const wire = new Blob([
-    buildMockSendBegin(),
-    '{"guid":"legacy","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}',
-  ]);
-
-  const bytes = await wire.bytes();
-
-  const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+  const sha256 = new Bun.CryptoHasher('sha256').update(wire).digest('hex');
 
   const legacyDigest = buildArtifactManifest({
     kind: 'move-disk',
     parentDigest: null,
     meta: null,
-    parts: [{ part: 'zfs-stream', sha256, sizeBytes: wire.size }],
+    parts: [{ part: 'zfs-stream', sha256, sizeBytes: wire.length }],
   }).digest;
 
-  invariant(streams);
-
-  await streams.receive(
-    { stageKey: 'legacy-stream-stage', artifactId: id, quotaBytes: 4096, diskBytes: 4 },
-    wire.stream(),
+  await ctx.impd.storage.writeArtifactTree(id, (directory) =>
+    writeFile(join(directory, 'rootfs.ext4'), 'disk'),
   );
-
-  await streams.commit('legacy-stream-stage', id);
 
   await seedLegacyNativeArtifact(ctx.db, id, legacyDigest);
 
@@ -734,106 +522,6 @@ test.each(['ENOSPC', 'EDQUOT'])(
     });
   },
 );
-
-test.each([
-  { root: 'tank/review', diagnostic: 'Disk quota exceeded', isFull: true },
-  {
-    root: 'tank/review',
-    diagnostic: 'cannot receive new filesystem stream: destination DATASET space quota exceeded.',
-    isFull: true,
-  },
-  {
-    root: 'tank/imp data',
-    diagnostic: 'cannot receive new filesystem stream: destination DATASET space quota exceeded.',
-    isFull: true,
-  },
-  {
-    root: 'tank/imp data',
-    diagnostic: 'cannot receive new filesystem stream: destination DATASET already exists',
-    isFull: false,
-  },
-  {
-    root: 'tank/review',
-    diagnostic:
-      'cannot receive new filesystem stream: invalid property value "space quota exceeded"',
-    isFull: false,
-  },
-])('it cleans up a failed ZFS receive on "$root" reporting "$diagnostic"', async (row) => {
-  let receive: { target: string; error: Error } | undefined;
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: row.root },
-    createStorage: (dataDir) => {
-      const root = row.root;
-      const zfs = buildStubZfs({ root, rootDir: dataDir });
-
-      return createZfsBackend({
-        dataDir,
-        root,
-        run: zfs.run,
-        readMounts: zfs.readMounts,
-        readModuleVersion: () => '2.4.4',
-        streams: {
-          ...zfs.streams,
-          writeTo: (argv) => {
-            const target = argv.at(-1);
-
-            invariant(target !== undefined && target.endsWith('@base'));
-
-            const stderr = row.diagnostic.replace('DATASET', target.slice(0, -'@base'.length));
-            const error = buildExitError(argv, { exitCode: 1, stderr });
-
-            receive = { target, error };
-
-            return Promise.reject(error);
-          },
-        },
-      });
-    },
-  });
-
-  const id = toTagged<FilesID>('f-recv-quota');
-  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('quota') };
-
-  const stream = new Blob([buildMockSendBegin()]).stream();
-
-  const before = await readLiveStorage(ctx.db);
-
-  const outcome = await toSettledResult(
-    ctx.impd.files.createFiles({ id, kind: 'image', hold, roomBytes: 0 }, async (paths) => {
-      invariant(paths.receive);
-
-      await paths.receive({ output: stream, close: () => {} }, { maxBytes: 4096, diskBytes: 4 });
-    }),
-  );
-
-  invariant(receive);
-
-  const after = await readLiveStorage(ctx.db);
-
-  expect({
-    outcome,
-    configuredRoot: ctx.config.zfsRoot,
-    usesConfiguredRoot: receive.target.startsWith(`${row.root}/artifacts/`),
-    stages: await ctx.impd.storage.readArtifactKeys('new-'),
-    artifactKeys: after.artifactKeys,
-    published: await ctx.impd.files.listFiles({ id }),
-    locked: stream.locked,
-  }).toStrictEqual({
-    outcome: row.isFull
-      ? {
-          status: 'fulfilled',
-          value: buildRefused('DISK_FULL', 'Not enough disk room to save f-recv-quota.'),
-        }
-      : { status: 'rejected', reason: receive.error },
-    configuredRoot: row.root,
-    usesConfiguredRoot: true,
-    stages: [],
-    artifactKeys: before.artifactKeys,
-    published: [],
-    locked: false,
-  });
-});
 
 test('it credits private XFS extents when a clone overwrite keeps the same block count', async () => {
   let usedBytes = 0;
@@ -995,7 +683,6 @@ test.each([
       return createZfsBackend({
         dataDir,
         root,
-        streams: zfs.streams,
         readMounts: zfs.readMounts,
         readModuleVersion: () => '2.4.4',
         run: (argv, options) =>
@@ -1283,171 +970,6 @@ test('it proves the same disk digest as background sealing and refuses other byt
       stages: [],
     },
   );
-});
-
-test('it sends and receives the same bytes through Files on ZFS', async () => {
-  const zfs = buildStubZfsStorage('tank/imp');
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' },
-    createStorage: zfs.createStorage,
-  });
-
-  const scope = ctx.impd.openHolds('test-files');
-  const hold = { holder: scope.buildHolder('native') };
-  const source = toTagged<FilesID>('f-native-source');
-  const target = toTagged<FilesID>('f-native-target');
-  const streams = ctx.impd.files.streams;
-
-  invariant(streams !== null);
-
-  await ctx.impd.files.createFiles(
-    { id: source, kind: 'move-disk', hold, roomBytes: 4096 },
-    (paths) => writeFile(paths.disk, 'saved disk'),
-  );
-
-  const stream = await streams.open(source);
-
-  onTestFinished(stream.body.close);
-
-  const saved = await ctx.impd.files.createFiles(
-    { id: target, kind: 'move-disk', hold, roomBytes: 0 },
-    async (paths) => {
-      invariant(paths.receive !== null);
-
-      await paths.receive(stream.body, { maxBytes: stream.maxBytes, diskBytes: 10 });
-    },
-  );
-
-  const sourcePath = await ctx.readDiskPath(source);
-  const targetPath = await ctx.readDiskPath(target);
-
-  expect({
-    saved,
-    source: await readFile(sourcePath, 'utf8'),
-    target: await readFile(targetPath, 'utf8'),
-    stages: await ctx.impd.storage.readArtifactKeys('new-'),
-  }).toStrictEqual({
-    saved: {
-      id: target,
-      kind: 'move-disk',
-      origin: null,
-      wasPending: false,
-      diskBytes: 10,
-      memory: null,
-      createdAtMs: expect.any(Number),
-      digest: null,
-      isMissing: false,
-      holds: [{ feature: 'test-files', key: 'native' }],
-    },
-    source: 'saved disk',
-    target: 'saved disk',
-    stages: [],
-  });
-});
-
-test.each([
-  { maxBytes: 312, diskBytes: 4, error: 'over the 312-byte limit' },
-  { maxBytes: 4096, diskBytes: 3, error: 'rootfs.ext4 is 4 bytes long' },
-])('it leaves no files or row when a native arrival refuses $error', async (row) => {
-  const zfs = buildStubZfsStorage('tank/imp');
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' },
-    createStorage: zfs.createStorage,
-  });
-
-  const id = toTagged<FilesID>('f-refused-stream');
-  const owner = ctx.impd.openHolds('test-files');
-  const holds = { holder: owner.buildHolder('refused-stream') };
-
-  const datasets = zfs
-    .readPool()
-    .listDatasets()
-    .filter((name) => name.includes('/artifacts/'));
-
-  const source = new Blob([
-    buildMockSendBegin(),
-    '{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}',
-  ]).stream();
-
-  let closes = 0;
-
-  await expect(
-    ctx.impd.files.createFiles(
-      { id, kind: 'move-disk', hold: holds, roomBytes: 0 },
-      async (paths) => {
-        invariant(paths.receive !== null);
-
-        await paths.receive(
-          {
-            output: source,
-            close: () => {
-              closes += 1;
-            },
-          },
-          row,
-        );
-      },
-    ),
-  ).rejects.toThrow(row.error);
-
-  expect({
-    closes,
-    datasets: zfs
-      .readPool()
-      .listDatasets()
-      .filter((name) => name.includes('/artifacts/')),
-    files: await ctx.impd.files.listFiles({ id }),
-    arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
-  }).toStrictEqual({ closes: 1, datasets, files: [], arrivals: [] });
-});
-
-test('it refuses to stream memory parts as a native disk', async () => {
-  const zfs = buildStubZfsStorage('tank/imp');
-
-  const ctx = await setupTest({
-    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' },
-    createStorage: zfs.createStorage,
-  });
-
-  const id = toTagged<FilesID>('f-disk-and-memory');
-  const owner = ctx.impd.openHolds('test-files');
-
-  const systemDrive = new Bun.CryptoHasher('sha256').update('drive').digest('hex');
-
-  await ctx.impd.files.createFiles(
-    {
-      id,
-      kind: 'checkpoint',
-      hold: { holder: owner.buildHolder('warm') },
-      roomBytes: 4096,
-      memory: {
-        version: 1,
-        host: {},
-        guestLink: null,
-        systemDrive,
-        diskPath: '/rootfs.ext4',
-        pages: 'host',
-        ramMib: 16,
-        pluggedMib: null,
-      },
-    },
-    async (paths) => {
-      invariant(paths.memory !== null && paths.systemDrive !== null);
-
-      await writeFile(paths.disk, 'disk');
-      await writeFile(join(paths.memory, 'mem'), 'memory');
-      await writeFile(join(paths.memory, 'vmstate'), 'state');
-      await writeFile(paths.systemDrive, 'drive');
-    },
-  );
-
-  const streams = ctx.impd.files.streams;
-
-  invariant(streams !== null);
-
-  await expect(streams.open(id)).rejects.toThrow('do not have a native disk-only stream');
 });
 
 test('it starts with a block clone of the base and leaves the base bytes alone', async () => {

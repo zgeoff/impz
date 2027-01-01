@@ -10,13 +10,11 @@ type CreateImpInput = Awaited<ReturnType<Parameters<RunCreate>[0]['readInput']>>
 export type SeedImpInput = Omit<CreateImpInput, 'image'> & {
   readonly image?: string | CreateImpInput['image'] | undefined;
   readonly kind?: ImpKind;
-  readonly moveTicketId?: string;
 
   // false leaves the new imp stopped; left out, it boots
   readonly start?: boolean;
 };
 
-export type SeedImps<T extends Pick<Impd['imps'], 'destroyImpId'>> = T & {
+export type SeedImps<T> = T & {
   readonly createImp: (input: SeedImpInput) => Promise<Imp>;
-  readonly destroyStagedImp: (id: string, ticketId: string | null) => Promise<void>;
 };

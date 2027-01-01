@@ -57,7 +57,7 @@ and what happens after a kill.
 - It never picks another way without saying so. When a disk can't be cloned, the call fails. It
   never copies instead.
 - It gives `null` for what it can't do, and the caller must check. `hotplug`, `templates`,
-  `streams`, `measureUse`, `readPoolMib` and `capPoolMib` may be `null`.
+  `measureUse`, `readPoolMib` and `capPoolMib` may be `null`.
 
 ## Every call may come twice
 
@@ -132,8 +132,6 @@ stops that VM, and the work that asked decides what comes next. When the
 - `sweep` lists the storage, then calls `readLive` once, then removes.
 - `openStage` gets the imp whose VM writes there, since a jailed VM reaches only its own imp's
   folder.
-- `streams` is ZFS's own form for sending whole files.
-  [Saved files](./files-and-checkpoints.md#sending-files-to-another-host) says when it is used.
 - `start` refuses a data folder that another kind of driver wrote, or a system that can't clone.
 - `captureDisk` never waits for a sweep, a removal or a swap: the guest is frozen meanwhile. On ZFS
   it has a lane of its own.
@@ -295,10 +293,9 @@ Look beside each tick for the check and beside each struck item for the reason. 
       `drivers/disk/create-disk-driver.test.ts`, and the same on XFS in
       `drivers/disk/create-disk-driver.small-fs.test.ts` and on ZFS in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [x] A disk that arrives as a ZFS stream is received again after a restart. Only ZFS has the call,
-      so the shared suite leaves it out:
-      `#streams.receive takes the whole disk again when impd restarts after the first receive` in
-      `vm/storage/zfs/zfs-backend.test.ts`
+- ~~A disk that arrives as a ZFS stream is received again after a restart.~~ Struck, because no disk
+  arrives as a ZFS stream: moves
+  [send blocks](./files-and-checkpoints.md#sending-files-to-another-host).
 - [x] A boot, a wake and a sleep are killed before and after each write of their operations, in
       place of a kill in the VM suite:
       `it leaves a stopped imp stopped with no VM when impd dies in write $stop $moment of its start, and the next start boots it once`
@@ -310,10 +307,10 @@ Look beside each tick for the check and beside each struck item for the reason. 
 - ~~The suites also make these calls twice and after a kill.~~ Each is struck for its own reason:
   - `buildLease` of the network, `readHeadroomMib` and `readFlag` of the host, and `measureUse` of
     the disk change nothing, so a kill leaves nothing behind.
-  - `openFiles`, `estimateBytes` and `openSend` of the disk may leave a base snapshot, which belongs
-    to the saved files, and which the next call finds again. `openFiles` also leaves views, which
-    the next start removes: `#start drops the clones and copies of a backup run a crash cut short`
-    in `vm/storage/zfs/zfs-backend.test.ts`.
+  - `openFiles` of the disk may leave a base snapshot, which belongs to the saved files, and which
+    the next call finds again. `openFiles` also leaves views, which the next start removes:
+    `#start drops the clones and copies of a backup run a crash cut short` in
+    `vm/storage/zfs/zfs-backend.test.ts`.
   - `templates.build` of the VM never [comes twice](#every-call-may-come-twice).
 - [x] Nothing boots on the disk of a VM that survived its stop:
       `it retries stop against a surviving process before allowing new disk access` in

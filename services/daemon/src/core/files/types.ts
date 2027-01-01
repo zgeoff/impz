@@ -1,12 +1,7 @@
 import type { Artifacts } from '../../platform/db/db';
-import type {
-  SweepRequest as DiskSweepRequest,
-  DiskUse,
-  ReceiveLimits,
-  Swept,
-} from '../drivers/disk/types';
+import type { SweepRequest as DiskSweepRequest, DiskUse, Swept } from '../drivers/disk/types';
 import type { Refused } from '../tables/refused';
-import type { Bytes, FilesID, ImpID, Json, Trx } from '../tables/types';
+import type { FilesID, ImpID, Json, Trx } from '../tables/types';
 
 export type Holder = string & { readonly filesHolder: true };
 
@@ -25,12 +20,8 @@ export interface FilePaths {
   readonly systemDrive: string | null;
 }
 
-interface StagePaths extends FilePaths {
-  readonly receive: ((body: Bytes, limits: ReceiveLimits) => Promise<void>) | null;
-}
-
 export type WriteStage = (
-  paths: StagePaths,
+  paths: FilePaths,
   growRoom: (bytes: number, signal?: AbortSignal) => Promise<void>,
 ) => Promise<void>;
 
@@ -82,11 +73,6 @@ interface OpenedFiles {
   readonly close: () => Promise<void>;
 }
 
-interface FileStreams {
-  readonly form: string;
-  readonly open: (id: FilesID) => Promise<{ readonly maxBytes: number; readonly body: Bytes }>;
-}
-
 interface SweepRequest extends DiskSweepRequest {
   readonly onlyTracked?: true;
 }
@@ -115,7 +101,6 @@ export interface Files {
     signal: AbortSignal,
   ) => Promise<readonly SavedFiles[]>;
   readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T | Refused>;
-  readonly streams: FileStreams | null;
   readonly sweep: (request: SweepRequest) => Promise<Swept>;
   readonly readDiskUse: () => Promise<HostDiskUse>;
 }
@@ -179,8 +164,4 @@ export interface FileStorage {
     files: StoredFilePaths,
     folder?: string,
   ) => Promise<{ readonly paths: FilePaths; readonly close: () => Promise<void> }>;
-  readonly streams: null | {
-    readonly form: string;
-    readonly open: (key: string, close: () => Promise<void>) => ReturnType<FileStreams['open']>;
-  };
 }
