@@ -1,6 +1,6 @@
 import { expect, jest, onTestFinished, spyOn, test } from 'bun:test';
 import { publicParts } from '@impz/api';
-import type { ImpContract, ImpEvent } from '@impz/api';
+import type { Imp, ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { network } from '@impz/shared/test-utils/network';
@@ -1055,17 +1055,44 @@ test('it gives an imp the same fields in a snapshot, an event and imps.get', asy
   const [changed] = page.events;
 
   invariant(changed?.ev === 'ImpChanged');
+  invariant(imp.owner);
 
-  // imps.get adds only what its caller may do, the caller's own leases and a late DNS record
+  const view: Imp = {
+    id: imp.id,
+    name: 'dev',
+    project: 'shop',
+    labels: { role: 'web' },
+    owner: imp.owner,
+    image: 'ubuntu',
+    state: 'running',
+    kind: 'user',
+    vcpus: 2,
+    memoryMib: 2048,
+    diskMib: 1,
+    ip: '10.66.0.2',
+    slot: 0,
+    port: 40_000,
+    httpPort: 8080,
+    url: 'http://dev--shop.imp.localhost:7080',
+    createdAt: new Date(Date.UTC(2026, 0, 1)),
+    lastActiveAt: new Date(Date.UTC(2026, 0, 1)),
+    holdUntil: new Date(Date.UTC(2026, 0, 1, 0, 1)),
+    ramMib: 300,
+    rssMib: 340,
+    sessions: 0,
+    cpu: { limit: null, weight: 100 },
+    inner: { up: true, restarts: 7 },
+    leases: { leases: [], otherCount: 1 },
+    public: { auth: 'none' },
+    resources: { wakeCount: 0, awakeMs: 0 },
+  };
+
+  // imps.get adds what its caller may do, the leases that the caller may see and a late DNS record
   expect({ snapshot: snapshot.imps, event: changed.imp, shown }).toStrictEqual({
-    snapshot: [changed.imp],
-    event: expect.objectContaining({
-      labels: { role: 'web' },
-      leases: { leases: [], otherCount: 1 },
-      public: { auth: 'none' },
-    }),
+    snapshot: [view],
+    event: view,
     shown: {
-      ...changed.imp,
+      ...view,
       canExec: true,
       allowedActions: ['use', 'sleep', 'stop', 'update', 'copy', 'remove'],
       leases: {

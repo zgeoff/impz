@@ -436,6 +436,25 @@ test('it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to
   });
 });
 
+test('it shows an open move on the imp in a snapshot, an event and imps.get alike', async () => {
+  const ctx = await setupTest();
+  const before = await ctx.client.events.snapshot();
+
+  await ctx.holdMove('/move/accept');
+
+  const shown = await ctx.client.imps.get({ name: 'dev' });
+  const snapshot = await ctx.client.events.snapshot();
+  const page = await ctx.client.events.list(before.position);
+
+  const last = page.events.findLast((event) => event.ev === 'ImpChanged');
+
+  expect({
+    shown: shown.move,
+    snapshot: snapshot.imps.map((imp) => imp.move),
+    event: last?.imp.move,
+  }).toStrictEqual({ shown: 'sending', snapshot: ['sending'], event: 'sending' });
+});
+
 test('it lists an open move only to a caller that may read its imp', async () => {
   const ctx = await setupTest();
   const reader = await ctx.createClient('read', 'dev');

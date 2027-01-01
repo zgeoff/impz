@@ -125,20 +125,22 @@ The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind
 client hears of them.
 
 An event and a snapshot have the same view of an imp, with the names of `imps.get` and the fields
-that features add. The fields that come from the imp's row are as they were then, and the others,
-such as `sessions` and `ramMib`, are as they are at the read. Nothing needs a view with fewer
-fields, and it would break each client that reads events.
+that features add. Nothing needs a view with fewer fields, and it would break each client that reads
+events.
+
+In an event, the fields that come from the imp's row are as they were then, with two exceptions: a
+hold that has ended since leaves out `holdUntil`, and `lastRequestAt` is the time of the read while
+a request is open. The other fields, such as `sessions` and `ramMib`, are as they are at the read.
 
 The view is made for no one caller, so it differs from `imps.get` in these fields:
 
 - It has no `canExec` and no `allowedActions`, which say what one caller may do.
-- `leases` counts all leases in `otherCount` and lists none, because `imps.get` lists only the
-  caller's own.
+- `leases` counts all leases in `otherCount` and lists none. Which ones `imps.get` lists depends on
+  its caller.
 - `public` has no `warning` that the DNS record is late.
 
-When an imp leaves a caller's sight, its `ImpRemoved` has only the
-[fields that come from the row](../contract/api/core-fields.ts), because that caller may no longer
-read how the imp is now.
+When an imp leaves a caller's sight, its `ImpRemoved` has only what `showCore` gives for that
+moment, because that caller may no longer read how the imp is now.
 
 ## Reading the log for one caller
 
@@ -241,8 +243,8 @@ function pickChange(
 
 ## Constraints
 
-- The fields of an event that come from the imp's row are as they were then, never as they are at
-  the read.
+- An event shows the imp's row as it was then, but for a hold that has ended and a request that is
+  open.
 - A caller's position moves past events that it may not see, and never tells what they were.
 - An event of a part, such as `CheckpointAdded`, is judged by the imp in it. One with no imp shows
   only to a caller with `manage` on the host.
@@ -358,7 +360,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] "it gives an imp the same fields in a snapshot, an event and imps.get" passes, and names each
-      field that differs, in `features/events-and-operations/create-event-routes.test.ts`
+      field that differs, in `features/events-and-operations/create-event-routes.test.ts`. For the
+      field `move`, see
+      `it shows an open move on the imp in a snapshot, an event and imps.get alike` in
+      `features/moves/create-move-calls.test.ts`
 - [x] "it misses no change around a snapshot" passes: an imp changes between the two reads, in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream goes on from a position after a restart, with no event twice and none missing:
