@@ -624,7 +624,7 @@ test('it rolls the lease deletion and deadline back if the forced stop event fai
 
   await expect(ctx.client.imps.stop({ name: 'bay', force: true })).rejects.toMatchObject({
     code: 'PARKED',
-    data: { why: expect.stringContaining('event failed') },
+    message: expect.stringContaining('event failed'),
   });
 
   const listed = await ctx.client.leases.list({ name: 'bay' });

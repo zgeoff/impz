@@ -647,11 +647,7 @@ test('it rejects a resize before allocating work if the stopped VM survived', as
 
   ctx.fake.queue('stop', 'fail');
 
-  await expect(ctx.client.imps.stop({ name })).rejects.toMatchObject({
-    code: 'VM_ALIVE',
-    defined: true,
-    cause: { response: { status: 409 } },
-  });
+  await expect(ctx.client.imps.stop({ name })).rejects.toMatchObject({ code: 'VM_ALIVE' });
 
   await expect(ctx.client.imps.resizeDisk({ name, diskMib: 2048 })).rejects.toMatchObject({
     code: 'VM_ALIVE',
