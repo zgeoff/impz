@@ -5,6 +5,7 @@ import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { stopPid } from '../../../platform/process/read-stat-fields';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
@@ -19,6 +20,7 @@ import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecrac
 import { NoJailCgroupError } from '../../drivers/vm/no-jail-cgroup-error';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { BOOT_KIND } from './boot-params';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);
@@ -62,29 +64,7 @@ test('#bootVM makes the cgroup before the launch, and forgets it once the boot f
 });
 
 test('#bootVM refuses a jailed boot that can have no cgroup before it stores an operation', async () => {
-  const base = createTestVmOperations();
-  const started: string[] = [];
-
-  const operations: TestVmOperations = {
-    ...base,
-    createRunner: (definitions) => {
-      const runner = base.createRunner(definitions);
-
-      return {
-        ...runner,
-        start: (definition, input) => {
-          started.push(definition.kind);
-
-          return runner.start(definition, input);
-        },
-      };
-    },
-  };
-
-  const ctx = setupTest({
-    operations,
-    cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups,
-  });
+  const ctx = setupTest({ cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups });
 
   const booting = ctx.runtime.bootVM(
     {
@@ -104,13 +84,13 @@ test('#bootVM refuses a jailed boot that can have no cgroup before it stores an 
 
   await expect(booting).rejects.toBeInstanceOf(NoJailCgroupError);
 
-  expect({ started, cgroups: ctx.cgroupCalls }).toStrictEqual({
-    started: [],
-    cgroups: ['set up vm'],
-  });
+  expect({
+    boots: await ctx.operations.readOperationsOfKind(BOOT_KIND),
+    cgroups: ctx.cgroupCalls,
+  }).toStrictEqual({ boots: [], cgroups: ['set up vm'] });
 });
 
-test('#bootVM returns the steps the guest reports for its boot', async () => {
+test('#bootVM returns the steps the guest reports for its boot, and forgets its cgroup', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
@@ -159,6 +139,7 @@ test('#bootVM returns the steps the guest reports for its boot', async () => {
   const vm = await starting;
 
   expect(vm.guestSteps).toStrictEqual({ world: 9, mount: 35, ready: 1 });
+  expect(ctx.cgroupCalls).toStrictEqual(['set up vm', 'forget vm']);
 });
 
 test('#bootVM fails a boot whose Firecracker API refuses every call, and leaves no rejection unhandled', async () => {
@@ -344,6 +325,66 @@ test('#bootVM throws the VmSurvivedError that the cleanup of a failed boot finds
 
   await expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
   await expect(starting).rejects.toMatchObject({ vmId: expect.stringMatching(/^v_/u) });
+});
+
+test('it reports the VM of a failed boot as recovered once the caller of the boot is gone', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const jail = { isBusy: true };
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({
+      apiSocket: paths.apiSocket,
+      logPath: ctx.logPath,
+      failures: ['GET /version'],
+    }),
+  });
+
+  const runtime = ctx.createRuntime(
+    {
+      ...stub.jails,
+      release: (id) =>
+        jail.isBusy ? Promise.reject(new Error('the jail is busy')) : stub.jails.release(id),
+    },
+    {},
+  );
+
+  const booting = runtime.bootVM(
+    {
+      vmId: 'v_boot',
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/kernel',
+      systemDrivePath: '/drive',
+      hostname: 'guest',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: [],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
+
+  await Promise.allSettled([booting]);
+
+  jail.isBusy = false;
+
+  const [boot] = await ctx.operations.readOperationsOfKind(BOOT_KIND);
+
+  invariant(boot);
+
+  await runtime.runOperation(boot.id);
+
+  expect(ctx.ends).toStrictEqual([
+    {
+      impID: 'vm',
+      vmID: 'v_boot',
+      kind: 'boot',
+      how: 'lost',
+      recovered: true,
+      startedAtMs: expect.any(Number),
+    },
+  ]);
 });
 
 test('it reports the VM that exited before the boot socket opened', async () => {

@@ -39,7 +39,6 @@ export function createBoots(deps: Readonly<BootsDependencies>): Boots {
       const params = buildBootParams(plan, lease);
       const vms = findVMs();
 
-      // before the boot is stored, so an imp that can have no cgroup leaves no failed operation
       vms.setupCgroup(plan);
       vms.markLive(plan.vmId, plan.replacedVM);
 

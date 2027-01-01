@@ -175,21 +175,24 @@ test('it sizes the limit before it gives back the limit of a cut sleep', async (
   expect(ctx.calls).toStrictEqual(['size imp-1 to 256', 'apply']);
 });
 
-test('it sizes no limit for a sleep whose caller waits', async () => {
+test.each([
+  { method: 'liftLimits', call: 'lift' },
+  { method: 'applyLimit', call: 'apply' },
+] as const)('it sizes no limit for a sleep whose caller waits, in $method', async (row) => {
   const ctx = setupTest();
 
-  const vm = {
-    vmId: 'v_one',
-    impId: 'imp-1',
-    slot: 1,
-    cpu: { limit: null, weight: 100 },
-    memoryMib: 512,
-    jailUid: null,
-    pluggedMib: 256,
-  };
+  await ctx.findVMs()[row.method](
+    {
+      vmId: 'v_one',
+      impId: 'imp-1',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 512,
+      jailUid: null,
+      pluggedMib: 256,
+    },
+    true,
+  );
 
-  await ctx.findVMs().liftLimits(vm, true);
-  await ctx.findVMs().applyLimit(vm, true);
-
-  expect(ctx.calls).toStrictEqual(['lift', 'apply']);
+  expect(ctx.calls).toStrictEqual([row.call]);
 });

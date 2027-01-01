@@ -366,7 +366,6 @@ export function createMemoryCapture(deps: Readonly<MemoryCaptureDeps>): MemoryCa
       const vmID = handle.vmId;
       const held: LiveGuest = { timer: createMarks(), hasSnapshotBegun: false, survivor: null };
 
-      // throws for a VM with no process, before the capture is stored
       vms.requireProcess(vmID);
       vms.setupCgroup({ ...placement, vmId: vmID });
       live.set(placement.impId, held);

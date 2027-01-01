@@ -66,9 +66,6 @@ export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves 
     sleepVM: async (handle, plan) => {
       const params = buildSleepParams(handle.vmId, plan);
       const vms = findVMs();
-
-      // both throw before anything is stored: for a VM with no process, and for a cgroup that the VM
-      // shares
       const pid = vms.requireProcess(params.vmId);
 
       vms.setupCgroup(params);

@@ -15,6 +15,7 @@ import { startUffdHandler } from '../../../vm/backends/firecracker/start-uffd-ha
 import { buildSnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import { buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { SLEEP_KIND } from './sleep-params';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);
@@ -54,14 +55,28 @@ test('#sleepVM sets the cgroup up once, and forgets it once the sleep fails', as
   expect(ctx.cgroupCalls).toStrictEqual(['set up v_one', 'forget v_one']);
 });
 
-test('#sleepVM refuses a VM with no process before it sets a cgroup up', async () => {
+test('#sleepVM refuses a VM with no process before it sets a cgroup up or stores an operation', async () => {
   const ctx = setupTest();
   const handle = ctx.writeGroup('vm', 'v_one', null, 900_000);
   const sleeping = ctx.runtime.sleepVM(handle, { ...ctx.placement, target: ctx.findPaths('vm') });
 
   await expect(sleeping).rejects.toThrow('VM v_one has no firecracker process');
 
-  expect(ctx.cgroupCalls).toStrictEqual([]);
+  expect({
+    sleeps: await ctx.operations.readOperationsOfKind(SLEEP_KIND),
+    cgroups: ctx.cgroupCalls,
+  }).toStrictEqual({ sleeps: [], cgroups: [] });
+});
+
+test('#sleepVM names the process of a VM that its undo could not read', async () => {
+  const ctx = setupTest({
+    runner: () => ({ readVmState: () => Promise.reject(new Error('the API socket is stuck')) }),
+  });
+
+  const handle = ctx.writeGroup('vm', 'v_one', 4242, 900_000);
+  const sleeping = ctx.runtime.sleepVM(handle, { ...ctx.placement, target: ctx.findPaths('vm') });
+
+  await expect(sleeping).rejects.toMatchObject({ name: 'VmSurvivedError', pid: 4242 });
 });
 
 test('#sleepVM rechecks cgroup ownership after preparing the live VM', async () => {
@@ -96,8 +111,19 @@ test('#sleepVM rechecks cgroup ownership after preparing the live VM', async () 
   expect(ctx.limits).toStrictEqual([]);
 });
 
-test('#sleepVM resumes a VM whose pause fails and leaves it running, its limit back', async () => {
-  const ctx = setupTest();
+test('#sleepVM resumes a VM whose pause fails and leaves it running, its limit back and never sized again', async () => {
+  const sized: string[] = [];
+
+  const ctx = setupTest({
+    wake: {
+      limitGuestMemory: (impID) => {
+        sized.push(impID);
+
+        return Promise.resolve();
+      },
+    },
+  });
+
   const paths = ctx.createImpDir('vm');
 
   const vm = await startStubFirecracker({
@@ -121,7 +147,11 @@ test('#sleepVM resumes a VM whose pause fails and leaves it running, its limit b
     'GET /',
   ]);
 
-  expect(ctx.limits).toStrictEqual(['lifted', 'memory lifted', 'applied']);
+  expect({ limits: ctx.limits, sized }).toStrictEqual({
+    limits: ['lifted', 'memory lifted', 'applied'],
+    sized: [],
+  });
+
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
