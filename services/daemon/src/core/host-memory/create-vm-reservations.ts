@@ -1,4 +1,4 @@
-import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
+import { VM_DEADLINES } from '../drivers/vm/vm-deadlines';
 import type { AdmissionRequest } from './memory-admission';
 
 interface Reservation {

@@ -1,13 +1,12 @@
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import { VM_DEADLINES } from '../../../core/drivers/vm/vm-deadlines';
 import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import {
   readStartTicks,
   readStatFields,
   stopPid,
 } from '../../../platform/process/read-stat-fields';
-import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
-import { waitForVmIdentity } from '../../../platform/process/wait-for-vm-identity';
 import { sendShutdown } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
@@ -15,6 +14,7 @@ import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';
 import { isImpVm, probeProcessAlive, readVmOwner } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
+import { waitForVmIdentity } from './wait-for-vm-identity';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 

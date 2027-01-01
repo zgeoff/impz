@@ -4,6 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { isRecord, systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { VM_DEADLINES } from '../../../core/drivers/vm/vm-deadlines';
 import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import {
@@ -13,7 +14,6 @@ import {
   readStatFields,
   stopPid,
 } from '../../../platform/process/read-stat-fields';
-import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import {
   readRegularFile,
   readRegularFileEnd,

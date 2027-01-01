@@ -1,9 +1,9 @@
 import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
 import type { PageHandlerStats } from '../../../core/drivers/vm/types';
+import { VM_DEADLINES } from '../../../core/drivers/vm/vm-deadlines';
 import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
-import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { createZeroedFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';

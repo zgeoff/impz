@@ -3,7 +3,7 @@ import invariant from 'tiny-invariant';
 import { toCreateAnswer } from '../api/to-create-answer';
 import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
-import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
+import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';

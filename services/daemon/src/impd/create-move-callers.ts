@@ -1,8 +1,8 @@
 import type { ImpAttributes } from '@impz/api';
+import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { Trx } from '../core/tables/types';
 import type { Principal } from '../platform/caller/types';
-import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
