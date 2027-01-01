@@ -101,6 +101,7 @@ test('it gives a build a public builder of the build size', async () => {
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -138,6 +139,7 @@ test('it holds the public egress policy for the builder while the build runs', a
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -172,6 +174,7 @@ test('it removes the builder and its egress policy when the build ends', async (
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -204,6 +207,7 @@ test('it adds the builder image before the builder starts', async () => {
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -238,6 +242,7 @@ test('it asks the builder engine again, a poll later, until it answers, then run
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -280,6 +285,7 @@ test('it logs the time its builder took to answer, on its clock', async () => {
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -311,6 +317,7 @@ test('it names each builder with its name picker', async () => {
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -340,6 +347,7 @@ test('it writes the test registry into the builder, once its engine answers and 
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -394,6 +402,7 @@ test('it fails the build when the builder refuses the test registry, and removes
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -438,6 +447,7 @@ test('it fails the build when the builder engine does not answer in 60 s, and re
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -483,6 +493,7 @@ test('it asks the builder engine again when the agent sends no exec start in tim
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => opens.next()(request),
@@ -510,6 +521,7 @@ test('it fails the build in 60 s when the agent never sends an exec start', asyn
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () =>
@@ -545,6 +557,7 @@ test('it names the time the engine wait took when each exec start stalls past th
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () => {
@@ -581,6 +594,7 @@ test('it fails the build at once with the error of an exec open that is no late 
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: () => Promise.reject(new Error('imp imp-build-a is in error')),
@@ -615,6 +629,7 @@ test("it gives the tail of the builder engine's log when the engine does not ans
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -652,6 +667,7 @@ test('it removes the builder of a failed build and rethrows the build error', as
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -705,6 +721,7 @@ test('it keeps the build of a builder that survives its removal, and logs the su
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -754,6 +771,7 @@ test('it removes a builder that survived its removal on a later retry', async ()
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -809,6 +827,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -879,6 +898,7 @@ test('it never removes a user imp that took the id of a removed builder on a ret
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -959,6 +979,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => engine.guest.open(request),
@@ -1017,6 +1038,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: async (_name, request) => {
@@ -1103,6 +1125,7 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1136,6 +1159,7 @@ test('it makes a builder with one stored create that no caller sees', async () =
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -1198,6 +1222,7 @@ test('it ends the helper when the client leaves while its disk is copied', async
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1250,6 +1275,7 @@ test('it ends the helper when the client leaves while the helper boots', async (
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -1321,6 +1347,7 @@ test('it ends the helper when the client leaves too late to cancel its create', 
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1368,6 +1395,7 @@ test('it ends the helper when the client leaves while Docker starts in it', asyn
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: {
       ...ctx.impd.imps,
       openBuilderExec: (_name, request) => guest.open(request),
@@ -1410,6 +1438,7 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1452,6 +1481,7 @@ test('it says why a builder whose create could not end is parked', async () => {
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1513,6 +1543,7 @@ test.each([
       db: ctx.db,
       images: ctx.impd.images,
       creates: ctx.impd.governed.creates,
+      stopping: ctx.impd.stopping,
       imps: ctx.impd.imps,
       ensureImage: async () => {
         await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1580,6 +1611,7 @@ test('it removes the builder of a failed boot once its VM can be stopped', async
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
     imps: ctx.impd.imps,
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
@@ -1932,6 +1964,47 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
   await setImmediate();
 
   expect(timers.countPending()).toBe(0);
+});
+
+test('it drops a removal retry that comes due after its impd stops, and logs nothing of it', async () => {
+  const ctx = await setupTest();
+
+  const timers = createFakeClock();
+  const destroyImpId = mock(ctx.impd.imps.destroyImpId);
+
+  destroyImpId.mockImplementationOnce(() => Promise.reject(new Error('temporarily unavailable')));
+
+  const claims = createClaims();
+
+  createBuilders({
+    openClaims: claims.openClaims,
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    creates: ctx.impd.governed.creates,
+    stopping: ctx.impd.stopping,
+    imps: { ...ctx.impd.imps, destroyImpId },
+    ensureImage: () => Promise.resolve(),
+    startTimer: timers.schedule,
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'imp-build-late', image: 'base', kind: 'builder' });
+
+  await ctx.recoverBuilder(claims, imp.id);
+  await ctx.impd.shutdown({ sleepImps: false, deadlineMs: 0 });
+
+  const logCount = ctx.logs.length;
+
+  fireNextTimer(timers);
+
+  await setImmediate();
+
+  expect({
+    calls: destroyImpId.mock.calls.length,
+    logs: ctx.logs.slice(logCount).filter((line) => line.includes('imp=imp-build-late')),
+  }).toStrictEqual({ calls: 1, logs: [] });
 });
 
 test('it hides a claimed helper from callers and requires its token for guest use and removal', async () => {
