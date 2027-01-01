@@ -4,9 +4,13 @@ import { GENERATED_NAME_PREFIX } from '../core/create/constants';
 import { createFitReader } from '../core/fits/create-fit-reader';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { readColdVMFit } from '../core/life/start/read-cold-vm-fit';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
+import { readShares } from '../platform/process/read-shares';
+import { requireAnswer } from '../platform/process/require-answer';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import type { HostResources } from '../vm/host/host-resources';
+import { parseCpuInfo } from '../vm/sleep/cpu-identity';
 import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createFitAnswer } from './create-fit-answer';
@@ -19,13 +23,18 @@ import type { Part } from './types';
 
 type Facts = HostUpkeepDeps['facts'];
 
+type HostImp = Awaited<ReturnType<Facts['imps']['listImps']>>[number];
+
 type Work = HostUpkeepDeps['work'];
 
 interface UpkeepSources {
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
   readonly services: { readonly gc: Pick<Work, 'runGc'> };
-  readonly imps: Facts['imps'] & {
+  readonly imps: Omit<Facts['imps'], 'listImps'> & {
+    readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
+    readonly countSessions: (imp: ImpRecord) => ReturnType<HostImp['countSessions']>;
+    readonly readBootStatus: (imp: ImpRecord) => ReturnType<HostImp['readBootStatus']>;
     readonly bootTemplates?: { readonly readReadyCount: () => Promise<number> } | null | undefined;
   };
   readonly governed: {
@@ -60,11 +69,17 @@ export function createHostUpkeepLink(
     firecrackerVersion: firecrackerVersion === UNKNOWN_VERSION ? null : firecrackerVersion,
     systemFiles: deps.systemFiles.info,
     storageKind: deps.storage.kind,
-    imps: sources.imps,
+    imps: {
+      listImps: () => listHostImps(sources.imps),
+      readCpuHost: sources.imps.readCpuHost,
+      readRebootReason: sources.imps.readRebootReason,
+      isUnmergeable: sources.imps.isUnmergeable,
+    },
     memory: governed.governor,
     hardware: {
       isHugePages: config.hugePages !== null,
       host: sources.host,
+      parseCpuModel: (cpuInfo) => parseCpuInfo(cpuInfo).cpuModel,
       readBootTemplateCount: sources.imps.bootTemplates?.readReadyCount ?? null,
     },
     readDiskStatus: diskBudget.readStatus,
@@ -88,8 +103,25 @@ export function createHostUpkeepLink(
     requireLive: (principal, queries = deps.db) => requireLiveCredential(queries, principal, now()),
     parts: others,
     listParked: governed.operations.listParked,
+    readShares: (shares) => readShares(deps.clock, shares),
+    requireAnswer: (name, read) => requireAnswer(deps.clock, name, read),
     clock: deps.clock,
   });
+}
+
+async function listHostImps(imps: UpkeepSources['imps']): Promise<HostImp[]> {
+  const records = await imps.listImpRecords();
+
+  return records.map((record) => ({
+    id: record.id,
+    name: record.name,
+    state: record.state,
+    memoryMib: record.memoryMib,
+    maxMemoryMib: record.maxMemoryMib,
+    diskBytes: record.diskBytes,
+    countSessions: () => imps.countSessions(record),
+    readBootStatus: () => imps.readBootStatus(record),
+  }));
 }
 
 function createHostFit(

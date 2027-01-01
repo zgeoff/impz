@@ -1,8 +1,6 @@
-import type { Fit, FitInput, OutdatedPart, StorageGc, SystemInfo } from '@impz/api';
+import type { Fit, FitInput, ImpState, OutdatedPart, StorageGc, SystemInfo } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type { ApiPart, LiveCredential, LiveGuard, Principal } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { HostResources } from '../../vm/host/host-resources';
 
 interface HostSettings {
   readonly ramBudgetMib: number;
@@ -18,10 +16,19 @@ export interface BootStatus {
   readonly outdated?: readonly OutdatedPart[];
 }
 
+export interface HostImp {
+  readonly id: string;
+  readonly name: string;
+  readonly state: ImpState;
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number;
+  readonly diskBytes: number;
+  readonly countSessions: () => Promise<number | undefined>;
+  readonly readBootStatus: () => Promise<BootStatus>;
+}
+
 interface HostImps {
-  readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
-  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
-  readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
+  readonly listImps: () => Promise<readonly HostImp[]>;
   readonly readCpuHost: () => NonNullable<SystemInfo['cpu']>;
   readonly readRebootReason: () => string | null;
   readonly isUnmergeable: (id: string) => boolean;
@@ -38,9 +45,23 @@ interface HostMemory {
   readonly isPriority: (name: string) => boolean;
 }
 
+type HugePagePool = NonNullable<SystemInfo['host']>['hugePool'];
+
+interface Hardware {
+  readonly readKernel: () => string;
+  readonly readCpuInfo: () => string | Promise<string>;
+  readonly hugePages: {
+    readonly readPool: () => HugePagePool;
+    readonly readPoolAsync?: () => Promise<HugePagePool>;
+  } | null;
+}
+
 export interface HardwareSources {
   readonly isHugePages: boolean;
-  readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages'>;
+  readonly host: Hardware;
+
+  // the model in the text of /proc/cpuinfo, and a word for an unknown one when the text names none
+  readonly parseCpuModel: (cpuInfo: string) => string;
   readonly readBootTemplateCount: (() => Promise<number>) | null;
 }
 
@@ -88,13 +109,32 @@ interface UpkeepWork {
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
 }
 
+interface Share {
+  readonly name: string;
+  readonly read: () => Promise<object>;
+}
+
+interface Shares {
+  // what each share that answered in time gave
+  readonly values: readonly object[];
+
+  // the names of the other shares
+  readonly missing: string[];
+}
+
+export type ReadShares = (shares: readonly Share[]) => Promise<Shares>;
+
 export interface HostInfoDeps {
   readonly facts: HostFacts;
   readonly parts: readonly ApiPart[];
-  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+  readonly readShares: ReadShares;
+
+  // throws when the answer takes too long, and names whose answer it is
+  readonly requireAnswer: <T>(name: string, read: () => Promise<T>) => Promise<T>;
 }
 
 export interface HostUpkeepDeps extends HostInfoDeps {
+  readonly clock: Pick<Clock, 'now'>;
   readonly listParked: () => readonly { readonly id: string }[];
   readonly work: UpkeepWork;
   readonly readFit: (input: FitInput, live: LiveCredential) => Promise<Fit>;

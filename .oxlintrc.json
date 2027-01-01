@@ -621,14 +621,6 @@
             "services/daemon/src/features/sessions/test-utils/build-mock-generation-meta.ts"
           ],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
-          "daemon-host-upkeep": ["services/daemon/src/features/host-upkeep/**"],
-          "daemon-host-upkeep-contracts": [
-            "services/daemon/src/api/types.ts",
-            "services/daemon/src/platform/db/{list-imps,types}.ts",
-            "services/daemon/src/platform/process/{read-shares,require-answer}.ts",
-            "services/daemon/src/vm/host/host-resources.ts",
-            "services/daemon/src/vm/sleep/cpu-identity.ts"
-          ],
           "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
           "daemon-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
@@ -1553,7 +1545,7 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,imps-api,leases,mcp}/*.test.ts",
+              "services/daemon/src/features/{commands,host-upkeep,imps-api,leases,mcp}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
@@ -1561,7 +1553,6 @@
               "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/events-and-operations/**",
               "services/daemon/src/features/forks/**",
-              "services/daemon/src/features/host-upkeep/**",
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
@@ -1705,13 +1696,6 @@
               "daemon-imp-operation-kinds"
             ],
             "reason": "Events and operations read the shared log and journal, and use the existing access and recovery descriptions."
-          },
-          {
-            "name": "daemon-host-upkeep-dependencies",
-            "from": ["daemon-host-upkeep"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-host-upkeep", "daemon-host-upkeep-contracts"],
-            "reason": "Host upkeep joins what the other parts report about the host. The composition root supplies the readings, the clean-up, the database copy and the check of a new imp."
           },
           {
             "name": "daemon-session-logs-imports",
