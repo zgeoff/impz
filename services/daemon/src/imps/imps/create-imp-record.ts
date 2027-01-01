@@ -2,6 +2,7 @@ import type { EgressPolicy, PrincipalId } from '@impz/api';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { createImpInFreeSlot } from '../../core/create/create-imp-in-free-slot';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import type { CheckCreate } from '../../core/create/types';
 import { countSlots } from '../../core/drivers/network/derive-slot-address';
 import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { buildImpDiskHolder } from '../../core/files/artifacts/build-imp-disk-holder';
@@ -11,7 +12,6 @@ import { writeGuestLink } from '../../core/life/leases/write-guest-link';
 import type { Claim } from '../../core/write-imp/claim';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -24,10 +24,6 @@ import { resolveImpName } from './resolve-imp-name';
 
 const CREATE_TRIES = 3;
 const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
-
-// Throws when the caller, as its credential's rows hold it now, may not make this imp from its
-// sources.
-export type CheckCreate = (queries: ImpQueries) => Promise<void>;
 
 interface NewImpInput {
   readonly claim?: Pick<Claim, 'token'>;

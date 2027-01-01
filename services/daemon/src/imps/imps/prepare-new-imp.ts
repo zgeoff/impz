@@ -5,6 +5,7 @@ import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { requireFreeName } from '../../core/create/require-free-name';
 import { requireProjectImpName } from '../../core/create/require-project-imp-name';
 import { resolveDiskBytes } from '../../core/create/resolve-disk-bytes';
+import type { CheckCreate } from '../../core/create/types';
 import type { GuestLink } from '../../core/drivers/network/slot-lease';
 import { resolveMaxMemoryMib } from '../../core/host-memory/elastic/resolve-max-memory-mib';
 import type { Claim } from '../../core/write-imp/claim';
@@ -18,7 +19,6 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
 import { createImpRecord } from './create-imp-record';
-import type { CheckCreate } from './create-imp-record';
 import type { ImpContext } from './imp-context';
 
 export interface CreateImpInput {
