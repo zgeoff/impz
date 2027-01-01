@@ -261,7 +261,7 @@ commit that stored it.
 
 ## Done when
 
-A ticked line names the test that proves it. The others say what is missing. Each path starts in
+Look beside each tick for the check. See unticked items for what is missing. Each path starts in
 `services/daemon/src/`, except those in `libs/` and `scripts/`.
 
 - [x] A write whose token is removed while the call waits for the imp is refused:
@@ -304,7 +304,7 @@ A ticked line names the test that proves it. The others say what is missing. Eac
 - [x] Every procedure of the contract has an access rule:
       `it finds an access rule on every procedure of the contract` in
       `libs/api/src/contract/collect-procedure-access.test.ts`
-- [x] Lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes
-      file: the `services/access/principal/decide.ts` rows of `it rejects an import from %s of %s`,
-      and `it refuses impd itself as the caller of a write in $file`, both in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`
+- [x] If you import `decide` in a feature or write as `'impd'` in a route, `bun run lint` fails. See
+      `daemon-access-decision-owner` and `impz/route-caller` in
+      [the lint rules](../../../.oxlintrc.json). The `#routeCaller` cases in
+      `scripts/ci/impz-lint.test.ts` check both literal and template strings.

@@ -172,8 +172,8 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `apps/`, `libs/` and `scripts/`.
+Look beside each tick for the check. Unticked items remain open. Each test path starts in
+`services/daemon/src/`, except those in `apps/` and `libs/`.
 
 - [x] A page of another origin gets 403, and no caller is asked for:
       `it answers 403 to a page of another origin, and asks for no caller: %s on the %s listener` in
@@ -196,6 +196,5 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `libs/mcp/src/tools/write-script.test.ts`
 - [x] The first five tests of the table above pass
 - [ ] "it waits for a restore" passes. Step 17.27 makes a restore answer with its operation
-- [x] import lint refuses a planted import of the core or of a feature from this folder: the two
-      `features/mcp/use.ts` rows of `it rejects an import from %s of %s` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`
+- [x] If you import the core or another feature in the MCP feature, `bun run lint` fails under
+      `daemon-mcp-dependencies` in [the lint rules](../../../.oxlintrc.json).

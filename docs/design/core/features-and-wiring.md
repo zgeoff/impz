@@ -390,7 +390,7 @@ with the record's last user, by [17.29](../plan.md#17-the-other-folders-and-the-
 
 ## What holds each boundary
 
-| Boundary                                             | Held by                                                                                                                                                                               | The test that plants the fault                           | It can't see                                       |
+| Boundary                                             | Held by                                                                                                                                                                               | Example of a fault                                       | It can't see                                       |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
 | a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
 | the core names no feature                            | the import zones, and a test that searches the core's files for the name of each part                                                                                                 | a core file with the word `leases`                       | a rule for one feature under another name          |
@@ -442,7 +442,7 @@ with the record's last user, by [17.29](../plan.md#17-the-other-folders-and-the-
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
+Look beside each tick for the check. Unticked items remain open. Each path starts in
 `services/daemon/src/`.
 
 - [x] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
@@ -482,10 +482,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `api/create-procedure-registry.test.ts`
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
-- [x] "it refuses an import of another feature" fails when the zones are loosened:
-      `it refuses an import of each feature from every other feature` and
-      `it lets features import each other once the zones of the parts are loosened` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`, at the root of the repo
+- [x] If you import one feature from another, `bun run lint` fails. See `daemon-part-imports`,
+      `daemon-part-dependencies` and each feature's allowed imports in
+      [the lint rules](../../../.oxlintrc.json).
 - [ ] "it hands every part its deps when it is made": a test calls each function in each part's
       needs before `core.start`, and none throws because it isn't set yet.
 - [x] A migration that stops halfway is undone, and the next start runs it again:

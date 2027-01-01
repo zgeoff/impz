@@ -211,8 +211,8 @@ stops that VM, and the work that asked decides what comes next. When the
 ## Where the types live
 
 `VmDriver`, `DiskDriver`, `NetworkDriver`, `HostDriver` and their values are declared in the core,
-which owns them, and each driver implements one. Only impd's composition root imports a driver. An
-import check enforces both rules, and a test plants a forbidden import.
+which owns them, and each driver implements one. Only impd's composition root imports a driver. Run
+`bun run lint` to check both rules.
 
 ## When something arrives in the middle
 
@@ -269,8 +269,8 @@ import check enforces both rules, and a test plants a forbidden import.
 
 ## Done when
 
-A ticked line names the test that proves it. A struck line gives the reason. Each path starts in
-`services/daemon/src/`, except those in `scripts/`.
+Look beside each tick for the check and beside each struck item for the reason. Test paths start in
+`services/daemon/src/`.
 
 - [x] One suite runs against the network driver and its stand-in, and one against the host driver
       and its stand-in, with every call twice and every call after a kill, but for those that the
@@ -336,11 +336,10 @@ A ticked line names the test that proves it. A struck line gives the reason. Eac
       `drivers/disk/create-disk-driver.small-fs.test.ts` and
       `it captures a frozen guest while another removal waits on ZFS` in
       `vm/storage/zfs/zfs-backend.test.ts`
-- [x] The network and host drivers can't import the database, a feature or the core's inside:
-      `it refuses an import of $target from $file` in
-      `scripts/src/test-utils/read-import-zone-failures.test.ts`
-- [x] The disk and VM drivers can't import them either: `it refuses an import of $target from $file`
-      in `scripts/src/test-utils/read-import-zone-failures.test.ts`
+- [x] The network and host drivers can't import the database, a feature or the core's internals. See
+      `daemon-network-driver` and `daemon-host-driver` in [the lint rules](../../../.oxlintrc.json).
+- [x] The same limits apply to the disk and VM drivers. See `daemon-disk-driver` and
+      `daemon-vm-driver` in [the lint rules](../../../.oxlintrc.json).
 - [x] On a host with KVM: Firecracker passes the VM suite:
       `it recovers Firecracker processes when the VM driver dies before or after each call` in
       `services/daemon/e2e/runtime-vm-driver.test.ts`
