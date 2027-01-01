@@ -1,3 +1,5 @@
+import type { PartAccess } from '../api/types';
+import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { createMoves } from '../features/moves/create-moves';
 import { GENERATED_TABLES } from '../features/moves/generated-tables';
@@ -11,10 +13,9 @@ import { createPeerHandler } from '../features/moves/tickets/create-peer-handler
 import type { PeerHandler, PeerHandlerDeps } from '../features/moves/tickets/create-peer-handler';
 import { createTicketQueries } from '../features/moves/tickets/create-ticket-queries';
 import { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { createCallerChecks } from '../services/access/create-caller-checks';
 import { createLateParts } from './create-late-parts';
-import { createMoveCallers } from './create-move-callers';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import type { MovesAssembly } from './types';
 
@@ -31,8 +32,8 @@ export type {
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
-interface MovesCore extends Pick<Tables, 'openTables' | 'readLegacyQueries' | 'transact'> {
-  readonly db: ImpDatabase;
+interface MovesCore extends Pick<Tables, 'imps' | 'openTables' | 'transact'> {
+  readonly readCredential: PartAccess['readCredential'];
   readonly moves: MovesAssembly;
   readonly stopping: AbortSignal;
 }
@@ -116,7 +117,13 @@ export function assembleMoves(core: MovesCore) {
       readSelf: assembly.readSelf,
       clock: assembly.clock,
       isPeerAddress,
-      ...createMoveCallers(core),
+      readImp: core.imps.readImp,
+      readCaller: createCallerChecks({
+        readCredential: core.readCredential,
+        now: () => assembly.clock.now(),
+      }).readCaller,
+      formatCaller: (principal) =>
+        principal.canOwn ? formatOperationPrincipal(principal.id) : null,
       trust,
       queries: createTicketQueries({ tables, nowMs: () => assembly.clock.now() }),
       readTickets: () => opened.read().tickets,

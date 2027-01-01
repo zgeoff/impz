@@ -3,7 +3,7 @@ import type { ImpAttributes } from '@impz/api';
 import { toTagged, waitUntil } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { Handlers, HostCall, PartCaller } from '../../api/types';
+import type { Caller, Handlers, HostCall, PartCaller, Sight } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID, Stop, Trx } from '../../core/tables/types';
@@ -24,10 +24,10 @@ export interface MoveCallDeps {
   readonly trust: Pick<TrustBundle, 'listIssuers'>;
 
   // an imp as an access check needs it, also while a claim hides it
-  readonly readImp: (id: string) => Promise<ImpAttributes | null>;
+  readonly readImp: (id: ImpID, trx?: Trx) => Promise<ImpAttributes | null>;
 
-  // Whether the caller manages the imp or this host. It throws once the caller's credential is gone.
-  readonly probeManager: (principal: Principal, impID: string, trx: Trx) => Promise<boolean>;
+  // the caller as its credential stands in the transaction, or the refusal of one that has ended
+  readonly readCaller: (caller: Caller, trx: Trx) => Promise<Sight | Refused>;
 
   // a caller as a ticket keeps it, and null for one with no stable identity
   readonly formatCaller: (principal: Principal) => string | null;
@@ -42,9 +42,10 @@ interface MoveRef {
   readonly id?: string;
 }
 
-interface Sight {
-  readonly caller: PartCaller;
-  readonly nowMs: number;
+// for a read of the ticket, or for giving the move up in a transaction
+interface TicketNeed {
+  readonly need: 'read' | 'manage';
+  readonly trx?: Trx;
 }
 
 // What a client asks about moves. A ticket shows to whoever may read its imp, sent it or manages the
@@ -56,16 +57,20 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
     return caller !== null && ticket.side === 'source' && ticket.row.sentBy === caller;
   };
 
-  const probeSight = async (ticket: MoveTicket, sight: Sight): Promise<boolean> => {
+  const probeReach = async (
+    ticket: MoveTicket,
+    sight: Sight,
+    asked: TicketNeed,
+  ): Promise<boolean> => {
     const access = sight.caller.access;
 
     if (access.isHostManager(sight.nowMs) || isSender(ticket, sight.caller.principal)) {
       return true;
     }
 
-    const imp = await deps.readImp(ticket.row.impID);
+    const imp = await deps.readImp(toTagged<ImpID>(ticket.row.impID), asked.trx);
 
-    return imp !== null && access.decideImp(imp, 'read', sight.nowMs) === null;
+    return imp !== null && access.decideImp(imp, asked.need, sight.nowMs) === null;
   };
 
   const readShown = async (ref: MoveRef, call: HostCall): Promise<MoveTicket | Refused> => {
@@ -79,7 +84,7 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
       return refuseUnknown(ref);
     }
 
-    const isShown = await probeSight(ticket, sight);
+    const isShown = await probeReach(ticket, sight, { need: 'read' });
 
     return isShown ? ticket : refuseUnknown(ref);
   };
@@ -188,7 +193,10 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
       const sight = await call.readCaller();
 
       const checked = await Promise.all(
-        open.map(async (ticket) => ({ ticket, isShown: await probeSight(ticket, sight) })),
+        open.map(async (ticket) => ({
+          ticket,
+          isShown: await probeReach(ticket, sight, { need: 'read' }),
+        })),
       );
 
       return checked.filter((each) => each.isShown).map((each) => showTicket(each.ticket, hosts));
@@ -206,12 +214,16 @@ export function createMoveCalls(deps: MoveCallDeps): Handlers<'moves'>['moves'] 
 
       call.recordImp(imp);
 
-      const principal = call.caller.principal;
-
       const refused = await deps.readTickets().abortMove(found, async (trx) => {
-        const isManager = await deps.probeManager(principal, row.impID, trx);
+        const sight = await deps.readCaller(call.caller, trx);
 
-        return isManager || isSender(found, principal)
+        if (isRefused(sight)) {
+          return sight;
+        }
+
+        const isAllowed = await probeReach(found, sight, { need: 'manage', trx });
+
+        return isAllowed
           ? null
           : buildRefused('FORBIDDEN', `you may not give up the move of ${formatImpRef(imp)}`);
       });

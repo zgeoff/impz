@@ -704,11 +704,11 @@
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
           ],
           "daemon-access-surface-entries": [
-            "services/daemon/src/services/access/{check-access,list-caller-imps}.ts",
+            "services/daemon/src/services/access/list-caller-imps.ts",
             "services/daemon/src/services/access/{audit/api-audit,auth/token-store,principal/to-imp-owner}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,check-access,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
