@@ -1,9 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import invariant from 'tiny-invariant';
-import type { Handlers, Principal } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Handlers, PartCaller } from '../../api/types';
 import { createEventCheck } from './create-event-check';
 import { openEventStream } from './open-event-stream';
 import type { EventLogReads } from './open-event-stream';
@@ -17,36 +13,20 @@ const LIST_LIMIT = 100;
 export function createEventRoutes(
   deps: EventRouteDeps,
 ): Handlers<'events-and-operations'>['events'] {
-  const readFull = async (imp: ImpRecord) => {
-    const view = await deps.imps.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
-    const [shown] = await deps.readEventViews([view]);
-
-    invariant(shown);
-
-    return shown;
-  };
-
-  const isEventValid = createEventCheck({ now: deps.now });
+  const isEventValid = createEventCheck(deps);
 
   // A page decides at its call's instant. A stream outlives that instant, so it decides at each
   // event's read, and ends at its caller's expiry.
-  const buildCallerReads = (
-    principal: Readonly<Principal>,
-    readDecisionMs: () => number,
-  ): EventLogReads => ({
-    readHead: deps.imps.events.readHead,
-    readLogID: deps.imps.events.readLogID,
-    readAfter: deps.imps.events.readAfter,
+  const buildCallerReads = (caller: PartCaller, readDecisionMs: () => number): EventLogReads => ({
+    readHead: deps.events.readHead,
+    readLogID: deps.events.readLogID,
+    readAfter: deps.events.readAfter,
     present: async (logged, logID) => {
-      const now = readDecisionMs();
+      const nowMs = readDecisionMs();
 
       const seen = pickSeenEvent(logged, {
-        // an event from before builders had a claim names them by their kind alone
-        isImpSeen: (imp) =>
-          imp.claim?.isHidden !== true &&
-          imp.kind !== 'builder' &&
-          deps.access.isImpVisible(principal, toImpAttributes(imp), 'read', now),
-        isHostManager: () => deps.access.isHostManager(principal, now),
+        isImpSeen: (imp) => caller.access.canSee(imp, nowMs),
+        isHostManager: () => caller.access.isHostManager(nowMs),
       });
 
       if (seen === null) {
@@ -54,11 +34,9 @@ export function createEventRoutes(
       }
 
       try {
-        const views = { readFull, readRecord: deps.imps.readRecordApi };
-
-        return await readApiEvent(seen, views, logID);
+        return await readApiEvent(seen, logID);
       } catch (error) {
-        getImpdLogger('events').warning('left out event {seq}: {error}', {
+        deps.log.warn('left out event {seq}: {error}', {
           seq: logged.seq,
           error: getErrorMessage(error),
         });
@@ -76,39 +54,32 @@ export function createEventRoutes(
 
       // the position comes first, so the log after it holds each change made while the imps are read
       const position = {
-        after: await deps.imps.events.readHead(),
-        logId: await deps.imps.events.readLogID(),
+        after: await deps.events.readHead(),
+        logId: await deps.events.readLogID(),
       };
 
-      const listed = await deps.listCallerImps({
-        principal: live.caller.principal,
-        nowMs: live.nowMs,
-      });
-
-      const imps = await deps.readEventViews(listed);
+      const imps = await deps.listImps(live);
 
       return { imps, position };
     },
 
-    stream: (input, call) => {
-      const principal = call.caller.principal;
-
-      return Promise.resolve(
+    stream: (input, call) =>
+      Promise.resolve(
         openEventStream({
-          ...buildCallerReads(principal, deps.now),
+          ...buildCallerReads(call.caller, deps.now),
           cursor: input,
-          changes: deps.imps.events.changes,
+          changes: deps.events.changes,
           signal: call.signal,
-          endsAt: principal.expiresAt,
+          endsAt: call.caller.principal.expiresAt,
+          startTimerAt: deps.startTimerAt,
         }),
-      );
-    },
+      ),
 
     list: async (input, call) => {
       const live = await call.readCaller();
 
       return readEventPage(
-        buildCallerReads(live.caller.principal, () => live.nowMs),
+        buildCallerReads(live.caller, () => live.nowMs),
         input,
         input.limit ?? LIST_LIMIT,
       );

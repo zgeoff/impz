@@ -1,65 +1,102 @@
 import { publicParts } from '@impz/api';
+import type { Imp } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { ImpDatabase } from '../platform/db/open-database';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import type { PartAccess } from '../api/types';
+import type { ImpEventLog } from '../platform/db/create-imp-event-log';
+import { startTimerAt } from '../platform/process/start-timer-at';
+import { createCallerChecks } from '../services/access/create-caller-checks';
 import { listCallerImps } from '../services/access/list-caller-imps';
-import { isHostManager } from '../services/access/principal/is-host-manager';
-import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
-import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { ImpLists } from '../services/access/types';
+import { buildImpdLog } from './build-impd-log';
 import type { EventAndOperationDeps } from './create-parts';
+import { createWorkJournal } from './create-work-journal';
+import type { WorkJournalCore, WorkJournalSources } from './create-work-journal';
 import { LIFE_KINDS } from './make-caller-runner';
+import { toLoggedEvent } from './to-logged-event';
 import type { Part } from './types';
 import type { WiredImpViews } from './wire-imp-views';
 
 export interface EventAndOperationWiring {
-  readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
+  readonly governed: Pick<WorkJournalSources, 'operations'> & {
     readonly templateOperation: { readonly definition: { readonly kind: string } };
-    readonly beginner: Pick<EventAndOperationDeps, 'readWork' | 'waitForWork'>;
+    readonly beginner: Pick<WorkJournalSources, 'readWork' | 'waitForWork'>;
   };
-  readonly imps: Pick<EventAndOperationDeps['imps'], 'events' | 'listImpRecords'> &
-    Pick<ImpLists, 'listImps'>;
+  readonly imps: Pick<ImpLists, 'listImps' | 'listImpRecords'> & {
+    readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
+  };
   readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'readRecordApi'>;
+}
+
+interface EventAndOperationCore extends WorkJournalCore {
+  readonly readCredential: PartAccess['readCredential'];
 }
 
 // An event shows an imp with the fields that every other part adds.
 export function wireEventAndOperationDeps(
-  db: ImpDatabase,
+  core: EventAndOperationCore,
   clock: Pick<Clock, 'now' | 'schedule'>,
   wiring: EventAndOperationWiring,
   others: readonly Part[],
 ): EventAndOperationDeps {
   const now = clock.now;
-  const readFields = makeImpFieldReader(publicParts, others, clock);
+  const events = wiring.imps.events;
+  const views = wiring.views;
+  const readPartFields = makeImpFieldReader(publicParts, others, clock);
 
-  const imps = {
-    events: wiring.imps.events,
-    listImps: wiring.imps.listImps,
-    listImpRecords: wiring.imps.listImpRecords,
-    ...wiring.views,
+  const readShown = (listed: Imp[]): Promise<Imp[]> =>
+    readPartFields === null ? Promise.resolve(listed) : readPartFields(listed, [], null);
+
+  const loggedViews: Parameters<typeof toLoggedEvent>[1] = {
+    readFull: async (imp) => {
+      const view = await views.toApi({ ...imp, sleepVMID: imp.sleepVMID ?? null });
+      const [shown] = await readShown([view]);
+
+      invariant(shown);
+
+      return shown;
+    },
+    readThen: views.readRecordApi,
   };
 
   return {
-    access: {
-      isHostManager,
-      isImpVisible,
-      isOperationVisible,
-      requireAllowed,
-      requireLive: (principal, queries = db) => requireLiveCredential(queries, principal, now()),
-    },
-    imps,
-    operations: wiring.governed.operations,
-    askedKinds: [wiring.governed.templateOperation.definition.kind],
-    lifeKinds: LIFE_KINDS,
-    readWork: wiring.governed.beginner.readWork,
-    waitForWork: wiring.governed.beginner.waitForWork,
-    clock,
-    db,
     now,
-    listCallerImps: (caller) => listCallerImps(imps, caller),
-    readEventViews: (listed) =>
-      readFields === null ? Promise.resolve(listed) : readFields(listed, [], null),
+    clock,
+    log: buildImpdLog('events'),
+    startTimerAt: (fire, atMs) => startTimerAt(fire, atMs, { now }),
+    events: {
+      changes: events.changes,
+      readHead: () => events.readHead(),
+      readLogID: () => events.readLogID(),
+      readAfter: async (after, limit) => {
+        const page = await events.readAfter(after, limit);
+
+        return page.kind === 'reset'
+          ? page
+          : { ...page, events: page.events.map((event) => toLoggedEvent(event, loggedViews)) };
+      },
+    },
+    listImps: async (sight) => {
+      const listed = await listCallerImps(
+        { ...wiring.imps, readViews: views.readViews },
+        { principal: sight.caller.principal, nowMs: sight.nowMs },
+      );
+
+      return readShown(listed);
+    },
+    access: {
+      ...createCallerChecks({ readCredential: core.readCredential, now }),
+      isWorkVisible: (sight, work) =>
+        isOperationVisible({ principal: sight.caller.principal, nowMs: sight.nowMs }, work),
+    },
+    works: createWorkJournal(core, {
+      listImpRecords: wiring.imps.listImpRecords,
+      operations: wiring.governed.operations,
+      askedKinds: [wiring.governed.templateOperation.definition.kind],
+      lifeKinds: LIFE_KINDS,
+      ...wiring.governed.beginner,
+    }),
   };
 }

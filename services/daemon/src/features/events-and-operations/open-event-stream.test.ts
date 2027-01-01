@@ -3,25 +3,30 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ImpEvent } from '@impz/api';
+import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { pruneEvents } from '@impz/durable';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { ignoreRejection } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { toLoggedEvent } from '../../impd/to-logged-event';
 import { appendImpEvent } from '../../platform/db/append-imp-event';
+import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { createImp, updateImpActivity } from '../../platform/db/list-imps';
 import { openDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { startTimerAt } from '../../platform/process/start-timer-at';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { buildMockGovernorDecision } from '../../test-utils/vm/build-mock-governor-decision';
 import { openEventStream } from './open-event-stream';
 import { readApiEvent } from './read-api-event';
 
-type StreamOptions = Partial<Parameters<typeof openEventStream>[0]>;
+type StreamOptions = Parameters<typeof openEventStream>[0];
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -38,18 +43,22 @@ async function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const views = {
-    readFull: () => Promise.reject(new Error('a decision presents no imp')),
-    readRecord: () => {
-      throw new Error('a decision presents no imp');
-    },
+  const shown = buildMockImp();
+  const views = { readFull: () => Promise.resolve(shown), readThen: () => shown };
+
+  const readLogged = async (log: ImpEventLog, after: number, limit: number) => {
+    const page = await log.readAfter(after, limit);
+
+    return page.kind === 'reset'
+      ? page
+      : { ...page, events: page.events.map((event) => toLoggedEvent(event, views)) };
   };
 
   return {
     db,
     directory,
     stack,
-    views,
+    readLogged,
     writeDecision: (name: string) =>
       db.log.write(
         {
@@ -63,20 +72,21 @@ async function setupTest() {
         },
         Date.UTC(2026, 9, 2, 12),
       ),
-    open: (options: StreamOptions = {}) =>
+    open: (options: Partial<StreamOptions> = {}) =>
       openEventStream({
         cursor: { after: 0 },
         changes: db.log.changes,
         readHead: db.log.readHead,
         readLogID: db.log.readLogID,
-        readAfter: db.log.readAfter,
-        present: (event, logID) => {
-          invariant(event.ev === 'GovernorDecision');
+        readAfter: (after, limit) => readLogged(db.log, after, limit),
+        present: (logged, logID) => {
+          invariant(logged.ev === 'PartEvent');
 
-          return readApiEvent(event, views, logID);
+          return readApiEvent(logged, logID);
         },
         endsAt: null,
         now: () => Date.UTC(2026, 9, 2, 12),
+        startTimerAt: () => () => {},
         ...options,
       }),
   };
@@ -182,7 +192,7 @@ test('it waits on one change at a time while it reads a backlog of several pages
 
   const stream = ctx.open({
     changes: { notify: ctx.db.log.changes.notify, next },
-    readAfter: (after) => ctx.db.log.readAfter(after, 2),
+    readAfter: (after) => ctx.readLogged(ctx.db.log, after, 2),
     signal: controller.signal,
   });
 
@@ -509,7 +519,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
     changes: reupgraded.log.changes,
     readHead: reupgraded.log.readHead,
     readLogID: reupgraded.log.readLogID,
-    readAfter: reupgraded.log.readAfter,
+    readAfter: (after, limit) => ctx.readLogged(reupgraded.log, after, limit),
     signal: controller.signal,
   });
 
@@ -625,7 +635,11 @@ test('it ends at its end time', async () => {
 
   const stream = ctx.open({
     endsAt: Date.UTC(2026, 9, 2, 12) + 50,
-    startTimer: timers.schedule,
+    startTimerAt: (fire, atMs) =>
+      startTimerAt(fire, atMs, {
+        now: () => Date.UTC(2026, 9, 2, 12),
+        startTimer: timers.schedule,
+      }),
   });
 
   const waiting = stream.next();
@@ -657,7 +671,8 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
     signal: controller.signal,
     endsAt: Date.UTC(2026, 9, 2, 12) + 30 * 86_400_000,
     now: () => clock.at,
-    startTimer: timers.schedule,
+    startTimerAt: (fire, atMs) =>
+      startTimerAt(fire, atMs, { now: () => clock.at, startTimer: timers.schedule }),
   });
 
   await stream.next();
@@ -710,7 +725,8 @@ test('it ends at a 30-day end once the timer after the longest one fires', async
   const stream = ctx.open({
     endsAt: Date.UTC(2026, 9, 2, 12) + 30 * 86_400_000,
     now: () => clock.at,
-    startTimer: timers.schedule,
+    startTimerAt: (fire, atMs) =>
+      startTimerAt(fire, atMs, { now: () => clock.at, startTimer: timers.schedule }),
   });
 
   await stream.next();
@@ -797,12 +813,10 @@ test('it never starts the reader’s filter for an event after its signal aborte
   const stream = ctx.open({
     cursor: { after: 0, logId: logID },
     signal: controller.signal,
-    present: (event, id) => {
+    present: () => {
       controller.abort();
 
-      invariant(event.ev === 'GovernorDecision');
-
-      return readApiEvent(event, ctx.views, id);
+      return Promise.resolve(buildMockGovernorDecision());
     },
     accepts: () => {
       filtered.push('asked');
@@ -835,7 +849,7 @@ test('it sends no reset when its signal aborts during the read that finds a prun
     cursor: { after: 0 },
     signal: controller.signal,
     readAfter: async (after, limit) => {
-      const read = await ctx.db.log.readAfter(after, limit);
+      const read = await ctx.readLogged(ctx.db.log, after, limit);
 
       controller.abort();
 

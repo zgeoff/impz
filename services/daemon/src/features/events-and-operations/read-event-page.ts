@@ -1,10 +1,11 @@
 import type { EventCursor, EventPage, ImpEvent } from '@impz/api';
+import type { EventLogPage } from '@impz/durable';
 import { match } from 'ts-pattern';
-import type { ImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { buildCursorEvent } from './build-cursor-event';
 import { isCursorInLog } from './is-cursor-in-log';
 import type { EventLogReads } from './open-event-stream';
 import { readIsAccepted } from './read-is-accepted';
+import type { LoggedEvent } from './types';
 
 // A page for a cursor that this log no longer holds has a reset as its one event.
 export async function readEventPage(
@@ -40,7 +41,7 @@ function buildResetPage(head: number, logID: string, atMs: number): EventPage {
 async function readAcceptedPage(
   reads: EventLogReads,
   logID: string,
-  found: Extract<ImpEventsAfter, { kind: 'events' }>,
+  found: Extract<EventLogPage<LoggedEvent>, { kind: 'events' }>,
 ): Promise<EventPage> {
   const events: ImpEvent[] = [];
 

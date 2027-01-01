@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { EVENT_VERSION } from '@impz/api';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockGovernorDecision } from '../../test-utils/vm/build-mock-governor-decision';
 import { createEventCheck } from './create-event-check';
@@ -7,7 +8,7 @@ import { createEventCheck } from './create-event-check';
 function setupTest() {
   const clock = { durationMs: 0 };
   const logs = captureImpdLogs();
-  const isValid = createEventCheck({ now: () => clock.durationMs });
+  const isValid = createEventCheck({ now: () => clock.durationMs, log: buildImpdLog('events') });
 
   return { clock, logs, isValid };
 }

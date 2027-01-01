@@ -1,22 +1,18 @@
 import type { EventCursor, ImpEvent } from '@impz/api';
-import type { ChangeSignal } from '@impz/durable';
-import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
-import type { ImpEventsAfter } from '../../platform/db/read-imp-events-after';
-import { tailImpEvents } from '../../platform/db/tail-imp-events';
-import type { ImpEventsReset } from '../../platform/db/tail-imp-events';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { startTimerAt } from '../../platform/process/start-timer-at';
+import { tailEvents } from '@impz/durable';
+import type { ChangeSignal, EventLogPage, EventLogReset } from '@impz/durable';
 import { buildCursorEvent } from './build-cursor-event';
 import { isCursorInLog } from './is-cursor-in-log';
 import { raceAbort } from './race-abort';
 import { readIsAccepted } from './read-is-accepted';
+import type { EventRouteDeps, LoggedEvent } from './types';
 
 export interface EventLogReads {
   readonly readHead: () => Promise<number>;
   readonly readLogID: () => Promise<string>;
-  readonly readAfter: (after: number, limit: number) => Promise<ImpEventsAfter>;
+  readonly readAfter: (after: number, limit: number) => Promise<EventLogPage<LoggedEvent>>;
 
-  readonly present: (event: LoggedImpEvent, logID: string) => Promise<ImpEvent | null>;
+  readonly present: (event: LoggedEvent, logID: string) => Promise<ImpEvent | null>;
 
   readonly accepts?: (event: ImpEvent) => boolean | Promise<boolean>;
 
@@ -29,8 +25,7 @@ interface EventStreamOptions extends EventLogReads {
   readonly signal?: AbortSignal | undefined;
 
   readonly endsAt: number | null;
-
-  readonly startTimer?: StartTimer;
+  readonly startTimerAt: EventRouteDeps['startTimerAt'];
 }
 
 const READ_LIMIT = 500;
@@ -52,19 +47,14 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
   }
 
   const cancelTimer =
-    options.endsAt === null
-      ? null
-      : startTimerAt(stopStream, options.endsAt, {
-          now: options.now,
-          ...(options.startTimer !== undefined && { startTimer: options.startTimer }),
-        });
+    options.endsAt === null ? null : options.startTimerAt(stopStream, options.endsAt);
 
   try {
     const logID = await options.readLogID();
     const head = await options.readHead();
 
     if (isCursorInLog(options.cursor, { head, logID })) {
-      const pages = tailImpEvents({
+      const pages = tailEvents({
         changes: options.changes,
         readAfter: (cursor) => options.readAfter(cursor, READ_LIMIT),
         after: options.cursor.after,
@@ -94,10 +84,10 @@ interface StreamPlace {
 }
 
 async function* presentPages(
-  pages: AsyncGenerator<readonly LoggedImpEvent[], ImpEventsReset | null>,
+  pages: AsyncGenerator<readonly LoggedEvent[], EventLogReset | null>,
   reads: EventLogReads,
   place: StreamPlace,
-): AsyncGenerator<ImpEvent, ImpEventsReset | null> {
+): AsyncGenerator<ImpEvent, EventLogReset | null> {
   const logID = place.logID;
   const signal = place.signal;
 
@@ -148,7 +138,7 @@ interface Judged {
 
 async function judgeEvent(
   reads: EventLogReads,
-  logged: Readonly<LoggedImpEvent>,
+  logged: LoggedEvent,
   place: StreamPlace,
 ): Promise<Judged> {
   const event = await reads.present(logged, place.logID);

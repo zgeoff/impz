@@ -1,12 +1,25 @@
-import type { ChangeSignal } from '@impz/durable';
-import type { LoggedImpEvent } from './imp-log-entry';
-import type { ImpEventsAfter } from './read-imp-events-after';
+import type { ChangeSignal } from '../operations/create-change-signal';
 
-export type ImpEventsReset = Extract<ImpEventsAfter, { kind: 'reset' }>;
+export interface EventLogReset {
+  readonly kind: 'reset';
+  readonly prunedThrough: number;
+}
 
-interface TailImpEventsOptions {
+// a page of the log, with each row in the reader's own form
+export type EventLogPage<Event> =
+  | {
+      readonly kind: 'events';
+      readonly events: readonly Event[];
+
+      // the cursor for the next read: past a row this read skipped too
+      readonly throughSeq: number;
+      readonly hasMore: boolean;
+    }
+  | EventLogReset;
+
+interface TailEventsOptions<Event> {
   readonly changes: ChangeSignal;
-  readonly readAfter: (after: number) => Promise<ImpEventsAfter>;
+  readonly readAfter: (after: number) => Promise<EventLogPage<Event>>;
   readonly after: number;
   readonly signal: AbortSignal;
 
@@ -15,9 +28,9 @@ interface TailImpEventsOptions {
   readonly onReadError?: (error: unknown) => void;
 }
 
-export async function* tailImpEvents(
-  options: TailImpEventsOptions,
-): AsyncGenerator<readonly LoggedImpEvent[], ImpEventsReset | null> {
+export async function* tailEvents<Event>(
+  options: TailEventsOptions<Event>,
+): AsyncGenerator<readonly Event[], EventLogReset | null> {
   // a tail of its own, so the wait it leaves behind on a return or a throw ends with it
   const stop = new AbortController();
 
@@ -69,10 +82,10 @@ export async function* tailImpEvents(
   }
 }
 
-async function readOrReport(
-  options: TailImpEventsOptions,
+async function readOrReport<Event>(
+  options: TailEventsOptions<Event>,
   cursor: number,
-): Promise<ImpEventsAfter | null> {
+): Promise<EventLogPage<Event> | null> {
   if (options.onReadError === undefined) {
     return options.readAfter(cursor);
   }

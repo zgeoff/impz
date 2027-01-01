@@ -27,6 +27,7 @@ async function setupTest() {
         access: {
           checkImp: () => answerUnexpected,
           checkHost: () => answerUnexpected,
+          readCaller: answerUnexpected,
           recordCall: () => {},
         },
         openProgram: answerUnexpected,

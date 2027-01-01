@@ -6,3 +6,13 @@ export interface Begun<T> {
   readonly operationID: string | null;
   readonly ended: Promise<T | Refused>;
 }
+
+// how a caller's work ended, with a failure in the words of the API
+export type WorkOutcome =
+  | { readonly state: 'succeeded' }
+  | { readonly state: 'failed'; readonly code: string; readonly message: string };
+
+// how work stands that a caller asked for
+export type WorkState =
+  | { readonly state: 'running' }
+  | (WorkOutcome & { readonly endedAtMs: number });

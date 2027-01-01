@@ -2,7 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { createCallerChecks } from './create-caller-checks';
@@ -60,4 +62,65 @@ test('#checkImp judges an OAuth caller by its own grants, whatever its approving
   const answers = [await checkStored(inside.id), await checkStored(outside.id)];
 
   expect(answers).toMatchObject([null, { kind: 'refused', code: 'NOT_FOUND' }]);
+});
+
+test('#readCaller gives a token caller the grants that its token holds in the transaction', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const principal = buildMockPrincipal({
+    kind: 'token',
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const checks = createCallerChecks({
+    readCredential: ctx.impd.apiParts.readCredential,
+    now: ctx.now,
+  });
+
+  const seen = await ctx.impd.tableCore.transact(async (trx) => {
+    const live = await checks.readCaller({ principal, ended: new AbortController().signal }, trx);
+
+    invariant(!isRefused(live));
+
+    const access = live.caller.access;
+
+    return {
+      dev: access.decideImp(buildMockImpAttributes({ name: 'dev-a' }), 'read', live.nowMs),
+      prod: access.decideImp(buildMockImpAttributes({ name: 'prod' }), 'read', live.nowMs),
+      isHostManager: access.isHostManager(live.nowMs),
+    };
+  });
+
+  expect(seen).toStrictEqual({
+    dev: null,
+    prod: expect.objectContaining({ kind: 'refused', code: 'FORBIDDEN' }),
+    isHostManager: false,
+  });
+});
+
+test('#readCaller refuses a caller whose token is gone', async () => {
+  const ctx = await setupTest();
+
+  const principal = buildMockPrincipal({
+    kind: 'token',
+    credentialId: 'gone',
+    revokedBy: ['gone'],
+  });
+
+  const checks = createCallerChecks({
+    readCredential: ctx.impd.apiParts.readCredential,
+    now: ctx.now,
+  });
+
+  const read = await ctx.impd.tableCore.transact((trx) =>
+    checks.readCaller({ principal, ended: new AbortController().signal }, trx),
+  );
+
+  expect(read).toMatchObject({ kind: 'refused', code: 'UNAUTHORIZED' });
 });

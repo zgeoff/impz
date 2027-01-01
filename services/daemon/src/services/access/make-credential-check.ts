@@ -1,40 +1,29 @@
 import type { Scope } from '@impz/api';
-import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { PartAccess, Principal } from '../../api/types';
-import { buildRefused } from '../../core/tables/refused';
+import type { Principal } from '../../api/types';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { decide } from './principal/decide';
+import { readLiveCredential } from './read-live-credential';
+import type { CredentialReads } from './read-live-credential';
 import { toAccessRefusal } from './to-access-refusal';
 import type { Target } from './types';
 
-interface CredentialCheckDeps {
+interface CredentialCheckDeps extends CredentialReads {
   readonly principal: Readonly<Principal>;
   readonly scope: Scope;
-  readonly readCredential: PartAccess['readCredential'];
-  readonly now: () => number;
 }
 
 export function makeCredentialCheck(deps: CredentialCheckDeps) {
   return async (trx: Trx, target: Target, reference?: string) => {
-    const live = await toSettledResult(deps.readCredential(trx, deps.principal, deps.now()));
+    const live = await readLiveCredential(deps, deps.principal, trx);
 
-    if (live.status === 'rejected') {
-      const error: unknown = live.reason;
-
-      if (
-        error instanceof ImpdError &&
-        (error.code === 'UNAUTHORIZED' || error.code === 'FORBIDDEN')
-      ) {
-        return buildRefused(String(error.code), error.message);
-      }
-
-      throw error;
+    if (isRefused(live)) {
+      return live;
     }
 
-    const current = { principal: live.value.principal, now: live.value.nowMs };
+    const current = { principal: live.principal, now: live.nowMs };
 
     if (target.on === 'imps' || target.on === 'grant') {
       invariant(reference !== undefined, 'Expected an imp reference.');

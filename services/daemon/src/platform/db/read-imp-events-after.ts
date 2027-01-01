@@ -1,5 +1,5 @@
 import { readEventsAfter } from '@impz/durable';
-import type { StoredEvent } from '@impz/durable';
+import type { EventLogPage, StoredEvent } from '@impz/durable';
 import { getImpdLogger } from '../process/get-impd-logger';
 import { ImpLogEntrySchema } from './imp-log-entry';
 import type { LoggedImpEvent } from './imp-log-entry';
@@ -7,16 +7,7 @@ import type { ImpQueries } from './open-database';
 
 const OPERATION_EVENT_PREFIX = 'operation.';
 
-export type ImpEventsAfter =
-  | {
-      readonly kind: 'events';
-      readonly events: readonly LoggedImpEvent[];
-
-      // the cursor for the next read: past a row this read skipped too
-      readonly throughSeq: number;
-      readonly hasMore: boolean;
-    }
-  | { readonly kind: 'reset'; readonly prunedThrough: number };
+export type ImpEventsAfter = EventLogPage<LoggedImpEvent>;
 
 interface ReadImpEventsAfterInput {
   readonly after: number;

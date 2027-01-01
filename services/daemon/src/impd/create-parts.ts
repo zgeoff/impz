@@ -501,7 +501,7 @@ export function createParts(
       ...others,
       createImpsAPI(wireImpsAPIDeps(core, host.clock, wiring, others)),
       createHostUpkeep(wiring.buildUpkeepDeps(others)),
-      createEventsAndOperations(wireEventAndOperationDeps(core.db, host.clock, wiring, others)),
+      createEventsAndOperations(wireEventAndOperationDeps(core, host.clock, wiring, others)),
     ];
 
     requireRegisteredParts(folders, parts);

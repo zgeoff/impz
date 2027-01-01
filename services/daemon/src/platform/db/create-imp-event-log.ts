@@ -1,4 +1,4 @@
-import { createChangeSignal, readEventHead, readLogID } from '@impz/durable';
+import { createChangeSignal, readEventHead, readLogID, tailEvents } from '@impz/durable';
 import type { ChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { P, match } from 'ts-pattern';
@@ -12,7 +12,6 @@ import { commitImpWrites } from './observe-imp-writes';
 import type { ImpQueries } from './open-database';
 import { readImpEventsAfter } from './read-imp-events-after';
 import type { ImpEventsAfter } from './read-imp-events-after';
-import { tailImpEvents } from './tail-imp-events';
 import type { ImpTransaction } from './with-imp-transaction';
 
 // It answers null for an entry that is no fact of the core's.
@@ -138,7 +137,7 @@ async function runFollower(db: ImpQueries, parts: FollowerParts, head: number): 
   let after = head;
 
   while (!parts.signal.aborted) {
-    const tail = tailImpEvents({
+    const tail = tailEvents({
       changes: parts.changes,
       readAfter: (cursor) => readImpEventsAfter(db, { after: cursor, limit: READ_LIMIT }),
       after,

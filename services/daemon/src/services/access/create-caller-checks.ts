@@ -1,14 +1,15 @@
 import { formatImpRef } from '@impz/api';
 import type { Scope } from '@impz/api';
-import type { Caller, PartAccess } from '../../api/types';
+import type { Caller, Sight } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
+import type { Trx } from '../../core/tables/types';
 import type { Check, HostCheck } from '../../core/write-imp/ask';
+import { buildCallerAccess } from './build-caller-access';
 import { makeCredentialCheck } from './make-credential-check';
 import { pickHiddenRefusal } from './pick-hidden-refusal';
-
-interface CallerCheckDeps {
-  readonly readCredential: PartAccess['readCredential'];
-  readonly now: () => number;
-}
+import { readLiveCredential } from './read-live-credential';
+import type { CredentialReads } from './read-live-credential';
 
 interface Need {
   readonly scope: Scope;
@@ -19,9 +20,12 @@ export interface CallerChecks {
   // it says so to a caller who may make the call.
   readonly checkImp: (caller: Caller, need: Need) => Check;
   readonly checkHost: (caller: Caller, scope: 'manage') => HostCheck;
+
+  // the caller as its credential stands in the transaction, or the refusal of one that has ended
+  readonly readCaller: (caller: Caller, trx: Trx) => Promise<Sight | Refused>;
 }
 
-export function createCallerChecks(deps: CallerCheckDeps): CallerChecks {
+export function createCallerChecks(deps: CredentialReads): CallerChecks {
   const buildCheck = (caller: Caller, scope: Scope) =>
     makeCredentialCheck({ ...deps, principal: caller.principal, scope });
 
@@ -51,6 +55,20 @@ export function createCallerChecks(deps: CallerCheckDeps): CallerChecks {
       const check = buildCheck(caller, scope);
 
       return (trx) => check(trx, { on: 'host' });
+    },
+    readCaller: async (caller, trx) => {
+      const live = await readLiveCredential(deps, caller.principal, trx);
+
+      if (isRefused(live)) {
+        return live;
+      }
+
+      const principal = live.principal;
+
+      return {
+        caller: { ...caller, principal, access: buildCallerAccess(principal) },
+        nowMs: live.nowMs,
+      };
     },
   };
 }
