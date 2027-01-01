@@ -2,7 +2,7 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
-import type { ChildBoot } from '../boot/build-child-boot';
+import type { ChildBoot } from '../boot/types';
 import type { StartHookCalls } from '../hooks/types';
 
 export interface RestartCalls extends ChildBoot {

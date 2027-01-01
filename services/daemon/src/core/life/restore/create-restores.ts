@@ -12,11 +12,11 @@ import type { HeldRecord } from '../../turns/types';
 import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import { buildChildBoot } from '../boot/build-child-boot';
-import type { ChildVmOps } from '../boot/build-child-boot';
+import type { ChildVmOps } from '../boot/types';
 import { buildRestoreCalls } from './build-restore-calls';
 import { RESTORE_KIND } from './create-restore-operation';
-import type { RestoreCalls, createRestoreOperation } from './create-restore-operation';
-import type { RestoreDependencies } from './types';
+import type { createRestoreOperation } from './create-restore-operation';
+import type { RestoreCalls, RestoreDependencies } from './types';
 
 interface RestoresDeps extends RestoreDependencies, Pick<RestoreCalls, 'prepareRestart'> {
   readonly ops: ChildVmOps;
