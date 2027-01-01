@@ -63,9 +63,23 @@ test.each(['Bearer', 'bearer'])(
       ctx.readFacts({ authorization: `${scheme} ${grant.accessToken}` }),
     );
 
-    expect(answer).toMatchObject({
+    expect(answer).toStrictEqual({
       kind: 'principal',
-      principal: { kind: 'oauth', credentialId: grant.grantID },
+      principal: {
+        id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
+        kind: 'oauth',
+        display: expect.toEndWith(`/${grant.grantID}`),
+        leaseDisplay: expect.toEndWith(' via passkey'),
+        grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
+        grantable: [],
+        imageRefPrefix: null,
+        credentialId: grant.grantID,
+        revokedBy: [grant.grantID],
+        ownCredential: { id: grant.grantID, readLive: expect.any(Function) },
+        expiresAt: null,
+        impId: null,
+        canOwn: true,
+      },
     });
   },
 );

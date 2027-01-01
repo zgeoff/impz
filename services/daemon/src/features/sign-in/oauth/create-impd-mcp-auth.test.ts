@@ -97,13 +97,20 @@ test('it reads the principal of a grant the owner approved, limited to the imps 
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated).toMatchObject({
+  expect(authenticated).toStrictEqual({
+    id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
     kind: 'oauth',
     display: expect.toEndWith(`/${grant.grantID}`),
     leaseDisplay: expect.toEndWith(' via passkey'),
     grants: [{ scope: 'exec', on: { names: ['dev-*', 'web'] } }],
     grantable: [],
+    imageRefPrefix: null,
+    credentialId: grant.grantID,
     revokedBy: [grant.grantID],
+    ownCredential: { id: grant.grantID, readLive: expect.any(Function) },
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -132,12 +139,20 @@ test('it reads the principal of a grant an imp token approved, under that token'
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated).toMatchObject({
-    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
+  expect(authenticated).toStrictEqual({
     id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
     kind: 'oauth',
+    display: expect.toEndWith(`/${grant.grantID}`),
+    leaseDisplay: expect.toEndWith(' via laptop'),
+    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
+    grantable: [],
+    imageRefPrefix: null,
     credentialId: grant.grantID,
     revokedBy: [grant.grantID, tokenID],
+    ownCredential: { id: grant.grantID, readLive: expect.any(Function) },
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
   });
 });
 

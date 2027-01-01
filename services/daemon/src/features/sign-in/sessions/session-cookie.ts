@@ -33,12 +33,7 @@ export function readSession(value: string, rootToken: string, nowMs: number): Se
     return null;
   }
 
-  return isValidSignature(
-    buildSessionKey(rootToken),
-    buildSignedText(tokenId, expiry),
-    signature,
-    'base64url',
-  )
+  return isValidSignature(buildSessionKey(rootToken), buildSignedText(tokenId, expiry), signature)
     ? { tokenId, expiresAt: Number(expiry) }
     : null;
 }
