@@ -28,14 +28,12 @@ interface DiskUsageCacheDeps {
   readonly storage: Pick<StorageBackend, 'measureUsage'>;
   readonly listCheckpointIDs: (impID: string) => Promise<string[]>;
   readonly now: () => number;
-  readonly refreshDelayMs?: number;
   readonly startTimer?: StartTimer;
 }
 
 // measuring usage on XFS runs FIEMAP over every file, too slow for a listing to wait on
 export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
   const now = deps.now;
-  const refreshDelayMs = deps.refreshDelayMs ?? REFRESH_DELAY_MS;
   const startTimer = deps.startTimer ?? startRealTimer;
 
   const state: {
@@ -77,7 +75,10 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
           return [[imp.impId, { bytes: usage.exclusiveBytes, isUpperBound }] as const];
         }
 
-        return last === undefined ? [] : [[imp.impId, last] as const];
+        // a copy made since the last count can share some of the bytes
+        return last === undefined
+          ? []
+          : [[imp.impId, { bytes: last.bytes, isUpperBound: true }] as const];
       });
 
       state.usage = new Map(kept);
@@ -133,9 +134,9 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
       }
 
       if (state.cancelRefresh === null) {
-        startRefreshTimer(refreshDelayMs);
+        startRefreshTimer(REFRESH_DELAY_MS);
       } else {
-        state.lateDueAtMs = now() + refreshDelayMs;
+        state.lateDueAtMs = now() + REFRESH_DELAY_MS;
       }
     },
     read: (impId) => state.usage.get(impId),

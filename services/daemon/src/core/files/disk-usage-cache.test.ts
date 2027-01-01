@@ -271,7 +271,7 @@ test('it logs a pass that fails', async () => {
   expect(logs).toStrictEqual(['WARNING impd.disk disk usage: pool gone']);
 });
 
-test('it keeps the last count of an imp a cut-short pass did not reach', async () => {
+test('it keeps the last count of an imp a cut-short pass did not reach, as an upper bound', async () => {
   const ctx = await setupTest();
 
   const image = await createImage(ctx.db, {
@@ -315,7 +315,7 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
 
   await cache.runPass();
 
-  expect(cache.read(imp.id)).toStrictEqual({ bytes: 10, isUpperBound: false });
+  expect(cache.read(imp.id)).toStrictEqual({ bytes: 10, isUpperBound: true });
 });
 
 test('it runs a refresh asked for during a pass as a pass of its own after it', async () => {
