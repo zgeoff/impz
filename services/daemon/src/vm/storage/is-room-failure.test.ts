@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildExitError } from '../../platform/process/build-exit-error';
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import { isRoomFailure } from './is-room-failure';
 
 test.each([

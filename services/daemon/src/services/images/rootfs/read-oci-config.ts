@@ -1,5 +1,5 @@
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import * as z from 'zod';
-import { buildExitError } from '../../../platform/process/build-exit-error';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 
 const OciConfigSchema = z.object({

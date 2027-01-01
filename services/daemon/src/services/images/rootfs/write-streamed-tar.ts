@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import { ignoreRejection } from '@zgeoff/std';
-import { buildExitError } from '../../../platform/process/build-exit-error';
 import type { CommandResult, CommandRunner } from '../../../platform/process/command-runner';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { createTarHeaderScanner } from './create-tar-header-scanner';

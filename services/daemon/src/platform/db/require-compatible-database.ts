@@ -4,11 +4,11 @@ import { copyFile, mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { Kysely } from 'kysely';
 import * as z from 'zod';
 import type { CommandRunner } from '../process/command-runner';
-import { runChecked } from '../process/run-checked';
 import { readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
 import type { CORE_MIGRATIONS } from './run-migrations';
 

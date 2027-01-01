@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
-import { runChecked } from '../../../platform/process/run-checked';
 import {
   createMoveHosts,
   createZfsUbuntuImage,

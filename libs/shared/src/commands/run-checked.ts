@@ -1,5 +1,5 @@
 import { buildExitError } from './build-exit-error';
-import type { CommandOptions, CommandRunner } from './command-runner';
+import type { CommandOptions, CommandRunner } from './types';
 
 export async function runChecked(
   argv: readonly string[],

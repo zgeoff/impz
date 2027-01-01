@@ -3,8 +3,8 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
-import { runChecked } from '../../../platform/process/run-checked';
 import { writeImplicitDirectories } from './write-implicit-directories';
 
 async function setupTest() {

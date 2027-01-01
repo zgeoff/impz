@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { WorkID } from '../../core/drivers/disk/types';
-import { runChecked } from '../../platform/process/run-checked';
 import { DISK_ID, FILES_ID, WORK_ID } from '../../test-utils/disk/constants';
 import { createDiskFixture } from '../../test-utils/disk/create-disk-fixture';
 import { createFixtureStorage } from '../../test-utils/disk/create-fixture-storage';

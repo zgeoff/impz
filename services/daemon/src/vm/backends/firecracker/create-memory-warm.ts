@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { runChecked } from '../../../platform/process/run-checked';
 
 // the page handler reads the memory file in blocks of the guest's 2 MiB pages
 const BLOCK_MIB = 2;

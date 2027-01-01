@@ -261,7 +261,7 @@
             "services/daemon/src/services/network-policy/egress-enforcement.ts"
           ],
           "daemon-driver-commands": [
-            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,types}.ts"
+            "services/daemon/src/platform/process/{command-runner,get-impd-logger,types}.ts"
           ],
           "daemon-vm-driver": ["services/daemon/src/drivers/vm/**"],
           "daemon-vm-contract": ["services/daemon/src/core/drivers/vm/**"],
@@ -593,7 +593,7 @@
             "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,start-real-timer,start-timer,types}.ts",
+            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-real-timer,start-timer,types}.ts",
             "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream,with-connect-failure}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"

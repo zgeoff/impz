@@ -1,9 +1,9 @@
 import { readdir, readlink, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { runChecked } from '@impz/shared/commands/run-checked';
 import { readOptionalText, toSettledResult } from '@zgeoff/std';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { runChecked } from '../platform/process/run-checked';
 
 export async function recoverSavedFilePaths(dataDir: string, run: CommandRunner): Promise<void> {
   const root = resolve(dataDir, 'saved-file-reads');

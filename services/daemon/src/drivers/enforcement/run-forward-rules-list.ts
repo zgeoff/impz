@@ -1,4 +1,4 @@
-import { buildExitError } from '../../platform/process/build-exit-error';
+import { buildExitError } from '@impz/shared/commands/build-exit-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 
 export async function runForwardRulesList(run: CommandRunner): Promise<string> {

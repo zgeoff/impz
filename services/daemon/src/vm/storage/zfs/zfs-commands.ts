@@ -1,6 +1,6 @@
+import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { parseMounts } from '../../../platform/process/read-mounts';
-import { runChecked } from '../../../platform/process/run-checked';
 
 export interface ZfsEntry {
   readonly name: string;
