@@ -265,7 +265,7 @@ const tables = deps.openTables<ProgramTables>({
 - Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
   Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
   the broker's errors.
-- Remove [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts), the calls of
+- Remove [`ProgramRuntime`](../../../services/daemon/src/services/programs/types.ts), the calls of
   the imp runtime that the service opens a guest with, when the core opens the guest by its ID.
 
 ## Done when

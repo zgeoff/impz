@@ -17,7 +17,7 @@ import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { AccessTables } from '../services/access/storage/types';
-import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
+import type { ExecBackend, ProgramRuntime } from '../services/programs/types';
 import type { assembleTelemetry } from './assemble-telemetry';
 import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { GuestServiceDeps, HostSelf, createWakeProxy } from './create-parts';

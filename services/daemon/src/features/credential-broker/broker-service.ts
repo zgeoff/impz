@@ -9,8 +9,8 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { SendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
+import type { ReadBrokerExecEnv } from '../../services/programs/broker-exec-env';
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
-import type { ReadBrokerExecEnv } from '../../vm/guest-channels/broker-exec-env';
 import type { BrokerTables } from './audit/types';
 import type { BrokerConfig } from './broker-config';
 import {

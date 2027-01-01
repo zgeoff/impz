@@ -22,8 +22,8 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
-import type { ExecBackend } from '../../vm/guest-channels/types';
 import { createPrograms } from './create-programs';
+import type { ExecBackend } from './types';
 
 async function setupTest(options: Pick<TestImpdOptions, 'installBundle'> = {}) {
   const stack = new AsyncDisposableStack();

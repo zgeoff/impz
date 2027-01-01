@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { AgentError } from '../agent-client/agent-connection';
+import { AgentError } from './agent-connection';
 import { buildGuestFailure } from './build-guest-failure';
 
 test('it keeps an API error code, message and data', () => {

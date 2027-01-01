@@ -736,10 +736,9 @@ over.
   failed ports.
 - In 17.16, extend `SocketRoute` in `api/types.ts` and authenticate before upgrade in
   `api/create-part-routes.ts`. Replace the legacy `/tunnel` reservation in
-  `api/create-route-registry.ts` and the old mount together. Move `tunnel-session.ts` and
-  `reverse-forwards.ts` from `vm/guest-channels`. Keep shared channel helpers there. Run the tunnel
-  tests. An idle listener allows sleep and ends when the imp sleeps. Accept only for its owner and
-  recheck the original VM after waiting for the turn.
+  `api/create-route-registry.ts` and the old mount together. Run the tunnel tests. An idle listener
+  allows sleep and ends when the imp sleeps. Accept only for its owner and recheck the original VM
+  after waiting for the turn.
 
 ## Where work stops
 

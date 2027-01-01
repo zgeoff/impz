@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { AgentError } from '../agent-client/agent-connection';
+import { AgentError } from './agent-connection';
 import { formatGuestFailure } from './format-guest-failure';
 
 test('it formats an agent error as its code and detail', () => {

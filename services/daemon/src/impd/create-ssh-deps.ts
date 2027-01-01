@@ -1,19 +1,19 @@
+import { IMP_RUN_DIR } from '../core/drivers/vm/imp-run-dir';
+import { MAX_RELAYS_PER_FORWARD, runGuestListener } from '../core/uses/run-guest-listener';
 import type { Ask, CheckedTarget } from '../core/write-imp/ask';
 import type { Imp } from '../core/write-imp/imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { findSignalNumber, getSignalName } from '../platform/process/get-signal-name';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { loadOrCreateHostKey } from '../platform/ssh/load-or-create-host-key';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createLoginAccess } from '../services/access/create-login-access';
 import type { DialStream, DialTarget } from '../vm/agent-client/dial-stream';
+import { formatGuestFailure } from '../vm/agent-client/format-guest-failure';
 import type { GuestListener, ListenSpec } from '../vm/agent-client/open-listener';
-import { formatGuestFailure } from '../vm/guest-channels/format-guest-failure';
-import { findSignalNumber, getSignalName } from '../vm/guest-channels/get-signal-name';
-import { IMP_RUN_DIR } from '../vm/guest-channels/imp-run-dir';
-import { MAX_RELAYS_PER_FORWARD, runGuestListener } from '../vm/guest-channels/run-guest-listener';
 import type { SshDeps } from './create-parts';
 import type { ProgramAccess } from './create-program-access';
 
