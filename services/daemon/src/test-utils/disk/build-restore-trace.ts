@@ -25,8 +25,6 @@ const memory = [
   'after markMemoryUsed',
 ];
 
-const swapped = ['before clearMemory', 'after swapDisk', 'after clearMemory'];
-
 function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   if (trial.cut === 'after stageDisk') {
     if (trial.variant === 'sleep') {
@@ -51,7 +49,7 @@ function buildRecovery(trial: RestoreTrial, xfs: boolean) {
 
   const savedAgain = xfs && trial.cut === 'retired' ? ['retired'] : [];
 
-  return [1, 'before swapDisk', ...savedAgain, ...swapped, ...finish(trial)];
+  return [1, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
 const launch = ['before bootVM', 3, 'before launch', 'boot', 'after launch'];
@@ -90,7 +88,7 @@ function buildInitial(trial: RestoreTrial) {
   const start = [...admission, 'before queue', 3, ...stage];
 
   if (trial.variant === 'stop') {
-    return [...start, 4, 'before swapDisk', 'retired', ...swapped, 4, ...drop];
+    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk', 4, ...drop];
   }
 
   if (trial.variant === 'stage-failure') {
@@ -121,5 +119,5 @@ function buildInitial(trial: RestoreTrial) {
     return [...replace, 'after swapDisk'];
   }
 
-  return [...replace, 'retired', ...swapped, ...finish(trial)];
+  return [...replace, 'retired', 'after swapDisk', ...finish(trial)];
 }

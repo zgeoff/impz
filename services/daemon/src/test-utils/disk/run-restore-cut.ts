@@ -32,7 +32,13 @@ function visit(point: string) {
 
 let commits = 0;
 let snapshot: string | undefined;
-let clearing = false;
+
+function requireNoOldMemory() {
+  invariant(
+    snapshot === undefined || !existsSync(snapshot),
+    'the restore left its old memory on disk',
+  );
+}
 
 const points = buildKillPoints((point, writes) => {
   // A start drops the captures of cut forks while the restore goes on beside it, so that commit has
@@ -51,15 +57,6 @@ const points = buildKillPoints((point, writes) => {
     visit(`${point.moment} ${point.method}`);
   } else if (point.moment === 'after') {
     visit(`commit ${String(++commits)}`);
-  } else if (clearing) {
-    invariant(
-      snapshot !== undefined && !existsSync(snapshot),
-      'the restore left its old memory on disk',
-    );
-
-    clearing = false;
-
-    visit('after clearMemory');
   } else if (commits === 0) {
     visit('before queue');
   }
@@ -183,21 +180,21 @@ const harness = await startTestImpd(new AsyncDisposableStack(), {
 
         const swapped = await storage.swapDisk(id, work, mark);
 
-        // Plant a file of the old guest, and require its folder to be gone before the swap commits.
+        // No guest of a stand-in VM leaves a file here, so without one the clear has nothing to do.
         if (swapped.kind === 'swapped') {
           snapshot = storage.resolveImpPaths(id).snapshotDir;
 
           mkdirSync(snapshot, { recursive: true });
           writeFileSync(join(snapshot, 'previous'), 'old');
-
-          clearing = true;
-
-          visit('before clearMemory');
         }
 
         return swapped;
       }),
-    dropStage: (work) => points.wrapCall('dropStage', () => storage.dropStage(work)),
+    dropStage: (work) => {
+      requireNoOldMemory();
+
+      return points.wrapCall('dropStage', () => storage.dropStage(work));
+    },
   }),
 });
 
@@ -215,7 +212,11 @@ Object.assign(vms, {
 });
 
 Object.assign(harness.boots, {
-  bootVM: (...args: Parameters<typeof boot>) => points.wrapCall('bootVM', () => boot(...args)),
+  bootVM: (...args: Parameters<typeof boot>) => {
+    requireNoOldMemory();
+
+    return points.wrapCall('bootVM', () => boot(...args));
+  },
 });
 
 Object.assign(harness.impd.disk, {

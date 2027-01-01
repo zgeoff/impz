@@ -7,7 +7,7 @@ const duringHalt = [...commits(5, 7), ...edges('stopVm', 'stopGroup'), 'stop'];
 const throughSwap = [
   ...beforeHalt,
   ...duringHalt,
-  ...edges('swapDisk', 'clearMemory'),
+  ...edges('swapDisk'),
   'retired',
   ...commits(8, 11),
   'before bootVM',
@@ -76,7 +76,7 @@ const trials: readonly RestoreTrial[] = [
     state: 'running',
   }),
   { cut: 'commit 23', variant: 'sleep', state: 'stopped', terminal: true },
-  ...cases(edges('swapDisk', 'dropStage', 'clearMemory'), {
+  ...cases(edges('swapDisk', 'dropStage'), {
     variant: 'stop',
     state: 'stopped',
     child: 'none',
@@ -117,7 +117,7 @@ const trials: readonly RestoreTrial[] = [
     variant: 'sleep',
     state: 'running',
   }),
-  ...recover('after swapDisk', [...commits(3, 6), ...edges('swapDisk', 'clearMemory')], {
+  ...recover('after swapDisk', [...commits(3, 6), ...edges('swapDisk')], {
     variant: 'normal',
     state: 'running',
   }),

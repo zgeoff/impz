@@ -211,12 +211,6 @@ export function createRestoreOperation() {
 
           const swappedAt = calls.now();
 
-          // The replacement VM keeps files of its own in this folder, and on ZFS its jail binds the
-          // folder itself, so the folder can go only while the imp holds no VM.
-          const cleared = await toSettledResult(calls.clearMemory(imp.id));
-
-          logFailedCleanup(ctx, cleared);
-
           const write = createWrite(imp, calls, {
             kind: 'disk-swapped',
             durationMs: Math.max(0, swappedAt - operation.startedAt),
@@ -243,9 +237,19 @@ export function createRestoreOperation() {
       boot: {
         kind: 'after',
         onRestart: 'rerun',
-        run: (ctx) => {
+        run: async (ctx) => {
+          // The new VM keeps files of its own in this folder, and on ZFS its jail binds the folder
+          // itself. This step records the VM before the launch, so without a record none runs yet.
+          if (ctx.undoRecord === null) {
+            const current = findHeld(ctx);
+
+            const cleared = await toSettledResult(current.calls.clearMemory(current.imp.id));
+
+            logFailedCleanup(ctx, cleared);
+          }
+
           if (ctx.params.before !== 'running' && ctx.params.before !== 'sleeping') {
-            return Promise.resolve({});
+            return {};
           }
 
           return boot(ctx, 'boot');
@@ -302,17 +306,6 @@ function createWrite(imp: HeldRecord, calls: RestoreCalls, fact: ObservedImpFact
   };
 }
 
-function logFailedCleanup(target: RestoreTarget, result: PromiseSettledResult<void>): void {
-  if (result.status === 'rejected') {
-    getImpdLogger('imps')
-      .with({ imp: target.targetId })
-      .warning('could not clear restore {operationId}: {error}', {
-        operationId: target.operationId,
-        error: getErrorMessage(result.reason),
-      });
-  }
-}
-
 // the steps that have started, in the order in which they ran; the last one ends at `endMs`
 function collectStepDurations(
   steps: readonly OperationStep[],
@@ -325,4 +318,15 @@ function collectStepDurations(
         : [[step.name, Math.max(0, (step.endedAt ?? endMs) - step.startedAt)]],
     ),
   );
+}
+
+function logFailedCleanup(target: RestoreTarget, result: PromiseSettledResult<void>): void {
+  if (result.status === 'rejected') {
+    getImpdLogger('imps')
+      .with({ imp: target.targetId })
+      .warning('could not clear restore {operationId}: {error}', {
+        operationId: target.operationId,
+        error: getErrorMessage(result.reason),
+      });
+  }
 }
