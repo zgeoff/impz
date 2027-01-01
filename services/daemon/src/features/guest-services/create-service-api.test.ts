@@ -319,6 +319,56 @@ test('it lists the last exit of a service, and names the signal that killed it',
   });
 });
 
+test('it lists the last exit of a service that runs again', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const exits = [{ code: 0, signal: 9 }];
+
+  await ctx.startOwnGuest(imp.id, {
+    exec: async (run) => {
+      const exit = exits.pop();
+
+      if (exit === undefined) {
+        await once(run.closed, 'abort');
+      }
+
+      return exit ?? { code: 0 };
+    },
+  });
+
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['serve'] } });
+
+  await waitFor(
+    async () => {
+      const listed = await ctx.client.services.list({ name: 'dev' });
+
+      expect(listed.services).toStrictEqual([
+        {
+          name: 'web',
+          state: 'running',
+          pid: expect.toBeNumber(),
+          restarts: 1,
+          lastExit: { code: 137, signal: 'SIGKILL' },
+          argv: ['serve'],
+          envKeys: [],
+          cwd: null,
+          user: null,
+          restart: 'always',
+          source: 'api',
+          root: false,
+        },
+      ]);
+    },
+    { timeoutMs: 4000 },
+  );
+});
+
 test('it refuses an add of a service that exists as CONFLICT', async () => {
   const ctx = await setupTest();
 
@@ -2075,8 +2125,7 @@ test('it takes the address away of a service that the guest no longer has', asyn
   ctx.fake.agent.version = '0.10.0';
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.startOwnGuest(imp.id);
+  const guest = await ctx.startOwnGuest(imp.id);
 
   await ctx.client.services.add({
     name: 'dev',
@@ -2084,8 +2133,7 @@ test('it takes the address away of a service that the guest no longer has', asyn
     port: 3000,
   });
 
-  // a guest with no service at all takes the place of the one that ran it
-  await ctx.startOwnGuest(imp.id);
+  await guest.removeService('web');
 
   const orphaned = await ctx.client.services.list({ name: 'dev' });
 
@@ -2517,8 +2565,7 @@ test('it keeps a coherent orphan observation across a portless add', async () =>
   ctx.fake.agent.version = '0.10.0';
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.startOwnGuest(imp.id);
+  const guest = await ctx.startOwnGuest(imp.id);
 
   await ctx.client.services.add({
     name: imp.name,
@@ -2526,8 +2573,7 @@ test('it keeps a coherent orphan observation across a portless add', async () =>
     port: 9090,
   });
 
-  // a guest with no service at all takes the place of the one that ran it
-  const guest = await ctx.startOwnGuest(imp.id);
+  await guest.removeService('web');
 
   const held = guest.holdNextAnswer('services.list');
   const listing = ctx.client.services.list({ name: imp.name });

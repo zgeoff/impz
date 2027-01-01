@@ -5,11 +5,14 @@ import {
   ErrorResponseSchema,
   FRAME_TYPES,
   ServiceStatusSchema,
+  buildFrameDecoder,
+  decodeJsonPayload,
   encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { AgentErrorCode, Request } from '@impz/agent-protocol';
-import { isOneOf } from '@zgeoff/std';
+import { isOneOf, isRecord } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 
 interface OpFailure {
   readonly code: AgentErrorCode;
@@ -81,7 +84,7 @@ export function createGuestFaults(options: Readonly<GuestFaultOptions>) {
     },
 
     sendServiceAnswer: (socket: Socket, request: Request, frame: Uint8Array): void => {
-      if (cut.next === 'after' && isOneOf(request.op, SERVICE_CHANGES)) {
+      if (cut.next === 'after' && isOneOf(request.op, SERVICE_CHANGES) && !isRefusalFrame(frame)) {
         cut.next = null;
 
         socket.end();
@@ -110,7 +113,9 @@ export function createGuestFaults(options: Readonly<GuestFaultOptions>) {
       failures.set(key, failure);
 
       return () => {
-        failures.delete(key);
+        if (failures.get(key) === failure) {
+          failures.delete(key);
+        }
       };
     },
 
@@ -120,9 +125,11 @@ export function createGuestFaults(options: Readonly<GuestFaultOptions>) {
       cut.next = when;
     },
 
-    // holds the answer that the guest has made to the next request of a services op, and resolves
-    // with what sends it
-    holdNextAnswer: (op: string): Promise<() => void> => {
+    // holds the answer that the guest has made to the next request of the op, and resolves with
+    // what sends it
+    holdNextAnswer: (op: 'services.list' | 'services.reconcile'): Promise<() => void> => {
+      invariant(!held.has(op), `the next answer to ${op} is held already`);
+
       const answer = Promise.withResolvers<() => void>();
 
       held.set(op, answer.resolve);
@@ -151,4 +158,14 @@ function sendOldList(
       ),
     }),
   );
+}
+
+function isRefusalFrame(bytes: Uint8Array): boolean {
+  return buildFrameDecoder()
+    .push(bytes)
+    .some((frame) => {
+      const answer = decodeJsonPayload(frame);
+
+      return isRecord(answer) && answer['error'] !== undefined;
+    });
 }

@@ -38,21 +38,40 @@ async function setupTest(options: Readonly<TestGuestStartOptions> = {}) {
   };
 }
 
-test('it fails an op until the fault is repaired', async () => {
+test('it fails an op with the error of the fault', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.failOp('services.list', { code: 'INTERNAL', message: 'no list' });
+
+  const failed = await ctx.listServices();
+
+  expect(failed).toStrictEqual({ error: { code: 'INTERNAL', message: 'no list' } });
+});
+
+test('it serves an op again once its fault is repaired', async () => {
   const ctx = await setupTest();
 
   const repair = ctx.guest.failOp('services.list', { code: 'INTERNAL', message: 'no list' });
 
-  const failed = await ctx.listServices();
-
   repair();
 
-  const repaired = await ctx.listServices();
+  const listed = await ctx.listServices();
 
-  expect([failed, repaired]).toStrictEqual([
-    { error: { code: 'INTERNAL', message: 'no list' } },
-    { services: [], image_user: 'dev' },
-  ]);
+  expect(listed).toStrictEqual({ services: [], image_user: 'dev' });
+});
+
+test('it keeps a fault when the one it took the place of is repaired', async () => {
+  const ctx = await setupTest();
+
+  const repairFirst = ctx.guest.failOp('services.list', { code: 'INTERNAL', message: 'first' });
+
+  ctx.guest.failOp('services.list', { code: 'INTERNAL', message: 'second' });
+
+  repairFirst();
+
+  const failed = await ctx.listServices();
+
+  expect(failed).toStrictEqual({ error: { code: 'INTERNAL', message: 'second' } });
 });
 
 test('it fails an op for the service that the fault names alone', async () => {
@@ -68,19 +87,52 @@ test('it fails an op for the service that the fault names alone', async () => {
   ]);
 });
 
-test.each([
-  { when: 'before', services: [] },
-  { when: 'after', services: [expect.toContainEntry(['name', 'web'])] },
-] as const)('it cuts an add $when the guest makes it', async (row) => {
+test('it cuts an add before the guest makes it', async () => {
   const ctx = await setupTest();
 
-  ctx.guest.cutNextServiceChange(row.when);
+  ctx.guest.cutNextServiceChange('before');
 
   await expect(ctx.addService('web')).toReject();
 
   const listed = await ctx.listServices();
 
-  expect(listed).toStrictEqual({ services: [...row.services], image_user: 'dev' });
+  expect(listed).toStrictEqual({ services: [], image_user: 'dev' });
+});
+
+test('it cuts an add after the guest makes it', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.cutNextServiceChange('after');
+
+  await expect(ctx.addService('web')).toReject();
+
+  const listed = await ctx.listServices();
+
+  expect(listed).toStrictEqual({
+    services: [
+      {
+        name: 'web',
+        state: 'running',
+        pid: expect.toBeNumber(),
+        restarts: 0,
+        root: false,
+        def: { name: 'web', argv: ['serve'], env: [], restart: 'always', source: 'api' },
+      },
+    ],
+    image_user: 'dev',
+  });
+});
+
+test('it sends the refusal of a change, and cuts the next one that the guest makes', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.cutNextServiceChange('after');
+
+  const refused = await ctx.readReply({ op: 'services.remove', service: 'web' });
+
+  await expect(ctx.addService('web')).toReject();
+
+  expect(refused).toStrictEqual({ error: { code: 'NO_SERVICE', message: 'no service web' } });
 });
 
 test('it cuts one change alone, and no request that changes nothing', async () => {

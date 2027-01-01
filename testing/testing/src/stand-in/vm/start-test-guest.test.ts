@@ -451,8 +451,33 @@ test('it lists no steps of its claim after a reboot', async () => {
 
 test('it runs a service that names no user as the user of its image', async () => {
   const ctx = setupTest();
+  const users: (string | null)[] = [];
 
-  await ctx.startGuest({ imageUser: '1050' });
+  await ctx.startGuest({
+    imageUser: '1050',
+    exec: (run) => {
+      users.push(run.user);
+
+      return { code: 0 };
+    },
+  });
+
+  await ctx.readReply({
+    op: 'services.add',
+    def: { name: 'web', argv: ['serve'], restart: 'never' },
+  });
+
+  expect(users).toStrictEqual(['1050']);
+});
+
+test.each([
+  { imageUser: 'root', root: true },
+  { imageUser: '0', root: true },
+  { imageUser: '1050', root: false },
+])('it lists the image user $imageUser, and a service of it as root $root', async (row) => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ imageUser: row.imageUser });
   await ctx.readReply({ op: 'services.add', def: { name: 'web', argv: ['serve'] } });
 
   const listed = await ctx.readReply({ op: 'services.list' });
@@ -464,12 +489,25 @@ test('it runs a service that names no user as the user of its image', async () =
         state: 'running',
         pid: expect.toBeNumber(),
         restarts: 0,
-        root: false,
+        root: row.root,
         def: { name: 'web', argv: ['serve'], env: [], restart: 'always', source: 'api' },
       },
     ],
-    image_user: '1050',
+    image_user: row.imageUser,
   });
+});
+
+test('it loses a service that the test removes', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  await ctx.readReply({ op: 'services.add', def: { name: 'web', argv: ['serve'] } });
+  await guest.removeService('web');
+
+  const listed = await ctx.readReply({ op: 'services.list' });
+
+  expect(listed).toStrictEqual({ services: [], image_user: 'dev' });
 });
 
 test('it cuts its open connections, and takes new ones', async () => {

@@ -73,7 +73,7 @@ export function createGuestServices(options: GuestServicesOptions): GuestService
 
     logs.set(def.name, log);
     services.get(def.name)?.stop();
-    services.set(def.name, startService(options, def, log));
+    services.set(def.name, startService({ ...options, imageUser }, def, log));
   };
 
   const takeAttempt = (send: SendFrame, name: string, attempt: string): boolean => {
@@ -338,8 +338,12 @@ const MAX_BACKOFF_MS = 60_000;
 const STABLE_AFTER_MS = 30_000;
 const SIGTERM = 15;
 
-function startService(options: GuestServicesOptions, def: Definition, log: ServiceLog) {
-  const imageUser = options.imageUser ?? IMAGE_USER;
+interface ServiceOptions extends GuestServicesOptions {
+  readonly imageUser: string;
+}
+
+function startService(options: ServiceOptions, def: Definition, log: ServiceLog) {
+  const imageUser = options.imageUser;
   let process: GuestProcess | undefined;
   let cancelRetry: (() => void) | undefined;
   let retryAtMs: number | undefined;
@@ -486,7 +490,7 @@ function isRoot(spec: string | undefined, imageUser: string): boolean {
     return true;
   }
 
-  return user !== imageUser && (!isAccountID(user) || Number(user) === 0);
+  return user === 'root' || Number(user) === 0 || (user !== imageUser && !isAccountID(user));
 }
 
 function isAccountID(value: string): boolean {
