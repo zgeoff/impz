@@ -1,0 +1,101 @@
+import invariant from 'tiny-invariant';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { VmDriver } from '../drivers/vm/types';
+import { buildImpDiskHolder } from '../files/artifacts/build-imp-disk-holder';
+import type { ArtifactService } from '../files/artifacts/types';
+import { readDiskHeldArtifactIds } from '../life/restore/read-disk-held-artifact-ids';
+import { createNewImpMemory } from '../life/saved-memory/create-new-imp-memory';
+import type { SleepMemory } from '../life/saved-memory/types';
+import type { Claim } from '../write-imp/claim';
+import { createImpCreation } from './create-imp-creation';
+import { prepareNewImp, requireCreatable } from './prepare-new-imp';
+import type { CreateImpInput, ImpCreation, NewImpDeps } from './types';
+
+type CreationCalls = Pick<
+  Parameters<typeof createImpCreation>[0],
+  | 'ids'
+  | 'definition'
+  | 'findRunner'
+  | 'turns'
+  | 'bootImp'
+  | 'updateState'
+  | 'diskSizing'
+  | 'clearDisk'
+  | 'removeImp'
+>;
+
+interface NewImpsDeps extends NewImpDeps, CreationCalls {
+  readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
+  readonly storage: Pick<StorageBackend, 'kind' | 'openPart' | 'createImpDisk'>;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
+  readonly findPaths: (impId: string) => ImpPaths;
+  readonly vms: Pick<VmDriver, 'setupMemoryFiles'>;
+}
+
+export interface NewImps extends ImpCreation<CreateImpInput> {
+  // refuses a create that `runCreate` would refuse now, for a caller that has work to do first
+  readonly requireCreatable: (input: CreateImpInput & { readonly name: string }) => Promise<void>;
+}
+
+export function createNewImps(deps: NewImpsDeps): NewImps {
+  const creation = createImpCreation<CreateImpInput>({
+    db: deps.db,
+    now: deps.now,
+    ids: deps.ids,
+    definition: deps.definition,
+    findRunner: deps.findRunner,
+    turns: deps.turns,
+    prepare: async (input, create) => {
+      const claim = input.claim;
+
+      invariant(claim?.ownerMay !== 'remove', 'a create makes no imp only to remove it');
+
+      const isBooted = create.start !== 'stopped' && input.memoryFiles === undefined;
+
+      invariant(
+        claim?.ownerMay !== 'keep' || !isBooted,
+        'nobody may boot an imp under a keep claim, so its create leaves it stopped or asleep',
+      );
+
+      const columns = claim === undefined ? undefined : deps.encodeClaim(claim);
+
+      const writeInserted = async (trx: ImpTransaction, imp: ImpRecord): Promise<void> => {
+        await input.onInserted?.(trx, imp);
+        await create.onInserted(trx, imp);
+      };
+
+      const prepared = await prepareNewImp(deps, { ...input, onInserted: writeInserted }, columns);
+
+      return { ...prepared, token: claim?.token };
+    },
+    createDisk: (id, key) => deps.storage.createImpDisk(id, { kind: 'artifact', key }),
+    releaseDiskSource: async (trx, id) => {
+      // a ZFS clone needs the files that it came from
+      if (deps.storage.kind === 'zfs') {
+        return;
+      }
+
+      for (const held of await readDiskHeldArtifactIds(trx, id)) {
+        await deps.artifacts.releaseArtifact(held, { holder: buildImpDiskHolder(id) }, trx);
+      }
+    },
+    bootImp: deps.bootImp,
+    updateState: deps.updateState,
+    memory: createNewImpMemory({
+      artifacts: deps.artifacts,
+      sleepMemory: deps.sleepMemory,
+      findPaths: deps.findPaths,
+      setupMemoryFiles: deps.vms.setupMemoryFiles,
+    }),
+    diskSizing: deps.diskSizing,
+    clearDisk: deps.clearDisk,
+    removeImp: deps.removeImp,
+  });
+
+  return { ...creation, requireCreatable: (input) => requireCreatable(deps, input) };
+}

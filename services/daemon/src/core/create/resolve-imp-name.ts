@@ -1,15 +1,15 @@
 import { formatHostLabel } from '@impz/api';
-import { GENERATED_NAME_PREFIX } from '../../core/create/constants';
-import { findHttpsLabel } from '../../core/create/find-https-label';
-import { findReservedService } from '../../core/create/require-free-name';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import type { ImpHttpsConfig } from '../imps-config';
+import { GENERATED_NAME_PREFIX } from './constants';
+import { findHttpsLabel } from './find-https-label';
+import type { HttpsHosts } from './find-https-label';
+import { findReservedService } from './require-free-name';
 
 interface NamingContext {
   readonly db: ImpDatabase;
-  readonly config: { readonly https: ImpHttpsConfig | null };
+  readonly config: { readonly https: HttpsHosts | null };
 }
 
 interface ImpPlace {

@@ -19,6 +19,7 @@ import { writeFileDurably } from '../platform/process/write-file-durably';
 import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
 import { wireBuilders } from '../services/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
+import { writeImageUse } from '../services/images/storage/write-image-use';
 import { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import { createForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
@@ -250,6 +251,7 @@ async function startImpdParts(
       },
       writeNewPolicy: firewall.writeNewPolicy,
     },
+    writeImageUse,
     ipv6: firewall.ipv6,
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     stopping: lifecycle.stopping,
