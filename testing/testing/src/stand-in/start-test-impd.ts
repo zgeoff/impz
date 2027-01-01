@@ -721,38 +721,53 @@ export async function startTestImpd(
     };
   };
 
-  const stopImpd = async (impd: Impd): Promise<void> => {
-    fake.releaseHangs();
-
-    await impd.stop({ sleepImps: false, deadlineMs: 0 });
-
-    await Promise.all([
-      impd.app.server?.stop(true),
-      impd.proxy.stop(),
-      impd.secrets.stopRefreshes(),
-      impd.broker.stop(),
-    ]);
-  };
+  // An interrupted start never returns. Keep its stop handle as soon as it can own listeners.
+  let stopCurrent: () => Promise<void>;
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
     const storage = withGuests(createStorage());
+    const boundaries = buildBoundaries(identity, runner, storage);
+    const instance: { impd?: Impd } = {};
 
-    const impd = await createImpd(settings.config, buildBoundaries(identity, runner, storage));
-
-    // a template build still running would write into the data dir after
-    // its removal. A hung build is released first; one a replacement parked
-    // never ends, and builds run one at a time.
+    // A template build can outlive the impd it belonged to. Wait before removing the
+    // data dir unless a replacement parked the build, which then never ends.
     stack.defer(async () => {
-      fake.releaseHangs();
+      if (instance.impd !== undefined) {
+        fake.releaseHangs();
 
-      await Promise.race([impd.imps.bootTemplates?.stop(), fake.whenTemplateBuildParks(runner)]);
-    });
-
-    stack.defer(async () => {
-      if (current.impd === impd) {
-        await stopImpd(impd);
+        await Promise.race([
+          instance.impd.imps.bootTemplates?.stop(),
+          fake.whenTemplateBuildParks(runner),
+        ]);
       }
     });
+
+    const impd = await createImpd(settings.config, boundaries, (shutdown) => {
+      const stop = async () => {
+        fake.releaseHangs();
+
+        await shutdown({ sleepImps: false, deadlineMs: 0 });
+
+        if (instance.impd !== undefined) {
+          await Promise.all([
+            instance.impd.app.server?.stop(true),
+            instance.impd.proxy.stop(),
+            instance.impd.secrets.stopRefreshes(),
+            instance.impd.broker.stop(),
+          ]);
+        }
+      };
+
+      stopCurrent = stop;
+
+      stack.defer(async () => {
+        if (stopCurrent === stop) {
+          await stop();
+        }
+      });
+    });
+
+    instance.impd = impd;
 
     await impd.ready;
 
@@ -1010,7 +1025,7 @@ export async function startTestImpd(
       // first, so a hung call the stop releases parks instead of finishing
       const runner = fake.startGeneration();
 
-      await stopImpd(current.impd);
+      await stopCurrent();
 
       host.identity = identity;
       settings.env = { ...settings.env, ...changes.env };
