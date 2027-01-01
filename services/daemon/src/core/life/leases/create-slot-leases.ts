@@ -16,6 +16,7 @@ import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { ImpID, SavedLease } from '../../drivers/network/types';
 import type { StartHookCalls } from '../hooks/types';
 import { listSlotLeases } from './list-slot-leases';
+import { parseSourceAddress } from './parse-source-address';
 import { pickSetupAction } from './pick-setup-action';
 import { readSlotLease } from './read-slot-lease';
 import { removeSlotLease } from './remove-slot-lease';
@@ -443,12 +444,14 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
       }),
 
     findLease: (by) => {
+      const source = 'outsideIp' in by ? parseSourceAddress(by.outsideIp) : null;
+
       const isHeldBy = (lease: SlotLease): boolean =>
         match(by)
           .with({ slot: P.number }, (found) => lease.slot === found.slot)
           .with(
             { outsideIp: P.string },
-            (found) => lease.outsideIp === found.outsideIp || lease.outsideIp6 === found.outsideIp,
+            () => source !== null && (lease.outsideIp === source || lease.outsideIp6 === source),
           )
           .with({ leaseId: P.string }, (found) => lease.leaseId === found.leaseId)
           .exhaustive();

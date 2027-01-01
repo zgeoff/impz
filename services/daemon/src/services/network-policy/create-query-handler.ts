@@ -1,8 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import * as dnsPacket from 'dns-packet';
 import type { Answer } from 'dns-packet';
-import type { DatagramSource, GuestAttribution } from '../../host-net/attribution/types';
-import type { SlotLease } from '../../host-net/leases/types';
+import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { createCountedLimit } from '../../platform/process/counted-limit';
 import { createTokenBuckets } from '../../platform/process/create-token-buckets';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
@@ -19,7 +18,7 @@ import type { LocalAnswer } from './resolve-network-name';
 export type QueryVerdict = 'admit' | 'answer' | 'screen' | 'refuse';
 
 export interface ResolverDeps {
-  readonly attribution: Pick<GuestAttribution, 'attributeDatagram'>;
+  readonly findLease: GuestNetwork['findLease'];
 
   readonly ipv6?: boolean;
 
@@ -45,8 +44,13 @@ export interface ResolverDeps {
   readonly now: () => number;
 }
 
+interface QuerySource {
+  readonly address: string;
+  readonly port: number;
+}
+
 export type QueryHandler = (
-  source: Readonly<DatagramSource>,
+  source: Readonly<QuerySource>,
   message: Uint8Array,
 ) => Promise<Uint8Array>;
 
@@ -64,10 +68,10 @@ export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
   );
 
   const resolveQuery = async (
-    source: Readonly<DatagramSource>,
+    source: Readonly<QuerySource>,
     message: Uint8Array,
   ): Promise<Uint8Array> => {
-    const lease = deps.attribution.attributeDatagram(source);
+    const lease = deps.findLease({ outsideIp: source.address });
 
     if (lease === null) {
       return buildEmptyReply(message, RCODE.refused, EDE_PROHIBITED);
@@ -109,7 +113,7 @@ export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
 
       // The upstream took time, and the slot may have another lease by now, whose policy would
       // admit these addresses.
-      if (deps.attribution.attributeDatagram(source)?.leaseId !== lease.leaseId) {
+      if (deps.findLease({ outsideIp: source.address })?.leaseId !== lease.leaseId) {
         return buildEmptyReply(message, RCODE.servFail);
       }
 
@@ -294,7 +298,7 @@ export interface ResolverServer {
 
 export async function startResolverServer(
   port: number,
-  attribution: Pick<GuestAttribution, 'attributeConnection' | 'attributeDatagram'>,
+  findLease: GuestNetwork['findLease'],
   handle: QueryHandler,
   options: Readonly<ResolverServerOptions>,
 ): Promise<ResolverServer> {
@@ -308,9 +312,9 @@ export async function startResolverServer(
 
   // A source with no open lease, or whose drain runs, gets no query read. The host's own loopback
   // is no guest: a drain's marker comes from it.
-  const isRefused = (source: Readonly<DatagramSource>): boolean =>
+  const isRefused = (source: Readonly<QuerySource>): boolean =>
     drain.isRetiring(source.address) ||
-    (!isLoopback(source.address) && attribution.attributeDatagram(source) === null);
+    (!isLoopback(source.address) && findLease({ outsideIp: source.address }) === null);
 
   const udp = await Bun.udpSocket({
     hostname: '0.0.0.0',
@@ -373,7 +377,7 @@ export async function startResolverServer(
       allowHalfOpen: true,
       socket: {
         open: (socket) => {
-          const lease = attribution.attributeConnection(socket);
+          const lease = findLease({ outsideIp: socket.remoteAddress });
           const release = lease === null ? null : open.tryClaim(lease.leaseId);
           const untrack = drain.trackSocket(socket);
 
@@ -472,7 +476,7 @@ function isLoopback(address: string): boolean {
 
 interface ReplyHooks {
   readonly reportError: (error: unknown) => void;
-  readonly isRefused: (source: Readonly<DatagramSource>) => boolean;
+  readonly isRefused: (source: Readonly<QuerySource>) => boolean;
 }
 
 interface RemotePeer {
@@ -480,7 +484,7 @@ interface RemotePeer {
   readonly remotePort: number;
 }
 
-function toSource(socket: RemotePeer): DatagramSource {
+function toSource(socket: RemotePeer): QuerySource {
   return { address: socket.remoteAddress, port: socket.remotePort };
 }
 

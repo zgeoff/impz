@@ -857,7 +857,7 @@
           // the broker's folders from the bottom up, with broker-service.ts above them all
           "daemon-broker": ["services/daemon/src/features/credential-broker/**"],
           "daemon-broker-inputs": [
-            "services/daemon/src/host-net/{attribution,leases}/types.ts",
+            "services/daemon/src/host-net/leases/types.ts",
             "services/daemon/src/host-net/net/{derive-slot-address,reach-policy,resolve-tunnel-target}.ts",
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",

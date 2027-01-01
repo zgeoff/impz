@@ -37,7 +37,7 @@ test('it gives a replaced slot a new leaseId, and none for the old one', () => {
 
   expect(stub.network.findLease({ leaseId: 'lease-1-0' })).toBeNull();
 
-  expect(stub.attribution.attributeDatagram({ address: '10.66.0.6', port: 1 })).toStrictEqual({
+  expect(stub.network.findLease({ outsideIp: '10.66.0.6' })).toStrictEqual({
     ...buildMockSlotLease(),
     slot: 1,
     impId: 'imp-other',
@@ -45,6 +45,18 @@ test('it gives a replaced slot a new leaseId, and none for the old one', () => {
     outsideIp: '10.66.0.6',
     outsideIp6: 'fd00:1::a42:6',
   });
+});
+
+test('it finds the open lease of an IPv4-mapped IPv6 address, as a dual-stack socket gives it', () => {
+  const stub = createStubGuestNetwork();
+
+  expect(stub.network.findLease({ outsideIp: '::ffff:10.66.0.6' })?.slot).toBe(1);
+});
+
+test('it finds no lease for text that is no address', () => {
+  const stub = createStubGuestNetwork();
+
+  expect(stub.network.findLease({ outsideIp: '' })).toBeNull();
 });
 
 test('it finds no lease for an address outside the subnet', () => {

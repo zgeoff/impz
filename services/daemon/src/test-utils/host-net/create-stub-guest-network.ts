@@ -1,7 +1,6 @@
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import { createGuestAttribution } from '../../host-net/attribution/create-guest-attribution';
-import type { GuestAttribution } from '../../host-net/attribution/types';
+import { parseSourceAddress } from '../../core/life/leases/parse-source-address';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { parseIpv6, parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
@@ -18,13 +17,9 @@ interface StubGuestNetworkOptions {
 
 interface StubGuestNetwork {
   readonly network: Pick<GuestNetwork, 'findLease'>;
-  readonly attribution: GuestAttribution;
 
   // what the broker takes to read leases
-  readonly deps: {
-    readonly attribution: GuestAttribution;
-    readonly findLease: GuestNetwork['findLease'];
-  };
+  readonly deps: { readonly findLease: GuestNetwork['findLease'] };
 
   // the slot's lease goes to retiring, so findLease finds none for it
   readonly retireLease: (slot: number) => void;
@@ -79,7 +74,13 @@ export function createStubGuestNetwork(
     return lease.state === 'open' ? lease : null;
   };
 
-  const findOpenLeaseByAddress = (address: string): SlotLease | null => {
+  const findOpenLeaseByAddress = (text: string): SlotLease | null => {
+    const address = parseSourceAddress(text);
+
+    if (address === null) {
+      return null;
+    }
+
     const ip6 = parseIpv6(address);
 
     if (ip6 === null) {
@@ -115,12 +116,9 @@ export function createStubGuestNetwork(
         .exhaustive(),
   };
 
-  const attribution = createGuestAttribution(() => network);
-
   return {
     network,
-    attribution,
-    deps: { attribution, findLease: network.findLease },
+    deps: { findLease: network.findLease },
     retireLease: (slot) => {
       leases.set(slot, { ...getLease(slot), state: 'retiring' });
     },

@@ -738,7 +738,7 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
 
   const server = await startResolverServer(
     ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     handle,
     { now: Date.now },
   );
@@ -787,7 +787,7 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now },
   );
@@ -838,7 +838,7 @@ test('#startResolverServer finishes pending replies after a TCP client ends its 
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     async () => {
       // A database lookup can finish after the resolver receives the client's FIN.
       await setImmediate();
@@ -885,7 +885,7 @@ test('#startResolverServer answers each of several TCP queries that share one wr
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now },
   );
@@ -937,7 +937,7 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
   // UDP and TCP on one number: a picked port, not 0
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 2 } },
   );
@@ -990,7 +990,7 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    egress.attribution,
+    egress.deps.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 1 } },
   );
@@ -1054,7 +1054,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now },
   );
@@ -1111,7 +1111,7 @@ test('#startResolverServer closes a TCP client 10 s after it connects, even one 
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: clock.now, limits: { maxOpenS: 10, maxPerSlot: 2 }, startTimer: clock.schedule },
   );
@@ -1189,7 +1189,7 @@ test('#startResolverServer cancels the pending close of a TCP client that leaves
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: clock.now, startTimer: clock.schedule },
   );
@@ -1225,7 +1225,7 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
 
   const server = await startResolverServer(
     ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     async (_source, message) => {
       reached.resolve();
 
@@ -1300,7 +1300,7 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
 
   const server = await startResolverServer(
     ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     async (_source, message) => {
       const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name ?? '';
 
@@ -1387,7 +1387,7 @@ test('#startResolverServer holds a refused reply until the clock it was given ha
 
   const server = await startResolverServer(
     ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     async (_source, message) => {
       const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name ?? '';
 
@@ -1470,7 +1470,7 @@ test('#startResolverServer reports a TCP query whose handler fails, and answers 
 
   const server = await startResolverServer(
     ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     (_source, message) => {
       const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name;
 
@@ -1623,7 +1623,7 @@ test('#startResolverServer drainSource drops the reply of a query that was in fl
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     answerQuery,
     { now: Date.now },
   );
@@ -1692,7 +1692,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    guests.attribution,
+    guests.network.findLease,
     answerQuery,
     { now: Date.now },
   );
@@ -1741,7 +1741,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     answerQuery,
     {
       now: Date.now,
@@ -1782,7 +1782,7 @@ test('#startResolverServer drainSource cuts the open TCP connection of the addre
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
     { now: Date.now },
   );

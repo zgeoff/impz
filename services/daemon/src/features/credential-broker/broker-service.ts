@@ -7,7 +7,6 @@ import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
-import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
@@ -113,12 +112,9 @@ export interface BrokerDeps {
   readonly readRouteDevice: (address: string) => Promise<string>;
   readonly resolveUpstream: ResolveUpstream;
 
-  // the broker front refuses a guest with no open lease, and reads its lease again after each
-  // CONNECT head
-  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
-
-  // The gateway address that a slot's guest knows comes from the slot's lease; with namespaces on
-  // it is the inside link's, which the namespace maps to the broker.
+  // The broker front refuses a guest with no open lease, and reads its lease again after each
+  // CONNECT head. The gateway address that a slot's guest knows comes from the slot's lease; with
+  // namespaces on it is the inside link's, which the namespace maps to the broker.
   readonly findLease: GuestNetwork['findLease'];
 }
 
@@ -170,7 +166,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     reach: deps.reach,
     readRouteDevice: deps.readRouteDevice,
     identity,
-    attribution: deps.attribution,
     findLease: deps.findLease,
   });
 

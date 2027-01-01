@@ -40,7 +40,7 @@ export function createStubEgressService(options: Readonly<StubEgressServiceOptio
   const guests = createStubGuestNetwork({ subnet: options.subnet ?? '10.66.0.0/16' });
 
   const deps: ResolverDeps = {
-    attribution: guests.attribution,
+    findLease: guests.network.findLease,
     resolveLocal: (slot, query) => resolveNetworkName(view, subnet, { slot, ...query }),
     checkName: (slot, name) => {
       const slotVerdicts = verdicts[slot];
@@ -76,7 +76,6 @@ export function createStubEgressService(options: Readonly<StubEgressServiceOptio
     deps,
     admitted: publishedAdmitted,
     forwarded: publishedForwarded,
-    attribution: guests.attribution,
     replaceLease: guests.replaceLease,
     retireLease: guests.retireLease,
     advance: (durationMs: number): void => {
