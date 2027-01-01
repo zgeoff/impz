@@ -208,6 +208,7 @@
           "start-impd": ["services/daemon/src/start-impd.ts"],
           "above-client": ["libs/mcp/**", "apps/**", "services/daemon/**"],
           "test-utils": ["libs/shared/src/test-utils/**"],
+          "testing-package": ["testing/testing/src/**"],
           "runtime-neutral": [
             "libs/shared/**",
             "libs/agent-protocol/**",
@@ -2515,6 +2516,21 @@
             "from": ["mcp"],
             "allow": ["tests"],
             "reason": "a lib imports only other libs; @impz/mcp imports @impz/client as well, and nothing else outside libs/"
+          },
+          {
+            "name": "published-client-entries",
+            "modules": ["@impz/client/internal"],
+            "from": ["mcp", "daemon-src"],
+            "allow": ["daemon-test-utils", "tests"],
+            "reason": "scripts/release/pack-testing.sh bundles this code beside the published @impz/client, which has no internal entry: use what @impz/client exports"
+          },
+          {
+            "name": "published-client-entries",
+            "modules": ["@impz/client/internal"],
+            "from": ["testing-package"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [],
+            "reason": "@impz/testing ships beside the published @impz/client, which has no internal entry: use what @impz/client exports"
           },
           {
             "name": "adapter-imports-libs",
