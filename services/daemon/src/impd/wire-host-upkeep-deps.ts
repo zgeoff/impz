@@ -14,6 +14,7 @@ import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createFitAnswer } from './create-fit-answer';
 import type { FitChecks } from './create-fit-checks';
+import type { ImpdImages } from './create-impd-images';
 import type { ImpdStorage } from './create-impd-storage';
 import type { HostUpkeepDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
@@ -28,8 +29,8 @@ type Work = HostUpkeepDeps['work'];
 
 interface UpkeepSources {
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
-  readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
-  readonly services: Pick<Work, 'cleanUp'>;
+  readonly storage: Pick<ImpdImages, 'images'> & Pick<ImpdStorage, 'diskBudget'>;
+  readonly cleanUp: Work['cleanUp'];
   readonly imps: Omit<Facts['imps'], 'listImps'> & {
     readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
     readonly countSessions: (imp: ImpRecord) => ReturnType<HostImp['countSessions']>;
@@ -50,12 +51,13 @@ interface UpkeepSources {
   };
 }
 
-// Host upkeep asks every other part about the host, so its dependencies wait for the list of them.
-export function createHostUpkeepLink(
+// Host upkeep asks every other part about the host.
+export function wireHostUpkeepDeps(
   config: Config,
   deps: Readonly<ImpdDeps>,
   sources: Readonly<UpkeepSources>,
-): (others: readonly Part[]) => HostUpkeepDeps {
+  others: readonly Part[],
+): HostUpkeepDeps {
   const now = deps.clock.now;
   const diskBudget = sources.storage.diskBudget;
   const images = sources.storage.images;
@@ -91,12 +93,12 @@ export function createHostUpkeepLink(
   };
 
   const work: Work = {
-    cleanUp: sources.services.cleanUp,
+    cleanUp: sources.cleanUp,
     writeDatabaseCopy: (name) =>
       writeDatabaseCopy(deps.db, { diskBudget, dataDir: config.dataDir, name, now }),
   };
 
-  return (others) => ({
+  return {
     facts,
     work,
     readFit: createHostFit(config, deps, sources, others),
@@ -106,7 +108,7 @@ export function createHostUpkeepLink(
     readShares: (shares) => readShares(deps.clock, shares),
     requireAnswer: (name, read) => requireAnswer(deps.clock, name, read),
     clock: deps.clock,
-  });
+  };
 }
 
 async function listHostImps(imps: UpkeepSources['imps']): Promise<HostImp[]> {

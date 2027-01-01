@@ -404,7 +404,7 @@ with the last user of the old record or of `ImpTarget`, by
 | a service imports no service                         | the same. A folder still on the old code has each of its exceptions named.                                                                                                            | a file in `images` that imports `access`                 | the same                                     |
 | only `create-parts.ts` joins parts                   | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                |
 | a service has two users                              | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                   |
-| one owner for each table, and none without           | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                |
+| one owner for each table, and none without           | the start throws                                                                                                                                                                      | two parts that open one table; a table that nobody opens | nothing known                                |
 | a migration keeps to its part's tables               | a test compares the schema before and after each one                                                                                                                                  | a migration in `leases` that alters `imps`               | rows that it changes in another table        |
 | two migrations never share a number                  | the script that generates the list fails                                                                                                                                              | two files with one number                                | two open branches, until one has merged      |
 | a row about an imp goes with the imp                 | `core.start` reads the foreign keys                                                                                                                                                   | a `perImp` table without one                             | an imp ID under another name                 |
@@ -417,7 +417,7 @@ with the last user of the old record or of `ImpTarget`, by
 | a slot stays taken until every part has let it go               | kept    | `create-slot-leases.test.ts`                           |
 | a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                       |
 | a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                               |
-| a late link answers nothing, or throws, until it is filled      | dropped | none: 17.29 deletes the last late links                |
+| a late link answers nothing, or throws, until it is filled      | dropped | none: each part gets all it needs when it is made      |
 | each migration decides whether it needs a transaction           | changed | none: `run-migrations.ts` runs all that are due in one |
 
 ## Builder decides
@@ -453,8 +453,8 @@ Look beside each tick for the check. Unticked items remain open. Each path start
   values, its copy paths too, against the folders in `features/`.~~ Struck, because it only judges
   the architecture. The import zones refuse a core file that imports a feature.
 - [x] A table with two owners is refused, and so is a table without an owner:
-      `it rejects a second owner of a table` and `it requires every table to have a known owner` in
-      `core/tables/open-table-catalog.test.ts`
+      `it rejects a second owner of a table`, `it requires every table to have a known owner` and
+      `it refuses a declared table that no part opened` in `core/tables/open-table-catalog.test.ts`
 - ~~Three agents who know only the repo make different changes to leases. One adds a procedure with
   a sibling schema. Each diff stays in the leases folder apart from files that clean regeneration
   reproduces byte for byte. None changes `create-parts.ts` or a shared page.~~ The owner dropped
@@ -492,8 +492,8 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `daemon-part-dependencies` and each feature's allowed imports in
       [the lint rules](../../../.oxlintrc.json).
 - ~~"it hands every part its deps when it is made": a test calls each function in each part's needs
-  before `core.start`.~~ Struck, because it only judges the architecture. The links in `impd/` that
-  are still filled in later go with the old wiring, in [17.29](../plan.md).
+  before `core.start`.~~ Struck, because it only judges the architecture. `createParts` makes every
+  part in one pass, so no link is filled in later.
 - [x] A migration that stops halfway is undone, and the next start runs it again:
       `it matches an uninterrupted upgrade after the worker exits on the $cut reply` in
       `impd/registered-migrations.test.ts`

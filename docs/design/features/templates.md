@@ -171,13 +171,13 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 
 | Behaviour                                        |                                              | Held by the test                  |
 | ------------------------------------------------ | -------------------------------------------- | --------------------------------- |
-| A sleeping source is woken, then frozen          | kept                                         | `create-impd-templates.test.ts`   |
-| An imp left out of backups is refused            | kept                                         | `create-impd-templates.test.ts`   |
-| A template and an image never replace each other | kept                                         | `create-impd-templates.test.ts`   |
-| Making a template may evict images               | kept, by the images service after a publish  | `create-impd-templates.test.ts`   |
+| A sleeping source is woken, then frozen          | kept                                         | `wire-template-deps.test.ts`      |
+| An imp left out of backups is refused            | kept                                         | `wire-template-deps.test.ts`      |
+| A template and an image never replace each other | kept                                         | `wire-template-deps.test.ts`      |
+| Making a template may evict images               | kept, by the images service after a publish  | `wire-template-deps.test.ts`      |
 | The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                              |
-| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | `create-impd-templates.test.ts`   |
-| The call answers when the image is there         | changed: with an operation                   | `create-impd-templates.test.ts`   |
+| Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | `wire-template-deps.test.ts`      |
+| The call answers when the image is there         | changed: with an operation                   | `wire-template-deps.test.ts`      |
 | The template stores its source by name           | changed: by ID, so it works in a project too | `require-template-source.test.ts` |
 
 ## Builder decides
@@ -190,22 +190,22 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 `services/daemon/src/`, except those in `services/daemon/e2e/`.
 
 - [x] "it makes a template of a sleeping imp, and leaves the imp awake", in
-      `impd/create-impd-templates.test.ts`
+      `impd/wire-template-deps.test.ts`
 - [x] "it refuses a name that an image has, before it freezes the guest", in
-      `impd/create-impd-templates.test.ts`
-- [x] "it says succeeded only once the image has its name", in `impd/create-impd-templates.test.ts`
+      `impd/wire-template-deps.test.ts`
+- [x] "it says succeeded only once the image has its name", in `impd/wire-template-deps.test.ts`
 - [x] A template that was captured and never named leaves no files after a restart:
       `it removes an unpublished template capture after restart` in
-      `impd/create-impd-templates.test.ts`
+      `impd/wire-template-deps.test.ts`
 - [x] "it leaves no files after a cancel", with the files read again after the refusal, in
-      `impd/create-impd-templates.test.ts`
+      `impd/wire-template-deps.test.ts`
 - [x] An imp made from a template gets an identity of its own:
-      `it boots an imp from a template with an identity reset` in
-      `impd/create-impd-templates.test.ts` and
+      `it boots an imp from a template with an identity reset` in `impd/wire-template-deps.test.ts`
+      and
       `it copies a running imp into a template whose copies each get their own identity, and keep it across a restart`
       in `services/daemon/e2e/journey-templates.test.ts`
 - [x] "it lets a caller limited to a project use a template of an imp in that project", in
       `services/access/require-template-source.test.ts`
 - [x] "it gives a stored template with an unknown source to host managers only", in
       `services/access/require-template-source.test.ts`
-- [x] "it holds no turn while the image is published", in `impd/create-impd-templates.test.ts`
+- [x] "it holds no turn while the image is published", in `impd/wire-template-deps.test.ts`

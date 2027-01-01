@@ -1,10 +1,12 @@
 import { join } from 'node:path';
+import { readErrorCode } from '../api/read-error-code';
 import type { Config } from '../config';
 import { createImpdMcpAuth } from '../features/sign-in/oauth/create-impd-mcp-auth';
 import { createOAuthWayIn } from '../features/sign-in/oauth/create-oauth-way-in';
 import { createDashboardSessions } from '../features/sign-in/sessions/create-dashboard-sessions';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
-import type { Revocations } from '../services/access/auth/revocations';
+import { createApiAudit } from '../services/access/audit/api-audit';
+import { createRevocations } from '../services/access/auth/revocations';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import type { AccessTables } from '../services/access/storage/types';
 import { buildOAuthDeps } from './build-oauth-deps';
@@ -14,17 +16,17 @@ interface GrantRemoval {
   remove: (tokenID: string) => Promise<void>;
 }
 
+// What tells callers apart, and keeps the record of what each one asked for
 export async function loadImpdAccess(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
     hostId: string;
     accessTables: AccessTables;
-    revocations: Revocations;
   }>,
 ) {
   const now = deps.clock.now;
-  const revocations = parts.revocations;
+  const revocations = createRevocations();
   const authorizedKeys = createAuthorizedKeys(join(config.dataDir, 'ssh', 'authorized_keys'));
 
   // the OAuth server reads the tokens, so it opens after them, and a token's removal reaches it
@@ -66,6 +68,12 @@ export async function loadImpdAccess(
       now,
     }),
     authorizedKeys,
+    audit: createApiAudit({
+      db: parts.accessTables,
+      background: deps.background,
+      now,
+      readErrorCode,
+    }),
   };
 }
 

@@ -18,7 +18,7 @@ import { buildDigestTag } from '../vm/storage/build-digest-tag';
 import { buildImageStorage } from './build-image-storage';
 import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
-import type { ImpdStorage } from './create-impd-storage';
+import type { ImpdImages } from './create-impd-images';
 import type { DatabaseCopy } from './create-parts';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 import { toBackupHostImp } from './to-backup-host-imp';
@@ -30,7 +30,7 @@ interface BackupPartsDeps {
   readonly guestArch: GuestArch;
   readonly transactions: Pick<Transactions, 'read'>;
   readonly files: Pick<Files, 'createFiles'>;
-  readonly images: ImpdStorage['imagePublishing'];
+  readonly images: ImpdImages['imagePublishing'];
   readonly secretTables: SecretTables;
   readonly accessTables: AccessTables;
   readonly tokens: Pick<TokenStore, 'createRestored'>;

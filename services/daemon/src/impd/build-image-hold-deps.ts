@@ -4,7 +4,7 @@ import { withImpSavepoint, withImpTransaction } from '../platform/db/with-imp-tr
 import type { JoinedTransaction } from '../platform/db/with-imp-transaction';
 import type { ImageHoldsDeps } from '../services/images/types';
 import { buildImageWrites } from './build-image-writes';
-import type { createParts } from './create-parts';
+import type { ImpdTables } from './open-impd-tables';
 
 // what the core's tables do in a transaction that is open already
 export interface SavedImageFiles<Holder extends string> extends Pick<
@@ -18,7 +18,7 @@ export interface SavedImageFiles<Holder extends string> extends Pick<
   ) => Promise<void>;
   readonly writeMetadata: (
     joined: JoinedTransaction,
-    row: Parameters<ReturnType<typeof createParts>['writeImageMetadata']>[1],
+    row: Parameters<ImpdTables['writeImageMetadata']>[1],
   ) => Promise<void>;
 }
 

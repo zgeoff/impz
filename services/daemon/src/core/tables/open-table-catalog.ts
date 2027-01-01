@@ -162,12 +162,11 @@ export async function openTableCatalog(
     return tables;
   };
 
-  const requireOwners = (registered: ReadonlySet<string>) => {
-    for (const feature of features) {
-      invariant(registered.has(feature), `Unregistered table owner: ${feature}`);
-    }
-
-    const unknown = [...layout.keys()].filter((name) => !owners.has(name) && !isCoreTable(name));
+  // needs no part, so a start can refuse a wrong database before it changes anything
+  const requireDeclaredTables = () => {
+    const unknown = [...layout.keys()].filter(
+      (name) => !existing.includes(name) && !definitions.has(name) && !isCoreTable(name),
+    );
 
     // an operator reads this in the log of a release build, where invariant() drops its message
     if (unknown.length > 0) {
@@ -176,12 +175,23 @@ export async function openTableCatalog(
       );
     }
 
+    for (const [name, map] of definitions) {
+      requireColumns(name, map, layout);
+    }
+  };
+
+  // needs every part, which opens its own tables
+  const requireOwners = (registered: ReadonlySet<string>) => {
+    for (const feature of features) {
+      invariant(registered.has(feature), `Unregistered table owner: ${feature}`);
+    }
+
     for (const name of definitions.keys()) {
       invariant(owners.has(name), `Unopened table: ${name}`);
     }
   };
 
-  return { register, requireOwners };
+  return { register, requireDeclaredTables, requireOwners };
 }
 
 function requireColumns(

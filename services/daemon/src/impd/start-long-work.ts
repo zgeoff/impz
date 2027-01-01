@@ -1,6 +1,6 @@
 import type { createImpdLifecycle } from './create-impd-lifecycle';
-import type { createImpdTables } from './create-impd-tables';
 import type { ImpdDeps } from './impd-deps';
+import type { ImpdTables } from './open-impd-tables';
 import { readImpWorkIds } from './read-imp-work-ids';
 
 // Lets the cut creates, restores, growths and removals go on, each in the turn of its imp, and then
@@ -9,7 +9,7 @@ export async function startLongWork(
   deps: Pick<ImpdDeps, 'clock' | 'background'>,
   lifecycle: Pick<ReturnType<typeof createImpdLifecycle>, 'begin' | 'stopping'>,
   governed: Readonly<{ imps: { resumeOpenWork: () => Promise<void> } }>,
-  tableCore: Pick<Awaited<ReturnType<typeof createImpdTables>>['tableCore'], 'recoverClaims'>,
+  tables: Pick<ImpdTables, 'recoverClaims'>,
 ): Promise<void> {
   lifecycle.begin('long-work');
 
@@ -17,7 +17,7 @@ export async function startLongWork(
 
   lifecycle.begin('claims');
 
-  await tableCore.recoverClaims({
+  await tables.recoverClaims({
     clock: deps.clock,
     stopping: lifecycle.stopping,
     background: deps.background,

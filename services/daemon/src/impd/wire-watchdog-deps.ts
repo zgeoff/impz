@@ -1,7 +1,8 @@
+import type { Config } from '../config';
 import type { openTableCore } from '../core/tables/open-table-core';
+import type { buildWatchdogDrivers } from './build-watchdog-drivers';
 import type { WatchdogDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
-import type { WatchdogAssembly } from './types';
 
 interface WatchdogCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
@@ -10,7 +11,12 @@ interface WatchdogCore extends Pick<
   readonly stopping: WatchdogDeps['stopping'];
 }
 
-export function wireWatchdogDeps(core: WatchdogCore, watchdog: WatchdogAssembly): WatchdogDeps {
+interface WatchdogParts extends ReturnType<typeof buildWatchdogDrivers> {
+  readonly settings: Pick<Config, 'watchdogTimeoutS' | 'watchdogAction'>;
+  readonly now: () => number;
+}
+
+export function wireWatchdogDeps(core: WatchdogCore, watchdog: WatchdogParts): WatchdogDeps {
   return {
     ...watchdog,
     imps: core.imps,

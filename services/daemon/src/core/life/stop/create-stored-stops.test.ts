@@ -325,7 +325,7 @@ test('it accepts cancellation before the final stop starts and records nothing i
   const stops = createStoredStops({
     db: ctx.db,
     ids,
-    parts: ctx.impd.parts,
+    readParts: () => ctx.impd.parts,
     startTimer: () => () => {},
     findRunner: () => runner,
     observeStop: ctx.impd.imps.observeStop,

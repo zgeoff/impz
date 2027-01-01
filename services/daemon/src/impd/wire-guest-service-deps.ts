@@ -37,9 +37,13 @@ import type { GuestServiceDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
-import type { GuestRuntime, GuestServiceDrivers } from './types';
+import type { GuestRuntime } from './types';
 
-export interface GuestServiceCore extends Pick<
+interface GuestServiceDrivers extends Pick<GuestServiceDeps, 'readLegacyServices' | 'clock'> {
+  readonly runtime: GuestRuntime;
+}
+
+interface GuestServiceCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
   'imps' | 'openTables' | 'transact' | 'readLegacyQueries' | 'writeServicePorts'
 > {

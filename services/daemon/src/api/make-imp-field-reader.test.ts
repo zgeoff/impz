@@ -5,7 +5,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpID } from '../core/tables/types';
-import { createImpdTables } from '../impd/create-impd-tables';
+import { openImpdTables } from '../impd/open-impd-tables';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createImp } from '../test-utils/platform/create-imp';
@@ -17,20 +17,10 @@ import type { ApiPart } from './types';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const core = await createImpdTables(
-    database.db,
-    {
-      withImp: () => {
-        throw new Error('Unexpected turn.');
-      },
-      requireRunningImp: () => {
-        throw new Error('Unexpected start.');
-      },
-      countTurnQueue: () => 0,
-      tracker: { count: () => 0 },
-    },
-    null,
-  );
+  const tables = await openImpdTables(database.db, {
+    activity: { isBusy: () => false, uses: () => ({}) },
+    reservedLabel: null,
+  });
 
   const caller = {
     principal: buildMockPrincipal(),
@@ -54,7 +44,7 @@ async function setupTest() {
     return buildMockImp({ id: row.id, name });
   };
 
-  return { db: database.db, caller, clock, createView, readImps: core.tableCore.readViewImps };
+  return { db: database.db, caller, clock, createView, readImps: tables.readViewImps };
 }
 
 test('it starts with a registered reader and returns its declared field', async () => {

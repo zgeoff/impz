@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { ImpdStorage } from './create-impd-storage';
+import type { ImpdImages } from './create-impd-images';
 
 export async function setupDefaultImage(
   config: Config,
-  images: Readonly<ImpdStorage['images']>,
+  images: Readonly<ImpdImages['images']>,
 ): Promise<void> {
   try {
     await images.addDefaultImage();
@@ -27,7 +27,7 @@ export async function setupDefaultImage(
 // image it finds counts only when it holds the configured name itself or as an alias.
 async function probeDefaultImageName(
   config: Config,
-  images: Readonly<ImpdStorage['images']>,
+  images: Readonly<ImpdImages['images']>,
 ): Promise<boolean> {
   const found = await images.findDefaultImage();
 

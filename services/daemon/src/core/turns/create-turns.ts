@@ -21,6 +21,8 @@ interface TakeTurn {
   readonly together?: readonly string[];
 }
 
+export type Turns = ReturnType<typeof createTurns>;
+
 export function createTurns(reportWait: (held: string, requested: string) => void) {
   const mutex = createTurnQueue();
 

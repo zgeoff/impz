@@ -11,7 +11,6 @@ import { readCorePart } from '../events/read-core-part';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
-import type { FollowImpRows } from '../state/types';
 import type { Claim } from '../write-imp/claim';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
@@ -43,7 +42,6 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly parts?: 'none' | undefined;
   readonly requiredOwners?: ReadonlySet<string>;
   readonly activity: Activity;
-  readonly followImpRows?: FollowImpRows | undefined;
   readonly extraTablePart?: ExtraTablePart | undefined;
 }
 
@@ -97,7 +95,10 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     claims,
   );
 
+  const followers = createImpFollowers(db, options.activity);
+
   return {
+    followRows: followers.followRows,
     openClaims: claims.openClaims,
     encodeClaim: (claim: Claim): ImpClaimColumns => {
       const owner = claims.requireToken(claim.token);
@@ -125,7 +126,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     imps: {
       listImps: (which: 'shown' | 'all') =>
         listCoreImps(transactions.read(), which, options.activity),
-      followImps: createImpFollowers(db, options.activity, options.followImpRows),
+      followImps: followers.followImps,
       readImp: async (id: ImpID, trx?: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 
@@ -136,6 +137,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     openTables,
     files: createFiles(transactions),
     openHolds: createOpenHolds(),
+    requireDeclaredTables: catalog.requireDeclaredTables,
     requireOwners: (registered: ReadonlySet<string>) => {
       const owners = extra === undefined ? registered : new Set([...registered, extra.feature]);
 

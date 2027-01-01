@@ -5,7 +5,6 @@ import { match } from 'ts-pattern';
 import type { HostCall } from '../api/types';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
-import type { StorageGcService } from '../core/files/create-storage-gc';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -22,7 +21,7 @@ import type {
 } from './create-parts';
 import { requireAccepted } from './require-accepted';
 
-export interface HostWorkSources {
+interface HostWorkSources {
   readonly db: ImpDatabase;
   readonly core: Pick<Awaited<ReturnType<typeof openTableCore>>, 'transact'>;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'start' | 'run'>;
@@ -40,16 +39,7 @@ interface HostWork {
 }
 
 // Work on the host itself. Each piece stores one operation that names no imp, and waits for its end.
-export function createHostWork(
-  gc: Pick<StorageGcService, 'runGc'>,
-  sources: HostWorkSources,
-): HostWork {
-  sources.cleanUpOperation.connect(async (ask, signal) => {
-    const report = await gc.runGc(ask, signal);
-
-    return toJsonValue(report);
-  });
-
+export function createHostWork(sources: HostWorkSources): HostWork {
   const runStored = async <Params extends JsonValue>(
     definition: OperationDefinition<Params, ImpTransaction>,
     params: Params,

@@ -1,6 +1,5 @@
 import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { parseIpv4 } from '@impz/shared/addresses/parse-ipv4';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { Config } from '../config';
@@ -14,11 +13,6 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../drivers/enforcement/run-forward-rules-list';
-import {
-  checkHostRules6,
-  readOrCreateUlaPrefix,
-  resolveIpv6Plan,
-} from '../drivers/network/resolve-ipv6-plan';
 import type { BrokerTables } from '../features/credential-broker/audit/types';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
@@ -38,7 +32,6 @@ import { createNetworkService } from '../services/network-policy/network-service
 import type { NetworkService } from '../services/network-policy/network-service';
 import {
   readConnectedPrefixes,
-  readIpv6DefaultRoute,
   readRouteDevice,
   readUplinks,
 } from '../services/network-policy/read-uplinks';
@@ -60,19 +53,13 @@ import type { LeaseReads } from './create-policy-leases';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
 
-// The guest network, which the firewall's services read leases from; null until impd has built it.
-export interface LeaseView {
-  network: Pick<GuestNetwork, 'findLease'> | null;
-}
-
-interface FirewallParts {
+interface FirewallParts extends Pick<GuestNetwork, 'findLease'> {
   readonly secretFiles: SecretFiles;
+  readonly ipv6: Ipv6Plan | null;
   readonly plan: Pick<ImpdStopParts, 'secrets' | 'broker' | 'egress'>;
-  readonly leaseView: Readonly<LeaseView>;
 }
 
 export interface ImpdFirewall {
-  readonly ipv6: Ipv6Plan | null;
   readonly secrets: SecretsAndGrants;
   readonly broker: BrokerService;
   readonly egress: EgressService;
@@ -98,25 +85,13 @@ export async function createImpdFirewall(
   >,
 ): Promise<ImpdFirewall> {
   const plan = parts.plan;
+  const ipv6 = parts.ipv6;
 
   // the broker and the resolver admit a source only through its open lease, with namespaces on or
   // off
-  const findLease: GuestNetwork['findLease'] = (by) =>
-    parts.leaseView.network?.findLease(by) ?? null;
-
+  const findLease = parts.findLease;
   const runIp = (argv: readonly string[]): Promise<string> => runChecked(argv, {}, deps.runCommand);
   const runNft = deps.egress?.runNft ?? createNftRunner(deps.spawn);
-
-  const ipv6 = await (
-    deps.resolveIpv6 ??
-    (() =>
-      resolveIpv6Plan(config.ipv6, {
-        readDefaultRoute: () => readIpv6DefaultRoute(deps.runCommand),
-        readUlaPrefix: () => readOrCreateUlaPrefix(join(config.dataDir, 'net', 'ipv6-ula')),
-        checkHostRules: () => checkHostRules6(deps.runCommand),
-        runNft,
-      }))
-  )();
 
   const reach = createReachPolicy({
     subnet: config.subnet,
@@ -236,7 +211,6 @@ export async function createImpdFirewall(
   );
 
   return {
-    ipv6,
     secrets,
     broker,
     egress,

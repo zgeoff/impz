@@ -7,7 +7,7 @@ import { IMPD_STARTUP_STEPS } from './impd-startup-steps';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import { stopImpd } from './stop-impd';
 import type { ImpdStopOptions, ImpdStopParts, Stopped } from './stop-impd';
-import type { ImpdShutdown, Part } from './types';
+import type { ImpdShutdown, Loop, Part } from './types';
 
 interface LifecycleOptions {
   readonly clock: Pick<Clock, 'schedule'>;
@@ -25,13 +25,6 @@ export function createImpdLifecycle(options: LifecycleOptions) {
   const closers: { name: string; close: () => Promise<void> }[] = [];
   const tickers: Ticker[] = [];
   const plan: ImpdStopParts = { closers };
-
-  const onStartTicker = (ticker: Ticker): void => {
-    tickers.push(ticker);
-
-    plan.tickers = tickers;
-  };
-
   let started = false;
   let stopping: Promise<Stopped> | undefined;
 
@@ -74,18 +67,24 @@ export function createImpdLifecycle(options: LifecycleOptions) {
     }
   };
 
-  const startLoops = (parts: readonly Part[]): void => {
-    for (const part of parts) {
-      for (const loop of part.loops ?? []) {
-        const ticker = startTicker({
-          label: `${part.name}.${loop.name}`,
+  const startTickers = (loops: readonly Loop[], owner?: string): void => {
+    for (const loop of loops) {
+      tickers.push(
+        startTicker({
+          label: owner === undefined ? loop.name : `${owner}.${loop.name}`,
           intervalMs: loop.everyMs,
           task: loop.run,
           timer: options.tickerTimer,
-        });
+        }),
+      );
+    }
 
-        onStartTicker(ticker);
-      }
+    plan.tickers = tickers;
+  };
+
+  const startLoops = (parts: readonly Part[]): void => {
+    for (const part of parts) {
+      startTickers(part.loops ?? [], part.name);
     }
   };
 
@@ -138,8 +137,8 @@ export function createImpdLifecycle(options: LifecycleOptions) {
     startup,
     begin,
     runPhase,
+    startTickers,
     startLoops,
-    onStartTicker,
     start,
     stop,
     stopSteps: async (stopOptions: ImpdStopOptions) => {

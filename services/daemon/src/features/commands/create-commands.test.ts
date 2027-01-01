@@ -93,7 +93,7 @@ test('it registers the exec socket, ticket and file calls as the commands featur
 
   const commands = ctx.impd.parts.find((part) => part.name === 'commands');
 
-  expect(ctx.impd.parts.map((part) => part.name).toSorted()).toStrictEqual(
+  expect(ctx.impd.parts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders).toSorted(),
   );
 
