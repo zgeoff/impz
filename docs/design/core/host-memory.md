@@ -293,13 +293,6 @@ info and telemetry, and `fit` is `null`.
 
 - how the queue and the charges are kept in memory, and the wording of refusals
 
-## Build steps
-
-1. Move the governor into the core and give it `MemoryDeps`, changing nothing.
-2. Charge by VM, and call `follow` from the one writer. Delete each release that it replaces.
-3. Add the 60 s limit and the check for a grant inside a grant.
-4. Answer `readHostMemory`, and delete the sums in the clients.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

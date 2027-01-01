@@ -404,7 +404,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 - [x] A backup takes every field of an imp that the core knows, and a restore brings each back, with
       no list of fields here:
-      `#restoreBackup brings back every field of an imp that the core knows, with none named here`
+      `#restoreBackup brings back every carried field of an imp, each with a value other than its default`
       in `features/backups/create-backup-service.test.ts`
 - [x] A version 1 snapshot that has a database copy brings back its tokens and the definitions of
       its secrets. Without a copy, impd reports that no token or secret came back:

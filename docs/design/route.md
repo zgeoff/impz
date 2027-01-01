@@ -42,7 +42,7 @@ The refusal names each imp, its open work and how to settle it on the release th
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | a move, on either host                                             | let it finish, or abort it at the source; after the hand-over it can only finish, so bring the other host back if it's gone |
 | `move-start`, `move-receive`, `artifact-publish`, `artifact-fetch` | settle the move that they belong to                                                                                         |
-| `imp.create`, `vm.fork-memory`, `artifact-create`                  | let it finish; when it is parked, remove its imp                                                                            |
+| `imp.create`, `vm.fork-memory`                                     | let it finish; when it is parked, remove its imp                                                                            |
 | a disk stage with the name that restores had before `imp.restore`  | restart the old release, which finishes or clears it                                                                        |
 
 - In the change that drops a kind, add it to the one list that both checks read. Delete the kind's
@@ -442,12 +442,15 @@ The steps merged so far stay.
 
 ## Done when
 
-- [ ] Each step's proof passes, on the fake guest and where it says so on real hosts.
-- [ ] The upgrade test has passed from `v9.0.0-rc.16` to this one, and back by the way the table
-      names.
-- [ ] The upgrade refuses, names the imp and changes nothing, for an open move on either host and
-      for open work of each kind that is dropped.
-- [ ] The list of old paths is empty and deleted.
-- [ ] `keep-running`, `keep-sleeping` and `keep-stopped` are on each rehearsal host after the
-      upgrade, with their checkpoints, and the digests of their files are the ones written down
-      before it.
+The [tracking issue](https://github.com/zgeoff/impz/issues/1576) holds what is left to do and to
+rehearse.
+
+- [x] The upgrade refuses, names the imp and changes nothing, for an open move on either host and
+      for open work of each kind that is dropped. In `upgrade.sh`:
+      `it refuses an upgrade while a move is open, names the move and changes nothing` and
+      `it refuses, before any imp sleeps, a host with open work that the image cannot finish` in
+      `deploy/upgrade.test.ts`. At the start of impd:
+      `it refuses $move, names it and leaves the released database as it was` in
+      `services/daemon/src/platform/db/migrations/migration-090-claim-image-builders.test.ts` and
+      `it refuses a released database with $journal and an open $kind, names its imp and leaves the files as they were`
+      in `services/daemon/src/impd/require-no-dropped-work.test.ts`

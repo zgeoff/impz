@@ -220,14 +220,6 @@ made.
 - The two adapters of DNS and the reading of the host's routes are functions in `PolicyDeps`, so the
   whole service runs in a test with no socket.
 
-## Build steps
-
-1. Put today's egress and network code behind `NetworkPolicy`, changing nothing.
-2. Move the two policy columns into this service's table, with the part.
-3. Write changes through `writeImp`, and drop the turn from a join.
-4. Store the connections to end, and answer `stillOpen`.
-5. Put nftables behind `EgressEnforcement`.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

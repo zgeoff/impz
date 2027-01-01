@@ -217,6 +217,8 @@ others.
 
 ## Done when
 
+v9 builds no controller, so these lines stay open until the owner has one built.
+
 - [ ] The code of this page type-checks against the published client, with no import from impd.
 - [ ] "it reports an old placement whose name is gone, and sends nothing" passes.
 - [ ] "it makes one imp when the answer to a create is lost" passes against two test daemons.

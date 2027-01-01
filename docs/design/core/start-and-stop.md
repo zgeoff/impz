@@ -220,12 +220,6 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 - A host with many large imps may not put them all to sleep in the time that is left. Those left
   boot cold. The log names each, and the imp shows why it booted cold.
 
-## Build steps
-
-1. Name today's steps as this page does, and move their code. Change no order.
-2. Give the parts that move into folders their three places.
-3. Put the signals first, and the claims, the long work and the fetches in their new places.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

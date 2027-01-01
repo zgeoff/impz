@@ -198,7 +198,8 @@ Turned off, the feature leaves its services on the tailnet as they are, serves n
 - [x] "it answers 503 for a moving imp on its tailnet name" passes.
 - [x] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale.
 - [x] The listed tests that are kept pass against the new folder.
-- [ ] "it answers at its own tailnet name, which wakes it and goes with it" passes on the
-      [test tailnet](../../runbooks/e2e-tailnet.md#the-test-tailnet), with
-      `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`. The
-      builder runs it before the merge, on a host with KVM.
+- ~~"it answers at its own tailnet name, which wakes it and goes with it" passes on the test
+  tailnet.~~ Struck here, because the feature's
+  [list](../../../services/daemon/src/features/tailnet-names/DESIGN.md#done-when) holds the same
+  line, which stays open until a run on a host with KVM:
+  `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`.
