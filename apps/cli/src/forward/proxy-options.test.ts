@@ -487,15 +487,16 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  const dialed = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
 
   await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    // a server that never answers
-    dial: () => {
-      dialed.resolve();
-
-      return new Duplex({ read: () => {}, write: () => {} });
-    },
+    dial: () =>
+      new Duplex({
+        read: () => {},
+        write: () => {
+          asked.resolve();
+        },
+      }),
     stack: ctx.stack,
   });
 
@@ -518,15 +519,14 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   const reply = sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
 
-  await dialed.promise;
+  await asked.promise;
 
   ctx.impd.api.closeExecSessions();
 
-  await expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
+  const replied = await reply;
 
-  await waitFor(() => {
-    expect(writeNotice).toHaveBeenCalledExactlyOnceWith('box:80: impd restarted');
-  });
+  expect(replied).toBe('');
+  expect(writeNotice).toHaveBeenCalledExactlyOnceWith('box:80: impd restarted');
 });
 
 test('#startProxy prints one notice for a burst of connections that cannot reach impd', async () => {

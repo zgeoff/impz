@@ -98,7 +98,6 @@ test('it holds bytes past the window until impd acks them', async () => {
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
   await startTestGuest(paths.vsockSocket, {
-    // a server that reads nothing
     dial: () => new Duplex({ read: () => {}, write: () => {} }),
   });
 

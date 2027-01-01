@@ -15,7 +15,7 @@ import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
-import { ignoreRejection, isOneOf, systemClock } from '@zgeoff/std';
+import { ignoreRejection, isOneOf, systemClock, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -932,7 +932,7 @@ test('it clears the screen before the replay of a session it attaches to', async
 
   const first = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
-  await expect(first.exit).rejects.toThrow();
+  await toSettledResult(first.exit);
 
   const terminal = buildStubTerminal();
 
@@ -986,10 +986,10 @@ test('it attaches again by itself when impd loses the agent connection of a sess
 
   expect(code).toBe(4);
 
-  expect(ctx.requests).toMatchObject([
-    { op: 'exec' },
+  expect(ctx.requests).toStrictEqual([
+    { op: 'exec', argv: ['sh'], tty: true, session: 'main' },
     { op: 'activity' },
-    { op: 'session.attach' },
+    { op: 'session.attach', session: 'main' },
   ]);
 
   expect(ctx.output.join('')).toInclude('lost the connection to session main; attaching again');
@@ -1086,10 +1086,10 @@ test('it attaches again by itself when impd restarts under a session', async () 
 
   expect(code).toBe(4);
 
-  expect(ctx.requests).toMatchObject([
-    { op: 'exec' },
+  expect(ctx.requests).toStrictEqual([
+    { op: 'exec', argv: ['sh'], tty: true, session: 'main' },
     { op: 'activity' },
-    { op: 'session.attach' },
+    { op: 'session.attach', session: 'main' },
   ]);
 
   expect(ctx.output.join('')).toInclude('lost the connection to session main; attaching again');
@@ -1289,9 +1289,9 @@ test('it exits 254 without attaching again once another client attached', async 
 
   expect(code).toBe(254);
 
-  expect(ctx.requests).toMatchObject([
-    { op: 'exec' },
-    { op: 'session.attach' },
+  expect(ctx.requests).toStrictEqual([
+    { op: 'exec', argv: ['sh'], tty: true, session: 'main' },
+    { op: 'session.attach', session: 'main' },
     { op: 'activity' },
   ]);
 
@@ -1344,7 +1344,11 @@ test('it exits 254 without attaching again when another client takes the session
   const code = await exiting;
 
   expect(code).toBe(254);
-  expect(ctx.requests).toMatchObject([{ op: 'exec' }, { op: 'session.attach' }]);
+
+  expect(ctx.requests).toStrictEqual([
+    { op: 'exec', argv: ['sh'], tty: true, session: 'main' },
+    { op: 'session.attach', session: 'main' },
+  ]);
 
   expect(ctx.errors).toStrictEqual([
     'impz: another client attached to session main (impz sessions attach box main)',

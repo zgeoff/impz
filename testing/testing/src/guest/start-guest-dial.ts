@@ -28,15 +28,55 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
   const address = options.request.address ?? '';
   const isUnix = options.request.network === 'unix';
 
-  const state: { server: Duplex | null; isInputOver: boolean; isOutputOver: boolean } = {
+  const state: {
+    server: Duplex | null;
+    isBlocked: boolean;
+    isInputOver: boolean;
+    isOutputOver: boolean;
+  } = {
     server: null,
+    isBlocked: false,
     isInputOver: false,
     isOutputOver: false,
   };
 
+  // The agent reads no frame while its write to the server blocks. A paused socket still hands over
+  // the frames of the read before, and they wait here.
+  const held: AgentFrame[] = [];
+
   const endOnceRelayed = (): void => {
     if (state.isInputOver && state.isOutputOver) {
       socket.end();
+    }
+  };
+
+  const relayFrame = (frame: AgentFrame): void => {
+    if (frame.type === FRAME_TYPES.stdin) {
+      if (state.server?.write(frame.payload) === false) {
+        state.isBlocked = true;
+
+        socket.pause();
+      }
+    } else if (frame.type === FRAME_TYPES.stdinEof) {
+      state.isInputOver = true;
+      state.server?.end();
+      endOnceRelayed();
+    }
+  };
+
+  const relayHeld = (): void => {
+    state.isBlocked = false;
+
+    while (!state.isBlocked) {
+      const frame = held.shift();
+
+      if (frame === undefined) {
+        socket.resume();
+
+        return;
+      }
+
+      relayFrame(frame);
     }
   };
 
@@ -67,10 +107,7 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
       endOnceRelayed();
     });
 
-    // impd sends no more while the server reads nothing, as the agent's copy blocks on its write
-    server.on('drain', () => {
-      socket.resume();
-    });
+    server.on('drain', relayHeld);
 
     // a server that goes before its output has ended resets the connection
     server.once('close', () => {
@@ -133,17 +170,13 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
 
   return {
     readFrame: (frame) => {
-      if (frame.type === FRAME_TYPES.stdin) {
-        // a copy, because the frame's bytes belong to the decoder's buffer
-        const isTaken = state.server?.write(new Uint8Array(frame.payload));
+      // a copy, because the frame's bytes belong to the decoder's buffer
+      const copy = { ...frame, payload: new Uint8Array(frame.payload) };
 
-        if (isTaken === false) {
-          socket.pause();
-        }
-      } else if (frame.type === FRAME_TYPES.stdinEof) {
-        state.isInputOver = true;
-        state.server?.end();
-        endOnceRelayed();
+      if (state.isBlocked) {
+        held.push(copy);
+      } else {
+        relayFrame(copy);
       }
     },
   };

@@ -202,7 +202,25 @@ test('it detaches a client that falls 2 MiB behind the output, and keeps the ses
 
   const listed = await ctx.impd.client.sessions.list({ name: 'box' });
 
-  expect(listed).toMatchObject([{ name: 'main', state: 'running', attached: false }]);
+  expect(listed.map((session) => [session.state, session.attached])).toStrictEqual([
+    ['running', false],
+  ]);
+});
+
+test('it keeps a client that is just 2 MiB behind the output', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = (run) => {
+    run.stdout.write(new Uint8Array(1024 * 1024));
+    run.stdout.write(new Uint8Array(1024 * 1024));
+
+    return { code: 4 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+  const exit = await exec.exit;
+
+  expect(exit).toStrictEqual({ code: 4, signal: null, offset: 2 * 1024 * 1024 });
 });
 
 test('it keeps a new session of a name when the killed one before it exits late', async () => {

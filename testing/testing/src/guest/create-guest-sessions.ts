@@ -24,7 +24,7 @@ import type { OutputPlace } from './place-resume';
 import { readTerminalSize } from './read-terminal-size';
 import { startGuestProcess } from './start-guest-process';
 import type { GuestExit } from './start-guest-process';
-import type { Session } from './types';
+import type { Session, SessionViewer } from './types';
 import { writeFrame } from './write-frame';
 
 export interface GuestSessionsOptions {
@@ -130,7 +130,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
 
     // an exit nobody saw stays with the session for the next attach, unless it was killed
     if (viewer !== null) {
-      writeFrame(viewer, frame, () => {
+      writeFrame(viewer.socket, frame, () => {
         retire(session, exit);
       });
     }
@@ -165,12 +165,16 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     const frame = encodeFrame(FRAME_TYPES.stdout, bytes);
     const viewer = session.viewer;
 
-    if (viewer !== null && viewer.writableLength + bytes.byteLength > MAX_QUEUED_BYTES) {
+    if (viewer !== null && viewer.queuedBytes + bytes.byteLength > MAX_QUEUED_BYTES) {
       session.viewer = null;
 
       sendDetached(viewer, 'slow');
     } else if (viewer !== null) {
-      writeFrame(viewer, frame);
+      viewer.queuedBytes += bytes.byteLength;
+
+      writeFrame(viewer.socket, frame, () => {
+        viewer.queuedBytes -= bytes.byteLength;
+      });
     }
 
     for (const tap of session.taps) {
@@ -224,7 +228,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
           finishOnceTapped(requireHeld(), exit);
         },
         onDrop: () => {
-          requireHeld().viewer?.destroy();
+          requireHeld().viewer?.socket.destroy();
         },
         onBroken: () => {
           finish(requireHeld(), { code: 1, signal: 0 });
@@ -275,7 +279,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     socket.once('close', () => {
       attached.delete(socket);
 
-      if (session.viewer === socket) {
+      if (session.viewer?.socket === socket) {
         session.viewer = null;
       }
     });
@@ -296,7 +300,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       return;
     }
 
-    session.viewer = socket;
+    session.viewer = { socket, queuedBytes: 0 };
 
     if (request.resumeFrom === undefined && !created) {
       redraw(session, request);
@@ -457,7 +461,9 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     },
     readFrame: (socket, frame) => {
       // a viewer that another took the place of no longer types into the session
-      const session = [...sessions.values()].find((candidate) => candidate.viewer === socket);
+      const session = [...sessions.values()].find(
+        (candidate) => candidate.viewer?.socket === socket,
+      );
 
       if (session === undefined) {
         return;
@@ -535,8 +541,8 @@ function isHeldForTap(session: Session): boolean {
   );
 }
 
-function sendDetached(viewer: Socket, reason: 'slow' | 'taken_over'): void {
-  viewer.end(encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason }));
+function sendDetached(viewer: SessionViewer, reason: 'slow' | 'taken_over'): void {
+  viewer.socket.end(encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason }));
 }
 
 function sendStart(
