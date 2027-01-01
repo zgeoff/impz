@@ -235,7 +235,11 @@ test('#list notes an imp that is on its way to another host', async () => {
 
   const rows = listed.stdout.trimEnd().split('\n');
 
-  expect(rows[1]).toEndWith('  sending');
+  expect({ ...listed, stdout: rows[1] }).toStrictEqual({
+    stdout: expect.stringMatching(/^dev .* {2}sending$/u),
+    stderr: '',
+    code: 0,
+  });
 });
 
 test('#list gives up under --all on a host that never answers once its timer runs out', async () => {

@@ -478,9 +478,9 @@ test('it refuses to give a move up for a credential that was removed after the a
 
   await expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const kept = await ctx.client.moves.status({ ticket });
+  const kept = await ctx.client.moves.list();
 
-  expect(kept).toMatchObject({ phase: 'offered', isOpen: true });
+  expect(kept).toMatchObject([{ ticket, imp: { id: ctx.id }, phase: 'offered' }]);
 });
 
 test('it refuses to give up a move that has handed its imp over', async () => {
