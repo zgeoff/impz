@@ -122,7 +122,9 @@ async function readUnmountedDisk(fixture: Fixture, dataset: string, file: string
 
   const directory = mkdtempSync(join(resource.dataDir, 'inspect-'));
 
-  stack.defer(() => rmdirSync(directory));
+  stack.defer(() => {
+    rmdirSync(directory);
+  });
 
   const zfs = createZfsCommands(fixture.command);
 
