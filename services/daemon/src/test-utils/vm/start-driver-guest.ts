@@ -1,14 +1,6 @@
 import { truncateSync, writeFileSync } from 'node:fs';
-import {
-  FRAME_TYPES,
-  OKSchema,
-  PingSchema,
-  RequestSchema,
-  decodeMessageFrame,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
 import { runCommand } from '@impz/process-bun';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { buildHostTapLink } from '../../core/drivers/network/build-host-tap-link';
 import { deriveSlotAddress, parseSubnet } from '../../core/drivers/network/derive-slot-address';
@@ -33,24 +25,7 @@ export async function startDriverGuest(guest: Guest) {
   truncateSync(paths.disk, 64 * 1024 * 1024);
 
   if (guest.kernel === '') {
-    await startStubAgent(
-      paths.vsockSocket,
-      (socket, request) => {
-        const frame = decodeMessageFrame(RequestSchema, request);
-
-        const response =
-          frame.op === 'grow'
-            ? encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true })
-            : encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
-                ok: true,
-                version: '0.2.0',
-                uptimeMs: 800,
-              });
-
-        socket.end(response);
-      },
-      { stack: guest.stack },
-    );
+    await startTestGuest(paths.vsockSocket, { stack: guest.stack });
   } else {
     invariant(system, 'the hosted guest needs its system drive');
 

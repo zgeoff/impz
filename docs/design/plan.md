@@ -89,6 +89,11 @@ In piece 1.4, keep these stand-ins, because the fake guest can't take their plac
   answers its connection.
 - `buildStubAgentExecStream`, `buildStubDialStream` and `buildStubExecSocket` stand for objects
   inside impd. Use them in a test to choose when a buffer is full. No guest is on the other end.
+- `buildStubGuestListener` stands for the object that impd reads a listener's connections from. Use
+  it in a test with no guest, to hand impd exact connection IDs, to end the listener, or to see that
+  impd closed it.
+- `buildStubDial` stands for impd's way to reach a guest, in a test with no guest. It connects to a
+  stream that never answers, or fails as it does for a VM that is gone.
 - `buildStubDialHandler` stands for a server that a program in the guest runs.
 - `startStubSshAgent` and `startStubKeyAgent` stand for a person's SSH agent, which runs outside the
   imp.

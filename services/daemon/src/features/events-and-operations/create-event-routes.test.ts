@@ -1,6 +1,6 @@
 import { expect, jest, onTestFinished, spyOn, test } from 'bun:test';
 import { publicParts } from '@impz/api';
-import type { ImpContract, ImpEvent } from '@impz/api';
+import type { Imp, ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { network } from '@impz/shared/test-utils/network';
@@ -1012,6 +1012,90 @@ test('it gives every imp in a snapshot, and the end of the log', async () => {
       expect.objectContaining({ name: 'docs', state: 'running' }),
     ],
     position: { after: await ctx.readHead(), logId: await ctx.readLogID() },
+  });
+});
+
+test('it gives an imp the same fields in a snapshot, an event and imps.get', async () => {
+  // the DNS provider never answers, so the record of the public address stays late
+  network.use(
+    http.get('https://acme-v02.api.letsencrypt.org/directory', () => HttpResponse.error()),
+    http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.error()),
+  );
+
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev', project: 'shop' });
+
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: true, restarts: 7 },
+  });
+
+  await ctx.client.sessions.list({ name: 'shop/dev' });
+  await ctx.impd.idle.runCheck();
+  await ctx.client.imps.expose({ name: 'shop/dev', auth: 'none' });
+
+  const before = await ctx.client.events.snapshot();
+
+  await ctx.client.imps.update({ name: 'shop/dev', labels: { role: 'web' } });
+
+  const page = await ctx.client.events.list(before.position);
+  const snapshot = await ctx.client.events.snapshot();
+  const shown = await ctx.client.imps.get({ name: 'shop/dev' });
+
+  const [changed] = page.events;
+
+  invariant(changed?.ev === 'ImpChanged');
+  invariant(imp.owner);
+
+  const view: Imp = {
+    id: imp.id,
+    name: 'dev',
+    project: 'shop',
+    labels: { role: 'web' },
+    owner: imp.owner,
+    image: 'ubuntu',
+    state: 'running',
+    vcpus: 2,
+    memoryMib: 2048,
+    maxMemoryMib: 2048,
+    diskMib: 1,
+    backup: true,
+    ip: '10.66.0.2',
+    slot: 0,
+    port: 40_000,
+    httpPort: 8080,
+    url: 'http://dev--shop.imp.localhost:7080',
+    createdAt: new Date(Date.UTC(2026, 0, 1)),
+    lastActiveAt: new Date(Date.UTC(2026, 0, 1)),
+    ramMib: 300,
+    rssMib: 340,
+    sessions: 0,
+    cpu: { limit: null, weight: 100 },
+    inner: { up: true, restarts: 7 },
+    leases: { leases: [], otherCount: 0 },
+    public: { auth: 'none' },
+    resources: { wakeCount: 0, awakeMs: 0 },
+  };
+
+  // imps.get adds what its caller may do and a late DNS record
+  expect({ snapshot: snapshot.imps, event: changed.imp, shown }).toStrictEqual({
+    snapshot: [view],
+    event: view,
+    shown: {
+      ...view,
+      canExec: true,
+      allowedActions: ['use', 'sleep', 'stop', 'update', 'copy', 'remove'],
+      public: { auth: 'none', warning: expect.stringContaining('is not written yet') },
+    },
   });
 });
 
