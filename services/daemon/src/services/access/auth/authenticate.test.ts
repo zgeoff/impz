@@ -2,9 +2,12 @@ import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../../api/read-request-facts';
 import type { Principal } from '../../../api/types';
+import { CREDENTIAL_TOOLS } from '../../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
+import { findHostName } from '../../../platform/http/find-host-name';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { createToken } from '../../../test-utils/identity/create-token';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { ROOT_TOKEN_ID } from '../constants';
@@ -37,6 +40,7 @@ async function setupTest() {
     },
     loadTokens: (rootToken: string) =>
       loadTokenStore({
+        tools: CREDENTIAL_TOOLS,
         hostId: 'test',
         removeGrants: () => Promise.resolve(),
         storage,
@@ -81,7 +85,8 @@ test('#authenticate takes a made token as itself, with its scope and imps', asyn
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const made = await tokens.create(
+  const made = await createToken(
+    tokens,
     { name: 'ci', scope: 'exec', imps: ['dev-*'] },
     buildMockPrincipal(),
   );
@@ -119,7 +124,8 @@ test('#authenticate makes a token and its bound key one principal', async () => 
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  const made = await tokens.create(
+  const made = await createToken(
+    tokens,
     { name: 'ci', scope: 'exec', imps: null, sshKeys: [line] },
     buildMockPrincipal(),
   );
@@ -175,7 +181,8 @@ test('#authenticate makes a new token under a removed token’s name another pri
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const first = await tokens.create(
+  const first = await createToken(
+    tokens,
     { name: 'ci', scope: 'exec', imps: null },
     buildMockPrincipal(),
   );
@@ -184,7 +191,8 @@ test('#authenticate makes a new token under a removed token’s name another pri
 
   await tokens.remove('ci');
 
-  const again = await tokens.create(
+  const again = await createToken(
+    tokens,
     { name: 'ci', scope: 'exec', imps: null },
     buildMockPrincipal(),
   );
@@ -284,7 +292,11 @@ test('#authenticate takes the caller that an added way in finds, before the tail
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '100.101.102.103', cookie: true },
@@ -345,7 +357,11 @@ test('#authenticate gives a tailnet peer that a rule matches the rule’s scope 
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '100.101.102.103', cookie: false },
@@ -392,7 +408,11 @@ test('#authenticate refuses another user’s tailnet peer that no rule matches',
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '100.101.102.104', cookie: false },
@@ -442,7 +462,11 @@ test('#authenticate refuses a peer on the docker bridge, whatever whois says', a
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '172.17.0.1', cookie: false },
@@ -474,7 +498,11 @@ test('#authenticate refuses a request whose peer is unknown, with tailnet rules'
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: null, cookie: false },
@@ -508,7 +536,11 @@ test.each([
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '100.101.102.103', cookie: false },
@@ -551,6 +583,7 @@ test.each([['imp:7070'], ['imp.tail1234.ts.net:7070'], ['100.64.0.1:7070'], ['im
           knownHosts: createKnownHosts({
             readTailscale: tailscale.readTailscale,
             apiHost: 'imp.example.com',
+            findHostName,
           }),
         },
       },
@@ -591,7 +624,11 @@ test.each([
             readTailscale: tailscale.readTailscale,
             now: Date.now,
           }),
-          knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+          knownHosts: createKnownHosts({
+            readTailscale: tailscale.readTailscale,
+            apiHost: null,
+            findHostName,
+          }),
         },
       },
       { listener: 'api', peer: '100.101.102.103', cookie: false },
@@ -630,7 +667,11 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
           readTailscale: tailscale.readTailscale,
           now: Date.now,
         }),
-        knownHosts: createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null }),
+        knownHosts: createKnownHosts({
+          readTailscale: tailscale.readTailscale,
+          apiHost: null,
+          findHostName,
+        }),
       },
     },
     { listener: 'api', peer: '100.101.102.103', cookie: false },
@@ -642,7 +683,12 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
 test('#authenticate refuses a removed token’s bearer and does not fall through to an added way in', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
+
+  const made = await createToken(
+    tokens,
+    { name: 'ci', scope: 'exec', imps: null },
+    buildMockPrincipal(),
+  );
 
   await tokens.remove('ci');
 
@@ -693,7 +739,8 @@ test('#authenticate gives a bearer token a principal with its ID, grants and rev
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const made = await tokens.create(
+  const made = await createToken(
+    tokens,
     { name: 'ci', scope: 'exec', imps: ['dev-*'] },
     buildMockPrincipal(),
   );

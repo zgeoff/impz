@@ -1,41 +1,33 @@
 import { toSettledResult } from '@zgeoff/std';
-import type { PartAccess } from '../../api/types';
-import type { ImpQueries } from '../../platform/db/open-database';
+import type { CredentialQueries } from '../../api/types';
 import type { ApiAudit } from './audit/api-audit';
 import { authenticate } from './auth/authenticate';
 import { readEndSignal } from './auth/read-end-signal';
-import { requireLiveCredential } from './auth/require-live-credential';
+import { readLiveCredential } from './auth/read-live-credential';
 import { isCallerLive } from './auth/revocations';
 import type { Revocations } from './auth/revocations';
 import type { CallerSources } from './auth/types';
 import { buildCallerAccess } from './build-caller-access';
 import { buildCheckedCall } from './build-checked-call';
-import { buildCredentialGoneError } from './build-credential-gone-error';
+import { buildCredentialGoneRefusal } from './build-credential-gone-refusal';
 import { findDeclaredAccess } from './find-declared-access';
-import { canGiveSecret } from './principal/can-give-secret';
-import { isHostManager } from './principal/is-host-manager';
-import { isImpVisible } from './principal/is-imp-visible';
-import { isOperationVisible } from './principal/is-operation-visible';
-import { requireAllowed } from './principal/require-allowed';
-import { requireCallAccess } from './require-call-access';
+import { readCallAccess } from './read-call-access';
 import { runAccessCall } from './run-access-call';
-import { toCallerError } from './to-caller-error';
-import type { Access, CallAccessReaders } from './types';
+import type { Access, CallAccessReaders, CredentialReads } from './types';
 
-interface AccessDeps extends CallAccessReaders {
-  readonly db: ImpQueries;
+interface AccessDeps extends CallAccessReaders, Pick<CredentialReads, 'readCredential'> {
+  readonly db: CredentialQueries;
   readonly sources: Readonly<CallerSources>;
   readonly revocations: Pick<Revocations, 'readSignal' | 'isRevoked'>;
   readonly audit: Pick<ApiAudit, 'record'>;
-  readonly readCredential: PartAccess['readCredential'];
+  readonly readErrorCode: (failure: unknown) => string | null;
 }
 
 export function createAccess(deps: AccessDeps): Access {
   const now = deps.sources.now;
 
   // this reads the clock again, so a credential that expired while the call waited is refused
-  const requireLive: Access['requireLive'] = (principal, queries = deps.db) =>
-    requireLiveCredential(queries, principal, now());
+  const readLive: Access['readLive'] = (principal) => readLiveCredential(deps.db, principal, now());
 
   return {
     findCaller: async (request) => {
@@ -44,10 +36,10 @@ export function createAccess(deps: AccessDeps): Access {
       return answer.kind === 'principal' ? answer.principal : null;
     },
     readEnd: (principal) => readEndSignal(deps.revocations, principal),
-    requireLive,
-    runCall: (call, run) => runAccessCall({ ...deps, requireLive }, call, run),
-    requireCall: (call) =>
-      requireCallAccess(
+    readLive,
+    runCall: (call, run) => runAccessCall({ ...deps, readLive }, call, run),
+    readCall: (call) =>
+      readCallAccess(
         { ...call, access: findDeclaredAccess(call.meta) },
         { ...deps, now: () => call.nowMs },
       ),
@@ -58,10 +50,10 @@ export function createAccess(deps: AccessDeps): Access {
           access: findDeclaredAccess(request.meta),
           readCredential: deps.readCredential,
           readLive: async () => {
-            const live = await toSettledResult(request.requireLive());
+            const live = await toSettledResult(request.readLive());
 
             if (!isCallerLive(deps.revocations, request.principal)) {
-              throw buildCredentialGoneError();
+              return buildCredentialGoneRefusal();
             }
 
             if (live.status === 'rejected') {
@@ -75,11 +67,5 @@ export function createAccess(deps: AccessDeps): Access {
         common,
       ),
     buildCaller: (caller) => ({ ...caller, access: buildCallerAccess(caller.principal) }),
-    toCallerError,
-    isHostManager,
-    isImpVisible,
-    isOperationVisible,
-    requireAllowed,
-    canGiveSecret,
   };
 }

@@ -12,6 +12,7 @@ import type { Ask } from '../core/write-imp/ask';
 import type { ReferencedImp } from '../core/write-imp/imp';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { findSignalNumber, getSignalName } from '../platform/process/get-signal-name';
+import { formatKeyFingerprint } from '../platform/ssh/authorized-keys';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { loadOrCreateHostKey } from '../platform/ssh/load-or-create-host-key';
 import type { Revocations } from '../services/access/auth/revocations';
@@ -61,6 +62,7 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
     findBound: keys.tokens.findSshKey,
     file: keys.authorizedKeys,
     hostId: keys.hostId,
+    formatKeyFingerprint,
     revocations: keys.revocations,
     now,
   });

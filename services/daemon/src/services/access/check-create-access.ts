@@ -1,8 +1,9 @@
 import type { FitInput } from '@impz/api';
 import type { LiveCredential } from '../../api/types';
-import { requireAllowed } from './principal/require-allowed';
-import { requireNetworkScope } from './require-network-scope';
-import { requireTemplateSource } from './require-template-source';
+import type { Refused } from '../../core/tables/refused';
+import { checkNetworkScope } from './check-network-scope';
+import { checkTemplateSource } from './check-template-source';
+import { checkAllowed } from './principal/check-allowed';
 import type { CopiedImage, ReadSourceImp } from './types';
 
 interface CreateAccess {
@@ -16,13 +17,13 @@ interface CreateAccess {
 }
 
 // Everything that a caller needs to be allowed to create this imp.
-export async function requireCreateAccess(
+export async function checkCreateAccess(
   readSourceImp: ReadSourceImp,
   create: CreateAccess,
-): Promise<void> {
+): Promise<Refused | null> {
   const input = create.input;
 
-  requireAllowed(create.live, 'manage', {
+  const denied = checkAllowed(create.live, 'manage', {
     on: 'create',
     creates: {
       name: input.name ?? '',
@@ -31,11 +32,17 @@ export async function requireCreateAccess(
     },
   });
 
-  if (input.networks !== undefined) {
-    requireNetworkScope(create.live.principal);
+  if (denied !== null) {
+    return denied;
   }
 
-  if (create.image !== null) {
-    await requireTemplateSource(readSourceImp, { ...create.live, image: create.image });
+  const offNetwork = input.networks === undefined ? null : checkNetworkScope(create.live.principal);
+
+  if (offNetwork !== null || create.image === null) {
+    return offNetwork;
   }
+
+  const hidden = await checkTemplateSource(readSourceImp, { ...create.live, image: create.image });
+
+  return hidden;
 }

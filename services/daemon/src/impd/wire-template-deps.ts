@@ -1,18 +1,16 @@
 import type { GuestArch } from '@impz/api';
-import type { Principal } from '../api/types';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { HeldRecord } from '../core/turns/types';
 import type { Captures } from '../core/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
+import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
-import { buildTargetCaller } from '../services/access/build-target-caller';
-import { requireAllowed } from '../services/access/principal/require-allowed';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
+import { buildTargetCaller } from './build-target-caller';
 import type { TemplateDeps } from './create-parts';
 import type { ImageRecord } from './images/image-record';
+import { requireHostManager } from './require-host-manager';
 import type { ImpdImages } from './types';
 
 interface TurnOptions {
@@ -40,16 +38,10 @@ interface TemplateSources {
 export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDeps<ImageRecord> {
   const images = sources.templateImages;
 
-  const requireHostManager = async (principal: Principal, queries: ImpQueries): Promise<void> => {
-    const live = await requireLiveCredential(queries, principal, sources.now());
-
-    requireAllowed(live, 'manage', { on: 'host' });
-  };
-
   return {
     begin: sources.begin,
     runOperation: sources.runOperation,
-    requirePublisher: (principal) => requireHostManager(principal, sources.db),
+    requirePublisher: (principal) => requireHostManager(sources.db, principal, sources.now()),
     requireNewName: (name) => sources.images.requireNewName(name, 'imp'),
     withSource: (call, signal, work) => {
       const principal = call.caller.principal;
@@ -84,7 +76,7 @@ export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDe
 
       return images.publishImage(files, {
         ...image,
-        check: (queries) => requireHostManager(publisher, queries),
+        check: (queries) => requireHostManager(queries, publisher, sources.now()),
       });
     },
     dropFiles: images.dropFiles,

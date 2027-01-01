@@ -11,10 +11,10 @@ import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCheckpointStore } from './build-checkpoint-store';
 import { buildImpdLog } from './build-impd-log';
+import { buildTargetCaller } from './build-target-caller';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 

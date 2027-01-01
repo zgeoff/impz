@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { toRefusalError } from '../../api/to-refusal-error';
 import { createImage } from '../../impd/images/create-image';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStubImageCalls } from '../../test-utils/imps/build-stub-image-calls';
-import { buildCredentialGoneError } from '../access/build-credential-gone-error';
+import { buildCredentialGoneRefusal } from '../access/build-credential-gone-refusal';
 import { createImagesPart } from './create-images-part';
 
 async function setupTest() {
@@ -145,7 +146,7 @@ test('#images.add tells a caller whose credential ends during the pull that it i
           });
         }),
     },
-    requireLive: () => Promise.reject(buildCredentialGoneError()),
+    requireLive: () => Promise.reject(toRefusalError(buildCredentialGoneRefusal())),
   });
 
   const adding = part.procedures.images.add(

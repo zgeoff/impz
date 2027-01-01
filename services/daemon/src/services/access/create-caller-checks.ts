@@ -8,8 +8,7 @@ import type { Check, HostCheck } from '../../core/write-imp/ask';
 import { buildCallerAccess } from './build-caller-access';
 import { makeCredentialCheck } from './make-credential-check';
 import { pickHiddenRefusal } from './pick-hidden-refusal';
-import { readLiveCredential } from './read-live-credential';
-import type { CredentialReads } from './read-live-credential';
+import type { CredentialReads } from './types';
 
 interface Need {
   readonly scope: Scope;
@@ -57,7 +56,7 @@ export function createCallerChecks(deps: CredentialReads): CallerChecks {
       return (trx) => check(trx, { on: 'host' });
     },
     readCaller: async (caller, trx) => {
-      const live = await readLiveCredential(deps, caller.principal, trx);
+      const live = await deps.readCredential(trx, caller.principal, deps.now());
 
       if (isRefused(live)) {
         return live;

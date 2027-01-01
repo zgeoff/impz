@@ -1,30 +1,31 @@
-import type { LiveCredential, Principal } from '../../../api/types';
-import type { ImpQueries } from '../../../platform/db/open-database';
-import { buildCredentialGoneError } from '../build-credential-gone-error';
+import type { CredentialQueries, LiveCredential, Principal } from '../../../api/types';
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import { buildCredentialGoneRefusal } from '../build-credential-gone-refusal';
+import { describeExpired } from '../principal/describe-expired';
 import { pickCredentialVerdict } from '../principal/pick-credential-verdict';
 import type { FoundCredentialRows } from '../principal/pick-credential-verdict';
 import { pickFreshPrincipal } from '../principal/pick-fresh-principal';
 import { readTokenRecord } from '../storage/list-token-records';
 import type { TokenRecord } from '../storage/list-token-records';
-import { buildCredentialExpiredError } from './build-credential-expired-error';
 
-// Fails with UNAUTHORIZED when the credential was removed or ended, FORBIDDEN when it expired.
-// Returns the principal as its token's row holds it now, for a write that decides again.
-export async function requireLiveCredential(
-  queries: ImpQueries,
+// Answers UNAUTHORIZED when the credential was removed or ended, FORBIDDEN when it expired, and
+// else the principal as its token's row holds it now, for a write that decides again.
+export async function readLiveCredential(
+  queries: CredentialQueries,
   principal: Readonly<Principal>,
   nowMs: number,
-): Promise<LiveCredential> {
+): Promise<LiveCredential | Refused> {
   const found = await readFoundRows(queries, principal);
 
   const verdict = pickCredentialVerdict(principal, found.rows, nowMs);
 
   if (verdict.kind === 'removed') {
-    throw buildCredentialGoneError();
+    return buildCredentialGoneRefusal();
   }
 
   if (verdict.kind === 'expired') {
-    throw buildCredentialExpiredError(principal);
+    return buildRefused('FORBIDDEN', describeExpired(principal));
   }
 
   const tokenId = findBackingTokenId(principal);
@@ -37,7 +38,7 @@ export async function requireLiveCredential(
 
 // the rows that make the principal's credential live, read together
 async function readFoundRows(
-  queries: ImpQueries,
+  queries: CredentialQueries,
   principal: Readonly<Principal>,
 ): Promise<{
   readonly rows: FoundCredentialRows;

@@ -1,18 +1,19 @@
 import { AccessGrantSchema } from '@impz/api';
 import type { AccessGrant, Scope } from '@impz/api';
-import type { Selectable } from 'kysely';
 import * as z from 'zod';
 import type { GrantableSecret } from '../../../api/types';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Trx } from '../../../core/tables/types';
+import type { HostCheck } from '../../../core/write-imp/ask';
 import { toImpAttributes } from '../../../core/write-imp/to-imp-attributes';
-import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Rows } from '../generated-tables';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { ImpsSchema } from './imps-schema';
 import { pickReachedImpIds } from './pick-reached-imp-ids';
-import { requireTokenWrite } from './require-token-write';
-import type { AccessTables, TokenWriteCheck } from './types';
-import { withAccessWrite } from './with-access-write';
+import type { AccessTables } from './types';
+
+type SshKeyRow = Rows['own']['token_ssh_keys'];
 
 export interface TokenRecord {
   readonly id: string;
@@ -30,14 +31,14 @@ export interface TokenRecord {
 }
 
 export interface TokenChange {
-  readonly readGrantable?: (trx: Trx) => Promise<GrantableSecret[]>;
+  readonly readGrantable?: (trx: Trx) => Promise<GrantableSecret[] | Refused>;
   readonly imageRefPrefix?: string | null;
 
-  // runs in the update's transaction before any write; a throw rolls the update back
-  readonly check?: (trx: Trx) => Promise<void>;
+  // runs in the update's transaction before any write
+  readonly check?: (trx: Trx) => Promise<Refused | null>;
 
   // runs first in the update's transaction
-  readonly guard?: TokenWriteCheck;
+  readonly by?: HostCheck;
 }
 
 export interface TokenSshKeyRecord {
@@ -56,7 +57,13 @@ export async function listTokenRecords(storage: AccessTables, trx?: Trx): Promis
   return rows.flatMap((row) => {
     const record = readTokenRecord(row);
 
-    return record === null ? [] : [record];
+    if (record === null) {
+      logUnreadable(storage, row);
+
+      return [];
+    }
+
+    return [record];
   });
 }
 
@@ -73,15 +80,13 @@ export async function listTokenSshKeyRecords(
   return rows.map((row) => toTokenSshKeyRecord(row));
 }
 
-export async function writeTokenRecord(
+export function writeTokenRecord(
   storage: AccessTables,
   token: Readonly<TokenRecord>,
   keys: readonly TokenSshKeyRecord[],
-  check?: TokenWriteCheck,
-): Promise<void> {
-  await withAccessWrite(storage, async (trx) => {
-    await requireTokenWrite(storage, trx, check);
-
+  by?: HostCheck,
+): Promise<Refused | null> {
+  return runCheckedWrite(storage, by, async (trx) => {
     await storage.tables.insert(trx, 'tokens', {
       id: token.id,
       name: token.name,
@@ -100,31 +105,52 @@ export async function writeTokenRecord(
   });
 }
 
+interface UpdatedToken {
+  readonly grantable: GrantableSecret[];
+  readonly imageRefPrefix: string | null;
+  readonly dropped: number;
+  readonly reduced: boolean;
+}
+
+// null when the host holds no such token that impd can read
 export function updateTokenRecord(
   storage: AccessTables,
   id: string,
   change: Readonly<TokenChange>,
-): Promise<{
-  grantable: GrantableSecret[];
-  imageRefPrefix: string | null;
-  dropped: number;
-  reduced: boolean;
-} | null> {
-  return withAccessWrite(storage, async (trx) => {
-    await requireTokenWrite(storage, trx, change.guard);
+): Promise<UpdatedToken | Refused | null> {
+  return storage.transact<UpdatedToken | Refused | null>(async (trx) => {
+    const denied = await change.by?.(trx);
+
+    if (isRefused(denied)) {
+      return denied;
+    }
 
     const [row] = await storage.tables.select(trx).from('tokens').where('id', '=', id).list();
 
-    const reach = row === undefined ? null : readReach(row);
-
-    if (row === undefined || reach === null) {
+    if (row === undefined) {
       return null;
     }
 
-    await change.check?.(trx);
+    const reach = readReach(row);
+
+    if (reach === null) {
+      logUnreadable(storage, row);
+
+      return null;
+    }
+
+    const refused = await change.check?.(trx);
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     const old = GrantableSchema.parse(JSON.parse(row.grantable));
     const grantable = change.readGrantable === undefined ? old : await change.readGrantable(trx);
+
+    if (isRefused(grantable)) {
+      return grantable;
+    }
 
     const imageRefPrefix =
       change.imageRefPrefix === undefined ? row.image_ref_prefix : change.imageRefPrefix;
@@ -170,44 +196,65 @@ export function updateTokenRecord(
   });
 }
 
-export async function removeTokenRecord(
+export function removeTokenRecord(
   storage: AccessTables,
   id: string,
-  guard?: TokenWriteCheck,
-): Promise<void> {
-  await withAccessWrite(storage, async (trx) => {
-    await requireTokenWrite(storage, trx, guard);
-
+  by?: HostCheck,
+): Promise<Refused | null> {
+  return runCheckedWrite(storage, by, async (trx) => {
     await storage.tables.remove(trx, 'token_ssh_keys', { token_id: id });
     await storage.tables.remove(trx, 'tokens', { id });
   });
 }
 
-export async function writeTokenSshKeyRecord(
+export function writeTokenSshKeyRecord(
   storage: AccessTables,
   key: Readonly<TokenSshKeyRecord>,
-  guard?: TokenWriteCheck,
-): Promise<void> {
-  await withAccessWrite(storage, async (trx) => {
-    await requireTokenWrite(storage, trx, guard);
-
-    await storage.tables.insert(trx, 'token_ssh_keys', toSshKeyRow(key));
-  });
+  by?: HostCheck,
+): Promise<Refused | null> {
+  return runCheckedWrite(storage, by, (trx) =>
+    storage.tables.insert(trx, 'token_ssh_keys', toSshKeyRow(key)),
+  );
 }
 
-export async function removeTokenSshKeyRecord(
+export function removeTokenSshKeyRecord(
   storage: AccessTables,
   id: string,
-  guard?: TokenWriteCheck,
-): Promise<void> {
-  await withAccessWrite(storage, async (trx) => {
-    await requireTokenWrite(storage, trx, guard);
-
+  by?: HostCheck,
+): Promise<Refused | null> {
+  return runCheckedWrite(storage, by, async (trx) => {
     await storage.tables.remove(trx, 'token_ssh_keys', { id });
   });
 }
 
-function toSshKeyRow(key: Readonly<TokenSshKeyRecord>): Selectable<TokenSshKeys> {
+// The caller is checked first in the transaction of the write.
+function runCheckedWrite(
+  storage: AccessTables,
+  by: HostCheck | undefined,
+  write: (trx: Trx) => Promise<void>,
+): Promise<Refused | null> {
+  return storage.transact<Refused | null>(async (trx) => {
+    const refused = await by?.(trx);
+
+    if (isRefused(refused)) {
+      return refused;
+    }
+
+    await write(trx);
+
+    return null;
+  });
+}
+
+type TokenRow = Rows['own']['tokens'];
+
+function logUnreadable(storage: AccessTables, row: Readonly<Pick<TokenRow, 'id'>>): void {
+  storage.log.error('token {id} stores grants that impd cannot read, so it is disabled', {
+    id: row.id,
+  });
+}
+
+function toSshKeyRow(key: Readonly<TokenSshKeyRecord>): SshKeyRow {
   return {
     id: key.id,
     token_id: key.tokenId,
@@ -222,7 +269,7 @@ const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.strin
 
 // null for a row whose grants impd cannot read: the token is disabled, so it never signs in and
 // nothing widens its access.
-export function readTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord | null {
+export function readTokenRecord(row: Readonly<TokenRow>): TokenRecord | null {
   const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
   const stored = readStoredGrants(row);
 
@@ -265,29 +312,18 @@ type StoredGrants =
 // A row with no grants is a token from before grants. A row with grants that do not parse is
 // unreadable, never a token from before grants: its scope and imps summarise grants it may not
 // hold, so reading them would widen its access.
-function readStoredGrants(row: Readonly<Pick<Tokens, 'id' | 'grants'>>): StoredGrants {
+function readStoredGrants(row: Readonly<Pick<TokenRow, 'grants'>>): StoredGrants {
   if (row.grants === null) {
     return { readable: true, grants: null };
   }
 
   const parsed = StoredGrantsSchema.safeParse(row.grants);
 
-  if (!parsed.success) {
-    getImpdLogger('api').error(
-      'token {id} stores grants that impd cannot read, so it is disabled',
-      {
-        id: row.id,
-      },
-    );
-
-    return { readable: false };
-  }
-
-  return { readable: true, grants: parsed.data };
+  return parsed.success ? { readable: true, grants: parsed.data } : { readable: false };
 }
 
 // The grants that a token holds: its stored grants, or the one that its scope and imps make
-function readReach(row: Readonly<Pick<Tokens, 'id' | 'grants' | 'scope' | 'imps'>>) {
+function readReach(row: Readonly<Pick<TokenRow, 'grants' | 'scope' | 'imps'>>) {
   const stored = readStoredGrants(row);
 
   if (!stored.readable) {
@@ -299,7 +335,7 @@ function readReach(row: Readonly<Pick<Tokens, 'id' | 'grants' | 'scope' | 'imps'
   return stored.grants ?? toLegacyGrants({ scope: row.scope, imps: ImpsSchema.parse(imps) });
 }
 
-function toTokenSshKeyRecord(row: Readonly<Selectable<TokenSshKeys>>): TokenSshKeyRecord {
+function toTokenSshKeyRecord(row: Readonly<SshKeyRow>): TokenSshKeyRecord {
   return {
     id: row.id,
     tokenId: row.token_id,

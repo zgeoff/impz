@@ -8,7 +8,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { buildTargetCaller } from '../../../services/access/build-target-caller';
+import { buildTargetCaller } from '../../../impd/build-target-caller';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { removeTokenRecord } from '../../../test-utils/identity/remove-token-record';

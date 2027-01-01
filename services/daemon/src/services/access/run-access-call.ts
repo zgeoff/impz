@@ -1,6 +1,8 @@
 import type { ImpRef } from '@impz/api';
-import type { LiveCredential, LiveGuard } from '../../api/types';
-import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { toSettledResult } from '@zgeoff/std';
+import type { LiveCredential } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditedImp } from './audit/read-audited-imp';
 import {
@@ -21,21 +23,26 @@ import type {
 
 interface AccessCallDeps extends CallAccessReaders {
   readonly audit: Pick<ApiAudit, 'record'>;
-  readonly requireLive: Access['requireLive'];
+  readonly readLive: Access['readLive'];
+
+  // null for an error that impd didn't throw as a refusal
+  readonly readErrorCode: (failure: unknown) => string | null;
 }
 
+// Answers the refusal of a call that the caller may not make. What a call that ran threw, it throws
+// on.
 export async function runAccessCall<T>(
   deps: AccessCallDeps,
   declared: DeclaredCall & LiveCredential,
   run: (admitted: AdmittedCall) => Promise<T>,
-): Promise<T> {
+): Promise<T | Refused> {
   const principal = declared.principal;
   const access = findDeclaredAccess(declared.meta);
   const call = { ...declared, access };
 
   // each imp is read once, for the access check and the audit
   const readers = { ...deps, readImp: createImpReader(deps.readImp) };
-  const requireLive: LiveGuard = (queries) => deps.requireLive(principal, queries);
+  const readLive = () => deps.readLive(principal);
   const auditDetail: AuditDetail = { value: null };
   const isAudited = isAuditedAccess(access);
   const auditsRefusals = isRefusalAuditedAccess(access);
@@ -65,39 +72,39 @@ export async function runAccessCall<T>(
     throw named.failure.reason;
   }
 
-  const admit = async (): Promise<AdmittedCall> => ({
-    ...(await requireAdmission(readers, { ...call, requireLive })),
-    auditDetail,
-    requireLive,
-  });
+  const read = await toSettledResult(readAdmission(readers, { ...call, readLive }));
 
-  if (isAudited) {
-    try {
-      const admitted = await admit();
-      const result = await run(admitted);
+  const isDeniedRecorded = isAudited || auditsRefusals;
 
-      record(null);
-
-      return result;
-    } catch (error) {
-      record(error);
-      throw error;
+  if (read.status === 'rejected') {
+    if (isDeniedRecorded) {
+      record(read.reason);
     }
+
+    throw read.reason;
   }
 
-  const admitted = await admit().catch((error: unknown) => {
-    if (auditsRefusals) {
-      record(error);
+  const admission = read.value;
+
+  if (isRefused(admission)) {
+    if (isDeniedRecorded) {
+      record(admission);
     }
 
-    throw error;
-  });
+    return admission;
+  }
 
   try {
-    return await run(admitted);
+    const result = await run({ ...admission, auditDetail, readLive });
+
+    if (isAudited) {
+      record(null);
+    }
+
+    return result;
   } catch (error) {
     // a call that audits only its refusals leaves a row when its credential went while it ran
-    if (auditsRefusals && (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN'))) {
+    if (isAudited || (auditsRefusals && isCredentialRefusal(deps.readErrorCode(error)))) {
       record(error);
     }
 
@@ -118,25 +125,33 @@ function createImpReader(readImp: CallAccessReaders['readImp']): CallAccessReade
   };
 }
 
-async function requireAdmission(
+async function readAdmission(
   readers: CallAccessReaders,
-  call: CallAccessRequest & LiveCredential & { readonly requireLive: LiveGuard },
-): Promise<LiveCredential & Pick<AdmittedCall, 'imps'>> {
+  call: CallAccessRequest & LiveCredential & Pick<AdmittedCall, 'readLive'>,
+): Promise<(LiveCredential & Pick<AdmittedCall, 'imps'>) | Refused> {
   const check = await readAccessCheck(call, readers);
+
+  if (isRefused(check)) {
+    return check;
+  }
 
   // the check and the handler decide at this one instant, so a credential that expires between
   // them stays allowed for the whole call
   const sight = { principal: call.principal, nowMs: call.nowMs };
   const initial = check(sight.principal, sight.nowMs);
 
-  const live = await call.requireLive();
+  const live = await call.readLive();
+
+  if (isRefused(live)) {
+    return live;
+  }
 
   // A refreshed token can change both permission to act and permission to see a refusal.
   const imps = live.principal === sight.principal ? initial : check(live.principal, live.nowMs);
 
-  if (imps instanceof ImpdError) {
-    throw imps;
-  }
+  return isRefused(imps) ? imps : { ...live, imps };
+}
 
-  return { ...live, imps };
+function isCredentialRefusal(code: string | null): boolean {
+  return code === 'UNAUTHORIZED' || code === 'FORBIDDEN';
 }

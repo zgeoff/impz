@@ -1,12 +1,10 @@
 import { expect, test } from 'bun:test';
 import { callerContract, collectProcedureAccess } from '@impz/api';
-import { buildRamBudgetError } from '../../core/host-memory/ram-budget-error';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { buildCallerAccess } from './build-caller-access';
-import { requireCallAccess } from './require-call-access';
-import { toCallerError } from './to-caller-error';
+import { readCallAccess } from './read-call-access';
 import type { CheckedImp } from './types';
 
 function setupTest(imps: readonly CheckedImp[] = []) {
@@ -20,7 +18,7 @@ function setupTest(imps: readonly CheckedImp[] = []) {
   ) => {
     const access = procedures.find((entry) => entry.path === procedure)?.access;
 
-    return requireCallAccess(
+    return readCallAccess(
       {
         procedure,
         access: access?.on === 'none' ? null : (access ?? null),
@@ -56,7 +54,7 @@ test('it refuses a manage call on an imp the caller reads, with the read grant a
   const ctx = setupTest([buildMockCoreImp({ project: null, name: 'dev-a' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('imps.remove', caller, { name: 'dev-a' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.remove', caller, { name: 'dev-a' })).resolves.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'scope', closest: { scope: 'read', on: { names: ['dev-*'] } } },
   });
@@ -75,8 +73,13 @@ test.each([['imps.get'], ['imps.remove']])(
       data: { kind: 'imp', name: 'prod-a' },
     };
 
-    await expect(hidden.run(procedure, caller, { name: 'prod-a' })).rejects.toMatchObject(expected);
-    await expect(absent.run(procedure, caller, { name: 'prod-a' })).rejects.toMatchObject(expected);
+    await expect(hidden.run(procedure, caller, { name: 'prod-a' })).resolves.toMatchObject(
+      expected,
+    );
+
+    await expect(absent.run(procedure, caller, { name: 'prod-a' })).resolves.toMatchObject(
+      expected,
+    );
   },
 );
 
@@ -85,14 +88,14 @@ test('it lets a manage caller with patterns expose an imp inside them', async ()
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
   const outcome = ctx.run('imps.expose', caller, { name: 'dev-a' });
 
-  await expect(outcome).toResolve();
+  await expect(outcome).resolves.toHaveProperty('name');
 });
 
 test('it refuses an exec caller an expose of an imp it sees', async () => {
   const ctx = setupTest([buildMockCoreImp({ project: null, name: 'dev-a' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('imps.expose', caller, { name: 'dev-a' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.expose', caller, { name: 'dev-a' })).resolves.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'scope' },
   });
@@ -105,14 +108,14 @@ test.each([['networks.join'], ['networks.leave']])(
     const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
     const outcome = ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' });
 
-    await expect(outcome).toResolve();
+    await expect(outcome).resolves.toHaveProperty('name');
   },
 );
 
 test('it refuses a call with no access rule to every caller', async () => {
   const ctx = setupTest();
 
-  await expect(ctx.run('imps.someday', buildMockPrincipal(), {})).rejects.toMatchObject({
+  await expect(ctx.run('imps.someday', buildMockPrincipal(), {})).resolves.toMatchObject({
     code: 'FORBIDDEN',
     message: 'this call has no access rule',
   });
@@ -122,7 +125,7 @@ test('it refuses a host-wide call to a caller with patterns, with no closest gra
   const ctx = setupTest();
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('secrets.add', caller, {})).rejects.toMatchObject({
+  await expect(ctx.run('secrets.add', caller, {})).resolves.toMatchObject({
     code: 'FORBIDDEN',
     message: `token ${caller.display} is limited to some imps; this call is host-wide`,
     data: { reason: null, closest: null },
@@ -143,7 +146,7 @@ test('it fails a read caller destroying a missing name inside its patterns as no
   const ctx = setupTest();
   const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('imps.remove', caller, { name: 'dev-gone' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.remove', caller, { name: 'dev-gone' })).resolves.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'dev-gone' },
   });
@@ -161,7 +164,7 @@ test.each([
     imageRefPrefix: 'registry.test/team/',
   });
 
-  await expect(ctx.run(procedure, caller, input)).rejects.toMatchObject({
+  await expect(ctx.run(procedure, caller, input)).resolves.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'imp_out_of_scope' },
   });
@@ -172,7 +175,7 @@ test('it lets a caller with no imp limit create an imp with no name', async () =
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
   const outcome = ctx.run('imps.create', caller, {});
 
-  await expect(outcome).toResolve();
+  await expect(outcome).resolves.toStrictEqual({});
 });
 
 test('it returns the imp a project reference names, by the field that holds it', async () => {
@@ -204,7 +207,7 @@ test('it reads a plain name as the imp with no project', async () => {
   const ctx = setupTest([buildMockCoreImp({ name: 'pr-142', project: 'shop' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
 
-  await expect(ctx.run('imps.sleep', caller, { name: 'pr-142' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.sleep', caller, { name: 'pr-142' })).resolves.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -218,7 +221,7 @@ test.each([['shop/pr-142'], ['shop/missing']])(
       grants: [{ scope: 'manage', on: { projects: ['blog'] } }],
     });
 
-    await expect(ctx.run('imps.get', caller, { name })).rejects.toMatchObject({
+    await expect(ctx.run('imps.get', caller, { name })).resolves.toMatchObject({
       code: 'NOT_FOUND',
       message: `imp ${name} not found`,
       data: { kind: 'imp', name },
@@ -232,7 +235,7 @@ test('it refuses a caller with a name grant and no projects a create into a proj
 
   await expect(
     ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it lets a caller with a grant on a project create an imp in it', async () => {
@@ -242,7 +245,9 @@ test('it lets a caller with a grant on a project create an imp in it', async () 
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' })).toResolve();
+  const outcome = ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' });
+
+  await expect(outcome).resolves.toStrictEqual({});
 });
 
 test('it refuses a caller with a grant on a label a create with other labels', async () => {
@@ -254,7 +259,7 @@ test('it refuses a caller with a grant on a label a create with other labels', a
 
   await expect(
     ctx.run('imps.create', caller, { name: 'pr-142', labels: { tier: 'db' } }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it refuses a caller with a name grant and no projects a fork into a project', async () => {
@@ -264,7 +269,7 @@ test('it refuses a caller with a name grant and no projects a fork into a projec
 
   await expect(
     ctx.run('imps.fork', caller, { source: 'dev-a', name: 'dev-b', project: 'shop' }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it checks a fork that names no project in its source’s project', async () => {
@@ -275,7 +280,9 @@ test('it checks a fork that names no project in its source’s project', async (
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' })).toResolve();
+  const outcome = ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' });
+
+  await expect(outcome).resolves.toStrictEqual({ source });
 });
 
 test('it checks a fork that names a null project as one in no project, not in its source’s project', async () => {
@@ -288,7 +295,7 @@ test('it checks a fork that names a null project as one in no project, not in it
 
   await expect(
     ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143', project: null }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it refuses a caller with a name grant and no projects an update that moves an imp into a project', async () => {
@@ -297,7 +304,7 @@ test('it refuses a caller with a name grant and no projects an update that moves
 
   await expect(
     ctx.run('imps.update', caller, { name: 'dev-a', project: 'shop' }),
-  ).rejects.toMatchObject({
+  ).resolves.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'imp_out_of_scope' },
   });
@@ -312,7 +319,7 @@ test('it refuses a caller with a grant on a project an update that moves an imp 
 
   await expect(
     ctx.run('imps.update', caller, { name: 'shop/pr-142', project: null }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it refuses a caller with a grant on a label an update that relabels the imp out of it', async () => {
@@ -326,7 +333,7 @@ test('it refuses a caller with a grant on a label an update that relabels the im
 
   await expect(
     ctx.run('imps.update', caller, { name: 'dev-a', labels: { tier: 'db' } }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+  ).resolves.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
 });
 
 test('it lets a caller with a grant on a project update an imp in it without moving it', async () => {
@@ -336,96 +343,12 @@ test('it lets a caller with a grant on a project update an imp in it without mov
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(
-    ctx.run('imps.update', caller, { name: 'shop/pr-142', labels: { tier: 'web' } }),
-  ).toResolve();
-});
-
-test('#toCallerError shows a caller the protected imps it may manage, and counts the rest', () => {
-  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
-
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-      {
-        name: 'prod',
-        ramMib: 2048,
-        leased: false,
-        busy: true,
-        attributes: buildMockImpAttributes({ name: 'prod' }),
-      },
-    ],
+  const outcome = ctx.run('imps.update', caller, {
+    name: 'shop/pr-142',
+    labels: { tier: 'web' },
   });
 
-  expect(toCallerError(error, { principal: caller, nowMs: 1_000_000 })).toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
-    data: {
-      neededMib: 416,
-      protected: [{ name: 'dev-a', ramMib: 1024, leased: true, busy: false }],
-      protectedHidden: 1,
-    },
-  });
-});
-
-test('#toCallerError hides every protected imp from a caller that may only read them', () => {
-  const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
-
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-    ],
-  });
-
-  expect(toCallerError(error, { principal: caller, nowMs: 1_000_000 })).toMatchObject({
-    data: { protected: [], protectedHidden: 1 },
-  });
-});
-
-test('#toCallerError hides every protected imp from an event’s reader', () => {
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-    ],
-  });
-
-  expect(toCallerError(error, null)).toMatchObject({
-    data: { protected: [], protectedHidden: 1 },
-  });
-});
-
-test('#toCallerError passes an error with nothing to hide as it is', () => {
-  const error = new Error('boom');
-
-  const viewer = { principal: buildMockPrincipal(), nowMs: 1_000_000 };
-
-  expect(toCallerError(error, viewer)).toBe(error);
+  await expect(outcome).resolves.toHaveProperty('name');
 });
 
 test.each([

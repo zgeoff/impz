@@ -13,7 +13,8 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
   const keys = createLoginKeys({
     hostId: 'test',
     findBound: () => null,
-    file: { readKey: () => key, probeListed: () => true },
+    file: { readKey: () => key },
+    formatKeyFingerprint,
   });
 
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
@@ -43,7 +44,8 @@ test('it shows a file key with no comment by its type', () => {
   const keys = createLoginKeys({
     hostId: 'test',
     findBound: () => null,
-    file: { readKey: () => key, probeListed: () => true },
+    file: { readKey: () => key },
+    formatKeyFingerprint,
   });
 
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
@@ -61,7 +63,8 @@ test('it logs a key bound to a token in as the token, even when the file lists i
   const keys = createLoginKeys({
     hostId: 'test',
     findBound: () => ({ key, keyId: 'key-1', principal: bound }),
-    file: { readKey: () => key, probeListed: () => true },
+    file: { readKey: () => key },
+    formatKeyFingerprint,
   });
 
   expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, principal: bound });
@@ -71,14 +74,20 @@ test('it finds no key that is neither bound nor in the file', () => {
   const keys = createLoginKeys({
     hostId: 'test',
     findBound: () => null,
-    file: { readKey: () => null, probeListed: () => false },
+    file: { readKey: () => null },
+    formatKeyFingerprint,
   });
 
   expect(keys.readLoginKey(Buffer.from('a key'))).toBeNull();
 });
 
 test('it finds no file key when authorized_keys is off', () => {
-  const keys = createLoginKeys({ hostId: 'test', findBound: () => null, file: null });
+  const keys = createLoginKeys({
+    hostId: 'test',
+    findBound: () => null,
+    file: null,
+    formatKeyFingerprint,
+  });
 
   expect(keys.readLoginKey(Buffer.from('a key'))).toBeNull();
 });

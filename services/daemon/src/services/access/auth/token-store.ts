@@ -1,15 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
-import type { GrantableSecret, Principal } from '../../../api/types';
-import { buildConflictError, buildNotFoundError } from '../../../core/errors/build-not-found-error';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { hashSecret } from '../../../platform/secrets/hash-secret';
-import { isSameDigest } from '../../../platform/secrets/is-same-digest';
-import { mintOpaqueToken } from '../../../platform/secrets/mint-opaque-token';
-import { parseOpaqueToken } from '../../../platform/secrets/parse-opaque-token';
-import { formatKeyFingerprint, parsePublicKey } from '../../../platform/ssh/authorized-keys';
-import type { AuthorizedKey } from '../../../platform/ssh/authorized-keys';
+import invariant from 'tiny-invariant';
+import type { Principal } from '../../../api/types';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { HostCheck } from '../../../core/write-imp/ask';
+import { buildConflictRefusal } from '../build-conflict-refusal';
+import { buildNotFoundRefusal } from '../build-not-found-refusal';
 import { ROOT_TOKEN_ID } from '../constants';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import {
@@ -22,10 +20,14 @@ import {
   writeTokenSshKeyRecord,
 } from '../storage/list-token-records';
 import type { TokenRecord, TokenSshKeyRecord } from '../storage/list-token-records';
-import type { AccessTables, TokenGuard, TokenWriteCheck } from '../storage/types';
+import type { AccessTables } from '../storage/types';
 import { buildTokenPrincipal } from './build-token-principal';
-import { requireCoveredGrants, resolveNewTokenAccess } from './resolve-new-token-access';
+import { checkGenerations } from './check-generations';
+import { readGrantable } from './read-grantable';
+import { readStaleGrantable } from './read-stale-grantable';
+import { resolveNewTokenAccess } from './resolve-new-token-access';
 import type { TokenAccessInput } from './resolve-new-token-access';
+import type { CredentialTools, SshPublicKey } from './types';
 
 const ROOT_NAME = 'root';
 const SECRET_PREFIX = 'imp_';
@@ -49,14 +51,14 @@ interface TokenUpdate {
 }
 
 export interface BoundSshKey {
-  readonly key: AuthorizedKey;
+  readonly key: SshPublicKey;
   readonly keyId: string;
   readonly principal: Principal;
 }
 
 interface KeyEntry {
   readonly record: TokenSshKeyRecord;
-  readonly key: AuthorizedKey;
+  readonly key: SshPublicKey;
 }
 
 interface RestoredTokens {
@@ -64,6 +66,7 @@ interface RestoredTokens {
   readonly skipped: readonly { name: string; reason: string }[];
 }
 
+// `by` checks the caller of a write first in its transaction; impd's own writes pass none.
 export interface TokenStore {
   // each token without staleGrantable, which needs the secrets' current generations
   readonly list: () => Token[];
@@ -76,20 +79,24 @@ export interface TokenStore {
   readonly create: (
     token: Readonly<NewToken>,
     caller: Readonly<Pick<Principal, 'grants'>>,
-    guard?: TokenGuard,
-  ) => Promise<{ token: Token; secret: string }>;
+    by?: HostCheck,
+  ) => Promise<{ token: Token; secret: string } | Refused>;
 
   readonly update: (
     name: string,
     change: Readonly<TokenUpdate>,
-    guard?: TokenGuard,
-  ) => Promise<{ token: Token; droppedGrants: number }>;
+    by?: HostCheck,
+  ) => Promise<{ token: Token; droppedGrants: number } | Refused>;
 
-  readonly remove: (name: string, guard?: TokenGuard) => Promise<void>;
+  readonly remove: (name: string, by?: HostCheck) => Promise<Refused | null>;
 
-  readonly addKey: (name: string, line: string, guard?: TokenGuard) => Promise<SshKey>;
+  readonly addKey: (name: string, line: string, by?: HostCheck) => Promise<SshKey | Refused>;
 
-  readonly removeKey: (name: string, fingerprint: string, guard?: TokenGuard) => Promise<void>;
+  readonly removeKey: (
+    name: string,
+    fingerprint: string,
+    by?: HostCheck,
+  ) => Promise<Refused | null>;
 
   readonly findSshKey: (blob: Buffer) => BoundSshKey | null;
 
@@ -106,6 +113,7 @@ export interface TokenStore {
 
 interface TokenStoreDeps {
   readonly storage: AccessTables;
+  readonly tools: CredentialTools;
   readonly rootToken: string;
   readonly now: () => number;
   readonly hostId: string;
@@ -121,6 +129,7 @@ interface TokenStoreDeps {
 
 export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<TokenStore> {
   const storage = deps.storage;
+  const tools = deps.tools;
 
   const byId = new Map<string, TokenRecord>();
   const keysByFingerprint = new Map<string, KeyEntry>();
@@ -130,7 +139,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
   }
 
   for (const record of await listTokenSshKeyRecords(storage)) {
-    const key = parsePublicKey(record.publicKey);
+    const key = tools.parsePublicKey(record.publicKey);
 
     if (typeof key !== 'string') {
       keysByFingerprint.set(record.fingerprint, {
@@ -140,7 +149,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
     }
   }
 
-  const rootHash = hashSecret(deps.rootToken);
+  const rootHash = tools.hashSecret(deps.rootToken);
 
   const rootPrincipal = buildTokenPrincipal(
     {
@@ -157,33 +166,25 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
   const findByName = (name: string): TokenRecord | null =>
     [...byId.values()].find((record) => record.name === name) ?? null;
 
-  const requireByName = (name: string): TokenRecord => {
-    const record = findByName(name);
-
-    if (record === null) {
-      throw buildNotFoundError('token', name);
-    }
-
-    return record;
-  };
-
   const listKeys = (tokenId: string): KeyEntry[] =>
     [...keysByFingerprint.values()].filter((entry) => entry.record.tokenId === tokenId);
 
   // a key added to the file after it was bound: unbinding it would hand it
   // every imp, so the line goes first
-  const requireNotInFile = (entries: readonly KeyEntry[]): void => {
+  const checkNotInFile = (entries: readonly KeyEntry[]): Refused | null => {
     const listed = entries.find((entry) => deps.isFileKey(entry.key.blob));
 
-    if (listed !== undefined) {
-      const fingerprint = listed.record.fingerprint;
-
-      throw buildConflictError(
-        'ssh-key',
-        fingerprint,
-        `key ${fingerprint} is in authorized_keys too, where it has every imp; delete that line, then unbind it`,
-      );
+    if (listed === undefined) {
+      return null;
     }
+
+    const fingerprint = listed.record.fingerprint;
+
+    return buildConflictRefusal(
+      'ssh-key',
+      fingerprint,
+      `key ${fingerprint} is in authorized_keys too, where it has every imp; delete that line, then unbind it`,
+    );
   };
 
   const toFullToken = (record: Readonly<TokenRecord>): Token => ({
@@ -196,21 +197,21 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
     staleGrantable: await readStaleGrantable(storage.readSecretGeneration, record.grantable),
   });
 
-  const buildKeyEntry = (tokenId: string, line: string): KeyEntry => {
-    const key = parsePublicKey(line);
+  const buildKeyEntry = (tokenId: string, line: string): KeyEntry | Refused => {
+    const key = tools.parsePublicKey(line);
 
     if (typeof key === 'string') {
-      throw new ImpdError('BAD_REQUEST', { message: `not an SSH public key: ${key}` });
+      return buildRefused('BAD_REQUEST', `not an SSH public key: ${key}`);
     }
 
-    const fingerprint = formatKeyFingerprint(key.blob);
+    const fingerprint = tools.formatKeyFingerprint(key.blob);
 
     if (keysByFingerprint.has(fingerprint)) {
-      throw buildConflictError('ssh-key', fingerprint, `key ${fingerprint} is bound to a token`);
+      return buildConflictRefusal('ssh-key', fingerprint, `key ${fingerprint} is bound to a token`);
     }
 
     if (deps.isFileKey(key.blob)) {
-      throw buildConflictError(
+      return buildConflictRefusal(
         'ssh-key',
         fingerprint,
         `key ${fingerprint} is in authorized_keys, where it has every imp; delete that line, then bind it`,
@@ -230,16 +231,19 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
   };
 
   const authenticate = (secret: string): Principal | null => {
-    const parsed = parseOpaqueToken(SECRET_PREFIX, secret);
+    const parsed = tools.parseOpaqueToken(SECRET_PREFIX, secret);
     const record = parsed === null ? undefined : byId.get(parsed.id);
 
     if (parsed !== null && record !== undefined) {
-      return isSameDigest(hashSecret(parsed.secret), Buffer.from(record.secretHash, 'hex'))
+      return tools.isSameDigest(
+        tools.hashSecret(parsed.secret),
+        Buffer.from(record.secretHash, 'hex'),
+      )
         ? buildTokenPrincipal(record, deps.hostId)
         : null;
     }
 
-    return isSameDigest(hashSecret(secret), rootHash) ? rootPrincipal : null;
+    return tools.isSameDigest(tools.hashSecret(secret), rootHash) ? rootPrincipal : null;
   };
 
   const findById = (id: string): Principal | null => {
@@ -263,15 +267,24 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
           .toSorted((left, right) => left.name.localeCompare(right.name))
           .map((record) => readToken(record)),
       ),
-    create: async (token, caller, guard) => {
+    create: async (token, caller, by) => {
       if (token.name === ROOT_NAME || findByName(token.name) !== null) {
-        throw buildConflictError('token', token.name);
+        return buildConflictRefusal('token', token.name, `token ${token.name} already exists`);
       }
 
       const access = resolveNewTokenAccess(token, caller);
-      const minted = mintOpaqueToken(SECRET_PREFIX);
+
+      if (isRefused(access)) {
+        return access;
+      }
+
+      const minted = tools.mintOpaqueToken(SECRET_PREFIX);
       const id = minted.id;
       const entries = buildKeyEntries(token.sshKeys ?? [], (line) => buildKeyEntry(id, line));
+
+      if (isRefused(entries)) {
+        return entries;
+      }
 
       const grantable = await readGrantable(
         storage.readSecretGeneration,
@@ -279,14 +292,21 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         access.grants,
       );
 
-      const imageRefPrefix = token.imageRefPrefix ?? null;
+      if (isRefused(grantable)) {
+        return grantable;
+      }
 
-      requireImageScope(imageRefPrefix, access.grants);
+      const imageRefPrefix = token.imageRefPrefix ?? null;
+      const unscoped = checkImageScope(imageRefPrefix, access.grants);
+
+      if (unscoped !== null) {
+        return unscoped;
+      }
 
       const record: TokenRecord = {
         id,
         name: token.name,
-        secretHash: hashSecret(minted.secret).toString('hex'),
+        secretHash: tools.hashSecret(minted.secret).toString('hex'),
         scope: access.scope,
         imps: access.imps,
         grants: access.stored,
@@ -295,23 +315,16 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         createdAt: new Date(deps.now()),
       };
 
-      // the cover rule runs again in the transaction, on the caller's grants as its row holds them
-      // then
-      const checkCover: TokenWriteCheck | undefined =
-        typeof guard === 'function'
-          ? async (trx) => {
-              const live = await guard(trx);
-
-              requireCoveredGrants(live.principal.grants, access.grants);
-            }
-          : guard;
-
-      await writeTokenRecord(
+      const refused = await writeTokenRecord(
         storage,
         record,
         entries.map((entry) => entry.record),
-        checkCover,
+        by,
       );
+
+      if (refused !== null) {
+        return refused;
+      }
 
       byId.set(id, record);
 
@@ -321,18 +334,24 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       return { token: await readToken(record), secret: minted.text };
     },
-    update: async (name, change, guard) => {
-      const record = requireByName(name);
-      const names = change.grantable;
+    update: async (name, change, by) => {
+      const record = findByName(name);
 
-      if (change.imageRefPrefix !== undefined) {
-        requireImageScope(change.imageRefPrefix, pickRecordGrants(record));
+      if (record === null) {
+        return buildNotFoundRefusal('token', name);
+      }
+
+      const names = change.grantable;
+      const unscoped = checkImageScope(change.imageRefPrefix ?? null, pickRecordGrants(record));
+
+      if (unscoped !== null) {
+        return unscoped;
       }
 
       const generations = change.generations;
 
       const written = await updateTokenRecord(storage, record.id, {
-        ...(guard !== undefined && { guard }),
+        ...(by !== undefined && { by }),
         ...(generations !== undefined && {
           check: (trx) =>
             checkGenerations((each) => storage.readSecretGeneration(each, trx), generations),
@@ -349,7 +368,11 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       });
 
       if (written === null) {
-        throw buildNotFoundError('token', name);
+        return buildNotFoundRefusal('token', name);
+      }
+
+      if (isRefused(written)) {
+        return written;
       }
 
       const updated: TokenRecord = {
@@ -366,12 +389,24 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       return { token: await readToken(updated), droppedGrants: written.dropped };
     },
-    remove: async (name, guard) => {
-      const record = requireByName(name);
+    remove: async (name, by) => {
+      const record = findByName(name);
 
-      requireNotInFile(listKeys(record.id));
+      if (record === null) {
+        return buildNotFoundRefusal('token', name);
+      }
 
-      await removeTokenRecord(storage, record.id, guard);
+      const listed = checkNotInFile(listKeys(record.id));
+
+      if (listed !== null) {
+        return listed;
+      }
+
+      const refused = await removeTokenRecord(storage, record.id, by);
+
+      if (refused !== null) {
+        return refused;
+      }
 
       byId.delete(record.id);
 
@@ -382,41 +417,71 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       deps.onRemove(record.id);
 
       await deps.removeGrants(record.id);
+
+      return null;
     },
-    addKey: async (name, line, guard) => {
-      const record = requireByName(name);
+    addKey: async (name, line, by) => {
+      const record = findByName(name);
+
+      if (record === null) {
+        return buildNotFoundRefusal('token', name);
+      }
 
       if (listKeys(record.id).length >= MAX_SSH_KEYS) {
-        throw new ImpdError('BAD_REQUEST', {
-          message: `token ${name} holds ${String(MAX_SSH_KEYS)} keys, the most it may`,
-        });
+        return buildRefused(
+          'BAD_REQUEST',
+          `token ${name} holds ${String(MAX_SSH_KEYS)} keys, the most it may`,
+        );
       }
 
       const entry = buildKeyEntry(record.id, line);
 
-      await writeTokenSshKeyRecord(storage, entry.record, guard);
+      if (isRefused(entry)) {
+        return entry;
+      }
+
+      const refused = await writeTokenSshKeyRecord(storage, entry.record, by);
+
+      if (refused !== null) {
+        return refused;
+      }
 
       keysByFingerprint.set(entry.record.fingerprint, entry);
 
       return toSshKey(entry);
     },
-    removeKey: async (name, fingerprint, guard) => {
-      const record = requireByName(name);
+    removeKey: async (name, fingerprint, by) => {
+      const record = findByName(name);
+
+      if (record === null) {
+        return buildNotFoundRefusal('token', name);
+      }
+
       const entry = keysByFingerprint.get(fingerprint);
 
       if (entry === undefined || entry.record.tokenId !== record.id) {
-        throw buildNotFoundError('ssh-key', fingerprint);
+        return buildNotFoundRefusal('ssh-key', fingerprint);
       }
 
-      requireNotInFile([entry]);
+      const listed = checkNotInFile([entry]);
 
-      await removeTokenSshKeyRecord(storage, entry.record.id, guard);
+      if (listed !== null) {
+        return listed;
+      }
+
+      const refused = await removeTokenSshKeyRecord(storage, entry.record.id, by);
+
+      if (refused !== null) {
+        return refused;
+      }
 
       keysByFingerprint.delete(fingerprint);
       deps.onRemove(entry.record.id);
+
+      return null;
     },
     findSshKey: (blob) => {
-      const entry = keysByFingerprint.get(formatKeyFingerprint(blob));
+      const entry = keysByFingerprint.get(tools.formatKeyFingerprint(blob));
       const record = entry === undefined ? undefined : byId.get(entry.record.tokenId);
 
       if (entry === undefined || record === undefined) {
@@ -456,7 +521,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         const entries: KeyEntry[] = [];
 
         for (const keyRecord of keys.filter((key) => key.tokenId === record.id)) {
-          const key = parsePublicKey(keyRecord.publicKey);
+          const key = tools.parsePublicKey(keyRecord.publicKey);
 
           if (typeof key === 'string') {
             skipped.push({ name: record.name, reason: `key ${keyRecord.fingerprint}: ${key}` });
@@ -474,11 +539,13 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
           }
         }
 
-        await writeTokenRecord(
+        const refused = await writeTokenRecord(
           storage,
           record,
           entries.map((entry) => entry.record),
         );
+
+        invariant(refused === null, 'A restore writes its tokens with no check of a caller.');
 
         byId.set(record.id, record);
 
@@ -514,93 +581,50 @@ function toSshKey(entry: Readonly<KeyEntry>): SshKey {
   };
 }
 
-type ReadGeneration = (secret: string) => Promise<string | undefined>;
+function buildKeyEntries(
+  lines: readonly string[],
+  build: (line: string) => KeyEntry | Refused,
+): KeyEntry[] | Refused {
+  const entries: KeyEntry[] = [];
 
-async function readStaleGrantable(
-  readGeneration: ReadGeneration,
-  grantable: readonly GrantableSecret[],
-): Promise<string[]> {
-  const stale: string[] = [];
+  for (const line of lines) {
+    const entry = build(line);
 
-  for (const entry of grantable) {
-    if ((await readGeneration(entry.name)) !== entry.generation) {
-      stale.push(entry.name);
+    if (isRefused(entry)) {
+      return entry;
     }
+
+    entries.push(entry);
   }
-
-  return stale;
-}
-
-function buildKeyEntries(lines: readonly string[], build: (line: string) => KeyEntry): KeyEntry[] {
-  const entries = lines.map((line) => build(line));
 
   const seen = new Set<string>();
 
   for (const entry of entries) {
-    if (seen.has(entry.record.fingerprint)) {
-      throw buildConflictError('ssh-key', entry.record.fingerprint, 'the same key is given twice');
+    const fingerprint = entry.record.fingerprint;
+
+    if (seen.has(fingerprint)) {
+      return buildConflictRefusal('ssh-key', fingerprint, 'the same key is given twice');
     }
 
-    seen.add(entry.record.fingerprint);
+    seen.add(fingerprint);
   }
 
   return entries;
 }
 
-async function readGrantable(
-  readGeneration: ReadGeneration,
-  names: readonly string[],
+function checkImageScope(
+  imageRefPrefix: string | null,
   grants: readonly AccessGrant[],
-): Promise<GrantableSecret[]> {
-  if (names.length === 0) {
-    return [];
-  }
-
-  if (!isScopedManager(grants)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: 'a token that may grant secrets needs a manage grant and none on all imps',
-    });
-  }
-
-  const grantable: GrantableSecret[] = [];
-
-  for (const name of names) {
-    const generation = await readGeneration(name);
-
-    if (generation === undefined) {
-      throw buildNotFoundError('secret', name);
-    }
-
-    grantable.push({ name, generation });
-  }
-
-  return grantable;
-}
-
-function requireImageScope(imageRefPrefix: string | null, grants: readonly AccessGrant[]): void {
-  if (imageRefPrefix !== null && !isScopedManager(grants)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: 'a token that may add images needs a manage grant and none on all imps',
-    });
-  }
+): Refused | null {
+  return imageRefPrefix === null || isScopedManager(grants)
+    ? null
+    : buildRefused(
+        'BAD_REQUEST',
+        'a token that may add images needs a manage grant and none on all imps',
+      );
 }
 
 // a token from before grants holds the one grant that its scope and imps make
 function pickRecordGrants(record: Readonly<TokenRecord>): readonly AccessGrant[] {
   return record.grants ?? toLegacyGrants(record);
-}
-
-async function checkGenerations(
-  readGeneration: ReadGeneration,
-  generations: Readonly<Record<string, string>>,
-): Promise<void> {
-  for (const [name, generation] of Object.entries(generations)) {
-    if ((await readGeneration(name)) !== generation) {
-      throw buildConflictError(
-        'secret',
-        name,
-        `secret ${name} was rebound or deleted since its generation was read`,
-      );
-    }
-  }
 }

@@ -4,7 +4,6 @@ import { toRefused } from '../core/fits/to-refused';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { ImpRecord } from '../core/rows/list-imps';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import { toCallerError } from '../services/access/to-caller-error';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import type { OpenProgram, ProgramGuests } from '../services/programs/types';
 import { createClientAccess } from './create-client-access';
@@ -14,6 +13,7 @@ import { buildProgramDrivers } from './programs/build-program-drivers';
 import type { ProgramParts } from './programs/types';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { toAgentRefusal } from './to-agent-refusal';
+import { toCallerError } from './to-caller-error';
 import type { CommandDrivers } from './types';
 
 interface ProgramAccessCore extends ClientCore, Pick<CommandDrivers, 'programRuntime' | 'agent'> {}

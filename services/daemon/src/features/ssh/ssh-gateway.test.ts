@@ -16,15 +16,18 @@ import { createTransactions } from '../../core/tables/create-transactions';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { createSshDeps } from '../../impd/create-ssh-deps';
+import { CREDENTIAL_TOOLS } from '../../impd/credential-tools';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
+import { requireAnswer } from '../../impd/require-answer';
+import { requireLiveCredential } from '../../impd/require-live-credential';
 import { createAuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { createCallerChecks } from '../../services/access/create-caller-checks';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { createToken } from '../../test-utils/identity/create-token';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -57,6 +60,7 @@ async function setupTest() {
   const revocations = createRevocations();
 
   const tokens = await loadTokenStore({
+    tools: CREDENTIAL_TOOLS,
     hostId: 'test',
     removeGrants: () => Promise.resolve(),
     storage: await openStandaloneAccessTables(db),
@@ -2427,7 +2431,8 @@ test('it logs a key bound to a token in to its imps, as the token', async () => 
     run.emit({ type: 'exit', code: 0, signal: 0 });
   };
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'boxes', scope: 'exec', imps: ['bo*'], sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2518,7 +2523,8 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2548,7 +2554,8 @@ test('it refuses a key bound to dev-* on an imp in a project, with one lookup an
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2576,7 +2583,8 @@ test('it refuses a key bound to dev-* on an imp that does not exist, with one lo
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2607,7 +2615,8 @@ test('it refuses a key on a read-only token as it refuses an unknown key', async
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'viewer', scope: 'read', imps: null, sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2638,7 +2647,8 @@ test('it logs a bound key that authorized_keys lists later in only as its token'
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2671,14 +2681,20 @@ test('it refuses a key once its binding is removed after its file line was', asy
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] }, buildMockPrincipal());
+  await createToken(
+    ctx.tokens,
+    { name: 'dev', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const removed = new Date(Date.now() + 60_000);
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
   utimesSync(ctx.keysPath, removed, removed);
 
-  const added = await ctx.tokens.addKey('dev', key.public);
+  const answer = await ctx.tokens.addKey('dev', key.public);
+
+  const added = requireAnswer(answer);
 
   const bound = await openSshClient({
     host: '127.0.0.1',
@@ -2714,9 +2730,11 @@ test('it refuses a key whose binding was removed', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
+  await createToken(ctx.tokens, { name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
-  const added = await ctx.tokens.addKey('ci', key.public);
+  const answer = await ctx.tokens.addKey('ci', key.public);
+
+  const added = requireAnswer(answer);
 
   const bound = await openSshClient({
     host: '127.0.0.1',
@@ -2781,7 +2799,8 @@ test('it logs a bound key in while authorized_keys is off', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2841,7 +2860,8 @@ test('it ends a live ssh connection when its token is removed', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -2872,9 +2892,11 @@ test('it ends a live ssh connection when its bound key is removed', async () => 
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
+  await createToken(ctx.tokens, { name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
-  const added = await ctx.tokens.addKey('ci', key.public);
+  const answer = await ctx.tokens.addKey('ci', key.public);
+
+  const added = requireAnswer(answer);
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -2902,7 +2924,8 @@ test('it ends at once a login whose key was removed as it logged in', async () =
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
     buildMockPrincipal(),
   );
@@ -3370,7 +3393,8 @@ test('it runs no command on an open connection once the imp left the token’s p
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3418,7 +3442,8 @@ test('it runs no command on an open connection once the imp lost the token’s l
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { labels: { team: 'fruit' } } }],
@@ -3465,7 +3490,8 @@ test('it refuses a new command on the open connection alike when the imp is hidd
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3528,7 +3554,8 @@ test('it runs a command on an open connection after a change that keeps the imp 
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3572,7 +3599,8 @@ test('it starts no sftp on an open connection once the imp left the token’s pr
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3614,7 +3642,8 @@ test('it dials no forward on an open connection once the imp left the token’s 
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3649,7 +3678,8 @@ test('it dials no streamlocal forward on an open connection once the imp left th
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3684,7 +3714,8 @@ test('it opens no guest listener for ssh -R once the imp left the token’s proj
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3719,7 +3750,8 @@ test('it closes a guest client of an open ssh -R once the imp left the token’s
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3765,7 +3797,8 @@ test('it closes a guest client whose ssh -R channel opened as the imp left the t
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3808,7 +3841,8 @@ test('it closes a guest client of the agent socket once the imp left the token�
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3854,7 +3888,8 @@ test('it closes a refused guest client as impd, so an expired login still closes
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
@@ -3892,7 +3927,8 @@ test('it runs a command after the imp left the token’s project during the logi
 
   ctx.ssh.putImp(imp);
 
-  await ctx.tokens.create(
+  await createToken(
+    ctx.tokens,
     {
       name: 'ci',
       grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],

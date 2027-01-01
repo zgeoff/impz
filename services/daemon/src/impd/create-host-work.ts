@@ -18,7 +18,7 @@ import type {
   createBackupOperations,
   createCleanUpOperation,
 } from './create-parts';
-import { requireAccepted } from './require-accepted';
+import { requireAnswer } from './require-answer';
 
 interface HostWorkSources {
   readonly db: ImpDatabase;
@@ -59,7 +59,7 @@ export function createHostWork(sources: HostWorkSources): HostWork {
           sources.core.transact(call.by, joined),
         );
 
-        requireAccepted(checked);
+        requireAnswer(checked);
       }),
     );
 

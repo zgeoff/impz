@@ -1,9 +1,9 @@
-import type { Principal } from '../../api/types';
-import { AddressTakenError } from '../../core/errors/address-taken-error';
-import { RamBudgetError } from '../../core/host-memory/ram-budget-error';
-import type { ProtectedImp } from '../../core/host-memory/ram-budget-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { isImpVisible } from './principal/is-imp-visible';
+import type { Principal } from '../api/types';
+import { AddressTakenError } from '../core/errors/address-taken-error';
+import { RamBudgetError } from '../core/host-memory/ram-budget-error';
+import type { ProtectedImp } from '../core/host-memory/ram-budget-error';
+import { ImpdError } from '../platform/errors/impd-error';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 interface Viewer {
   readonly principal: Readonly<Principal>;

@@ -16,19 +16,19 @@ import type {
   ImageCall,
   Call as ImpCall,
   LiveCredential,
-  LiveGuard,
+  PartAccess,
   PartCaller,
   Principal,
   RequestFacts,
 } from '../../api/types';
+import type { Refused } from '../../core/tables/refused';
 import type { Imp as StoredImp } from '../../core/write-imp/imp';
-import type { ImpQueries } from '../../platform/db/open-database';
 import type { AuditedImp } from './audit/api-audit';
-import type { canGiveSecret } from './principal/can-give-secret';
-import type { isHostManager } from './principal/is-host-manager';
-import type { isImpVisible } from './principal/is-imp-visible';
-import type { isOperationVisible } from './principal/is-operation-visible';
-import type { requireAllowed } from './principal/require-allowed';
+
+export interface CredentialReads {
+  readonly readCredential: PartAccess['readCredential'];
+  readonly now: () => number;
+}
 
 // A secret a call grants or revokes. `generation` is its current generation, or null when no such
 // secret exists, which no grantable entry matches.
@@ -130,15 +130,21 @@ export interface AuditDetail {
 export interface AdmittedCall extends LiveCredential {
   readonly auditDetail: AuditDetail;
   readonly imps: ResolvedImps;
-  readonly requireLive: LiveGuard;
+  readonly readLive: ReadLive;
 }
 
-interface CheckedCallRequest extends Omit<DeclaredCall, 'onClaimedImp'> {
+// The caller as its rows hold it now, or the refusal of a credential that has ended.
+type ReadLive = () => Promise<LiveCredential | Refused>;
+
+export interface CheckedCallRequest extends Omit<DeclaredCall, 'onClaimedImp'> {
   readonly principal: Readonly<Principal>;
   readonly resolved: ResolvedImps;
-  readonly requireLive: LiveGuard;
+  readonly readLive: ReadLive;
   readonly recordImp: HostCall['recordImp'];
   readonly recordDetail: ImageCall['recordDetail'];
+
+  // what a handler's read of its caller throws
+  readonly toError: (refused: Refused) => Error;
 }
 
 export interface Access {
@@ -146,28 +152,17 @@ export interface Access {
 
   // aborts once a credential behind the principal goes; null when nothing can end it
   readonly readEnd: (principal: Readonly<Principal>) => AbortSignal | null;
-  readonly requireLive: (
-    principal: Readonly<Principal>,
-    queries?: ImpQueries,
-  ) => Promise<LiveCredential>;
+  readonly readLive: (principal: Readonly<Principal>) => Promise<LiveCredential | Refused>;
 
   // checks the call, runs it when it may, and leaves its audit row
   readonly runCall: <T>(
     call: DeclaredCall & LiveCredential,
     run: (admitted: AdmittedCall) => Promise<T>,
-  ) => Promise<T>;
-  readonly requireCall: (call: DeclaredCall & LiveCredential) => Promise<ResolvedImps>;
+  ) => Promise<T | Refused>;
+  readonly readCall: (call: DeclaredCall & LiveCredential) => Promise<ResolvedImps | Refused>;
   readonly buildCall: (
     request: CheckedCallRequest,
     common: AnyCall,
   ) => HostCall | ImpCall | GrantCall | ImageCall;
   readonly buildCaller: (caller: Caller) => PartCaller;
-  readonly toCallerError: (error: unknown, viewer: LiveCredential) => unknown;
-
-  readonly isHostManager: typeof isHostManager;
-  readonly isImpVisible: typeof isImpVisible;
-  readonly isOperationVisible: typeof isOperationVisible;
-
-  readonly requireAllowed: typeof requireAllowed;
-  readonly canGiveSecret: typeof canGiveSecret;
 }

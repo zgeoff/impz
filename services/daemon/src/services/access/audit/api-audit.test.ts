@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { createImage } from '../../../impd/images/create-image';
 import { openStandaloneAccessTables } from '../../../impd/open-standalone-access-tables';
 import { ImpdError } from '../../../platform/errors/impd-error';
@@ -21,6 +22,7 @@ async function setupTest() {
   const audit = createApiAudit({
     background: createTestBackground(),
     storage,
+    log: buildImpdLog('audit'),
     now: () => clock.at,
     readErrorCode: (error) =>
       error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',

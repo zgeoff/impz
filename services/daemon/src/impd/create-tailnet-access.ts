@@ -1,4 +1,5 @@
 import type { Config } from '../config';
+import { findHostName } from '../platform/http/find-host-name';
 import {
   createTailnetIdentities,
   runWhois,
@@ -34,6 +35,7 @@ export function createTailnetAccess(
     knownHosts: createKnownHosts({
       readTailscale,
       apiHost: config.https?.apiHost ?? null,
+      findHostName,
     }),
   };
 }

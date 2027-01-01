@@ -9,7 +9,7 @@ test('it refuses a call on an imp that no grant could reach', async () => {
 
   const access = createTestAccess({ db: database.db });
 
-  const checked = access.requireCall({
+  const checked = access.readCall({
     procedure: 'imps.get',
     onClaimedImp: 'answers',
     meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
@@ -18,7 +18,7 @@ test('it refuses a call on an imp that no grant could reach', async () => {
     nowMs: 0,
   });
 
-  await expect(checked).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(checked).resolves.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it takes the reads that a test passes in', async () => {
@@ -27,7 +27,7 @@ test('it takes the reads that a test passes in', async () => {
   const imp = buildMockCoreImp({ name: 'dev-a' });
   const access = createTestAccess({ db: database.db, readImp: () => Promise.resolve(imp) });
 
-  const resolved = await access.requireCall({
+  const resolved = await access.readCall({
     procedure: 'imps.get',
     onClaimedImp: 'answers',
     meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },

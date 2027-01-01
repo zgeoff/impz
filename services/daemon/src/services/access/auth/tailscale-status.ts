@@ -1,6 +1,6 @@
 import { createTtlCache } from '@impz/shared/caches/create-ttl-cache';
+import type { CommandRunner } from '@impz/shared/commands/types';
 import * as z from 'zod';
-import type { CommandRunner } from '../../../platform/process/command-runner';
 
 export interface TailscaleStatus {
   readonly state: string | null;

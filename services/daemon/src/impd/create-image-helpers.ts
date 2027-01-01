@@ -1,13 +1,13 @@
 import type { Principal } from '../api/types';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
-import { toCallerError } from '../services/access/to-caller-error';
 import { GUEST_BUILD_TAG } from '../services/images/constants';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Builders } from '../services/images/types';
 import type { ImageService } from './create-image-service';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
+import { toCallerError } from './to-caller-error';
 import { tryBuildWork } from './try-build-work';
 
 export interface ImageHelperDeps {

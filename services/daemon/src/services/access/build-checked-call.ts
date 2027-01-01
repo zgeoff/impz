@@ -7,34 +7,24 @@ import type {
   HostCall,
   ImageCall,
   Call as ImpCall,
-  LiveGuard,
-  PartAccess,
-  Principal,
   SecretRef,
 } from '../../api/types';
-import { buildNotFoundError } from '../../core/errors/build-not-found-error';
-import { buildRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import { buildCallerAccess } from './build-caller-access';
 import { buildImpsTarget } from './build-imps-target';
+import { buildNotFoundRefusal } from './build-not-found-refusal';
 import { findField } from './find-field';
 import { makeCredentialCheck } from './make-credential-check';
 import { pickHiddenRefusal } from './pick-hidden-refusal';
-import { requireAllowed } from './principal/require-allowed';
+import { checkAllowed } from './principal/check-allowed';
 import { readCreateTarget } from './read-create-target';
 import { readBecomes } from './read-placement';
-import type { CallAccessRequest, ResolvedImps, Target } from './types';
+import type { CallAccessRequest, CheckedCallRequest, CredentialReads, Target } from './types';
 
-interface AuthorizedCall extends Omit<CallAccessRequest, 'onClaimedImp'> {
-  readonly principal: Readonly<Principal>;
-  readonly resolved: ResolvedImps;
-  readonly readCredential: PartAccess['readCredential'];
-  readonly readLive: LiveGuard;
-  readonly recordImp: HostCall['recordImp'];
-  readonly recordDetail: ImageCall['recordDetail'];
-  readonly now: () => number;
-}
+interface AuthorizedCall
+  extends Omit<CheckedCallRequest, 'meta'>, Pick<CallAccessRequest, 'access'>, CredentialReads {}
 
 export function buildCheckedCall(
   options: AuthorizedCall,
@@ -65,7 +55,15 @@ export function buildCheckedCall(
       readCaller: async () => {
         const live = await options.readLive();
 
-        requireAllowed(live, access.scope, readTarget());
+        if (isRefused(live)) {
+          throw options.toError(live);
+        }
+
+        const denied = checkAllowed(live, access.scope, readTarget());
+
+        if (denied !== null) {
+          throw options.toError(denied);
+        }
 
         return {
           caller: {
@@ -99,7 +97,7 @@ export function buildCheckedCall(
   const name = findField(input, field) ?? '';
 
   if (row === undefined) {
-    throw buildNotFoundError('imp', name);
+    throw options.toError(buildNotFoundRefusal('imp', name));
   }
 
   const impID = toTagged<ImpID>(row.id);

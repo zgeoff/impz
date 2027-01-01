@@ -3,14 +3,15 @@ import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hol
 import { buildImageStorage } from '../../impd/build-image-storage';
 import { createImage, readImageByName } from '../../impd/images/create-image';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
+import { requireAnswer } from '../../impd/require-answer';
+import { requireLiveCredential } from '../../impd/require-live-credential';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { requireLiveCredential } from '../access/auth/require-live-credential';
-import { requireImagePin } from '../access/principal/require-image-pin';
+import { checkImagePin } from '../access/principal/check-image-pin';
 import { updateTokenRecord } from '../access/storage/list-token-records';
 import { updateImagePin } from './update-image-pin';
 
@@ -74,7 +75,7 @@ test('it refuses a caller whose token row is gone, and leaves the image unpinned
     subject: 'tester',
     caller: {
       guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-      requirePin: requireImagePin,
+      requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
     },
   });
 
@@ -102,7 +103,7 @@ test('it reads the caller first in the transaction that writes the pin', async (
     subject: 'tester',
     caller: {
       guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-      requirePin: requireImagePin,
+      requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
     },
   });
 
@@ -148,10 +149,12 @@ test.each([[null], ['ghcr.io/other/']])(
 
     const updating = updateTokenRecord(storage, token.id, {
       imageRefPrefix: prefix,
-      check: () => {
+      check: async () => {
         entered.resolve();
 
-        return release.promise;
+        await release.promise;
+
+        return null;
       },
     });
 
@@ -165,7 +168,7 @@ test.each([[null], ['ghcr.io/other/']])(
         subject: 'scoped',
         caller: {
           guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
-          requirePin: requireImagePin,
+          requirePin: (live, held) => requireAnswer(checkImagePin(live, held)).refPrefix,
         },
       },
       'ghcr.io/acme/',

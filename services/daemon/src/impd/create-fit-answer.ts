@@ -7,10 +7,10 @@ import { resolveMaxMemoryMib } from '../core/host-memory/elastic/resolve-max-mem
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { requireCreateAccess } from '../services/access/require-create-access';
-import { toCallerError } from '../services/access/to-caller-error';
+import { checkCreateAccess } from '../services/access/check-create-access';
 import type { ImageRecord } from './images/image-record';
 import { makeSourceReader } from './make-source-reader';
+import { toCallerError } from './to-caller-error';
 
 interface FitAnswerDeps {
   readonly db: ImpDatabase;
@@ -69,9 +69,5 @@ async function readCallerRefusal(
 
   const image = isRefused(found) ? null : found;
 
-  return withRefusal(async () => {
-    await requireCreateAccess(makeSourceReader(deps.db), { input, image, live });
-
-    return null;
-  });
+  return withRefusal(() => checkCreateAccess(makeSourceReader(deps.db), { input, image, live }));
 }

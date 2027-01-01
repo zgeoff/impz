@@ -1,5 +1,7 @@
 import { toExactOptional } from '@zgeoff/std';
 import type { Handlers } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { readCallAudit } from './audit/read-call-audit';
 import type { TokenStore } from './auth/token-store';
 import { toIdentity } from './principal/to-identity';
@@ -7,9 +9,20 @@ import { toIdentity } from './principal/to-identity';
 type AccessDeps = Parameters<typeof readCallAudit>[0] & {
   readonly tokens: TokenStore;
   readonly applyGrants: () => Promise<void>;
+
+  // Every call may answer BAD_REQUEST, so no procedure declares it and a handler throws it.
+  readonly buildBadRequest: (message: string) => Error;
 };
 
 export function createAccessProcedures(deps: AccessDeps) {
+  const toAnswer = <T>(answer: T | Refused): T | Refused => {
+    if (isRefused(answer) && answer.code === 'BAD_REQUEST') {
+      throw deps.buildBadRequest(answer.message);
+    }
+
+    return answer;
+  };
+
   const procedures: Handlers<'access'> = {
     tokens: {
       list: async (_input, call) => {
@@ -17,20 +30,29 @@ export function createAccessProcedures(deps: AccessDeps) {
 
         return deps.tokens.readTokens();
       },
-      create: (input, call) =>
-        deps.tokens.create(
+      create: async (input, call) => {
+        const created = await deps.tokens.create(
           {
             ...toExactOptional(input),
             sshKeys: input.sshKeys ?? [],
             grantable: input.grantable ?? [],
           },
           call.caller.principal,
-          { by: call.by },
-        ),
+          call.by,
+        );
+
+        return toAnswer(created);
+      },
       update: async (input, call) => {
         const { name, ...change } = toExactOptional(input);
 
-        const updated = await deps.tokens.update(name, change, { by: call.by });
+        const written = await deps.tokens.update(name, change, call.by);
+
+        const updated = toAnswer(written);
+
+        if (isRefused(updated)) {
+          return updated;
+        }
 
         if (updated.droppedGrants > 0) {
           await deps.applyGrants();
@@ -39,15 +61,19 @@ export function createAccessProcedures(deps: AccessDeps) {
         return updated.token;
       },
       remove: async (input, call) => {
-        await deps.tokens.remove(input.name, { by: call.by });
+        const refused = await deps.tokens.remove(input.name, call.by);
 
-        return {};
+        return refused ?? {};
       },
-      addKey: (input, call) => deps.tokens.addKey(input.name, input.key, { by: call.by }),
-      removeKey: async (input, call) => {
-        await deps.tokens.removeKey(input.name, input.fingerprint, { by: call.by });
+      addKey: async (input, call) => {
+        const added = await deps.tokens.addKey(input.name, input.key, call.by);
 
-        return {};
+        return toAnswer(added);
+      },
+      removeKey: async (input, call) => {
+        const refused = await deps.tokens.removeKey(input.name, input.fingerprint, call.by);
+
+        return refused ?? {};
       },
       whoami: (_input, call) =>
         Promise.resolve({

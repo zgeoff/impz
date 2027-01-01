@@ -4,7 +4,8 @@ import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { Principal } from '../../../api/types';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { isRefused } from '../../../core/tables/refused';
+import type { Log } from '../../../core/tables/types';
 import { toApiActor } from '../principal/to-api-actor';
 import { listApiCalls, writeApiCall } from '../storage/list-api-calls';
 import type { AccessTables } from '../storage/types';
@@ -48,6 +49,7 @@ interface AuditedCall {
 }
 
 export interface ApiAudit {
+  // `failure` is null for a call that succeeded, and else its refusal or what it threw
   readonly record: (call: AuditedCall, failure: unknown) => void;
   readonly listCalls: (
     imp: Readonly<ImpRef> | null,
@@ -61,6 +63,7 @@ interface ApiAuditDeps {
   readonly storage: AccessTables;
   readonly now: () => number;
   readonly readErrorCode: (failure: unknown) => string;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
@@ -133,14 +136,22 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
       impName: call.imp?.name ?? null,
       impId: call.imp?.id ?? null,
       impProject: call.imp?.project ?? null,
-      outcome: failure === null ? 'ok' : deps.readErrorCode(failure),
+      outcome: readOutcome(deps, failure),
       durationMs: Math.max(0, Math.round(now - call.startedAt)),
       detail: call.detail ?? null,
     });
   } catch (error) {
-    getImpdLogger('audit').warning('{procedure}: {error}', {
+    deps.log.warn('{procedure}: {error}', {
       procedure: call.procedure,
       error: getErrorMessage(error),
     });
   }
+}
+
+function readOutcome(deps: Pick<ApiAuditDeps, 'readErrorCode'>, failure: unknown): string {
+  if (failure === null) {
+    return 'ok';
+  }
+
+  return isRefused(failure) ? failure.code : deps.readErrorCode(failure);
 }

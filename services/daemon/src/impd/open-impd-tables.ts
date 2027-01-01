@@ -8,13 +8,14 @@ import { makeRequireCheck } from '../core/write-imp/make-require-check';
 import type { Activity } from '../core/write-imp/read-core-imp';
 import { openBrokerTables } from '../features/credential-broker/audit/open-broker-tables';
 import { createExposureStore } from '../features/public-exposure/create-exposure-store';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { readLiveCredential } from '../services/access/auth/read-live-credential';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { GENERATED_TABLES as IMAGE_TABLES } from '../services/images/generated-tables';
 import type { Rows as ImageRows } from '../services/images/generated-tables';
 import { openPolicyTables } from '../services/network-policy/storage/open-policy-tables';
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
+import { buildImpdLog } from './build-impd-log';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 import { TABLES_ONLY_OWNERS } from './tables-only-owners';
@@ -51,7 +52,7 @@ export async function openImpdTables(db: LoggedDatabase, options: Readonly<ImpdT
   const imageTables = core.openTables<ImageRows>(IMAGE_TABLES);
 
   const readCredential: PartAccess['readCredential'] = (trx, principal, nowMs) =>
-    requireLiveCredential(core.transactions.read(trx), principal, nowMs);
+    readLiveCredential(core.transactions.read(trx), principal, nowMs);
 
   return {
     ...core,
@@ -62,6 +63,7 @@ export async function openImpdTables(db: LoggedDatabase, options: Readonly<ImpdT
     accessTables: openAccessTables({
       ...core,
       listImps: core.imps.listImps,
+      log: buildImpdLog('api'),
       ...createTokenSecrets(secretTables),
     }),
     exposures: createExposureStore(core),

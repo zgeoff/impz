@@ -19,7 +19,6 @@ import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
 import { createCallerChecks } from '../services/access/create-caller-checks';
-import { toCallerError } from '../services/access/to-caller-error';
 import { AgentError } from '../vm/agent-client/agent-connection';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
 import {
@@ -37,6 +36,7 @@ import type { GuestServiceDeps } from './create-guest-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';
+import { toCallerError } from './to-caller-error';
 import type { GuestRuntime } from './types';
 
 interface GuestServiceDrivers extends Pick<GuestServiceDeps, 'readLegacyServices' | 'clock'> {

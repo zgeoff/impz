@@ -4,8 +4,8 @@ import type { Config } from '../config';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { StreamedRunner } from '../platform/process/command-runner';
-import { requireImageAdd } from '../services/access/principal/require-image-add';
-import { requireImagePin } from '../services/access/principal/require-image-pin';
+import { checkImageAdd } from '../services/access/principal/check-image-add';
+import { checkImagePin } from '../services/access/principal/check-image-pin';
 import { createImageAdds } from '../services/images/adds/create-image-adds';
 import type { ImageAdds } from '../services/images/adds/create-image-adds';
 import { createImages } from '../services/images/create-images';
@@ -19,6 +19,7 @@ import type { SavedImageFiles } from './build-image-hold-deps';
 import { buildImageStorage } from './build-image-storage';
 import { buildImpdLog } from './build-impd-log';
 import { makeImageCall } from './make-image-call';
+import { requireAnswer } from './require-answer';
 
 export type { ImageHolds } from '../services/images/types';
 
@@ -71,7 +72,10 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     log: buildImpdLog('image'),
   };
 
-  const images = createImages({ ...shared, requirePin: requireImagePin });
+  const images = createImages({
+    ...shared,
+    requirePin: (live, image) => requireAnswer(checkImagePin(live, image)).refPrefix,
+  });
 
   const writer = createImageWriter({
     ...shared,
@@ -83,7 +87,9 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
       ...shared,
       requireNewName: images.requireNewName,
       probeImageFiles: images.probeImageFiles,
-      requireAdd: requireImageAdd,
+      requireAdd: (live, image) => {
+        requireAnswer(checkImageAdd(live, image));
+      },
     },
     writer,
   );

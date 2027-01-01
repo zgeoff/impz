@@ -1,22 +1,21 @@
 import { parseImpRef } from '@impz/api';
 import type { Principal } from '../../../api/types';
-import {
-  buildForbiddenError,
-  buildNotFoundError,
-} from '../../../core/errors/build-not-found-error';
+import type { Refused } from '../../../core/tables/refused';
 import { buildNamedAttributes } from '../build-named-attributes';
+import { buildNotFoundRefusal } from '../build-not-found-refusal';
 import { decide } from '../principal/decide';
+import { toAccessRefusal } from '../to-access-refusal';
 import type { CheckedImp } from '../types';
 import type { AuditImps } from './types';
 
 // The imp a reference names. A named imp that the caller may not read is NOT_FOUND, as when the
 // reference has no imp; so is a reference to none when `mustExist`, for a listing by the imp's ID.
-export async function requireAuditImp(
+export async function readAuditImp(
   imps: Pick<AuditImps, 'readImpByRef'>,
   sight: Readonly<{ principal: Principal; nowMs: number }>,
   name: string | undefined,
   mustExist: boolean,
-): Promise<CheckedImp | null> {
+): Promise<CheckedImp | Refused | null> {
   if (name === undefined) {
     return null;
   }
@@ -32,14 +31,10 @@ export async function requireAuditImp(
   });
 
   if (decision.allowed) {
-    if (mustExist && found === null) {
-      throw buildNotFoundError('imp', name);
-    }
-
-    return found;
+    return mustExist && found === null ? buildNotFoundRefusal('imp', name) : found;
   }
 
-  throw decision.reason === 'imp_out_of_scope'
-    ? buildNotFoundError('imp', name)
-    : buildForbiddenError(decision.message, decision.reason, decision.closest);
+  return decision.reason === 'imp_out_of_scope'
+    ? buildNotFoundRefusal('imp', name)
+    : toAccessRefusal(decision);
 }

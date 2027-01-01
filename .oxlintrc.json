@@ -354,8 +354,6 @@
           "daemon-target-check": [
             "services/daemon/src/core/write-imp/{ask,build-work-caller,require-target-caller}.ts"
           ],
-          // the imp as an update leaves it, which the access check and the write both read
-          "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
@@ -567,13 +565,6 @@
             "services/daemon/src/core/state/update-locked-imp-state.ts"
           ],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
-          "daemon-file-hold-contract": [
-            "services/daemon/src/core/files/types.ts",
-            "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
-          ],
-          "daemon-exec-budget-refusal": [
-            "services/daemon/src/core/host-memory/ram-budget-error.ts"
-          ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-images-contract": [
             "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
@@ -664,32 +655,26 @@
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
-          "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-decision": [
             "services/daemon/src/services/access/principal/decide.ts",
             "services/daemon/src/services/access/{build-imps-target,find-field,make-credential-check,read-placement}.ts"
           ],
           "daemon-access-credential-read": [
-            "services/daemon/src/services/access/auth/require-live-credential.ts"
+            "services/daemon/src/services/access/auth/read-live-credential.ts"
           ],
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
           "daemon-access-internals": [
-            "services/daemon/src/services/access/{build-caller-access,build-checked-call,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
-            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp}.ts",
-            "services/daemon/src/services/access/auth/authenticate.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-conflict-refusal,build-not-found-refusal,check-network-scope,check-template-source,find-declared-access,read-access-check,read-call-access,run-access-call}.ts",
+            "services/daemon/src/services/access/audit/{read-audit-filter,read-audit-imp,read-audited-imp}.ts",
+            "services/daemon/src/services/access/auth/{authenticate,check-generations,read-grantable}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,is-move-claim,list-caller-imps,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
-            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-refusal,check-create-access,create-caller-checks,create-login-access,is-move-claim,list-caller-imps}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,read-live-credential,revocations,tailscale-status,token-store,types}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-audit-view,read-call-audit}.ts",
+            "services/daemon/src/services/access/principal/{can-give-secret,check-allowed,check-image-add,check-image-pin,is-imp-visible,is-operation-visible,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
-          ],
-          "daemon-access-platform": [
-            "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,open-database}.ts",
-            "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
@@ -697,7 +682,7 @@
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
-            "services/daemon/src/core/write-imp/{ask,claim,find-claim-feature,imp,imp-writer,to-imp-attributes}.ts",
+            "services/daemon/src/core/write-imp/{ask,claim,find-claim-feature,imp,imp-writer,resolve-imp-becomes,to-imp-attributes}.ts",
             "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
@@ -712,8 +697,8 @@
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
           ],
           "daemon-backups": ["services/daemon/src/features/backups/**"],
-          "daemon-credential-gone-error": [
-            "services/daemon/src/services/access/build-credential-gone-error.ts"
+          "daemon-credential-gone-refusal": [
+            "services/daemon/src/services/access/build-credential-gone-refusal.ts"
           ],
           "daemon-backup-tests": [
             "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts"
@@ -1514,7 +1499,11 @@
               "services/daemon/src/features/{checkpoints,commands,events-and-operations,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
-              "services/daemon/src/services/access/**",
+              "services/daemon/src/services/access/{check-network-scope,check-template-source,create-access,create-access-host-part,create-access-procedures,create-caller-checks,read-call-access,read-caller,run-access-call}.test.ts",
+              "services/daemon/src/services/access/audit/{api-audit,read-audited-imp,read-call-audit}.test.ts",
+              "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,read-live-credential,revocations,tailscale-status,token,token-store}.test.ts",
+              "services/daemon/src/services/access/principal/{can-give-secret,decide,is-host-manager,is-imp-visible,pick-credential-verdict,to-identity}.test.ts",
+              "services/daemon/src/services/access/storage/{list-api-calls,list-token-records}.test.ts",
               "services/daemon/src/features/backups/*.test.ts",
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
@@ -1588,20 +1577,6 @@
             "reason": "The tests of checkpoints also test the credential of a caller."
           },
           {
-            "name": "daemon-access-dependencies",
-            "from": ["daemon-access"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-core-errors",
-              "daemon-imp-change",
-              "daemon-access",
-              "daemon-part-contracts",
-              "daemon-access-platform",
-              "daemon-exec-budget-refusal"
-            ],
-            "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
-          },
-          {
             "name": "daemon-access-decision-owner",
             "from": ["repository"],
             "to": ["daemon-access-decision"],
@@ -1623,7 +1598,7 @@
             "from": ["repository"],
             "to": ["daemon-access-credential-read"],
             "ignore": ["services/daemon/src/{services/access,impd,test-utils}/**", "**/*.test.ts"],
-            "reason": "Check a caller again with its requireLive, or take readCredential from the composition root."
+            "reason": "Take readCredential from the composition root."
           },
           {
             "name": "daemon-image-name-write-callers",
@@ -1799,7 +1774,7 @@
             "allow": [
               "daemon-backups",
               "daemon-checkpoint-record",
-              "daemon-credential-gone-error",
+              "daemon-credential-gone-refusal",
               "daemon-public-exposure-test-utils",
               "daemon-secret-storage"
             ],

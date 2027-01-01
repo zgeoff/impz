@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readRequestFacts } from '../../../api/read-request-facts';
+import { findHostName } from '../../../platform/http/find-host-name';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
 import { createKnownHosts, isAllowedAmbientRequest } from './is-allowed-ambient-request';
 
@@ -94,6 +95,7 @@ test('#createKnownHosts knows loopback, the node’s names and addresses, and th
   const hosts = createKnownHosts({
     readTailscale: tailscale.readTailscale,
     apiHost: 'imp.example.com',
+    findHostName,
   });
 
   const known = await hosts.read();
@@ -118,6 +120,7 @@ test('#createKnownHosts knows the API host and never the bare domain behind it',
   const hosts = createKnownHosts({
     readTailscale: tailscale.readTailscale,
     apiHost: 'dash.imp.example.com',
+    findHostName,
   });
 
   const known = await hosts.read();
@@ -135,7 +138,11 @@ test('#createKnownHosts knows loopback alone with no node and no domain', async 
     status: { state: null, hostname: null, dnsName: null, ip: null, ips: [] },
   });
 
-  const hosts = createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null });
+  const hosts = createKnownHosts({
+    readTailscale: tailscale.readTailscale,
+    apiHost: null,
+    findHostName,
+  });
 
   const known = await hosts.read();
 

@@ -19,10 +19,9 @@ import type { CheckedTarget } from '../core/write-imp/ask';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
-import { requireLiveCredential } from '../services/access/auth/require-live-credential';
+import { checkCreateAccess } from '../services/access/check-create-access';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
-import { requireCreateAccess } from '../services/access/require-create-access';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointCore } from './build-checkpoint-deps';
@@ -31,6 +30,8 @@ import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 import { readImageArtifact } from './images/create-image';
 import { makeSourceReader } from './make-source-reader';
+import { requireAnswer } from './require-answer';
+import { requireLiveCredential } from './require-live-credential';
 
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 
@@ -94,11 +95,13 @@ export function buildForkDeps(
       checkCreate: async (queries: ImpQueries) => {
         const live = await requireLiveCredential(queries, asked.caller, host.now());
 
-        await requireCreateAccess(makeSourceReader(queries), {
+        const denied = await checkCreateAccess(makeSourceReader(queries), {
           input: { name: fork.name, project: fork.project, labels: fork.labels },
           image: null,
           live,
         });
+
+        requireAnswer(denied);
       },
     };
   };
