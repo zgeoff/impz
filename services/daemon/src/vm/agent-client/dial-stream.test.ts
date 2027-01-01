@@ -10,10 +10,11 @@ import {
   encodeFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { buildStubDialHandler } from '@impz/testing/stand-in/vm/build-stub-dial-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { startStubDialAgent } from '../../test-utils/vm/start-stub-dial-agent';
 import { openDialStream } from './dial-stream';
 
 function setupTest() {
@@ -54,7 +55,7 @@ test('it asks the agent to dial the target', async () => {
 test('it relays both ways, with a half-close each way', async () => {
   const ctx = setupTest();
 
-  await startStubDialAgent(ctx.vsockPath, (asked) => `got ${asked}`);
+  await startTestGuest(ctx.vsockPath, { dial: buildStubDialHandler((asked) => `got ${asked}`) });
 
   const stream = await openDialStream(dialStubAgent(ctx.vsockPath), {
     network: 'tcp',

@@ -11,6 +11,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -48,7 +49,6 @@ import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../test-utils/vm/seed-sleep-meta';
-import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
@@ -2274,7 +2274,7 @@ test('it gives the client the other fields on every imp when snapshot measuremen
 
   invariant(running);
 
-  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, running.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, running.id).vsockSocket, {
     inner: { up: true, restarts: 1 },
   });
 

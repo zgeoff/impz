@@ -20,16 +20,13 @@ import {
   TUNNEL_MAX_FRAME_BYTES,
   TUNNEL_WINDOW_BYTES,
 } from '@impz/api';
-import {
-  buildImagePaths,
-  buildMockNewImage,
-  createImage,
-  startStubDialAgent,
-} from '@impz/daemon/test-utils';
+import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { buildStubDialHandler } from '@impz/testing/stand-in/vm/build-stub-dial-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts, readStreamUntil } from '@zgeoff/testing/process';
@@ -97,11 +94,10 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  const agent = await startStubDialAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (asked) => `got ${asked}`,
-    { stack: ctx.stack },
-  );
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: buildStubDialHandler((asked) => `got ${asked}`),
+    stack: ctx.stack,
+  });
 
   const writeNotice = mock<(text: string) => void>();
 
@@ -126,11 +122,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
   expect(ipv4Reply).toBe('got hello');
   expect(ipv6Reply).toBe('got hi');
 
-  expect(
-    agent.received
-      .filter((frame) => frame.type === FRAME_TYPES.request)
-      .map((frame) => decodeJsonPayload(frame)),
-  ).toStrictEqual([
+  expect(agent.received.map((frame) => decodeJsonPayload(frame))).toStrictEqual([
     { op: 'dial', network: 'tcp', address: '127.0.0.1:5432' },
     { op: 'dial', network: 'tcp', address: '127.0.0.1:5432' },
   ]);
@@ -450,11 +442,10 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  await startStubDialAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (asked) => `got ${asked}`,
-    { stack: ctx.stack },
-  );
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: buildStubDialHandler((asked) => `got ${asked}`),
+    stack: ctx.stack,
+  });
 
   // impd itself never sends text that is not JSON, so a proxy injects it
   const faulty = startStubTunnelFaultProxy(ctx.stack, ctx.url);
@@ -775,11 +766,10 @@ test('#startProxy reports an agent too old to dial, resets the local connection 
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  const agent = await startStubDialAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (asked) => `got ${asked}`,
-    { stack: ctx.stack },
-  );
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: buildStubDialHandler((asked) => `got ${asked}`),
+    stack: ctx.stack,
+  });
 
   const writeNotice = mock<(text: string) => void>();
 

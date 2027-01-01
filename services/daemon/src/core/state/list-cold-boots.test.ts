@@ -1,14 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import {
-  ErrorResponseSchema,
-  FRAME_TYPES,
-  StartedSchema,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
@@ -17,8 +12,9 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
-import { startStubAttachAgent } from '../../test-utils/vm/start-stub-attach-agent';
+import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { listColdBoots, writeColdBootRow, writeMovedBootRows } from './list-cold-boots';
 
 async function setupTest() {
@@ -227,29 +223,25 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
 
   invariant(typeof running?.vmId === 'string');
 
-  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
-    bootId: 'boot-old',
-    replies: [
-      {
-        frame: encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: {
-            code: 'NO_SESSION',
-            message: 'no session "main"',
-            data: {
-              bootId: '22222222-2222-4222-8222-222222222222',
-              previous: {
-                executionGeneration: 'c'.repeat(32),
-                end: 12,
-                exit: { code: 137, signal: 9 },
-              },
-            },
-          },
-        }),
-        isEnd: true,
-      },
-    ],
+  const vsockSocket = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
+
+  const guest = await startTestGuest(vsockSocket, {
+    bootId: '22222222-2222-4222-8222-222222222222',
     stack: ctx.stack,
   });
+
+  const program = await openExecStream(dialStubAgent(vsockSocket), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  invariant(program.output?.continuity === 'offsets');
+
+  guest.writeOutput('main', 'twelve bytes');
+  guest.exitProgram('main', { code: 137, signal: 9 });
+
+  await Array.fromAsync(program.events());
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, running));
 
@@ -260,7 +252,11 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
       coldBoots: [{ cause: 'recovery' }, { cause: 'start' }],
-      previous: { executionGeneration: 'c'.repeat(32), end: 12, exitCode: null },
+      previous: {
+        executionGeneration: program.output.executionGeneration,
+        end: 12,
+        exitCode: null,
+      },
     },
   });
 });
@@ -322,32 +318,28 @@ test('it names the cold boots in a session’s started output', async () => {
 
   const createdBefore = new Date(Date.now());
 
-  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
-    bootId: 'boot-old',
-    replies: [
-      {
-        frame: encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
-          pid: 9,
-          session: 'main',
-          output: {
-            bootId: '22222222-2222-4222-8222-222222222222',
-            executionGeneration: 'c'.repeat(32),
-            bufferStart: 0,
-            end: 5,
-            offset: 2,
-            prelude: 0,
-            resume: { kind: 'exact' },
-          },
-        }),
-        isEnd: false,
-      },
-    ],
+  const vsockSocket = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
+
+  const guest = await startTestGuest(vsockSocket, {
+    bootId: '22222222-2222-4222-8222-222222222222',
     stack: ctx.stack,
   });
 
+  const program = await openExecStream(dialStubAgent(vsockSocket), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  invariant(program.output?.continuity === 'offsets');
+
+  const executionGeneration = program.output.executionGeneration;
+
+  guest.writeOutput('main', 'hello');
+
   const stream = await ctx.imps.openAttach('dev', {
     session: 'main',
-    resumeFrom: { executionGeneration: 'c'.repeat(32), offset: 2 },
+    resumeFrom: { executionGeneration, offset: 2 },
   });
 
   ctx.stack.defer(() => {
@@ -361,7 +353,7 @@ test('it names the cold boots in a session’s started output', async () => {
   expect(stream.output).toStrictEqual({
     continuity: 'offsets',
     bootId: '22222222-2222-4222-8222-222222222222',
-    executionGeneration: 'c'.repeat(32),
+    executionGeneration,
     bufferStart: 0,
     end: 5,
     offset: 2,
@@ -376,10 +368,7 @@ test('it names the cold boots in a session’s started output', async () => {
     resume: { kind: 'exact' },
   });
 
-  if (stream.output?.continuity !== 'offsets') {
-    throw new Error('expected output with offsets');
-  }
-
+  invariant(stream.output?.continuity === 'offsets');
   invariant(stream.output.coldBoots[0]);
 
   expect(new Date(stream.output.coldBoots[0].at)).toBeBetween(createdAfter, createdBefore);
@@ -392,27 +381,24 @@ test('it keeps the data of a resume error the agent sends', async () => {
 
   const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
-    bootId: 'boot-old',
-    replies: [
-      {
-        frame: encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: {
-            code: 'INVALID_RESUME',
-            message: 'offset 9 is past the end of the output, 5',
-            data: { end: 5, bufferStart: 0 },
-          },
-        }),
-        isEnd: true,
-      },
-    ],
-    stack: ctx.stack,
+  const vsockSocket = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
+
+  const guest = await startTestGuest(vsockSocket, { stack: ctx.stack });
+
+  const program = await openExecStream(dialStubAgent(vsockSocket), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
   });
+
+  invariant(program.output?.continuity === 'offsets');
+
+  guest.writeOutput('main', 'hello');
 
   await expect(
     ctx.imps.openAttach('dev', {
       session: 'main',
-      resumeFrom: { executionGeneration: 'c'.repeat(32), offset: 9 },
+      resumeFrom: { executionGeneration: program.output.executionGeneration, offset: 9 },
     }),
   ).rejects.toMatchObject({ code: 'INVALID_RESUME', data: { end: 5, bufferStart: 0 } });
 });
@@ -424,7 +410,7 @@ test('it records a VM impd adopts with a boot it has no record of as unknown', a
 
   const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-before',
     stack: ctx.stack,
   });

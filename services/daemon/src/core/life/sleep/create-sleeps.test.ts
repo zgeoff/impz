@@ -3,6 +3,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -14,7 +15,6 @@ import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
-import { startStubSessionAgent } from '../../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
@@ -248,7 +248,7 @@ test('it keeps the sessions impd saw last, as detached, when the agent does not 
 
   onTestFinished(() => stack.disposeAsync());
 
-  const agent = await startStubSessionAgent(vsockPath, { stack });
+  const agent = await startTestGuest(vsockPath, { stack });
 
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],

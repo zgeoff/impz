@@ -48,9 +48,7 @@ export {
 export { buildStubExecGuest } from './vm/build-stub-exec-guest';
 export { buildStubExecReplies } from './vm/build-stub-exec-replies';
 export { buildStubForwardAgent } from './vm/build-stub-forward-agent';
-export { startStubDialAgent } from './vm/start-stub-dial-agent';
 export { startStubExecAgent } from './vm/start-stub-exec-agent';
-export { startStubInnerAgent } from './vm/start-stub-inner-agent';
 export { readCheckpointById } from '../features/checkpoints/checkpoint-record';
 export { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';

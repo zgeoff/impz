@@ -120,8 +120,9 @@
             "key": "ms",
             "files": [
               "services/daemon/src/core/life/start/create-boots.test.ts",
-              "services/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
-              "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts"
+              "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
+              "testing/testing/src/guest/create-test-guests.ts",
+              "testing/testing/src/stand-in/vm/start-test-guest.test.ts"
             ]
           },
           // the key of the manifest that stored backups hold

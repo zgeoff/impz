@@ -8,6 +8,7 @@ import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -23,8 +24,6 @@ import {
   startStubFirecracker,
 } from '../../../test-utils/vm/start-stub-firecracker';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
-import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
-import { startStubReidentifyAgent } from '../../../test-utils/vm/start-stub-reidentify-agent';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { createGroupIndex } from './create-group-index';
 import { createFirecrackerClient } from './firecracker-client';
@@ -114,9 +113,7 @@ test('#reidentifyGuest sends the identity and pings, and returns the boot ID of 
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
-  const agent = await startStubReidentifyAgent(paths.vsockSocket, {
-    knowsReidentify: true,
-  });
+  const agent = await startTestGuest(paths.vsockSocket, { bootId: 'boot-0' });
 
   const reidentified = await createVmRunner(buildStubJails().jails, {
     run: runCommand,
@@ -131,8 +128,12 @@ test('#reidentifyGuest sends the identity and pings, and returns the boot ID of 
     seed: new Uint8Array(64),
   });
 
-  expect([reidentified, agent.claims]).toStrictEqual([
-    { answeredBootId: 'boot-1', pingedBootId: 'boot-1' },
+  const bootId = agent.readBootId();
+
+  expect(bootId).not.toBe('boot-0');
+
+  expect([reidentified, agent.readClaims()]).toStrictEqual([
+    { answeredBootId: bootId, pingedBootId: bootId },
     ['claim-1'],
   ]);
 });
@@ -208,7 +209,7 @@ test('#createTemplateVm builds a template through the client the runner is given
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
   });
 
-  await startStubParkedAgent(plan.paths.vsockSocket);
+  await startTestGuest(plan.paths.vsockSocket, { isParked: true });
   await building;
 
   expect(calls).toIncludeAllMembers([
@@ -225,7 +226,7 @@ test('#claimParkedGuest patches the drive through the client the runner is given
 
   startStubFirecrackerApi(paths.apiSocket);
 
-  await startStubParkedAgent(paths.vsockSocket);
+  await startTestGuest(paths.vsockSocket, { isParked: true });
 
   const runner = createVmRunner(buildStubJails().jails, {
     run: runCommand,

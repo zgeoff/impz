@@ -18,9 +18,9 @@ import {
 } from '@impz/agent-protocol';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { startStubReidentifyAgent } from '../../test-utils/vm/start-stub-reidentify-agent';
 import { openAgentConnection } from './agent-connection';
 import {
   readFrameWithin,
@@ -461,9 +461,7 @@ test('#sendSessionKill rejects with AGENT_OUTDATED for an agent from before sess
 test('#sendReidentify sends the identity and returns the boot ID of the answer', async () => {
   const ctx = setupTest();
 
-  const agent = await startStubReidentifyAgent(ctx.vsockPath, {
-    knowsReidentify: true,
-  });
+  const agent = await startTestGuest(ctx.vsockPath, { bootId: 'boot-0' });
 
   const bootId = await sendReidentify(dialStubAgent(ctx.vsockPath), {
     claimId: 'claim-1',
@@ -477,8 +475,10 @@ test('#sendReidentify sends the identity and returns the boot ID of the answer',
 
   invariant(request);
 
+  expect(bootId).not.toBe('boot-0');
+
   expect([bootId, decodeJsonPayload(request)]).toStrictEqual([
-    'boot-1',
+    agent.readBootId(),
     {
       op: 'reidentify',
       reidentify: {
@@ -495,7 +495,7 @@ test('#sendReidentify sends the identity and returns the boot ID of the answer',
 test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', async () => {
   const ctx = setupTest();
 
-  await startStubReidentifyAgent(ctx.vsockPath, { knowsReidentify: false });
+  await startTestGuest(ctx.vsockPath, { lacks: ['reidentify'] });
 
   const sending = sendReidentify(dialStubAgent(ctx.vsockPath), {
     claimId: 'claim-1',

@@ -3,13 +3,13 @@ import type { Request as AgentRequest } from '@impz/agent-protocol';
 import type { ImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import type { ImpID } from '../../core/tables/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubFilesAgent } from '../../test-utils/vm/start-stub-files-agent';
 
 async function setupTest(options: { customAgent?: boolean } = {}) {
   const stack = new AsyncDisposableStack();
@@ -220,12 +220,11 @@ test('it refuses a write to a full tree as BAD_REQUEST with the agent’s reason
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsFiles: true,
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
-  agent.full.isFull = true;
+  agent.failOp('files.write', { code: 'NO_SPACE', message: 'the read-only files are full' });
 
   await expect(
     ctx.client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
@@ -241,8 +240,8 @@ test('it refuses a write on an agent from before the read-only files as AGENT_OU
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsFiles: false,
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    lacks: ['files.write', 'files.remove'],
     stack: ctx.stack,
   });
 

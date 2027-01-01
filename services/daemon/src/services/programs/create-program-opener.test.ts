@@ -10,13 +10,14 @@ import {
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubExecAgent } from '../../test-utils/vm/build-stub-exec-agent';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
 async function setupTest() {
@@ -461,7 +462,7 @@ test('it refuses an exec that requires the broker without a grant', async () => 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -482,7 +483,7 @@ test('it runs an exec without the requirement on an imp with no grant', async ()
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -500,7 +501,7 @@ test('it never sends the requirement to the agent', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -516,11 +517,12 @@ test('it never sends the requirement to the agent', async () => {
 
   stream.close();
 
-  const [sent] = agent.readExecPayloads();
+  const exec = agent.received
+    .map((frame) => decodeJsonPayload(frame))
+    .find((sent) => isRecord(sent) && sent['op'] === 'exec');
 
-  invariant(sent !== undefined);
-
-  expect(sent).not.toHaveProperty('require');
+  expect(exec).toMatchObject({ op: 'exec', argv: ['true'] });
+  expect(exec).not.toHaveProperty('require');
 });
 
 test('it refuses an env that replaces a broker variable, and names it', async () => {
@@ -530,7 +532,7 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -560,7 +562,7 @@ test('it passes an env variable the broker does not set', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -587,7 +589,7 @@ test('it refuses the broker requirement for an outer exec', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 

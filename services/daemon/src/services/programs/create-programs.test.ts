@@ -5,6 +5,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -20,7 +21,6 @@ import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import { createPrograms } from './create-programs';
 import type { ExecBackend } from './types';
@@ -55,7 +55,7 @@ test.each([
   const core = ctx.impd.tableCore;
   const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -250,7 +250,7 @@ test('it opens a second program while the first program still has a use', async 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -277,7 +277,7 @@ test('it starts nothing and leaves the imp asleep when an attach has wake disabl
 
   await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -289,7 +289,7 @@ test('it starts nothing and leaves the imp asleep when an attach has wake disabl
 
   expect({
     state: record?.state,
-    run: agent.readRun('main'),
+    run: agent.readSession('main'),
     uses: ctx.imps.tracker.count(imp.id, 'exec'),
   }).toStrictEqual({ state: 'sleeping', run: undefined, uses: 0 });
 });
@@ -301,7 +301,7 @@ test('it refuses the exec when the CA bundle step fails', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -326,7 +326,7 @@ test('it logs one CA warning and keeps the requested environment for an optional
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -364,7 +364,7 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -412,7 +412,7 @@ test('it runs the CA bundle step before the first exec of a boot, with the broke
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -445,7 +445,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -494,7 +494,7 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -544,7 +544,7 @@ test('it gives the turn back while a program that needed the set-up still runs',
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -753,7 +753,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -819,7 +819,7 @@ test('#openExec never sends the start frame when the caller leaves during broker
 
   const imp = await ctx.imps.createImp({ name: 'paint' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -884,7 +884,7 @@ test('it releases the imp turn at the required setup deadline even if the instal
 
   const imp = await ctx.imps.createImp({ name: 'paint' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -1013,7 +1013,7 @@ test('it refuses a required program when the VM changes during set-up', async ()
 
   const imp = await ctx.imps.createImp({ name: 'paint' });
 
-  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
