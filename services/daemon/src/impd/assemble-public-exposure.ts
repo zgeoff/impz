@@ -2,6 +2,8 @@ import type { HttpsConfig } from '../features/https/read-https-config';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import { createPublicExposure } from '../features/public-exposure/create-public-exposure';
 import type { PublicExposureDeps } from '../features/public-exposure/types';
+import { mintSecret } from '../platform/secrets/mint-secret';
+import { buildImpdLog } from './build-impd-log';
 
 type Site = NonNullable<PublicExposureDeps['site']>;
 
@@ -27,6 +29,8 @@ export function assemblePublicExposure(
     findKnownLabel: proxy.findKnownLabel,
     site: site === null ? null : buildSite(site.config, site.https),
     nowMs,
+    mintSecret,
+    log: buildImpdLog('public'),
     stopping: core.stopping,
   });
 }
