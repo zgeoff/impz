@@ -8,7 +8,6 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 // a test impd runs on
 export async function createTestBrokerCore(db: ImpDatabase) {
   const core = await openTableCore(db, {
-    requireLiveCredential: () => Promise.reject(new Error('the broker acts for no caller')),
     columns: pick(PART_COLUMNS, ['broker_audit', 'broker_trust']),
     existing: [],
     reservedLabels: [],

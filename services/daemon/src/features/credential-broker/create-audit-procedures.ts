@@ -1,5 +1,4 @@
-import type { Handlers, HostCall } from '../../api/types';
-import type { LiveCredential } from '../../platform/db/types';
+import type { Handlers, HostCall, LiveCredential } from '../../api/types';
 import { listAuditEntries } from './audit/list-audit-entries';
 import { listRefusedRequests } from './audit/list-refused-requests';
 import type { AuditQuery, BrokerTables } from './audit/types';

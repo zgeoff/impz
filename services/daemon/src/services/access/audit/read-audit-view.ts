@@ -1,5 +1,5 @@
+import type { LiveCredential } from '../../../api/types';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { LiveCredential } from '../../../platform/db/types';
 import { readAuditFilter } from './read-audit-filter';
 import { requireAuditImp } from './require-audit-imp';
 import type { AuditedImpRef } from './types';

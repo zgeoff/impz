@@ -1,5 +1,4 @@
-import type { PartCaller } from '../../api/types';
-import type { Principal } from '../../platform/caller/types';
+import type { PartCaller, Principal } from '../../api/types';
 import { decide } from './principal/decide';
 import { toAccessRefusal } from './to-access-refusal';
 

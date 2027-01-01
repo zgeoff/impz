@@ -139,7 +139,7 @@ async function setupTest(example: Example = {}) {
           db,
           readImp: read,
           audit: { record: audit },
-          readCredential: core.tableCore.readCredential,
+          readCredential: core.readCredential,
           now: clock.now,
         }),
         clock,

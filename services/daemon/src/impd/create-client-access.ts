@@ -1,5 +1,5 @@
 import { toTagged } from '@zgeoff/std';
-import type { Caller } from '../api/types';
+import type { Caller, PartAccess } from '../api/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
@@ -15,9 +15,10 @@ import type { PART_COLUMNS } from './generated-parts/part-columns';
 
 export interface ClientCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
-  'imps' | 'readCredential' | 'transact'
+  'imps' | 'transact'
 > {
   readonly db: ImpDatabase;
+  readonly readCredential: PartAccess['readCredential'];
 }
 
 export interface ClientParts {

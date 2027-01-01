@@ -425,9 +425,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const finish = await prepareRestart(imp);
 
       const queued = await withImpTransaction(context.db, async (trx, now) => {
-        if (caller !== undefined) {
-          await context.requireLiveCredential(trx, caller, now);
-        }
+        await caller?.requireLive(trx, now);
 
         return queueOperation(
           trx,

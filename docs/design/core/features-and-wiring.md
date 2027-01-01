@@ -374,11 +374,10 @@ It knows nothing about imps, and imports no layer above it.
   it. The migrations and the row types that they generate are exempt.
 
 `platform` still holds the old record of an imp, `ImpRecord`, and the files that read and write it.
-Two more stay with it. The schema of its service ports is there because those files parse the column
-with it. `Principal` is there because `ImpTarget` and `LiveCredential` name it, and the core and
-`platform` may not import it from access. The [lint config](../../../.oxlintrc.json) names each one
-under the part that takes it, and it moves with the last user of the old record or of `ImpTarget`,
-by [17.29](../plan.md#17-the-other-folders-and-the-api) at the latest.
+The schema of its service ports stays with them, because those files parse the column with it. The
+[lint config](../../../.oxlintrc.json) names each file under the part that takes it. The file moves
+with the last user of the old record or of `ImpTarget`, by
+[17.29](../plan.md#17-the-other-folders-and-the-api) at the latest.
 
 ## What happens when
 

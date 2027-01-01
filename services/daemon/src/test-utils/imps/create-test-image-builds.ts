@@ -5,6 +5,7 @@ import { ImageOpEventSchema } from '@impz/api/public';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { Principal } from '../../api/types';
 import type { Config } from '../../config';
 import type { DiskBudget } from '../../core/files/disk-budget';
 import { isRefused } from '../../core/tables/refused';
@@ -13,7 +14,6 @@ import { createImageBuilds } from '../../features/image-builds/create-image-buil
 import { createImageBuildDeps } from '../../impd/create-image-build-deps';
 import { createImageService } from '../../impd/create-image-service';
 import type { ImageService, ImageServiceDeps } from '../../impd/create-image-service';
-import type { Principal } from '../../platform/caller/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createTarStarter } from '../../services/images/rootfs/create-tar-starter';

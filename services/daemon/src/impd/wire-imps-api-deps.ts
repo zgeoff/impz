@@ -1,8 +1,10 @@
 import { publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
+import type { LiveCredential } from '../api/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { buildTargetCaller } from '../services/access/build-target-caller';
 import { listCallerImps } from '../services/access/list-caller-imps';
 import type { ImpsAPIDeps } from './create-parts';
 import { makeCallerCreate } from './make-caller-create';
@@ -25,7 +27,7 @@ interface TargetCommands extends ImpLists {
   readonly stopImp: (target: CheckedTarget, isForced: boolean) => ReturnType<Commands['stopImp']>;
   readonly sleepImp: (target: CheckedTarget, isForced: boolean) => ReturnType<Commands['sleepImp']>;
   readonly updateImp: (
-    target: CheckedTarget,
+    target: CheckedTarget<LiveCredential>,
     change: Parameters<Commands['updateImp']>[1],
   ) => ReturnType<Commands['updateImp']>;
   readonly resizeDisk: (
@@ -87,7 +89,7 @@ export function wireImpsAPIDeps(
             kind: 'resolved',
             imp: ask.call.imp,
             reference: ask.reference,
-            caller: ask.call.caller.principal,
+            caller: buildTargetCaller(ask.call.caller.principal),
           },
           change,
         ),
@@ -104,7 +106,7 @@ function toTarget(ask: ImpAsk): CheckedTarget {
     kind: 'resolved',
     imp: ask.call.imp,
     reference: ask.reference,
-    caller: ask.call.caller.principal,
+    caller: buildTargetCaller(ask.call.caller.principal),
     by: ask.call.by,
   };
 }

@@ -8,11 +8,17 @@ import * as z from 'zod';
 import { answerChange } from '../api/answer-change';
 import { resolveRefusal } from '../api/resolve-refusal';
 import { runPartProcedure } from '../api/run-part-procedure';
-import type { AnyCall, ApiPart, OpenCall, PairedProcedure, ProcedureRegistry } from '../api/types';
+import type {
+  AnyCall,
+  ApiPart,
+  OpenCall,
+  PairedProcedure,
+  Principal,
+  ProcedureRegistry,
+} from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
-import type { Principal } from '../platform/caller/types';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import type { Access, AdmittedCall } from '../services/access/types';
 import type { RouterDeps } from './create-router';

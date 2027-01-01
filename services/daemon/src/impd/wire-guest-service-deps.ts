@@ -2,6 +2,7 @@ import { callerContract } from '@impz/api';
 import type { ServiceDef } from '@impz/api';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { PartAccess } from '../api/types';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import {
@@ -41,8 +42,9 @@ import type { GuestServiceDrivers } from './types';
 
 export interface GuestServiceCore extends Pick<
   Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>,
-  'imps' | 'openTables' | 'transact' | 'readLegacyQueries' | 'writeServicePorts' | 'readCredential'
+  'imps' | 'openTables' | 'transact' | 'readLegacyQueries' | 'writeServicePorts'
 > {
+  readonly readCredential: PartAccess['readCredential'];
   readonly stopping: AbortSignal;
 }
 

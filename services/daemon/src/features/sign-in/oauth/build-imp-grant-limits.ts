@@ -1,5 +1,5 @@
 import type { GrantLimits } from '@zgeoff/mcp-auth';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { findApproverID } from './find-approver-id';
 import { ImpLimitsSchema } from './imp-limits-schema';
 import type { ImpLimits } from './imp-limits-schema';

@@ -1,6 +1,7 @@
 import { publicParts } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
+import type { PartAccess } from '../api/types';
 import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { FollowImpRows } from '../core/state/types';
@@ -73,7 +74,6 @@ export async function createImpdTables(
   const reservedLabels = reserved === null ? [] : [reserved];
 
   const tableCore = await openTableCore(db, {
-    requireLiveCredential,
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
@@ -105,9 +105,13 @@ export async function createImpdTables(
 
   const exposures = createExposureStore(tableCore);
 
+  const readCredential: PartAccess['readCredential'] = (trx, principal, nowMs) =>
+    requireLiveCredential(tableCore.transactions.read(trx), principal, nowMs);
+
   const registered = createParts(
     {
       ...tableCore,
+      readCredential,
       exposures,
       programRuntime: {
         openGuest: requireGuestRuntime,
@@ -185,7 +189,6 @@ export async function createImpdTables(
     openGuestProgram: registered.openGuestProgram,
     forImps: {
       checks: {
-        requireLiveCredential,
         requireCheck: makeRequireCheck({
           transact: tableCore.transact,
           readImp: tableCore.imps.readImp,
@@ -218,6 +221,7 @@ export async function createImpdTables(
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
+    readCredential,
     audit: registered.audit,
     revocations: registered.revocations,
     earlyParts: registered.earlyParts,
@@ -231,7 +235,7 @@ export async function createImpdTables(
         apiParts: {
           parts,
           selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-          readCredential: tableCore.readCredential,
+          readCredential,
         },
       };
     },

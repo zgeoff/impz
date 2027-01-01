@@ -1,13 +1,10 @@
-import type { Handlers } from '../../api/types';
-import type { LiveCredential } from '../../platform/db/types';
+import type { Handlers, LiveCredential, Principal } from '../../api/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { createBackupService } from './create-backup-service';
 
 // A run falls due by the time since the last one, so a short look keeps a restart of impd from
 // putting it off by a whole interval.
 const LOOK_EVERY_S = 300;
-
-type Principal = LiveCredential['principal'];
 
 interface BackupsDeps {
   // null while no repository is set

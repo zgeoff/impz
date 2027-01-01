@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { CallerOptions } from '../types';
 import type { TailnetIdentities } from './create-tailnet-identities';
 import type { KnownHosts } from './is-allowed-ambient-request';

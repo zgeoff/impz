@@ -121,7 +121,11 @@ async function setupTest(
     const imps = harness.impd.imps;
 
     const wired = wireGuestServiceDeps(
-      { ...harness.impd.tableCore, stopping: new AbortController().signal },
+      {
+        ...harness.impd.tableCore,
+        readCredential: harness.impd.apiParts.readCredential,
+        stopping: new AbortController().signal,
+      },
       {
         runtime: {
           openGuest: imps.openGuest,

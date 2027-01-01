@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
+import type { LiveCheck } from '../../platform/db/types';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { parseStorageKey } from '../../vm/storage/parse-storage-key';
 import type { LiveStorage } from '../../vm/storage/storage-backend';
@@ -14,7 +14,7 @@ import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 export function readLiveStorage(
   db: ImpDatabase,
   publishingKeys: ReadonlySet<string> = new Set(),
-  guard?: LiveGuard,
+  guard?: LiveCheck,
 ): Promise<LiveStorage> {
   const publishing = [...publishingKeys];
 

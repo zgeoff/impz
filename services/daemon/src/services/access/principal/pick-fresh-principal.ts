@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { TokenRecord } from '../storage/list-token-records';
 import { toLegacyGrants } from './to-legacy-grants';
 

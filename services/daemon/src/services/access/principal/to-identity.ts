@@ -1,5 +1,5 @@
 import type { Identity } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { toApiActor } from './to-api-actor';
 import { toLegacyReach } from './to-legacy-reach';
 

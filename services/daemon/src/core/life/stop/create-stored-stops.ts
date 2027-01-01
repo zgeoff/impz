@@ -6,8 +6,7 @@ import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import type { RequireLiveCredential } from '../../../platform/db/types';
+import type { TargetCaller } from '../../../platform/db/read-imp-by-target';
 import { withImpSavepoint, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
@@ -46,7 +45,6 @@ const StopParams = z
   .transform(toExactOptional);
 
 interface StopDeps {
-  readonly requireLiveCredential: RequireLiveCredential;
   readonly db: ImpDatabase;
   readonly ids: OperationIdSource;
   readonly parts: readonly StopPart[];
@@ -58,7 +56,7 @@ interface StopDeps {
 
 export interface StopOwner {
   readonly parentId?: string;
-  readonly caller?: ImpTarget['caller'];
+  readonly caller?: TargetCaller | undefined;
 
   // the claim that the caller holds the imp by, so a stop that parks can take the imp again
   readonly token?: ClaimToken;
@@ -221,9 +219,7 @@ export function createStoredStops(deps: StopDeps) {
       };
 
       const queued = await withImpTransaction(deps.db, async (trx, now) => {
-        if (caller !== undefined) {
-          await deps.requireLiveCredential(trx, caller, now);
-        }
+        await caller?.requireLive(trx, now);
 
         return queueOperation(
           trx,
@@ -288,7 +284,7 @@ export function createStoredStops(deps: StopDeps) {
       imp: HeldRecord,
       how: OptionalSleepHow | 'forced',
       transition: (request: SleepRequest) => Promise<HeldRecord>,
-      caller?: ImpTarget['caller'],
+      caller?: TargetCaller,
     ) => {
       const notice = { to: 'sleeping' as const, how };
       const names = how === 'forced' ? required() : [];
@@ -315,9 +311,7 @@ export function createStoredStops(deps: StopDeps) {
           notice: { to: 'sleeping', how, required: names },
           principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
           check: async (trx) => {
-            if (caller !== undefined) {
-              await deps.requireLiveCredential(trx, caller, deps.db.log.now());
-            }
+            await caller?.requireLive(trx, deps.db.log.now());
           },
         });
       } finally {

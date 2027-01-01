@@ -1,7 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import type { Handlers } from '../../api/types';
-import type { Principal } from '../../platform/caller/types';
+import type { Handlers, Principal } from '../../api/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';

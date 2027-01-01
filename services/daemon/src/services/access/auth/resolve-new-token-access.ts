@@ -1,6 +1,6 @@
 import type { AccessGrant, Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { pickUncoveredGrant } from '../principal/pick-uncovered-grant';
 import { toLegacyGrants } from '../principal/to-legacy-grants';

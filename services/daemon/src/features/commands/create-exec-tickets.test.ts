@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
+import type { Principal } from '../../api/types';
 import type { ImpID } from '../../core/tables/types';
-import type { Principal } from '../../platform/caller/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';

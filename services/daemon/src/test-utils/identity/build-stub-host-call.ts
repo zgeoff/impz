@@ -1,5 +1,4 @@
-import type { HostCall } from '../../api/types';
-import type { Principal } from '../../platform/caller/types';
+import type { HostCall, Principal } from '../../api/types';
 
 // A call that is through the credential check. It decides nothing about an imp, so a handler that
 // asks it to fails the test.

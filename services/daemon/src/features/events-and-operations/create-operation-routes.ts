@@ -9,7 +9,7 @@ import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { toApiOperation } from '../../api/to-api-operation';
 import { toCreateAnswer } from '../../api/to-create-answer';
-import type { Handlers } from '../../api/types';
+import type { Handlers, Principal } from '../../api/types';
 import {
   CAPTURE_KIND,
   isBackupCapture,
@@ -28,7 +28,6 @@ import {
 import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
 import { REMOVE_KIND, REMOVE_RECOVERY } from '../../core/life/remove/read-open-removals';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
-import type { Principal } from '../../platform/caller/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';

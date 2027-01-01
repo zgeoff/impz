@@ -1,10 +1,9 @@
 import type { Scope } from '@impz/api';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { PartAccess } from '../../api/types';
+import type { PartAccess, Principal } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
-import type { Principal } from '../../platform/caller/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { decide } from './principal/decide';

@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
+import type { LiveGuard } from '../../api/types';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,

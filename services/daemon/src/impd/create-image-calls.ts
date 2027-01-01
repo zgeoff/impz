@@ -1,4 +1,5 @@
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import { buildTargetCaller } from '../services/access/build-target-caller';
 import { createImageOpStreamer } from './create-image-op-streamer';
 import type { ImpdTemplates } from './create-impd-templates';
 import type { ImageCalls } from './create-parts';
@@ -17,7 +18,7 @@ export function createImageCalls(
     images: host.images,
     createTemplate: (request) =>
       host.templates.createTemplate(
-        { kind: 'resolved', imp: request.source, caller: request.caller },
+        { kind: 'resolved', imp: request.source, caller: buildTargetCaller(request.caller) },
         request.name,
         request.guard,
       ),

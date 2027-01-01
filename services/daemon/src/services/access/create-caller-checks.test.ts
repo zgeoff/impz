@@ -38,7 +38,10 @@ test('#checkImp judges an OAuth caller by its own grants, whatever its approving
     grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
   });
 
-  const checks = createCallerChecks({ readCredential: core.readCredential, now: ctx.now });
+  const checks = createCallerChecks({
+    readCredential: ctx.impd.apiParts.readCredential,
+    now: ctx.now,
+  });
 
   const check = checks.checkImp(
     { principal, ended: new AbortController().signal },

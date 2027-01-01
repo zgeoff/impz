@@ -1,15 +1,12 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { Handlers, ImageCall } from '../../api/types';
+import type { Handlers, ImageCall, LiveCredential, LiveGuard, Principal } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { ImageAdds } from './adds/create-image-adds';
 import type { ImageRecord } from './storage/image-record';
 import { toApiImage } from './to-api-image';
 import type { Images } from './types';
-
-type Principal = LiveCredential['principal'];
 
 type AddProcedures = Handlers<'images'>['images'];
 

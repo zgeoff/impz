@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';

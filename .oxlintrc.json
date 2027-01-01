@@ -639,7 +639,6 @@
             "services/daemon/src/api/{to-api-checkpoint,to-api-operation,to-create-answer,types}.ts",
             "services/daemon/src/core/create/to-visible-create.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
-            "services/daemon/src/platform/caller/types.ts",
             "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/services/access/build-credential-gone-error.ts",
@@ -688,7 +687,6 @@
             "services/daemon/src/api/public-listener.test.ts"
           ],
           "daemon-sign-in-inputs": [
-            "services/daemon/src/platform/caller/types.ts",
             "services/daemon/src/services/access/principal/{to-legacy-grants,to-legacy-reach}.ts",
             "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
@@ -761,14 +759,14 @@
             "services/daemon/src/services/access/{audit/api-audit,auth/token-store,principal/to-imp-owner}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,check-access,create-caller-checks,create-caller-lookup,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
-            "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
+            "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts"
           ],
@@ -1869,7 +1867,7 @@
               "services/daemon/src/{services/access,surface,impd,test-utils}/**",
               "**/*.test.ts"
             ],
-            "reason": "Take the credential read as a RequireLiveCredential from the composition root."
+            "reason": "Check a caller again with its requireLive, or take readCredential from the composition root."
           },
           {
             "name": "daemon-image-name-write-callers",
@@ -2691,9 +2689,7 @@
         // the migrations, the row types that they generate, and the script that generates them
         "services/daemon/src/platform/db/{db,dump-schema,generated-core-migrations}.ts",
         "services/daemon/src/platform/db/migrations/**",
-        // the exceptions, by the part that takes each: delete a name with its move. services/access
-        "services/daemon/src/platform/caller/types.ts",
-        // core/events
+        // the exceptions, by the part that takes each: delete a name with its move. core/events
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after,tail-imp-events}.ts",
         // the rows of an imp, in the core
         "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",

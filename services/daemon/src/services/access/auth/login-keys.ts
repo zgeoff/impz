@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import type { AuthorizedKey, AuthorizedKeys } from '../../../platform/ssh/authorized-keys';
 import { toLegacyGrants } from '../principal/to-legacy-grants';

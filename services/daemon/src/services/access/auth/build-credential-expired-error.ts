@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { buildForbiddenError } from '../../../platform/errors/build-not-found-error';
 import { describeExpired } from '../principal/describe-expired';
 

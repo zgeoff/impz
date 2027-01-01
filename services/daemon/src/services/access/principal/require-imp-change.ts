@@ -1,5 +1,5 @@
 import type { ImpAttributes, Scope } from '@impz/api';
-import type { LiveCredential } from '../../../platform/db/types';
+import type { LiveCredential } from '../../../api/types';
 import { buildNotFoundError } from '../../../platform/errors/build-not-found-error';
 import { decide } from './decide';
 import { requireAllowed } from './require-allowed';

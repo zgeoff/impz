@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
-import type { GrantableSecret, Principal } from '../../../platform/caller/types';
+import type { GrantableSecret, Principal } from '../../../api/types';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import {
   buildConflictError,

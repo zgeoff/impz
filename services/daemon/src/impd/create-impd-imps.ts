@@ -58,7 +58,7 @@ export interface GovernedParts extends Required<
 > {
   readonly urls: Required<Pick<ImpServiceDeps, 'readPublicUrl' | 'formatHttpsUrl'>>;
   readonly startHooks: StartHookCalls;
-  readonly checks: Pick<ImpServiceDeps, 'requireCheck' | 'requireLiveCredential'>;
+  readonly checks: Pick<ImpServiceDeps, 'requireCheck'>;
   readonly sessions: Pick<ImpServiceDeps, 'countSessions' | 'readLegacySessions'>;
   readonly encodeClaim: ImpServiceDeps['encodeClaim'];
   readonly readClaimToken: ImpServiceDeps['readClaimToken'];

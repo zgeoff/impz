@@ -7,7 +7,7 @@ import { websocket } from 'elysia/websocket';
 import { buildHealth } from '../api/build-health';
 import { createOpenCallHandler } from '../api/create-open-call-handler';
 import { createPartRoutes } from '../api/create-part-routes';
-import type { Principal } from '../platform/caller/types';
+import type { Principal } from '../api/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';

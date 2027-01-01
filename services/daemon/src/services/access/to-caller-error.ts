@@ -1,6 +1,6 @@
+import type { Principal } from '../../api/types';
 import { RamBudgetError } from '../../core/host-memory/ram-budget-error';
 import type { ProtectedImp } from '../../core/host-memory/ram-budget-error';
-import type { Principal } from '../../platform/caller/types';
 import { AddressTakenError } from '../../platform/errors/address-taken-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { isImpVisible } from './principal/is-imp-visible';

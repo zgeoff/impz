@@ -1,6 +1,6 @@
 import type { Scope } from '@impz/api';
 import type { Access } from '@zgeoff/mcp-auth';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { toLegacyGrants } from '../../../services/access/principal/to-legacy-grants';
 import { findTokenID } from '../find-token-id';
 import type { ImpLimits } from './imp-limits-schema';

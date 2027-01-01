@@ -1,6 +1,6 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
 import * as z from 'zod';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { createTtlCache } from '../../../platform/process/create-ttl-cache';
 import { toLegacyGrants } from '../principal/to-legacy-grants';

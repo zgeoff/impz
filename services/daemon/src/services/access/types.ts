@@ -15,12 +15,13 @@ import type {
   HostCall,
   ImageCall,
   Call as ImpCall,
+  LiveCredential,
+  LiveGuard,
   PartCaller,
+  Principal,
 } from '../../api/types';
-import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { AuditedImp } from './audit/api-audit';
 import type { canGiveSecret } from './principal/can-give-secret';
 import type { isHostManager } from './principal/is-host-manager';

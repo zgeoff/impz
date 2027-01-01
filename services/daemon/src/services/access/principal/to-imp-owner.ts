@@ -1,5 +1,5 @@
 import type { PrincipalId } from '@impz/api';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 
 export function toImpOwner(
   principal: Readonly<Pick<Principal, 'id' | 'canOwn'>>,

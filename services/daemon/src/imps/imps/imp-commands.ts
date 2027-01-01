@@ -74,7 +74,10 @@ export interface ImpCommands {
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
-  readonly updateImp: (name: ImpTarget, change: ImpUpdate) => Promise<UpdateResult>;
+  readonly updateImp: (
+    name: Parameters<typeof updateImp>[1],
+    change: ImpUpdate,
+  ) => Promise<UpdateResult>;
 }
 
 interface ImpCommandParts {

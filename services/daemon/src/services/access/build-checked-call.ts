@@ -7,14 +7,14 @@ import type {
   HostCall,
   ImageCall,
   Call as ImpCall,
+  LiveGuard,
   PartAccess,
+  Principal,
   SecretRef,
 } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
-import type { Principal } from '../../platform/caller/types';
-import type { LiveGuard } from '../../platform/db/types';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { buildCallerAccess } from './build-caller-access';
 import { buildImpsTarget } from './build-imps-target';

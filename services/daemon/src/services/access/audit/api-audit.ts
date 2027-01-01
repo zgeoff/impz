@@ -3,7 +3,7 @@ import type { ApiCall, CallerAccess, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { AuditActor } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { toApiActor } from '../principal/to-api-actor';
@@ -41,7 +41,7 @@ export interface AuditedImp {
 
 interface AuditedCall {
   readonly procedure: string;
-  readonly actor: AuditActor;
+  readonly actor: Pick<Principal, 'kind' | 'display'>;
   readonly imp: AuditedImp | null;
   readonly startedAt: number;
 

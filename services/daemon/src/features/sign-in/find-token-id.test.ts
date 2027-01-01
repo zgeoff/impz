@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { Principal } from '../../platform/caller/types';
+import type { Principal } from '../../api/types';
 import { findTokenID } from './find-token-id';
 
 test.each<{ kind: Principal['kind']; expected: string | null }>([

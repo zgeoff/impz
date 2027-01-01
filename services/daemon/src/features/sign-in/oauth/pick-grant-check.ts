@@ -1,6 +1,6 @@
 import { hasScope } from '@impz/api';
 import type { GrantCheck, StoredGrant } from '@zgeoff/mcp-auth';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import { toLegacyReach } from '../../../services/access/principal/to-legacy-reach';
 import type { ImpLimits } from './imp-limits-schema';
 import {

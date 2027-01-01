@@ -1,4 +1,4 @@
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 
 export interface Revocations {
   readonly readSignal: (id: string | null) => AbortSignal | null;

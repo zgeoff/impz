@@ -8,7 +8,7 @@ import type {
   MCPAuthAdmin,
   MCPAuthAdminOptions,
 } from '@zgeoff/mcp-auth';
-import type { Principal } from '../../../platform/caller/types';
+import type { Principal } from '../../../api/types';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { Revocations } from '../../../services/access/auth/revocations';
