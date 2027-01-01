@@ -9,6 +9,7 @@ import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest'
 import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { GuestOutputError, createGuestExec } from './create-guest-exec';
 
 async function setupTest() {
@@ -26,7 +27,7 @@ async function setupTest() {
 test('it runs a step as root and gives its exit code, stdout and stderr', async () => {
   const guest = buildStubGuest(() => ({ stdout: 'out\n', stderr: 'err\n', code: 3 }));
 
-  const result = await createGuestExec(guest.open)(['docker', 'version'], {
+  const result = await createGuestExec(guest.open, startRealTimer)(['docker', 'version'], {
     signal: new AbortController().signal,
   });
 
@@ -37,7 +38,7 @@ test('it hands each stderr chunk to onStderr and keeps its tail too', async () =
   const guest = buildStubGuest(() => ({ stderr: '#5 [2/3] RUN make all\n', code: 1 }));
   const chunks: string[] = [];
 
-  const result = await createGuestExec(guest.open)(['docker', 'build', '-'], {
+  const result = await createGuestExec(guest.open, startRealTimer)(['docker', 'build', '-'], {
     signal: new AbortController().signal,
     onStderr: (chunk) => {
       chunks.push(new TextDecoder().decode(chunk));
@@ -63,7 +64,7 @@ test('it sends a file to the step as its stdin', async () => {
 
   writeFileSync(join(ctx.directoryPath, 'context.tar'), 'the context');
 
-  await createGuestExec(guest.open)(['docker', 'build', '-'], {
+  await createGuestExec(guest.open, startRealTimer)(['docker', 'build', '-'], {
     stdinPath: join(ctx.directoryPath, 'context.tar'),
     signal: new AbortController().signal,
   });
@@ -77,7 +78,7 @@ test('it rethrows at the exit the error that stopped the stdin', async () => {
   const guest = buildStubGuest(() => ({}));
 
   await expect(
-    createGuestExec(guest.open)(['docker', 'build', '-'], {
+    createGuestExec(guest.open, startRealTimer)(['docker', 'build', '-'], {
       stdinPath: join(ctx.directoryPath, 'missing.tar'),
       signal: new AbortController().signal,
     }),
@@ -91,7 +92,7 @@ test('it hands each stdout chunk to onStdout and keeps none of it', async () => 
     stdout: ['a', 'b'].map((text) => new TextEncoder().encode(text)),
   }));
 
-  const result = await createGuestExec(guest.open)(['docker', 'export', 'c'], {
+  const result = await createGuestExec(guest.open, startRealTimer)(['docker', 'export', 'c'], {
     signal: new AbortController().signal,
     onStdout: (chunk) => {
       chunks.push(new TextDecoder().decode(chunk));
@@ -110,7 +111,7 @@ test('it refuses a step that writes past the stdout impd keeps', async () => {
   }));
 
   await expect(
-    createGuestExec(guest.open)(['cat'], { signal: new AbortController().signal }),
+    createGuestExec(guest.open, startRealTimer)(['cat'], { signal: new AbortController().signal }),
   ).rejects.toThrowWithMessage(GuestOutputError, 'cat: wrote more than 1048576 bytes');
 });
 
@@ -173,7 +174,7 @@ test('it kills and closes a running step whose signal aborts', async () => {
 
   const started = Promise.withResolvers<void>();
 
-  const running = createGuestExec(guest.open)(['sleep', 'inf'], {
+  const running = createGuestExec(guest.open, startRealTimer)(['sleep', 'inf'], {
     signal: controller.signal,
     onStdout: () => {
       started.resolve();
@@ -196,7 +197,9 @@ test('it closes a step whose signal aborts while it opens', async () => {
 
   const controller = new AbortController();
 
-  const running = createGuestExec(guest.open)(['sleep', 'inf'], { signal: controller.signal });
+  const running = createGuestExec(guest.open, startRealTimer)(['sleep', 'inf'], {
+    signal: controller.signal,
+  });
 
   controller.abort();
 
@@ -208,9 +211,8 @@ test('it closes a step whose signal aborts while it opens', async () => {
 test("it fails a step at its signal's abort while the agent has not yet started it", async () => {
   const controller = new AbortController();
 
-  const running = createGuestExec(() => new Promise<never>(() => {}))(['docker', 'build', '.'], {
-    signal: controller.signal,
-  });
+  const exec = createGuestExec(() => new Promise<never>(() => {}), startRealTimer);
+  const running = exec(['docker', 'build', '.'], { signal: controller.signal });
 
   controller.abort();
 
@@ -223,11 +225,13 @@ test('it closes a step that the agent starts after its signal aborted', async ()
 
   const controller = new AbortController();
 
-  const running = createGuestExec(async (request) => {
+  const exec = createGuestExec(async (request) => {
     await started.promise;
 
     return guest.open(request);
-  })(['docker', 'build', '.'], { signal: controller.signal });
+  }, startRealTimer);
+
+  const running = exec(['docker', 'build', '.'], { signal: controller.signal });
 
   controller.abort();
 
@@ -244,7 +248,9 @@ test('it opens no step once its signal aborted', async () => {
   const guest = buildStubGuest(() => ({}));
 
   await expect(
-    createGuestExec(guest.open)(['docker', 'version'], { signal: AbortSignal.abort() }),
+    createGuestExec(guest.open, startRealTimer)(['docker', 'version'], {
+      signal: AbortSignal.abort(),
+    }),
   ).rejects.toMatchObject({ name: 'AbortError' });
 
   expect(guest.runs).toStrictEqual([]);
@@ -254,7 +260,9 @@ test("it fails a step whose builder's agent closed the exec before its exit", as
   const guest = buildStubGuest(() => ({ stdout: 'partial', isDropped: true }));
 
   await expect(
-    createGuestExec(guest.open)(['docker', 'version'], { signal: new AbortController().signal }),
+    createGuestExec(guest.open, startRealTimer)(['docker', 'version'], {
+      signal: new AbortController().signal,
+    }),
   ).rejects.toThrowWithMessage(
     Error,
     "docker version: the builder's agent closed the exec before its exit",

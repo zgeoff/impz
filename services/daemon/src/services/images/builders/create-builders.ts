@@ -1,44 +1,21 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
-import { checkStoredClaim } from '../../../core/claims/check-stored-claim';
-import { ImpClaimError } from '../../../core/claims/imp-claim-error';
-import { toCreateParams } from '../../../core/create/to-create-params';
-import type { RunCreateRequest } from '../../../core/create/types';
-import type { OpenImpGuest } from '../../../core/uses/create-guest-opener';
-import type { Claim, ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
-import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpDatabase } from '../../../platform/db/open-database';
-import { isImpdError } from '../../../platform/errors/impd-error';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
-import type { StartTimer } from '../../../platform/process/start-timer';
-import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
+import { ignoreRejection } from '@zgeoff/std';
+import type { Log } from '../../../core/tables/types';
+import type { ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
 import { BUILDER_IMAGE } from '../constants';
-import type { ImageRecord } from '../storage/image-record';
 import type {
   BuilderExecBackend,
   BuilderTestRegistry,
   Builders,
   GuestExec,
   Images,
+  NewBuilder,
+  StartTimer,
 } from '../types';
 import { createGuestExec } from './create-guest-exec';
-import { makeBuilderExec } from './make-builder-exec';
 
 const REMOVE_RETRY_MS = 30_000;
-
-interface BuilderImp {
-  readonly id: string;
-  readonly name: string;
-  readonly image: ImageRecord;
-  readonly memoryMib: number;
-  readonly maxMemoryMib: number | undefined;
-  readonly diskMib: number;
-  readonly policy: { readonly mode: 'public'; readonly allow: [] };
-  readonly claim: Claim;
-  readonly priorityName: string;
-}
 
 interface BuilderImps extends BuilderExecBackend {
   readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
@@ -52,36 +29,35 @@ export interface BuildersDeps {
       readonly diskBytes: number;
     };
   };
-  readonly db: ImpDatabase;
+  readonly log: Log;
   readonly imps: BuilderImps;
-  readonly creates: {
-    readonly runCreate: (request: RunCreateRequest<BuilderImp>) => Promise<unknown>;
-  };
+
+  readonly createImp: (builder: NewBuilder) => Promise<unknown>;
+
+  // whether a removal failed because the builder's claim ended or changed
+  readonly probeStaleClaim: (id: string, token: ClaimToken, error: unknown) => Promise<boolean>;
+
+  // whether the guest's agent sent no exec start inside its limit
+  readonly isExecWaitError: (error: unknown) => error is Error;
   readonly images: Pick<Images, 'resolveImage'>;
 
   readonly ensureImage: (signal: AbortSignal) => Promise<void>;
 
   readonly testRegistry?: BuilderTestRegistry | null;
 
-  readonly startTimer?: StartTimer;
+  readonly startTimer: StartTimer;
   readonly stopping: AbortSignal;
   readonly openClaims: OpenClaims;
 
-  readonly clock?: Pick<Clock, 'now' | 'sleep'>;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
 
   readonly pickBuilderName?: () => string;
 }
 
 type RemovalOutcome = 'removed' | 'stale' | 'retry';
 
-/* @internal */
 export function createBuilders(deps: BuildersDeps): Builders {
-  const startTimer: StartTimer =
-    deps.startTimer ?? ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true }));
-
-  const clock = deps.clock ?? systemClock;
   const pickBuilderName = deps.pickBuilderName ?? pickRandomBuilderName;
-  const logger = getImpdLogger('image');
 
   const retrying = new Set<string>();
 
@@ -95,22 +71,17 @@ export function createBuilders(deps: BuildersDeps): Builders {
 
       return 'removed';
     } catch (error) {
-      const isStale = await probeStaleClaim(deps.db, id, token, error);
+      const isStale = await deps.probeStaleClaim(id, token, error);
 
       if (isStale) {
         return 'stale';
       }
 
       if (!deps.stopping.aborted) {
-        logger
-          .with({ imp: name })
-          .error(
-            'image build: the builder survives its removal, tried again every {retryS} s: {error}',
-            {
-              retryS: REMOVE_RETRY_MS / 1000,
-              error: getErrorMessage(error),
-            },
-          );
+        deps.log.error(
+          'image build: the builder survives its removal, tried again every {retryS} s: {error}',
+          { imp: name, retryS: REMOVE_RETRY_MS / 1000, error: getErrorMessage(error) },
+        );
       }
 
       return 'retry';
@@ -148,7 +119,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
           ? 'image build: removed the builder'
           : 'image build: stopped retrying removal after the builder claim ended or changed';
 
-      logger.with({ imp: name }).info(message);
+      deps.log.info(message, { imp: name });
     };
 
     const scheduleRetry = () => {
@@ -158,7 +129,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
         return;
       }
 
-      startTimer(() => {
+      deps.startTimer(() => {
         ignoreRejection(tryAgain(), 'removeOnce logs the failure, and the timer tries again');
       }, REMOVE_RETRY_MS);
     };
@@ -177,7 +148,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
   const claims = deps.openClaims({
     feature: 'images',
     recover: (imp, key) => {
-      logger.with({ imp: imp.name }).info('removing a builder that a stopped impd left');
+      deps.log.info('removing a builder that a stopped impd left', { imp: imp.name });
 
       return removeBuilder(imp.id, imp.name, claims.buildToken(key));
     },
@@ -193,14 +164,14 @@ export function createBuilders(deps: BuildersDeps): Builders {
 
       const id = Bun.randomUUIDv7();
       const name = pickBuilderName();
-      const started = clock.now();
+      const started = deps.clock.now();
       const key = `builder/${id}`;
       const token = claims.buildToken(key);
 
       try {
-        await deps.creates.runCreate({
-          params: toCreateParams({ name, image: BUILDER_IMAGE }),
-          principal: null,
+        await deps.createImp({
+          name,
+          image: BUILDER_IMAGE,
           signal,
           readInput: async () => ({
             id,
@@ -224,21 +195,20 @@ export function createBuilders(deps: BuildersDeps): Builders {
           }),
         });
 
-        const exec = createGuestExec((request) =>
-          deps.imps.openBuilderExec({ id, name, project: null }, request, token),
+        const exec = createGuestExec(
+          (request) => deps.imps.openBuilderExec({ id, name, project: null }, request, token),
+          deps.startTimer,
         );
 
-        await waitForEngine(exec, signal, clock);
+        await waitForEngine(deps, exec, signal);
 
         if (deps.testRegistry !== undefined && deps.testRegistry !== null) {
           await writeTestRegistry(exec, deps.testRegistry, signal);
         }
 
-        const readyMs = Math.round(clock.now() - started);
+        const readyMs = Math.round(deps.clock.now() - started);
 
-        logger.with({ imp: name }).info('image build: the builder is ready in {readyMs}ms', {
-          readyMs,
-        });
+        deps.log.info('image build: the builder is ready in {readyMs}ms', { imp: name, readyMs });
 
         return await run(exec, name);
       } finally {
@@ -246,44 +216,6 @@ export function createBuilders(deps: BuildersDeps): Builders {
       }
     },
   };
-}
-
-interface BuilderWiring extends Pick<BuildersDeps, 'db'> {
-  readonly agent?: Partial<BuilderExecBackend>;
-  readonly reconcilerTimer?: StartTimer;
-}
-
-interface BuilderRuntime extends Pick<BuildersDeps, 'testRegistry'> {
-  readonly governed: Pick<BuildersDeps, 'creates'> & {
-    readonly imps: Pick<BuilderImps, 'destroyImpId'> & { readonly openGuest: OpenImpGuest };
-  };
-  readonly images: Pick<Images, 'resolveImage'> & {
-    readonly ensureBuilderImage: BuildersDeps['ensureImage'];
-  };
-  readonly stopping: AbortSignal;
-  readonly openClaims: OpenClaims;
-}
-
-export function wireBuilders(
-  config: BuildersDeps['config'],
-  deps: BuilderWiring,
-  runtime: BuilderRuntime,
-): Builders {
-  const imps = runtime.governed.imps;
-
-  return createBuilders({
-    ...runtime,
-    config,
-    db: deps.db,
-    imps: {
-      destroyImpId: imps.destroyImpId,
-      openBuilderExec: makeBuilderExec({ openGuest: imps.openGuest, startTimer: startRealTimer }),
-      ...deps.agent,
-    },
-    creates: runtime.governed.creates,
-    ensureImage: runtime.images.ensureBuilderImage,
-    ...(deps.reconcilerTimer !== undefined && { startTimer: deps.reconcilerTimer }),
-  });
 }
 
 const NAME_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -294,36 +226,17 @@ function pickRandomBuilderName(): string {
   return `imp-build-${[...picks].map((pick) => NAME_ALPHABET[pick % NAME_ALPHABET.length]).join('')}`;
 }
 
-async function probeStaleClaim(
-  db: ImpDatabase,
-  id: string,
-  token: ClaimToken,
-  error: unknown,
-): Promise<boolean> {
-  if (error instanceof ImpClaimError) {
-    return error.code === 'CLAIM_ENDED' || error.code === 'CLAIM_CHANGED';
-  }
-
-  if (!isImpdError(error, 'PARKED')) {
-    return false;
-  }
-
-  const current = await toSettledResult(readImpById(db, id));
-
-  return (
-    current.status === 'fulfilled' &&
-    checkStoredClaim(current.value?.claim, token, 'remove') !== null
-  );
-}
-
 const ENGINE_READY_MS = 60_000;
 const ENGINE_POLL_MS = 500;
 
+type EngineWaitDeps = Pick<BuildersDeps, 'clock' | 'isExecWaitError'>;
+
 async function waitForEngine(
+  deps: EngineWaitDeps,
   exec: GuestExec,
   signal: AbortSignal,
-  clock: Pick<Clock, 'now' | 'sleep'>,
 ): Promise<void> {
+  const clock = deps.clock;
   const startedMs = clock.now();
   const deadline = startedMs + ENGINE_READY_MS;
 
@@ -334,7 +247,7 @@ async function waitForEngine(
       signal,
       timeoutMs: ENGINE_READY_MS,
     }).catch((error: unknown) => {
-      if (!(error instanceof AgentWaitError)) {
+      if (!deps.isExecWaitError(error)) {
         throw error;
       }
 
@@ -349,7 +262,7 @@ async function waitForEngine(
     if (clock.now() > deadline) {
       const waitedS = Math.floor((clock.now() - startedMs) / 1000);
 
-      const log = await readEngineLog(exec, signal);
+      const log = await readEngineLog(deps, exec, signal);
 
       throw new Error(
         `the builder's engine did not answer in ${String(waitedS)} s: ${info.stderr.trim()}${log}`,
@@ -364,11 +277,15 @@ async function waitForEngine(
 const ENGINE_LOG_PATH = '/var/log/imp/docker.log';
 const ENGINE_LOG_LINES = 20;
 
-async function readEngineLog(exec: GuestExec, signal: AbortSignal): Promise<string> {
+async function readEngineLog(
+  deps: EngineWaitDeps,
+  exec: GuestExec,
+  signal: AbortSignal,
+): Promise<string> {
   const tail = await exec(['tail', '-n', String(ENGINE_LOG_LINES), ENGINE_LOG_PATH], {
     signal,
   }).catch((error: unknown) => {
-    if (!(error instanceof AgentWaitError)) {
+    if (!deps.isExecWaitError(error)) {
       throw error;
     }
 

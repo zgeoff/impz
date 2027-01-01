@@ -45,6 +45,7 @@
     "./host/platform/process/read-host-load": "./src/platform/process/read-host-load.ts",
     "./host/platform/process/read-text": "./src/platform/process/read-text.ts",
     "./host/platform/process/setup-logging": "./src/platform/process/setup-logging.ts",
+    "./host/platform/process/start-real-timer": "./src/platform/process/start-real-timer.ts",
     "./host/platform/process/start-timer": "./src/platform/process/start-timer.ts",
     "./host/platform/process/ticker": "./src/platform/process/ticker.ts",
     "./host/services/access/auth/tailscale-status": "./src/services/access/auth/tailscale-status.ts",

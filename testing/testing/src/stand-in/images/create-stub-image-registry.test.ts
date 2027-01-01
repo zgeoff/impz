@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { startRealTimer } from '@impz/daemon/host/platform/process/start-real-timer';
 import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { createStubImageRegistry } from './create-stub-image-registry';
 
@@ -18,7 +19,7 @@ test.each([
 
   registry.stubImage(row.stubbed, { digest: `sha256:${'a'.repeat(64)}` });
 
-  const exec = createGuestExec(registry.openBuilderExec);
+  const exec = createGuestExec(registry.openBuilderExec, startRealTimer);
 
   const result = await exec(['docker', 'pull', '--quiet', row.pulled], {
     signal: new AbortController().signal,
@@ -28,7 +29,7 @@ test.each([
 });
 
 test('it fails the pull of a reference that no test stubbed as a missing manifest', async () => {
-  const exec = createGuestExec(setupTest().openBuilderExec);
+  const exec = createGuestExec(setupTest().openBuilderExec, startRealTimer);
 
   const result = await exec(['docker', 'pull', '--quiet', 'registry.example/none:1'], {
     signal: new AbortController().signal,

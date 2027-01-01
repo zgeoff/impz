@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/features/image-builds/dockerfile/dockerfile-frontend';
+import { startRealTimer } from '@impz/daemon/host/platform/process/start-real-timer';
 import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
 import { STUB_BUILDER_CONTAINER, buildStubImageBuilder } from './build-stub-image-builder';
@@ -21,7 +22,7 @@ async function setupTest() {
 
 test('it answers the pin inspect of any image on linux/amd64 with its registry digest', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', PIN_INSPECT_FORMAT, 'busybox:1.37'],
@@ -39,7 +40,7 @@ test('it answers the pin inspect of any image on linux/amd64 with its registry d
 
 test('it reports the engine platform as the version format renders it', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'version', '--format', '{{json .Server.Os}}'], {
     signal: new AbortController().signal,
@@ -172,7 +173,7 @@ test('it streams its export chunks for the container its create made', async () 
     repoDigest: 'sha256:1',
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'export', STUB_BUILDER_CONTAINER], {
     signal: new AbortController().signal,
@@ -188,7 +189,7 @@ test('it answers a pull as the test says', async () => {
     onPull: () => ({ code: 1, stderr: 'manifest unknown' }),
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'pull', '--quiet', 'x:1'], {
     signal: new AbortController().signal,
@@ -234,7 +235,7 @@ test('it answers a build as the test says, after it records the Dockerfile', asy
 
 test('it fails a call it does not model and names it', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'run', 'x'], { signal: new AbortController().signal });
 
@@ -271,7 +272,7 @@ test('it keeps a builder live while its build runs', async () => {
 
 test('it answers the config inspect of the built tag with a JSON object', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', '{{json .Config}}', 'imp-build:latest'],
@@ -283,7 +284,7 @@ test('it answers the config inspect of the built tag with a JSON object', async 
 
 test('it answers a create of the built tag with its container ID', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'create', 'imp-build:latest', '/bin/true'], {
     signal: new AbortController().signal,
@@ -299,7 +300,7 @@ test('it answers the config inspect of the built tag with the config the test gi
     config: '{"Cmd":["bash"]}\n',
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', '{{json .Config}}', 'imp-build:latest'],
@@ -316,7 +317,7 @@ test('it reports the architecture the test gives for a pulled image', async () =
     architecture: 'aarch64',
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', PIN_INSPECT_FORMAT, 'busybox:1.37'],
@@ -347,7 +348,7 @@ test.each([
     failures: { [step]: 'no space left on device' },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(argv, { signal: new AbortController().signal });
 
@@ -370,7 +371,7 @@ test('it keeps a stalled export open until the exec is closed', async () => {
 
   const controller = new AbortController();
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const exporting = exec(['docker', 'export', STUB_BUILDER_CONTAINER], {
     signal: controller.signal,
@@ -399,7 +400,7 @@ test('it answers the pin inspect of an image in its table with the fields the te
     },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', PIN_INSPECT_FORMAT, 'base.test/onbuild:1'],
@@ -422,7 +423,7 @@ test('it fails the pin inspect of an image its table lacks, as the engine does',
     images: { 'base.test/a:1': { Id: `sha256:${'c'.repeat(64)}`, RepoDigests: [] } },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', PIN_INSPECT_FORMAT, 'base.test/other:1'],
@@ -445,7 +446,7 @@ test('it fails the pin inspect of a table image that is not on the engine', asyn
     },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', PIN_INSPECT_FORMAT, 'base.test/a:1'],
@@ -468,7 +469,7 @@ test('it answers the pin inspect of a table image once a pull brings it to the e
     },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   await exec(['docker', 'pull', '--quiet', 'base.test/a:1'], {
     signal: new AbortController().signal,
@@ -502,7 +503,7 @@ test('it fails the pull of a table image with the stderr the test gives', async 
     },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'pull', '--quiet', 'mnt.test/c:3'], {
     signal: new AbortController().signal,
@@ -521,7 +522,7 @@ test('it keeps a table image off the engine after its pull fails', async () => {
     onPull: () => ({ code: 1, stderr: 'manifest unknown' }),
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   await exec(['docker', 'pull', '--quiet', 'base.test/a:1'], {
     signal: new AbortController().signal,
@@ -537,7 +538,7 @@ test('it keeps a table image off the engine after its pull fails', async () => {
 
 test('it answers the inspect of the Dockerfile frontend with its ID by default', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', '{{.Id}}', DOCKERFILE_FRONTEND],
@@ -554,7 +555,7 @@ test('it fails the inspect of a Dockerfile frontend the test leaves off the engi
     frontend: { isOnEngine: false },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(
     ['docker', 'image', 'inspect', '--format', '{{.Id}}', DOCKERFILE_FRONTEND],
@@ -575,7 +576,7 @@ test('it answers the inspect of a Dockerfile frontend once a pull brings it', as
     frontend: { isOnEngine: false },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   await exec(['docker', 'pull', '--quiet', DOCKERFILE_FRONTEND], {
     signal: new AbortController().signal,
@@ -596,7 +597,7 @@ test('it fails the pull of the Dockerfile frontend with the stderr the test give
     frontend: { isOnEngine: false, pullError: 'no route to host' },
   });
 
-  const exec = createGuestExec(builder.guest.open);
+  const exec = createGuestExec(builder.guest.open, startRealTimer);
 
   const result = await exec(['docker', 'pull', '--quiet', DOCKERFILE_FRONTEND], {
     signal: new AbortController().signal,

@@ -1,4 +1,5 @@
 import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/features/image-builds/dockerfile/dockerfile-frontend';
+import { startRealTimer } from '@impz/daemon/host/platform/process/start-real-timer';
 import { createGuestExec } from '@impz/daemon/host/services/images/builders/create-guest-exec';
 import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/services/images/pull/pick-repo-digest';
 import type { Builders } from '@impz/daemon/host/services/images/types';
@@ -195,7 +196,7 @@ export function buildStubImageBuilder(options: Readonly<StubImageBuilderOptions>
   };
 
   const guest = buildStubGuest(answerRun);
-  const exec = createGuestExec(guest.open);
+  const exec = createGuestExec(guest.open, startRealTimer);
 
   const builders: Builders = {
     withBuilder: (request, run) => {
