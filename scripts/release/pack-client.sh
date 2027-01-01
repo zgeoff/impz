@@ -29,7 +29,8 @@ jq --slurpfile workspace "$root/package.json" '
   | del(.scripts, .devDependencies)
   | .exports = {
       ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
-      "./identity": { types: "./dist/identity.d.ts", default: "./dist/identity.js" }
+      "./identity": { types: "./dist/identity.d.ts", default: "./dist/identity.js" },
+      "./internal": { types: "./dist/internal.d.ts", default: "./dist/internal.js" }
     }
   | .files = ["dist"]
   | .sideEffects = false
