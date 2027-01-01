@@ -28,9 +28,9 @@ const COMMANDS = new Map<string, (command: Readonly<StubCommand>) => TestExit | 
 const SIGINT = 2;
 const SIGKILL = 9;
 
-// The commands of an imp for the `exec` of the fake guest, run as an argv or through `/bin/sh -c`:
-// cat, echo, fail, flood, head, talk and wait, and the script that writes a file. Every other
-// command runs until a signal or its client ends it, and `stubborn` ends on SIGKILL alone.
+// The commands of an imp for the `exec` of the fake guest, as an argv or through `/bin/sh -c`. One
+// with no function here runs until a signal, a ^C in a terminal or its client ends it, and of the
+// signals only SIGKILL ends `stubborn`.
 export function createStubShell(options: Readonly<StubShellOptions> = {}) {
   const wait = options.wait ?? Bun.sleep;
 

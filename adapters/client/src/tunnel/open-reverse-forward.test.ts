@@ -62,7 +62,8 @@ test('it relays each client in the imp that it accepts', async () => {
   const ctx = await setupTest();
   const guest = await ctx.startGuest('box');
 
-  const replies: string[] = [];
+  // what each connection got, in the order that the clients connected
+  const replies: string[][] = [];
 
   const forward = openReverseForward({
     baseUrl: ctx.url,
@@ -71,9 +72,13 @@ test('it relays each client in the imp that it accepts', async () => {
     guest: { network: 'unix', path: '/tmp/app.sock' },
     connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
     onConnection: (accept) => {
+      const texts: string[] = [];
+
+      replies.push(texts);
+
       const relay = accept({
         onData: (data) => {
-          replies.push(new TextDecoder().decode(data));
+          texts.push(new TextDecoder().decode(data));
         },
         onEof: () => {
           relay.sendEof();
@@ -103,7 +108,7 @@ test('it relays each client in the imp that it accepts', async () => {
   await finished(first);
 
   await waitFor(() => {
-    expect(replies).toStrictEqual(['second got hello', 'first got hello']);
+    expect(replies).toStrictEqual([['first got hello'], ['second got hello']]);
   });
 });
 
