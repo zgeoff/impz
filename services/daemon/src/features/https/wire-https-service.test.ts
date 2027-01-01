@@ -210,14 +210,16 @@ test('it lists the addresses that each part gives', async () => {
   // impd reads the stored certificate when it starts
   await ctx.restartImpd();
 
-  const urls = await ctx.client.imps.url({ name: imp.id });
+  await waitFor(async () => {
+    const urls = await ctx.client.imps.url({ name: imp.id });
 
-  expect(urls.addresses).toIncludeSameMembers([
-    { kind: 'local', url: 'http://box--shop.imp.localhost:7080', service: null },
-    { kind: 'local', url: 'http://api--box--shop.imp.localhost:7080', service: 'api' },
-    { kind: 'tailnet', url: 'http://imp-host:7100', service: null },
-    { kind: 'https', url: `https://box--shop.imp.example.com:${httpsPort}`, service: null },
-    { kind: 'https', url: `https://api--box--shop.imp.example.com:${httpsPort}`, service: 'api' },
-    { kind: 'public', url: 'https://box--shop.imp.example.com', service: null },
-  ]);
+    expect(urls.addresses).toIncludeSameMembers([
+      { kind: 'local', url: 'http://box--shop.imp.localhost:7080', service: null },
+      { kind: 'local', url: 'http://api--box--shop.imp.localhost:7080', service: 'api' },
+      { kind: 'tailnet', url: 'http://imp-host:7100', service: null },
+      { kind: 'https', url: `https://box--shop.imp.example.com:${httpsPort}`, service: null },
+      { kind: 'https', url: `https://api--box--shop.imp.example.com:${httpsPort}`, service: 'api' },
+      { kind: 'public', url: 'https://box--shop.imp.example.com', service: null },
+    ]);
+  });
 });

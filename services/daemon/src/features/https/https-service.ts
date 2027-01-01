@@ -253,7 +253,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   return {
     openListeners,
     listAddresses: (imp) => {
-      if (state.certificate === null) {
+      if (listeners.readPorts().https === null) {
         return Promise.resolve([]);
       }
 

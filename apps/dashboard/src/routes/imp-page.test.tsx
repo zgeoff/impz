@@ -15,7 +15,7 @@ import { waitFor } from '@zgeoff/testing';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
 
-async function setupTest(options: Pick<TestImpdOptions, 'cgroups'> = {}) {
+async function setupTest(options: Pick<TestImpdOptions, 'boundaries' | 'cgroups' | 'env'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -422,6 +422,25 @@ test('it forks the imp in the project, not the imp that shares its name', async 
   await user.type(within(dialog).getByLabelText('New name'), 'pr-143');
   await user.click(within(dialog).getByRole('button', { name: 'Fork' }));
   await rendered.findByRole('heading', { name: 'shop/pr-143' });
+});
+
+test('it names the part whose URLs impd could not read', async () => {
+  const ctx = await setupTest({
+    env: { IMP_TAILSCALE_NODE: '1' },
+    boundaries: { readTailscale: () => Promise.reject(new Error('tailscaled is down')) },
+  });
+
+  await ctx.harness.createTestImage('base');
+
+  const web = await createReadyImp(ctx.client, { name: 'web' });
+
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${web.id}`);
+
+  const note = await rendered.findByText('impd could not read the URLs of wake-proxy');
+
+  expect(note).toBeInTheDocument();
 });
 
 test('it links the URL of each service that has a port', async () => {

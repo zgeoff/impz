@@ -146,6 +146,9 @@ function ImpDetails(props: ImpDetailsProps) {
             </a>
           </>
         )}
+        {urls.data?.missing !== undefined && (
+          <div>impd could not read the URLs of {urls.data.missing.join(', ')}</div>
+        )}
       </dd>
       {services.length > 0 && (
         <>
