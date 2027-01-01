@@ -8,8 +8,8 @@ import { toCreateAnswer } from '../api/to-create-answer';
 import {
   CAPTURE_KIND,
   isBackupCapture,
+  isCheckpointCapture,
   isHiddenCapture,
-  readOpenCaptures,
 } from '../core/capture/read-open-captures';
 import { toVisibleCreate } from '../core/create/to-visible-create';
 import {
@@ -278,7 +278,7 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       const [creates, restores, captures, ofAskedKinds] = await Promise.all([
         readOperationsOfKind(db, CREATE_KIND),
         readOperationsOfKind(db, RESTORE_KIND),
-        readOpenCaptures(db),
+        readOperationsOfKind(db, CAPTURE_KIND),
         Promise.all(
           [...sources.askedKinds, ...sources.lifeKinds, ...sources.hostWork.keys()].map((kind) =>
             readOperationsOfKind(db, kind),
@@ -288,8 +288,13 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
 
       const open = operations.listParked().length === 0 ? [] : await readOpenOperations(db);
 
+      // a caller looks up how its checkpoint ended, and nobody asked for the copy of a backup
+      const shownCaptures = captures.filter(
+        (operation) => isOpen(operation) || isCheckpointCapture(operation),
+      );
+
       const listed = [
-        ...[...creates, ...restores, ...captures, ...ofAskedKinds.flat()].filter(
+        ...[...creates, ...restores, ...shownCaptures, ...ofAskedKinds.flat()].filter(
           (operation) => !isInternalWork(operation),
         ),
         ...pickChildless(open).filter(

@@ -655,6 +655,74 @@ test('#operations.list shows the template that a caller asked for to its readers
   expect(hidden).toStrictEqual([]);
 });
 
+test('#operations.list gives the end of a checkpoint to the readers of its imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+
+  const taken = await ctx
+    .buildRawClient('test-token')
+    .checkpoints.create({ name: 'ash', label: 'dawn', waitSeconds: 25 });
+
+  const reader = await ctx.createCaller('reader', 'read', ['ash']);
+  const stranger = await ctx.createCaller('stranger', 'manage', ['web']);
+  const listed = await reader.operations.list();
+  const hidden = await stranger.operations.list();
+
+  expect(listed.find((entry) => entry.id === taken.operationID)).toStrictEqual({
+    id: expect.any(String),
+    kind: 'files.capture',
+    impID: imp.id,
+    parentID: null,
+    state: 'succeeded',
+    retryKey: null,
+    currentStep: null,
+    steps: [
+      {
+        name: 'stage',
+        state: 'succeeded',
+        startedAt: expect.any(Date),
+        endedAt: expect.any(Date),
+      },
+      {
+        name: 'commit',
+        state: 'succeeded',
+        startedAt: expect.any(Date),
+        endedAt: expect.any(Date),
+      },
+    ],
+    result: null,
+    error: null,
+    cancelRequested: false,
+    principal: { iss: expect.any(String), sub: 'token:root' },
+    revision: expect.any(Number),
+    createdAt: expect.any(Date),
+    startedAt: expect.any(Date),
+    endedAt: expect.any(Date),
+  });
+
+  expect(hidden).toStrictEqual([]);
+});
+
+test('#operations.list leaves out the copy of a backup once it has ended', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'ash' });
+
+  await ctx.imps.withImp({ kind: 'name', name: 'ash' }, (held) =>
+    ctx.impd.copyWork.captureDisk(held, {
+      id: 'bk-ash',
+      kind: 'backup',
+      disk: 'best-effort',
+      holds: [{ holder: ctx.impd.backupWork.runHold.holder, label: null }],
+      principal: 'impd',
+    }),
+  );
+
+  const listed = await ctx.client.operations.list();
+
+  expect(listed.map((entry) => entry.kind)).toStrictEqual(['imp.create']);
+});
+
 test('#operations.cancel hides an existing backup capture whose target names the source imp', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'ash' });

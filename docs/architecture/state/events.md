@@ -14,9 +14,8 @@ flowchart LR
     State -->|Imp snapshot| Feed
 ```
 
-A cursor has `after`, the sequence number a client has read through. It can also include `logID`,
-which identifies the log history. An imp snapshot holds the current, visible imps and the cursor to
-read on from.
+A cursor has `after`, the sequence number a client has read through, and `logID`, which identifies
+the log history. An imp snapshot holds the current, visible imps and the cursor to read on from.
 
 See [how impd checks access](../access/authorization.md) and
 [how impd records and resumes operations](./operations.md).
@@ -75,10 +74,11 @@ retention, and at or below the head, the latest sequence the log has reached. Yo
 head even when retention clears the log, because the head includes pruned sequences. Read the mark
 and the page together so a concurrent prune cannot hide a gap.
 
-Pass `logID` with `after` so impd can detect a different history even when the sequence is still in
-range. The ID survives a normal restart. impd clears any existing log ID in exported copies so it
-can assign a fresh ID when it opens a restored copy. When impd opens a database, it also replaces
-the ID if another connection left a mark by writing to tracked imp or artifact tables.
+Pass `logID` with every `after`. impd refuses a cursor without it, because a sequence can be in
+range in a different history too. The ID survives a normal restart. impd clears any existing log ID
+in exported copies so it can assign a fresh ID when it opens a restored copy. When impd opens a
+database, it also replaces the ID if another connection left a mark by writing to tracked imp or
+artifact tables.
 
 To start, call `events.snapshot`, and pass its `position` to `events.stream` or `events.list`. impd
 takes that position, the head, before reading the imps. A change made during the snapshot read can

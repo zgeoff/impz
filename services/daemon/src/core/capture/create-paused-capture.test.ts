@@ -1039,7 +1039,8 @@ test('it writes restoredFrom fork on the first wake of a fork, and nothing on a 
   await ctx.client.imps.sleep({ name: 'copy' });
   await ctx.client.imps.wake({ name: 'copy' });
 
-  const page = await ctx.client.events.list({ after: 0, limit: 1000 });
+  const logID = await ctx.db.log.readLogID();
+  const page = await ctx.client.events.list({ after: 0, logID, limit: 1000 });
 
   const woke = page.events.flatMap((event) =>
     event.ev === 'ImpChanged' && event.reason === 'woke' && event.imp.name === 'copy'

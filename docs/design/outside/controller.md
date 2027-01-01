@@ -16,7 +16,8 @@ and serve as before.
 The controller keeps a table of all imps, with the host that listed each one. It fills the table as
 [the public API](../core/public-api.md#a-controller-or-a-plugin-that-must-miss-nothing) shows: one
 snapshot for each host, then the events after it. An imp needs no host field, because the controller
-knows which host it asked. The host's own ID comes from `system.info`.
+knows which host it asked. The host's own ID comes from `moves.issuer` in `system.info`. When
+`missing` lists `moves` there, the controller asks again.
 
 The controller uses the table to choose and to show. Before it changes an imp, it asks the host.
 
@@ -32,7 +33,7 @@ type FitInput = Parameters<ImpClient['system']['fits']>[0];
 type Fit = Awaited<ReturnType<ImpClient['system']['fits']>>;
 
 interface Host {
-  readonly id: string; // hostID of system.info
+  readonly id: string; // what follows `host:` in moves.issuer of system.info
   readonly client: ImpClient; // with a token for this host
 }
 

@@ -194,7 +194,7 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
     ),
   );
 
-  await expect(ctx.client.events.stream({ after: 0 })).rejects.toMatchObject({
+  await expect(ctx.client.events.stream({ after: 0, logID: 'log-a' })).rejects.toMatchObject({
     name: 'UnknownProcedureError',
     procedure: 'events.stream',
     message: 'impd has no procedure events.stream',

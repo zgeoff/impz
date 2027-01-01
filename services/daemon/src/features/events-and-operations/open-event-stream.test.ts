@@ -55,8 +55,11 @@ async function setupTest() {
       : { ...page, events: page.events.map((event) => toLoggedEvent(event, views)) };
   };
 
+  const ownLogID = await db.log.readLogID();
+
   return {
     db,
+    logID: ownLogID,
     directory,
     stack,
     readLogged,
@@ -75,7 +78,7 @@ async function setupTest() {
       ),
     open: (options: Partial<StreamOptions> = {}) =>
       openEventStream({
-        cursor: { after: 0 },
+        cursor: { after: 0, logID: ownLogID },
         changes: db.log.changes,
         readHead: db.log.readHead,
         readLogID: db.log.readLogID,
@@ -455,12 +458,14 @@ test('it resumes after its cursor', async () => {
 });
 
 test.each([
-  { title: 'another log ID', cursor: { after: 0, logID: 'log-from-a-restored-copy' } },
-  { title: 'a seq past the head', cursor: { after: 9 } },
+  { title: 'another log ID', change: { logID: 'log-from-a-restored-copy' } },
+  { title: 'a seq past the head', change: { after: 9 } },
 ])('it sends a reset and ends for a cursor with $title', async (row) => {
   const ctx = await setupTest();
-  const sent = await Array.fromAsync(ctx.open({ cursor: row.cursor }));
-  const logID = await ctx.db.log.readLogID();
+
+  const logID = ctx.logID;
+
+  const sent = await Array.fromAsync(ctx.open({ cursor: { after: 0, logID, ...row.change } }));
 
   expect(sent).toStrictEqual([
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
@@ -834,7 +839,10 @@ test('it never starts the reader’s filter for an event after its signal aborte
 test('it sends no reset to a cursor past the head when its signal was already aborted', async () => {
   const ctx = await setupTest();
 
-  const stream = ctx.open({ cursor: { after: 9 }, signal: AbortSignal.abort() });
+  const stream = ctx.open({
+    cursor: { after: 9, logID: ctx.logID },
+    signal: AbortSignal.abort(),
+  });
 
   const result = await stream.next();
 
@@ -847,7 +855,7 @@ test('it sends no reset when its signal aborts during the read that finds a prun
   const controller = new AbortController();
 
   const stream = ctx.open({
-    cursor: { after: 0 },
+    cursor: { after: 0, logID: ctx.logID },
     signal: controller.signal,
     readAfter: async (after, limit) => {
       const read = await ctx.readLogged(ctx.db.log, after, limit);

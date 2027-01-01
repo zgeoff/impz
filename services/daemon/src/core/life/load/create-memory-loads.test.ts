@@ -150,7 +150,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
     // the reason of every fresh boot that a wake fell back to
     readFallbackReasons: async () => {
-      const page = await harness.client.events.list({ after: 0, limit: 1000 });
+      const logID = await harness.db.log.readLogID();
+      const page = await harness.client.events.list({ after: 0, logID, limit: 1000 });
 
       return page.events.flatMap((event) =>
         event.ev === 'ImpChanged' && event.reason === 'booted' && event.detail?.fallback

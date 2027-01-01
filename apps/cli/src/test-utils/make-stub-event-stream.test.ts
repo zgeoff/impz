@@ -11,7 +11,7 @@ test('it opens the stream once, on its first attempt, and sends no event', async
     onEvent,
   });
 
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith(1, { after: 0 });
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(1, { after: 0, logID: 'log-a' });
   expect(onEvent).not.toHaveBeenCalled();
 });
 

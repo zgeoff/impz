@@ -17,6 +17,16 @@ export function isHiddenCapture(operation: Readonly<Pick<Operation, 'kind' | 'pa
   );
 }
 
+export function isCheckpointCapture(
+  operation: Readonly<Pick<Operation, 'kind' | 'params'>>,
+): boolean {
+  return (
+    operation.kind === CAPTURE_KIND &&
+    isRecord(operation.params) &&
+    operation.params['kind'] === 'checkpoint'
+  );
+}
+
 // Earlier backup captures stored the source imp as their target.
 export function isBackupCapture(operation: Readonly<Pick<Operation, 'kind' | 'params'>>): boolean {
   return (

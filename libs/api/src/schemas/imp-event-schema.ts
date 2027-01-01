@@ -158,7 +158,7 @@ export type ImpEvent = z.infer<typeof ImpEventSchema>;
 
 export const EventCursorSchema = z.strictObject({
   after: SeqSchema,
-  logID: z.string().optional(),
+  logID: z.string(),
 });
 
 export type EventCursor = z.infer<typeof EventCursorSchema>;
