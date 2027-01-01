@@ -116,12 +116,6 @@ export async function dumpSchema(migrations: Readonly<Record<string, Migration>>
   }
 }
 
-// SQLite's view metadata omits the backing columns' NOT NULL and the label filter.
-const REQUIRED_VIEW_COLUMNS = new Map<string, readonly string[]>([
-  ['artifact_holders', ['artifact_id', 'holder']],
-  ['artifact_tags', ['artifact_id', 'name', 'scope']],
-]);
-
 // SQLite lets a primary key other than an INTEGER one hold NULL, so the
 // introspection reads each as nullable; impd never writes one, and an
 // INTEGER one is the rowid, which is never NULL
@@ -134,9 +128,7 @@ async function normalizeRequiredColumns(
         SELECT name FROM pragma_table_info(${table.name}) WHERE pk > 0
       `.execute(context.db);
 
-      const viewColumns = REQUIRED_VIEW_COLUMNS.get(table.name) ?? [];
-
-      const names = new Set([...readNames(keys.rows), ...viewColumns]);
+      const names = new Set(readNames(keys.rows));
 
       return {
         name: table.name,

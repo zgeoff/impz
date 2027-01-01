@@ -94,6 +94,7 @@ import { MIGRATION_098_ADD_OWED_FLUSHES } from './migrations/migration-098-add-o
 import { MIGRATION_099_MOVE_EXPOSURE_TO_ITS_OWN_TABLE } from './migrations/migration-099-move-exposure-to-its-own-table';
 import { MIGRATION_100_MOVE_PREPARED_SESSIONS } from './migrations/migration-100-move-prepared-sessions';
 import { MIGRATION_102_ADD_BROKER_TRUST } from './migrations/migration-102-add-broker-trust';
+import { MIGRATION_103_DROP_ARTIFACT_VIEWS } from './migrations/migration-103-drop-artifact-views';
 
 export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['001_create_initial_schema', MIGRATION_001_CREATE_INITIAL_SCHEMA],
@@ -194,4 +195,5 @@ export const GENERATED_CORE_MIGRATIONS = Object.fromEntries([
   ['099_move_exposure_to_its_own_table', MIGRATION_099_MOVE_EXPOSURE_TO_ITS_OWN_TABLE],
   ['100_move_prepared_sessions', MIGRATION_100_MOVE_PREPARED_SESSIONS],
   ['102_add_broker_trust', MIGRATION_102_ADD_BROKER_TRUST],
+  ['103_drop_artifact_views', MIGRATION_103_DROP_ARTIFACT_VIEWS],
 ]);

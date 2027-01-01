@@ -6,8 +6,6 @@ type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COL
 
 const EXISTING: Partial<Record<ExistingTable, true>> = {
   account: true,
-  artifact_holders: true,
-  artifact_tags: true,
   artifacts: true,
   backup_disk_revisions: true,
   backup_last_success: true,

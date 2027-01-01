@@ -45,11 +45,6 @@ export interface ArtifactArrivals {
   storage_key: string;
 }
 
-export interface ArtifactHolders {
-  artifact_id: string;
-  holder: string;
-}
-
 export interface Artifacts {
   created_at: number;
   digest: string | null;
@@ -69,15 +64,6 @@ export interface Artifacts {
   source_digest: string | null;
   state: "ready" | "removing";
   storage_key: string;
-}
-
-export interface ArtifactTags {
-  alias_of: string | null;
-  artifact_id: string;
-  created_at: number | null;
-  name: string;
-  ref: string | null;
-  scope: string;
 }
 
 export interface BackupDiskRevisions {
@@ -727,8 +713,6 @@ export interface DB {
   account: Account;
   api_audit: ApiAudit;
   artifact_arrivals: ArtifactArrivals;
-  artifact_holders: ArtifactHolders;
-  artifact_tags: ArtifactTags;
   artifacts: Artifacts;
   backup_disk_revisions: BackupDiskRevisions;
   backup_last_success: BackupLastSuccess;

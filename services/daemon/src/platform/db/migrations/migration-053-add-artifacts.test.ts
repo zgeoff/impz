@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '053_add_artifacts');
 
   const insertArtifact = (id: string, storageKey: string) =>
     sql`
