@@ -320,15 +320,24 @@
           // the saved-file store and what reads its rows
           "daemon-core-files": [
             "services/daemon/src/core/files/artifacts/**",
-            "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-budget,disk-usage-cache,is-usage-change,read-live-storage,remove-unused-drives,trim-imp-logs}.{test.,}ts"
+            "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-budget,disk-usage-cache,is-usage-change,read-live-storage,trim-imp-logs}.{test.,}ts"
           ],
           // what the saved files take: the files contract, the storage contract and its names
           "daemon-files-dependencies": [
-            "services/daemon/src/core/files/{read-saved-file-memory-notes,types}.ts",
-            // the memory that still reopens a system drive
-            "services/daemon/src/core/life/{match/read-open-wakes,saved-memory/snapshot-meta}.ts",
+            "services/daemon/src/core/files/types.ts",
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,trim-vm-log,types}.ts"
+          ],
+          // the steps of a start that read the memory which an older impd left, and the drives it uses
+          "daemon-core-startup-steps": [
+            "services/daemon/src/core/files/remove-unused-drives.{test.,}ts",
+            "services/daemon/src/core/life/{saved-memory/import-sleep-snapshots,templates/import-boot-templates}.ts"
+          ],
+          "daemon-startup-step-dependencies": [
+            "services/daemon/src/core/files/read-saved-file-memory-notes.ts",
+            "services/daemon/src/core/life/{match/read-open-wakes,saved-memory/snapshot-meta,templates/template-meta}.ts",
+            "services/daemon/src/vm/files/write-regular-file.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,remove-unused-system-drives,storage-backend,to-stage-key,trim-vm-log,types}.ts"
+            "services/daemon/src/vm/storage/{build-imp-paths,build-legacy-sleep-key,build-legacy-template-key,constants,remove-unused-system-drives,storage-backend}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
@@ -433,9 +442,8 @@
           "daemon-saved-memory-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/vm/agent-client/{has-agent-name-forms,seen-session}.ts",
-            "services/daemon/src/vm/files/write-regular-file.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-legacy-sleep-key,constants,storage-backend}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
@@ -498,7 +506,7 @@
             "services/daemon/src/vm/host/create-memory-lock.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-legacy-template-key,build-template-stage-key,constants,storage-backend}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,storage-backend}.ts",
             "services/daemon/src/core/files/disk-budget.ts",
             "services/daemon/src/core/files/artifacts/{read-boot-templates,types}.ts"
           ],
@@ -615,6 +623,7 @@
           "daemon-program-type-sources": ["services/daemon/src/vm/agent-client/**"],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
+          "daemon-session-log-limits": ["services/daemon/src/features/sessions/types.ts"],
           "daemon-session-log-port": [
             "services/daemon/src/features/sessions/types.ts",
             "services/daemon/src/features/sessions/logs/{count-log-bytes,get-generation-bounds,plan-log-read}.ts"
@@ -692,7 +701,7 @@
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token,token-store,types}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
@@ -1054,6 +1063,13 @@
             "reason": "Saved files read the database through the platform and reach disks through the storage contract. Pass other dependencies in."
           },
           {
+            "name": "daemon-layer-core-startup-steps",
+            "from": ["daemon-core-startup-steps"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-startup-step-dependencies", "daemon-platform"],
+            "reason": "A step of a start reads what an older impd left on the host. Let no other file of the core depend on those forms."
+          },
+          {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
             "ignore": ["**/*.test.ts"],
@@ -1226,7 +1242,11 @@
           {
             "name": "daemon-layer-core-saved-memory",
             "from": ["daemon-core-saved-memory"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // held by daemon-layer-core-startup-steps
+              "services/daemon/src/core/life/saved-memory/import-sleep-snapshots.ts"
+            ],
             "allow": [
               "daemon-core-saved-memory",
               "daemon-saved-memory-dependencies",
@@ -1357,7 +1377,11 @@
           {
             "name": "daemon-layer-core-templates",
             "from": ["daemon-core-templates"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // held by daemon-layer-core-startup-steps
+              "services/daemon/src/core/life/templates/import-boot-templates.ts"
+            ],
             "allow": [
               "daemon-core-templates",
               "daemon-templates-dependencies",
@@ -1746,7 +1770,7 @@
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/api/{create-router,create-implementer,create-app}.{test.,}ts",
+              "services/daemon/src/api/{create-router,create-app.test}.ts",
               "services/daemon/src/platform/db/run-migrations.test.ts",
               "services/daemon/src/impd/create-impd.ts",
               "services/daemon/src/test-utils/imps/create-stub-docker-cli.{test.,}ts",
@@ -1788,7 +1812,11 @@
             "name": "daemon-feature-config-imports",
             "from": ["daemon-config-loader"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-access-entries", "daemon-feature-config", "daemon-session-log-port"],
+            "allow": [
+              "daemon-access-entries",
+              "daemon-feature-config",
+              "daemon-session-log-limits"
+            ],
             "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
@@ -1924,6 +1952,16 @@
               "daemon-platform"
             ],
             "reason": "An API handler contract shares only the core interfaces and platform primitives."
+          },
+          {
+            "name": "daemon-api-server-imports",
+            "from": ["daemon-api"],
+            "to": ["daemon-api-server"],
+            "ignore": [
+              "**/*.test.ts",
+              "services/daemon/src/api/{build-api-listen-options,create-app,create-implementer,create-router,is-long-rpc-path,read-error-code,to-internal-error,to-orpc-error,with-internal-errors,with-retry-after}.ts"
+            ],
+            "reason": "The server is built from what api/ declares. Take what a part needs of it from api/types.ts."
           },
           {
             "name": "daemon-layer-api-server",
@@ -2230,6 +2268,7 @@
               "daemon-core-usage",
               "daemon-core-data",
               "daemon-core-files",
+              "daemon-core-startup-steps",
               "daemon-core-uses",
               "daemon-platform",
               "daemon-vm",

@@ -60,7 +60,8 @@ export interface DatabaseCopy {
 
 Each part declares its share of these answers on itself:
 [`ApiPart`](../../../services/daemon/src/api/types.ts) has `readHostInfo`, `listWarnings`,
-`isReady`, `flags`, `checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
+`isReady`, `flags` and `checkFit`. The composition root hands this feature what each part cleans up.
+The input and the answer of `system.fits` are in
 [`fit-schema.ts`](../../../libs/api/src/schemas/fit-schema.ts). `FitAsk`, the input of a `checkFit`,
 is in [`core/fits/types.ts`](../../../services/daemon/src/core/fits/types.ts).
 

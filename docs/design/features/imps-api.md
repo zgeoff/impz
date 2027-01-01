@@ -220,10 +220,10 @@ const showAll = async (imps: readonly Imp[], caller: Caller) => {
 
 The API server takes this function as `call.showImp`, for every feature whose answer has an imp.
 `buildView` puts the fields of all shares beside the core's, flat, so a client reads `imp.sessions`
-and `imp.leases` alike. `showCore(imp)`, pure code in this feature's `public.ts`, gives the
-[fields that come from the row alone](../../../services/daemon/src/features/imps-api/create-base-views.ts).
-An [event](./events-and-operations.md#what-an-event-says) uses it for an imp that left its caller's
-sight. The other fields come from these:
+and `imp.leases` alike. `showCore`, in
+[`create-base-views.ts`](../../../services/daemon/src/features/imps-api/create-base-views.ts), gives
+the fields that come from the row alone. An [event](./events-and-operations.md#what-an-event-says)
+uses it for an imp that left its caller's sight. The other fields come from these:
 
 | Field                            | From                                                                                                                                                                             |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

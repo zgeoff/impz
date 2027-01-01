@@ -92,7 +92,8 @@ list.
 
 ## The types that parts share
 
-Each type that two parts share is declared once, in the part that owns it:
+Each type that two parts share is declared once, in the part that owns it. The code on these pages
+is a sketch of the design, so impd's own types can differ from it in name and shape:
 
 | Folder                                                     | Holds                                                                                  | Owned by the pages in |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------- |

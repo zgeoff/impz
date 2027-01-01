@@ -38,11 +38,12 @@ const resume: OperationStep<WakeContext, ImpFact> = {
 };
 ```
 
-The type is [`OperationStepDefinition`](../../../libs/durable/src/operations/define-operation.ts). A
-step keeps all that it has today: the stored parameters, undo records that commit before the effect
-they describe, one of three restart rules (`rerun`, `fail`, or `unknown` with a `resolve`), and a
-write that commits with its start. Two kinds are new. A `final` step answers `done`, `failed`,
-`unchanged` or `unsettled`. An `after` step has no undo.
+In impd, a step is an
+[`OperationStepDefinition`](../../../libs/durable/src/operations/define-operation.ts), whose writes
+take the transaction. A step keeps all that it has today: the stored parameters, undo records that
+commit before the effect they describe, one of three restart rules (`rerun`, `fail`, or `unknown`
+with a `resolve`), and a write that commits with its start. Two kinds are new. A `final` step
+answers `done`, `failed`, `unchanged` or `unsettled`. An `after` step has no undo.
 
 The library knows nothing of imps, so each of these writes has a type of the caller's. The core
 turns a fact into the write with [one function](./the-imp.md#the-status-of-an-imp).
