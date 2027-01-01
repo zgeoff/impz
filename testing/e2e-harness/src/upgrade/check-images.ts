@@ -19,12 +19,8 @@ export function checkImages(saved: Database, current: Database): void {
 }
 
 function readImageFacts(db: Database): string[] {
-  const hasRows =
-    db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'image_names'").get() !==
-    null;
-
-  // The release keeps a name and an alias as tags on the files, and an alias names the image's name.
-  const query = hasRows
+  // v9.0.0-rc.16 keeps a name and an alias as tags on the files, and an alias names the image's name.
+  const query = hasImageRows(db)
     ? `SELECT 'name ' || name || ' of ' || files_id FROM image_names
        JOIN file_holds ON holder = 'images' AND label = name
        JOIN image_file_metadata ON files_id = artifact_id
@@ -45,4 +41,20 @@ function readImageFacts(db: Database): string[] {
     .array(z.tuple([z.string()]))
     .parse(facts)
     .flat();
+}
+
+// Returns whether an alias with that name went.
+export function removeAlias(db: Database, alias: string): boolean {
+  const statement = hasImageRows(db)
+    ? 'DELETE FROM image_aliases WHERE alias = ?'
+    : "DELETE FROM artifact_tags WHERE scope = 'images' AND name = ?";
+
+  return db.query(statement).run(alias).changes === 1;
+}
+
+function hasImageRows(db: Database): boolean {
+  return (
+    db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'image_names'").get() !==
+    null
+  );
 }
