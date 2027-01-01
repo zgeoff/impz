@@ -432,7 +432,12 @@ test('#updateImp refuses a caller whose rights end after the turn checked them, 
 
   const refused = buildRefused('FORBIDDEN', 'this caller may not manage the imp');
   const answers = [null, refused];
-  const check: Check = () => Promise.resolve(answers.shift() ?? refused);
+
+  const check: Check = () => {
+    const [answer = null] = answers.splice(0, 1);
+
+    return Promise.resolve(answer);
+  };
 
   const updating = ctx.imps.updateImp(
     { kind: 'name', name: 'dev', by: check },
@@ -443,7 +448,7 @@ test('#updateImp refuses a caller whose rights end after the turn checked them, 
 
   const after = await readImpByName(ctx.db, 'dev');
 
-  expect(after).toStrictEqual(before);
+  expect([after, answers]).toStrictEqual([before, []]);
 });
 
 test('#updateImp runs its second check in the transaction that writes the settings', async () => {
