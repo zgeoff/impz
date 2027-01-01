@@ -16,35 +16,15 @@ import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
 import type { Builders, NewImage } from '../services/images/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createImageService } from './create-image-service';
-import type { ImageHolds, ImageService, ImageServiceDeps } from './create-image-service';
+import type { ImageHolds, ImageServiceDeps } from './create-image-service';
 import type { ImpdDeps } from './impd-deps';
-import type { ImpdTables } from './open-impd-tables';
-import type { Loop, Part } from './types';
-
-type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
+import type { ImpdImages, ImpdTables } from './types';
 
 interface ImageSources {
   readonly tables: Pick<ImpdTables, 'transact' | 'writeImageMetadata'>;
   readonly saved: Pick<ReturnType<typeof createSavedFiles>, 'files' | 'openHolds'>;
   readonly diskBudget: DiskBudget;
   readonly writeImageTree: CoreDrivers['writeImageTree'];
-}
-
-export interface ImpdImages {
-  readonly images: ImageService;
-  readonly imagesPart: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
-  readonly imagePublishing: ImagePublishing;
-
-  // the same for the copy of an imp's disk; files that get no name go at once
-  readonly templateImages: ImagePublishing & {
-    readonly dropFiles: (id: FilesID) => Promise<void>;
-  };
-  readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
-  readonly imageLoops: readonly Loop[];
-
-  // null until the helpers that an older run of impd left are gone
-  readonly readBuilders: () => Builders | null;
-  readonly setBuilders: (builders: Builders) => void;
 }
 
 // The images of this host, whose files are saved files that the images service holds
@@ -72,7 +52,7 @@ export function createImpdImages(
     }
   };
 
-  const publishImage: ImagePublishing['publishImage'] = async (id, image) => {
+  const publishImage: ImageHolds<Holder>['publishImage'] = async (id, image) => {
     try {
       return await holds.publishImage(id, image);
     } catch (error) {

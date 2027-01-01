@@ -9,12 +9,9 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createCaptures } from './create-captures';
-import type { CaptureDeps, Captures } from './create-captures';
 import { createCoreReconcilers } from './create-core-reconcilers';
-import type { CoreReconcilers } from './create-core-reconcilers';
 import { createHostMemory } from './create-host-memory';
 import type { HostMemory, MemoryReadings, MemorySettings } from './create-host-memory';
-import type { ImpActivity } from './create-imp-activity';
 import type { NewImps } from './create/create-new-imps';
 import { createBeginner } from './events/create-beginner';
 import type { Beginner } from './events/create-beginner';
@@ -37,11 +34,11 @@ import type { Imps, LifeDeps } from './life/create-life';
 import { createLifeContext } from './life/create-life-context';
 import type { LifeContextDeps, LifeDrivers, LifeSettings } from './life/create-life-context';
 import { createLifeOperations } from './life/create-life-operations';
-import type { LifeParts } from './life/create-life-parts';
 import type { MemoryLoads } from './life/load/types';
 import type { Boots } from './life/start/types';
 import type { BootTemplateDeps, BootTemplates } from './life/templates/boot-templates';
 import { makeCallerRunner } from './make-caller-runner';
+import type { CaptureDeps, Captures, CoreReconcilers, ImpActivity, LifeParts } from './types';
 
 type Definition = OperationDefinition<JsonValue, ImpTransaction>;
 

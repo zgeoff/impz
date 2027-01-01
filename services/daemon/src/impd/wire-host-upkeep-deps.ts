@@ -14,12 +14,11 @@ import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createFitAnswer } from './create-fit-answer';
 import type { FitChecks } from './create-fit-checks';
-import type { ImpdImages } from './create-impd-images';
 import type { ImpdStorage } from './create-impd-storage';
 import type { HostUpkeepDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
-import type { Part } from './types';
+import type { ImpdImages, Part } from './types';
 
 type Facts = HostUpkeepDeps['facts'];
 

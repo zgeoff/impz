@@ -1,24 +1,27 @@
 import type { publicParts } from '@impz/api';
 import type { RegisteredPart } from '../api/registered-part';
 import type { ApiPart } from '../api/types';
+import type { Holder } from '../core/files/types';
 import type { StartHooks } from '../core/life/hooks/types';
 import type { StopHooks, StopPart } from '../core/life/stop/types';
+import type { FilesID } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
+import type { Builders } from '../services/images/types';
 import type { ExecBackend } from '../services/programs/types';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import type { ImpPaths } from '../vm/storage/build-imp-paths';
+import type { ImageHolds, ImageService, ImageServiceDeps } from './create-image-service';
 import type { createImpdFiles } from './create-impd-files';
 import type { ImpdFirewall } from './create-impd-firewall';
 import type { ImpdHost } from './create-impd-host';
-import type { ImpdImages } from './create-impd-images';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdHost as ThisHost } from './load-impd-host';
-import type { ImpdTables } from './open-impd-tables';
+import type { openImpdTables } from './open-impd-tables';
 import type { WiredCore } from './wire-core';
 
 // opens the guest of any imp, and finds the files that say what its agent can do
@@ -47,6 +50,27 @@ export interface PartTurns {
     work: (held: HeldRecord) => Promise<T>,
   ) => Promise<T>;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
+}
+
+export type ImpdTables = Awaited<ReturnType<typeof openImpdTables>>;
+
+type ImagePublishing = Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
+
+export interface ImpdImages {
+  readonly images: ImageService;
+  readonly imagesPart: Pick<Part, 'afterImps' | 'loops' | 'listWarnings'>;
+  readonly imagePublishing: ImagePublishing;
+
+  // the same for the copy of an imp's disk; files that get no name go at once
+  readonly templateImages: ImagePublishing & {
+    readonly dropFiles: (id: FilesID) => Promise<void>;
+  };
+  readonly writeImageArtifact: ImageServiceDeps['writeArtifact'];
+  readonly imageLoops: readonly Loop[];
+
+  // null until the helpers that an older run of impd left are gone
+  readonly readBuilders: () => Builders | null;
+  readonly setBuilders: (builders: Builders) => void;
 }
 
 // what every part is made from

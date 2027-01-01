@@ -30,8 +30,6 @@ interface ImpdTableOptions {
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
 }
 
-export type ImpdTables = Awaited<ReturnType<typeof openImpdTables>>;
-
 // Opens the tables that the core and the rights of a caller stand on, before either is made
 export async function openImpdTables(db: ImpDatabase, options: Readonly<ImpdTableOptions>) {
   const core = await openTableCore(db, {

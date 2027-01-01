@@ -68,6 +68,8 @@ export function createImpdLifecycle(options: LifecycleOptions) {
   };
 
   const startTickers = (loops: readonly Loop[], owner?: string): void => {
+    plan.tickers = tickers;
+
     for (const loop of loops) {
       tickers.push(
         startTicker({
@@ -78,8 +80,6 @@ export function createImpdLifecycle(options: LifecycleOptions) {
         }),
       );
     }
-
-    plan.tickers = tickers;
   };
 
   const startLoops = (parts: readonly Part[]): void => {

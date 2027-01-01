@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { ImpdImages } from './create-impd-images';
+import type { ImpdImages } from './types';
 
 export async function setupDefaultImage(
   config: Config,

@@ -2,11 +2,11 @@ import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import type { Config } from '../config';
 import { createCore } from '../core/create-core';
 import type { CoreDrivers } from '../core/create-core';
-import type { ImpActivity } from '../core/create-imp-activity';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import { findImpHandle } from '../core/drivers/vm/find-imp-handle';
 import { createLifeParts } from '../core/life/create-life-parts';
 import { getPoolChargeMib } from '../core/life/start/get-pool-charge-mib';
+import type { ImpActivity } from '../core/types';
 import { toJsonValue } from '../platform/db/to-json-value';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -32,9 +32,9 @@ import {
 } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { makeImageCall } from './make-image-call';
-import type { ImpdTables } from './open-impd-tables';
 import { readImpdErrorCode } from './read-impd-error-code';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
+import type { ImpdTables } from './types';
 import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
 

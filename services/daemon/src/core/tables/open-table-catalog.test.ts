@@ -83,12 +83,31 @@ test('it refuses a declared table with another column before its part opens it',
   const ctx = await setupTest();
   const layout = await readTableLayout(ctx.db, 'imps');
 
-  const existing = [...layout.keys()].filter((name) => name !== 'checkpoints');
-  const { label: _, ...rest } = ctx.columns.checkpoints;
+  const existing = [...layout.keys()].filter((name) => name !== 'unsettled_addresses');
+  const { attempt: _, ...rest } = ctx.columns.unsettled_addresses;
 
-  const catalog = await openTableCatalog(ctx.db, { checkpoints: rest }, existing);
+  const catalog = await openTableCatalog(ctx.db, { unsettled_addresses: rest }, existing);
 
-  expect(catalog.requireDeclaredTables).toThrow('Invalid columns: checkpoints');
+  expect(catalog.requireDeclaredTables).toThrow('Invalid columns: unsettled_addresses');
+});
+
+test('it refuses a declared table whose rows stay behind an imp before its part opens it', async () => {
+  const ctx = await setupTest();
+
+  ctx.db.sqlite.run('CREATE TABLE notes (id text PRIMARY KEY, imp_id text NOT NULL)');
+
+  const layout = await readTableLayout(ctx.db, 'imps');
+
+  const existing = [...layout.keys()].filter((name) => name !== 'notes');
+
+  const catalog = await openTableCatalog(
+    ctx.db,
+    { notes: { id: 'id', impID: 'imp_id' } },
+    existing,
+    { declaredOwners: { notes: { feature: 'notes', rule: 'part' } } },
+  );
+
+  expect(catalog.requireDeclaredTables).toThrow('Expected an impID with cascading deletion: notes');
 });
 
 test('it refuses a declared table that no part opened', async () => {
@@ -96,7 +115,7 @@ test('it refuses a declared table that no part opened', async () => {
 
   expect(() => {
     ctx.catalog.requireOwners(new Set());
-  }).toThrow('Unopened table: checkpoints');
+  }).toThrow('Unopened table: unsettled_addresses');
 });
 
 test('it rejects multiple fields mapped to one column', async () => {

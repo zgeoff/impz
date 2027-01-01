@@ -9,6 +9,7 @@ import type { StartTimer } from '../platform/process/start-timer';
 import type { ArtifactSealer } from './files/artifacts/create-artifact-sealer';
 import { createLeaseReleaser } from './life/leases/create-lease-releaser';
 import type { SlotLeases } from './life/leases/create-slot-leases';
+import type { CoreReconcilers } from './types';
 
 interface ReconcilerDeps {
   readonly db: ImpDatabase;
@@ -19,17 +20,6 @@ interface ReconcilerDeps {
   readonly retention: ReconcilerDefinition<ImpTransaction>;
   readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
   readonly startTimer: StartTimer;
-}
-
-export interface CoreReconcilers {
-  // Seals the files that wait for it now. Files that nobody runs for are sealed at the next start.
-  readonly triggerSeal: () => void;
-
-  // Runs the work with the seals alone: an operation that a restart resumes can wait for a seal, and
-  // the other reconcilers start only after recovery has ended.
-  readonly withSeals: (work: () => Promise<void>) => Promise<void>;
-  readonly start: () => Promise<void>;
-  readonly stop: () => Promise<void>;
 }
 
 // Every reconciler of the core, in one table

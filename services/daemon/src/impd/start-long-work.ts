@@ -1,7 +1,7 @@
 import type { createImpdLifecycle } from './create-impd-lifecycle';
 import type { ImpdDeps } from './impd-deps';
-import type { ImpdTables } from './open-impd-tables';
 import { readImpWorkIds } from './read-imp-work-ids';
+import type { ImpdTables } from './types';
 
 // Lets the cut creates, restores, growths and removals go on, each in the turn of its imp, and then
 // hands each claimed imp without open work to its owner.

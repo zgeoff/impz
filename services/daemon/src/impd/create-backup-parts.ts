@@ -18,10 +18,10 @@ import { buildDigestTag } from '../vm/storage/build-digest-tag';
 import { buildImageStorage } from './build-image-storage';
 import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
-import type { ImpdImages } from './create-impd-images';
 import type { DatabaseCopy } from './create-parts';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 import { toBackupHostImp } from './to-backup-host-imp';
+import type { ImpdImages } from './types';
 
 interface BackupPartsDeps {
   readonly db: ImpDatabase;

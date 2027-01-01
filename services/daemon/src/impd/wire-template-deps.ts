@@ -1,8 +1,8 @@
 import type { GuestArch } from '@impz/api';
 import type { Principal } from '../api/types';
-import type { Captures } from '../core/create-captures';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { HeldRecord } from '../core/turns/types';
+import type { Captures } from '../core/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -12,8 +12,8 @@ import { requireAllowed } from '../services/access/principal/require-allowed';
 import type { ImageRecord } from '../services/images/storage/image-record';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
-import type { ImpdImages } from './create-impd-images';
 import type { TemplateDeps } from './create-parts';
+import type { ImpdImages } from './types';
 
 interface TurnOptions {
   readonly signal: AbortSignal;

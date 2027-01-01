@@ -1,13 +1,9 @@
 import { dirname } from 'node:path';
-import type { ImpDatabase } from '../platform/db/open-database';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { sendFreeze, sendThawProof } from '../vm/agent-client/send-agent-request';
 import { isRoomFailure } from '../vm/storage/is-room-failure';
-import type { StorageBackend } from '../vm/storage/storage-backend';
 import { createCaptureOperation } from './capture/create-capture-operation';
 import { createHeldCapture } from './capture/create-held-capture';
-import type { HeldCaptureRequest } from './capture/create-held-capture';
-import type { MemoryCapture } from './capture/create-memory-capture';
 import { createPausedCapture } from './capture/create-paused-capture';
 import { createSyncedDiskCapture } from './capture/create-synced-disk-capture';
 import { limitStagedMemory } from './capture/limit-staged-memory';
@@ -15,38 +11,12 @@ import type { AgentDial } from './drivers/vm/types';
 import type { DiskBudget } from './files/disk-budget';
 import type { PausedGuests } from './life/sleep/create-paused-guests';
 import type { HeldRecord } from './turns/types';
-
-type OperationDeps = Parameters<typeof createCaptureOperation>[0];
-
-export interface CaptureDeps extends Pick<
-  OperationDeps,
-  'files' | 'transactions' | 'onPublished' | 'findRunner'
-> {
-  readonly db: ImpDatabase;
-  readonly storage: StorageBackend;
-
-  // the guest agent's own freeze, unless a test replaces it
-  readonly freezer:
-    | {
-        readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;
-        readonly thaw: (dial: AgentDial) => Promise<void>;
-      }
-    | undefined;
-  readonly findMemory: () => Pick<MemoryCapture, 'write'> & ReturnType<OperationDeps['findMemory']>;
-}
+import type { CaptureDeps, Captures } from './types';
 
 interface CaptureGuests {
   readonly dialImp: (imp: HeldRecord) => AgentDial;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
   readonly pausedGuests: Pick<PausedGuests, 'readPlan' | 'readDiagnosisPlan' | 'runHeld'>;
-}
-
-export interface Captures {
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly capturePaused: ReturnType<typeof createPausedCapture>;
-
-  // For memory that a person looks into, of a guest that may hang. Returns the ID of the memory.
-  readonly captureDiagnosis: (imp: HeldRecord, request: HeldCaptureRequest) => Promise<string>;
 }
 
 // Saves the disk of an imp, and its memory where the caller asks. The runner has the operation

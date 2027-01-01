@@ -108,35 +108,13 @@ export async function openTableCatalog(
 
         invariant(key.length > 0, `Missing primary key: ${name}`);
 
-        const impColumn = map.get('impID');
-
         if (group === perImp) {
-          invariant(
-            rule === 'part' || rule === 'right' || rule === 'stays',
-            'Unknown per-imp table rule.',
-          );
-
-          invariant(
-            impColumn !== undefined &&
-              physical.some(
-                (column) =>
-                  column.columnName === impColumn &&
-                  column.referencesParent === 1 &&
-                  column.cascades === 1,
-              ),
-            `Expected an impID with cascading deletion: ${name}`,
-          );
-
-          invariant(impColumn === 'impID' || !map.has(impColumn), 'The imp ID column is reserved.');
+          invariant(isPerImp(rule), 'Unknown per-imp table rule.');
         } else {
           invariant(rule === 'outlives' || rule === true, 'Unknown own table rule.');
-
-          invariant(
-            !physical.some((column) => column.referencesParent === 1) &&
-              (impColumn === undefined || rule === 'outlives'),
-            'An imp table must be scoped or outlive the imp.',
-          );
         }
+
+        requireScope(name, rule, map, physical);
 
         tables.set(name, { name, columns: map, key, rule });
       }
@@ -176,7 +154,12 @@ export async function openTableCatalog(
     }
 
     for (const [name, map] of definitions) {
-      requireColumns(name, map, layout);
+      const physical = requireColumns(name, map, layout);
+      const declaration = declaredOwners?.[name];
+
+      if (declaration !== undefined) {
+        requireScope(name, declaration.rule, map, physical);
+      }
     }
   };
 
@@ -194,11 +177,9 @@ export async function openTableCatalog(
   return { register, requireDeclaredTables, requireOwners };
 }
 
-function requireColumns(
-  name: string,
-  map: ReadonlyMap<string, string>,
-  layout: Awaited<ReturnType<typeof readTableLayout>>,
-) {
+type Layout = Awaited<ReturnType<typeof readTableLayout>>;
+
+function requireColumns(name: string, map: ReadonlyMap<string, string>, layout: Layout) {
   const physical = layout.get(name);
 
   invariant(physical && /^[a-zA-Z_][a-zA-Z0-9_]*$/u.test(name), `Unknown table: ${name}`);
@@ -213,4 +194,39 @@ function requireColumns(
   );
 
   return physical;
+}
+
+function isPerImp(rule: unknown): rule is 'right' | 'part' | 'stays' {
+  return rule === 'part' || rule === 'right' || rule === 'stays';
+}
+
+// a row about an imp goes with the imp, and any other table names no imp, or outlives it
+function requireScope(
+  name: string,
+  rule: Rule,
+  map: ReadonlyMap<string, string>,
+  physical: NonNullable<ReturnType<Layout['get']>>,
+) {
+  const impColumn = map.get('impID');
+
+  if (!isPerImp(rule)) {
+    invariant(
+      !physical.some((column) => column.referencesParent === 1) &&
+        (impColumn === undefined || rule === 'outlives'),
+      'An imp table must be scoped or outlive the imp.',
+    );
+
+    return;
+  }
+
+  invariant(
+    impColumn !== undefined &&
+      physical.some(
+        (column) =>
+          column.columnName === impColumn && column.referencesParent === 1 && column.cascades === 1,
+      ),
+    `Expected an impID with cascading deletion: ${name}`,
+  );
+
+  invariant(impColumn === 'impID' || !map.has(impColumn), 'The imp ID column is reserved.');
 }

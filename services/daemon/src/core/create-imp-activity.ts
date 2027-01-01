@@ -1,17 +1,7 @@
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createTurns } from './turns/create-turns';
-import type { Turns } from './turns/create-turns';
+import type { ImpActivity } from './types';
 import { createUseTracker } from './uses/create-use-tracker';
-import type { UseTracker } from './uses/create-use-tracker';
-import type { Activity } from './write-imp/read-core-imp';
-
-export interface ImpActivity {
-  readonly turns: Turns;
-  readonly tracker: UseTracker;
-
-  // what a read of an imp shows of both
-  readonly activity: Activity;
-}
 
 // The turns and the open uses of every imp. The tables read both for each imp that they show, so
 // they exist before the tables open.
