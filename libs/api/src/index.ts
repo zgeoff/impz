@@ -284,6 +284,7 @@ export {
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';
+export { pickMadeCheckpoint } from './rules/pick-made-checkpoint';
 export { pickServiceAddresses } from './rules/pick-service-addresses';
 export { formatGrantSpelling } from './rules/format-grant-spelling';
 export { isManageOnAll } from './rules/is-manage-on-all';

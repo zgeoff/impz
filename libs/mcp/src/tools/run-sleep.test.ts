@@ -41,10 +41,10 @@ test('it says that the imp sleeps', async () => {
 
   await expect(runSleep(ctx.context, 'dev')).resolves.toBe('dev is sleeping.');
 
-  expect(ctx.timers.countPending(25_000)).toBe(0);
+  expect(ctx.timers.countPending(50_000)).toBe(0);
 });
 
-test('it says that the imp sleeps when the save outlasts the first wait', async () => {
+test('it says that the imp sleeps when the save outlasts the call', async () => {
   const ctx = await setupTest();
 
   const held = ctx.fake.hold('sleep');
@@ -53,17 +53,12 @@ test('it says that the imp sleeps when the save outlasts the first wait', async 
   await held.reached;
 
   ctx.advance(25_000);
-
-  await waitFor(() => {
-    expect(ctx.timers.countPending(25_000)).toBe(1);
-  });
-
   held.release();
 
   await expect(sleeping).resolves.toBe('dev is sleeping.');
 });
 
-test('it says that the save is pending after both waits, and the save goes on', async () => {
+test('it says after 50 s that the save is pending, also before impd answered, and the save goes on', async () => {
   const ctx = await setupTest();
 
   const held = ctx.fake.hold('sleep');
@@ -71,13 +66,7 @@ test('it says that the save is pending after both waits, and the save goes on', 
 
   await held.reached;
 
-  ctx.advance(25_000);
-
-  await waitFor(() => {
-    expect(ctx.timers.countPending(25_000)).toBe(1);
-  });
-
-  ctx.timers.fire(25_000);
+  ctx.timers.fire(50_000);
 
   const answer = await sleeping;
 

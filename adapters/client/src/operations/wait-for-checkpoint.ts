@@ -1,3 +1,4 @@
+import { pickMadeCheckpoint } from '@impz/api';
 import type { Changed, Checkpoint } from '@impz/api';
 import type { CallOptions } from '../types';
 import { waitForChangeEnd } from './wait-for-change-end';
@@ -34,13 +35,7 @@ export async function waitForCheckpoint(
 
   const checkpoints = await client.checkpoints.list({ name: ended.impId }, callOptions);
 
-  // An imp makes one checkpoint at a time, so the newest one from while the work ran is its own. The
-  // list starts with the newest.
-  const made = checkpoints.find(
-    (checkpoint) =>
-      checkpoint.createdAt >= ended.createdAt &&
-      (ended.endedAt === null || checkpoint.createdAt <= ended.endedAt),
-  );
+  const made = pickMadeCheckpoint(checkpoints, ended);
 
   if (made === undefined) {
     throw new Error('the checkpoint was made, but is gone again');

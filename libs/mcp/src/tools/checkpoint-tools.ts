@@ -1,5 +1,4 @@
-import { CheckpointLabelSchema } from '@impz/api';
-import { waitForCheckpoint, waitForImpChange } from '@impz/client/internal';
+import { CheckpointLabelSchema, pickMadeCheckpoint } from '@impz/api';
 import * as z from 'zod';
 import { CALL_WAIT_SECONDS } from './constants';
 import { defineTool } from './define-tool';
@@ -34,15 +33,23 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const changed = await context.client.checkpoints.create({
+      const answer = context.client.checkpoints.create({
         name: input.imp,
         ...(input.label !== undefined && { label: input.label }),
         waitSeconds: CALL_WAIT_SECONDS,
       });
 
-      const checkpoint = await waitInTime(context, changed, (signal) =>
-        waitForCheckpoint(context.client, changed, { signal }),
-      );
+      const checkpoint = await waitInTime(context, answer, async (impID, signal, ended) => {
+        const checkpoints = await context.client.checkpoints.list({ name: impID }, { signal });
+
+        const made = pickMadeCheckpoint(checkpoints, ended);
+
+        if (made === undefined) {
+          throw new Error('the checkpoint was made, but is gone again');
+        }
+
+        return made;
+      });
 
       if (checkpoint === null) {
         return {
@@ -94,14 +101,14 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const changed = await context.client.checkpoints.restore({
+      const answer = context.client.checkpoints.restore({
         name: input.imp,
         checkpoint: input.checkpoint,
         waitSeconds: CALL_WAIT_SECONDS,
       });
 
-      const imp = await waitInTime(context, changed, (signal) =>
-        waitForImpChange(context.client, changed, { signal }),
+      const imp = await waitInTime(context, answer, (impID, signal) =>
+        context.client.imps.get({ name: impID }, { signal }),
       );
 
       if (imp === null) {

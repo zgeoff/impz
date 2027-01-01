@@ -1,3 +1,4 @@
+import { pickMadeCheckpoint } from '@impz/api';
 import type { Changed, Checkpoint, Imp, ImpContract, Operation, UpdateResult } from '@impz/api';
 import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
@@ -103,12 +104,7 @@ export function buildSettledClient(client: Client): SettledClient {
   const readMade = async (name: string, ended: Operation): Promise<Checkpoint> => {
     const checkpoints = await client.checkpoints.list({ name });
 
-    // the newest one from while the work ran; the list starts with the newest
-    const made = checkpoints.find(
-      (checkpoint) =>
-        checkpoint.createdAt >= ended.createdAt &&
-        (ended.endedAt === null || checkpoint.createdAt <= ended.endedAt),
-    );
+    const made = pickMadeCheckpoint(checkpoints, ended);
 
     invariant(made, 'a checkpoint that was made is listed');
 
