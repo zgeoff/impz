@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
+import { buildMockRemoval } from '@impz/api/test-utils/build-mock-removal';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import { ORPCError } from '@impz/client';
 import type { CommandResult } from '@impz/e2e-harness/instance';
@@ -72,7 +73,7 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
   );
 
   const create = mock(() => Promise.resolve(buildMockOperation()));
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = await runTouchedPages(
     {
@@ -112,7 +113,7 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
   ]);
 
   expect(runInContainer).toHaveBeenLastCalledWith(['rm', '-f', '/var/lib/imp/touched-pages-base']);
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 });
 
 test("it reads the memory file from impd's memory dataset on a ZFS host", async () => {
@@ -165,7 +166,7 @@ test("it reads the memory file from impd's memory dataset on a ZFS host", async 
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          remove: () => Promise.resolve({}),
+          remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -210,7 +211,7 @@ test('it looks for an imp of its name only once impd has its default image', asy
         imps: {
           get,
           create: () => Promise.reject(new Error('no create was expected')),
-          remove: () => Promise.resolve({}),
+          remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -228,7 +229,7 @@ test('it looks for an imp of its name only once impd has its default image', asy
 });
 
 test('it removes the imp a failed create left behind', async () => {
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = runTouchedPages(
     {
@@ -262,12 +263,12 @@ test('it removes the imp a failed create left behind', async () => {
     'measure-touched-pages: the create of touched-pages failed',
   );
 
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 });
 
 test('it leaves an imp of its name that it found before the create', async () => {
   const create = mock(() => Promise.resolve(buildMockOperation()));
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
   const measured = runTouchedPages(
@@ -304,7 +305,7 @@ test('it leaves an imp of its name that it found before the create', async () =>
 });
 
 test('it leaves an imp of its name that appeared during the run, when impd refuses the create', async () => {
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
   const measured = runTouchedPages(
@@ -357,7 +358,7 @@ test('it runs nothing while another bench holds the dev instance', async () => {
         imps: {
           get: () => Promise.resolve(buildMockImp()),
           create: () => Promise.resolve(buildMockOperation()),
-          remove: () => Promise.resolve({}),
+          remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -442,7 +443,7 @@ test('it fails with the command error when the guest write fails, and removes it
     ),
   );
 
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = runTouchedPages(
     {
@@ -481,7 +482,7 @@ test('it fails with the command error when the guest write fails, and removes it
     '/var/lib/imp/touched-pages-base',
   ]);
 
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 });
 
 test('it keeps the measurement error and still removes its imp when the copy removal cannot start', async () => {
@@ -499,7 +500,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
     },
   };
 
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
   const onStderr = mock<(text: string) => void>(() => {});
 
   const measured = runTouchedPages(
@@ -533,7 +534,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
     'measure-touched-pages: impz exec touched-pages -- sh -c dd if=/dev/urandom of=/dev/shm/written bs=1M count=128 exited 1: dd: /dev/shm/written: Read-only file system\n',
   );
 
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 
   expect(onStderr).toHaveBeenCalledExactlyOnceWith(
     'measure-touched-pages: could not remove /var/lib/imp/touched-pages-base: spawn docker ENOENT',
@@ -557,7 +558,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
     'rm -f /var/lib/imp/touched-pages-base': { exitCode: 0, stdout: '', stderr: '' },
   };
 
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = runTouchedPages(
     {
@@ -590,7 +591,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
     'measure-touched-pages: stat gave no block count for /var/lib/imp/imps/imp_1/snapshot/mem',
   );
 
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 });
 
 test('it fails on a changed-page report it cannot read, and removes its imp', async () => {
@@ -618,7 +619,7 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
     'rm -f /var/lib/imp/touched-pages-base': { exitCode: 0, stdout: '', stderr: '' },
   };
 
-  const remove = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = runTouchedPages(
     {
@@ -648,7 +649,7 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
 
   await expect(measured).rejects.toBeInstanceOf(z.ZodError);
 
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages', waitSeconds: 25 });
 });
 
 test('it fails with the lookup error and creates nothing when impd cannot look up its imp', async () => {
@@ -666,7 +667,7 @@ test('it fails with the lookup error and creates nothing when impd cannot look u
         imps: {
           get: () => Promise.reject(lookupFailure),
           create,
-          remove: () => Promise.resolve({}),
+          remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -725,7 +726,7 @@ test('it fails a measurement whose cleanup left the base copy behind, and says s
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          remove: () => Promise.resolve({}),
+          remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },

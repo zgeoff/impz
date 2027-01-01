@@ -9,6 +9,7 @@ import {
   pickServiceAddresses,
 } from '@impz/api';
 import { requireFeatures } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
@@ -22,6 +23,9 @@ export const ImpNameInput = ImpRefSchema.describe(
 
 const Detail = z.enum(['resources', 'network', 'configuration']);
 const NameOnly = z.strictObject({ imp: ImpNameInput });
+
+// the longest that impd keeps one call waiting
+const REMOVE_WAIT_SECONDS = 25;
 
 const CreateProject = ProjectNameSchema.optional().describe(
   "The project the imp sits in: 3 to 30 lowercase letters, digits or hyphens, with no leading, trailing or doubled hyphen, such as 'shop'. The imp's name must then be 3 or more characters with no '--'. Omit for an imp in no project.",
@@ -148,7 +152,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     name: 'imp_destroy',
     scope: 'manage',
     description:
-      'Permanently deletes an imp, its disk and its checkpoints and confirms the name. Use it when you have finished with the computer. To keep its files and free memory use imp_sleep. Independent forks survive.',
+      'Permanently deletes an imp, its disk and its checkpoints and confirms the name. Use it when you have finished with the computer. To keep its files and free memory use imp_sleep. Independent forks survive. A removal that takes over 25 seconds returns pending and goes on, so check it with imp_list.',
     input: NameOnly,
     annotations: {
       title: 'Destroy an imp',
@@ -159,7 +163,19 @@ export const IMP_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      await context.client.imps.remove({ name: input.imp });
+      const removed = await context.client.imps.remove({
+        name: input.imp,
+        waitSeconds: REMOVE_WAIT_SECONDS,
+      });
+
+      if (removed.state === 'running') {
+        return {
+          text: `pending: impd is still destroying ${input.imp}. Call imp_list to see when it is gone.`,
+        };
+      }
+
+      // throws the failure of a removal that ended
+      await waitForChangeEnd(context.client, removed);
 
       return { text: `Destroyed ${input.imp}.` };
     },

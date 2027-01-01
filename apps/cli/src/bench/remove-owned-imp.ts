@@ -1,5 +1,7 @@
 import { ORPCError, isDefinedError, safe } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import type { ImpClient } from '../config/create-imp-client';
+import { WAIT_SECONDS } from '../operations/constants';
 
 export interface Removal {
   readonly name: string;
@@ -17,10 +19,12 @@ export async function removeOwnedImp(
   name: string,
   id: string,
 ): Promise<Removal> {
-  const [error] = await safe(client.imps.remove({ name, id }));
+  const [error, removed] = await safe(client.imps.remove({ name, id, waitSeconds: WAIT_SECONDS }));
 
   if (error === null) {
-    return { name, outcome: 'removed', error: null };
+    const [failure] = await safe(waitForChangeEnd(client, removed));
+
+    return { name, outcome: failure === null ? 'removed' : 'failed', error: failure };
   }
 
   if (isDefinedError(error) && error.code === 'CONFLICT' && error.data.reason === 'id_changed') {

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ImpClient } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import { match } from 'ts-pattern';
 import {
   checkHealthReady,
@@ -450,7 +451,9 @@ export async function readLostCheckpoints(
         continue;
       }
 
-      await client.imps.remove({ name: probe });
+      const removed = await client.imps.remove({ name: probe, waitSeconds: 25 });
+
+      await waitForChangeEnd(client, removed);
     }
   }
 

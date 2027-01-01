@@ -453,6 +453,102 @@ test('#imps.start answers with the failure of a boot that began', async () => {
   });
 });
 
+test('#imps.remove answers with its operation before the work ends, and the imp goes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const held = ctx.fake.hold('stop');
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.remove({ name: 'dev' });
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, answer.operationID ?? '');
+  const imps = await ctx.client.imps.list();
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([ended.kind, ended.state]).toStrictEqual(['imp.remove', 'succeeded']);
+  expect(imps).toBeEmpty();
+});
+
+test('#imps.remove answers once the imp is gone when the work ends within the wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.remove({ name: 'dev', waitSeconds: 25 });
+  const imps = await ctx.client.imps.list();
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: null,
+    error: null,
+  });
+
+  expect(imps).toBeEmpty();
+});
+
+test('#imps.remove answers that its work is parked when the VM does not stop', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.remove({ name: 'dev', waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'parked',
+    result: null,
+    error: { code: 'PARKED', message: 'The removal needs recovery before it can finish.' },
+  });
+});
+
+test.each([
+  { title: 'labels alone', change: { labels: { tier: 'web' } } },
+  { title: 'a CPU limit', change: { cpuLimit: 0.5 } },
+  { title: 'an HTTP port', change: { httpPort: 3000 } },
+])('#imps.update answers a change of $title with the imp and no operation', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.update({ name: 'dev', ...row.change });
+
+  expect(answer).toStrictEqual({
+    operationID: null,
+    state: 'succeeded',
+    result: expect.objectContaining({ name: 'dev', state: 'running' }),
+    error: null,
+  });
+});
+
 test('#imps.remove records the destroy of a project imp and a later call on it by its project and name', async () => {
   const ctx = await setupTest();
 
@@ -574,7 +670,7 @@ test('#imps.update takes one lock for the two references of one imp', async () =
 
   const updated = await Promise.all(calls);
 
-  expect(updated.map((imp) => imp.id)).toStrictEqual([seeded.id, seeded.id]);
+  expect(updated.map((changed) => changed.result?.id)).toStrictEqual([seeded.id, seeded.id]);
 });
 
 test('#imps.sleep records a call made by ID against the project and name of the imp', async () => {
@@ -1133,7 +1229,7 @@ test('#imps.update goes on for an imp that moved to another project of the calle
 
   const updated = await updating;
 
-  expect({ project: updated.project, port: updated.httpPort }).toStrictEqual({
+  expect({ project: updated.result?.project, port: updated.result?.httpPort }).toStrictEqual({
     project: 'blog',
     port: 3000,
   });
@@ -1174,7 +1270,7 @@ test('#imps.update uses the placement after waiting when the caller’s project 
 
   const updated = await updating;
 
-  expect({ labels: updated.labels, port: updated.httpPort }).toStrictEqual({
+  expect({ labels: updated.result?.labels, port: updated.result?.httpPort }).toStrictEqual({
     labels: { tier: 'db' },
     port: 3000,
   });

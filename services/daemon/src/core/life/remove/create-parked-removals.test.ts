@@ -329,7 +329,9 @@ test('it refuses to remove an imp by its id when another operation is parked', a
 
   expect(before).toBeEmpty();
 
-  await expect(ctx.client.imps.remove({ name: 'birch' })).resolves.toStrictEqual({});
+  const removed = await ctx.client.imps.remove({ name: 'birch' });
+
+  expect(removed.state).toBe('succeeded');
 
   await ctx.waitForEnd();
 });
@@ -1155,7 +1157,6 @@ test('it frees pool pages when the VM stops and keeps a disk error private durin
   await expect(ctx.client.imps.remove({ name: imp.name })).rejects.toMatchObject({
     code: 'PARKED',
     message,
-    data: { why: message },
   });
 
   const [work] = await ctx.readRemovals();

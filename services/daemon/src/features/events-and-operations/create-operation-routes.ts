@@ -357,15 +357,16 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
             throw buildCaptureTooLateError();
           }
 
-          if (seen.operation.kind === REMOVE_KIND) {
-            return false;
-          }
-
           if (
             deps.lifeKinds.includes(seen.operation.kind) &&
             deps.operations.readParked(id) === null
           ) {
             throw buildLifeTooLateError();
+          }
+
+          // a parked removal stays, for the next remove to finish
+          if (seen.operation.kind === REMOVE_KIND) {
+            return false;
           }
 
           return seen.operation.kind === RESTORE_KIND || deps.operations.readParked(id) === null;
@@ -447,6 +448,6 @@ function buildCaptureTooLateError() {
 
 function buildLifeTooLateError() {
   return new ImpdError('TOO_LATE', {
-    message: 'A start, a sleep or a stop of an imp runs to its end.',
+    message: 'A start, a sleep, a stop or a removal of an imp runs to its end.',
   });
 }

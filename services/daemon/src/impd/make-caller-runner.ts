@@ -2,17 +2,19 @@ import type { OperationRunner } from '@impz/durable';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../core/life/load/wake-params';
+import { REMOVE_KIND } from '../core/life/remove/read-open-removals';
 import { FORCED_SLEEP_KIND, SLEEP_KIND } from '../core/life/sleep/sleep-params';
 import { BOOT_KIND } from '../core/life/start/boot-params';
 import { STOP_KIND } from '../core/life/stop/create-stored-stops';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 
-// The work that starts and ends the VM of an imp. A caller may ask for it, and impd does it on its
-// own too, such as when an imp is idle.
+// The work that starts and ends the VM of an imp, and its removal. A caller may ask for it, and impd
+// does it on its own too, such as when an imp is idle.
 export const LIFE_KINDS: readonly string[] = [
   BOOT_KIND,
   CLAIM_WAKE_KIND,
   FORCED_SLEEP_KIND,
+  REMOVE_KIND,
   SLEEP_KIND,
   STOP_KIND,
   TEMPLATE_RESTORE_KIND,
@@ -46,8 +48,8 @@ export function makeCallerRunner(
       return queued;
     },
     run: (id, guard) => {
-      // a stop stores its own row, in the transaction that checks its caller again
-      if (guard?.kind === STOP_KIND) {
+      // a stop and a removal store their own row, in the transaction that checks their caller again
+      if (guard?.kind === STOP_KIND || guard?.kind === REMOVE_KIND) {
         beginner.noteStored(id);
       }
 

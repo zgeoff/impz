@@ -346,7 +346,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `it answers a $action with the imp when the work ends within the wait`, in the rows of a stop,
       in `features/imps-api/create-imps-api.test.ts`
 - [ ] "it changes the size and the labels in one commit, or neither"
-- [ ] "it answers a change of settings with no operation"
+- [x] "it answers a change of settings with no operation":
+      `#imps.update answers a change of $title with the imp and no operation` in
+      `features/imps-api/create-imps-api.test.ts`
 - [ ] "it gives the first imp for a repeated key after the image has gone"
 - [x] A repeated key is refused when its caller can no longer see the imp:
       `#imps.create refuses a retry once the caller can no longer read the imp` in

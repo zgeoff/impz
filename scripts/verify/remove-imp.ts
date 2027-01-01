@@ -1,4 +1,5 @@
 import { ORPCError } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import type { Endpoints } from '@wringer/core';
 import { createRunClient } from './create-run-client.ts';
 
@@ -11,7 +12,9 @@ export async function removeImp(
   const client = await createRunClient(endpoints);
 
   try {
-    await client.imps.remove({ name });
+    const removed = await client.imps.remove({ name, waitSeconds: 25 });
+
+    await waitForChangeEnd(client, removed);
   } catch (error) {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') {
       return { removed: name, existed: false };

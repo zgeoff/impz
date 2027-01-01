@@ -1,37 +1,39 @@
-import type { Changed, Imp, ImpContract } from '@impz/api';
+import type { Changed, Imp, ImpContract, UpdateResult } from '@impz/api';
 import { ORPCError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 
-const LIFE_ACTIONS = ['start', 'stop', 'sleep', 'wake'] as const;
+const CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'remove'] as const;
 
 type Client = RouterContractClient<ImpContract>;
 
-type LifeAction = (typeof LIFE_ACTIONS)[number];
+type Change = (typeof CHANGES)[number];
 
-type SettledLife = {
-  readonly [Action in LifeAction]: (
-    input: Omit<Parameters<Client['imps'][Action]>[0], 'waitSeconds'>,
-    options?: Parameters<Client['imps'][Action]>[1],
-  ) => Promise<Imp>;
+type SettledCall<Name extends Change, Result> = (
+  input: Omit<Parameters<Client['imps'][Name]>[0], 'waitSeconds'>,
+  options?: Parameters<Client['imps'][Name]>[1],
+) => Promise<Result>;
+
+type SettledChanges = {
+  readonly [Name in 'start' | 'stop' | 'sleep' | 'wake']: SettledCall<Name, Imp>;
+} & {
+  readonly update: SettledCall<'update', UpdateResult>;
+
+  // the answer as impd gave it, since a removal leaves no imp to return
+  readonly remove: SettledCall<'remove', Changed<null>>;
 };
 
 export type SettledClient = Omit<Client, 'imps'> & {
-  readonly imps: Omit<Client['imps'], LifeAction> & SettledLife;
+  readonly imps: Omit<Client['imps'], Change> & SettledChanges;
 };
 
 const WAITS = { waitSeconds: 25 } as const;
 
-// A client whose start, stop, sleep and wake return the imp once that is done, for the tests that
-// only need the imp in that state. A change that failed throws its code and message.
+// A client whose start, stop, sleep, wake and update return the imp once that is done, and whose
+// remove returns once the imp is gone, for the tests that only need the imp in that state. A change
+// that failed throws its code and message.
 export function buildSettledClient(client: Client): SettledClient {
-  const settle = async (answer: Promise<Changed<Imp>>): Promise<Imp> => {
-    const changed = await answer;
-
-    if (changed.result !== null) {
-      return changed.result;
-    }
-
+  const waitForEnd = async (changed: Changed<unknown>) => {
     if (changed.state !== 'running') {
       throw new ORPCError(changed.error?.code ?? changed.state, {
         message: changed.error?.message,
@@ -42,6 +44,18 @@ export function buildSettledClient(client: Client): SettledClient {
 
     const ended = await waitForOperation(client, changed.operationID);
 
+    return ended;
+  };
+
+  const settle = async (answer: Promise<Changed<UpdateResult>>): Promise<UpdateResult> => {
+    const changed = await answer;
+
+    if (changed.result !== null) {
+      return changed.result;
+    }
+
+    const ended = await waitForEnd(changed);
+
     invariant(ended.impId !== null, 'a change of an imp names it');
 
     return client.imps.get({ name: ended.impId });
@@ -49,17 +63,27 @@ export function buildSettledClient(client: Client): SettledClient {
 
   const imps = client.imps;
 
-  const life: SettledLife = {
+  const changes: SettledChanges = {
     start: (input, options) => settle(imps.start({ ...WAITS, ...input }, options)),
     stop: (input, options) => settle(imps.stop({ ...WAITS, ...input }, options)),
     sleep: (input, options) => settle(imps.sleep({ ...WAITS, ...input }, options)),
     wake: (input, options) => settle(imps.wake({ ...WAITS, ...input }, options)),
+    update: (input, options) => settle(imps.update({ ...WAITS, ...input }, options)),
+    remove: async (input, options) => {
+      const removed = await imps.remove({ ...WAITS, ...input }, options);
+
+      if (removed.state !== 'succeeded') {
+        await waitForEnd(removed);
+      }
+
+      return removed;
+    },
   };
 
   // the calls of an oRPC client come from a proxy, so a spread would lose them
   const settled: object = new Proxy(imps, {
     get: (target, name) => {
-      const source = Object.hasOwn(life, name) ? life : target;
+      const source = Object.hasOwn(changes, name) ? changes : target;
       const found: unknown = Reflect.get(source, name);
 
       return found;
@@ -72,5 +96,5 @@ export function buildSettledClient(client: Client): SettledClient {
 }
 
 function isSettled(imps: object): imps is SettledClient['imps'] {
-  return LIFE_ACTIONS.every((action) => typeof Reflect.get(imps, action) === 'function');
+  return CHANGES.every((change) => typeof Reflect.get(imps, change) === 'function');
 }

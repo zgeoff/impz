@@ -2,7 +2,6 @@ import {
   ColdBootsSchema,
   CpuLimitSchema,
   CpuWeightSchema,
-  EmptySchema,
   ImpAddressSchema,
   ImpCreateInputSchema,
   ImpIDSchema,
@@ -114,12 +113,11 @@ export const PUBLIC = {
       // why an imp is awake, why it booted cold, and whether its next boot is cold
       explain: procedure(READ).input(ImpRefInputSchema).output(ExplainedSchema),
 
-      remove: procedure(MANAGE)
-        .input(z.strictObject({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
-        .output(EmptySchema),
-
-      // These four answer once their work is stored, and impd goes on with it. With `waitSeconds` they
+      // These five answer once their work is stored, and impd goes on with it. With `waitSeconds` they
       // wait for its end.
+      remove: procedure(MANAGE)
+        .input(ImpRefInputSchema.extend({ id: ImpIDSchema.optional(), ...WAITS }))
+        .output(buildChangedSchema(z.null())),
       start: procedure(START).input(ImpRefInputSchema.extend(WAITS)).output(ChangedImpSchema),
       stop: procedure(STOP).input(ForceInputSchema).output(ChangedImpSchema),
       sleep: procedure(STOP).input(ForceInputSchema).output(ChangedImpSchema),
@@ -135,9 +133,9 @@ export const PUBLIC = {
 
       url: procedure(READ).input(ImpRefInputSchema).output(AddressListSchema),
 
-      // a CPU limit or weight takes from, or gives back to, the other imps, and
-      // a new HTTP port moves the imp's URL to another service, and a new project moves it to the
-      // host label of that project
+      // A CPU limit or weight takes from, or gives back to, the other imps. A new HTTP port moves the
+      // URL to another service, and a new project to the host label of that project. A change of
+      // settings alone has no operation.
       update: procedure(MANAGE)
         .input(
           z.strictObject({
@@ -152,9 +150,10 @@ export const PUBLIC = {
 
             // replaces the whole set; labels that are left out stay
             labels: LabelsSchema.optional(),
+            ...WAITS,
           }),
         )
-        .output(UpdateResultSchema),
+        .output(buildChangedSchema(UpdateResultSchema)),
     },
   },
 } as const satisfies PublicPart;
