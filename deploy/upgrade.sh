@@ -91,7 +91,7 @@ readonly legacy_image_line=IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:latest
 case ${1:-} in
   '') ;;
   --compose)
-    echo "upgrade: the Compose recipe is gone, and a systemd unit replaces it: mount imp's data at /var/lib/imp if it is elsewhere, take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed." >&2
+    echo "upgrade: the Compose recipe is gone, and a systemd unit replaces it: with XFS storage, mount imp's data at /var/lib/imp if it is elsewhere; take imp-host down with docker compose, then run deploy/bootstrap.sh, which installs the unit. Nothing changed." >&2
     exit 1
     ;;
   *)
@@ -534,7 +534,7 @@ new=$(image_id "$new_ref")
 contract=$(podman image inspect -f '{{index .Config.Labels "imp.host-contract"}}' "$image")
 if [ "$contract" != no-docker ]; then
   echo "upgrade: $image needs a Docker socket (imp.host-contract ${contract:-unset}), which a Podman host does not give. Nothing changed." >&2
-  echo "upgrade: to roll back to it, put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units that the upgrade from it kept, or run systemctl stop $container, then podman network rm $HOST_NETWORK if the host has IPv6, then deploy/bootstrap.sh of its release." >&2
+  echo "upgrade: to roll back to it, put back the imp-host.service.bak-<time> (and imp-docker-proxy.service.bak-<time>) units that the upgrade from it kept, or run systemctl stop $container, then podman network rm $HOST_NETWORK if that network exists, then deploy/bootstrap.sh of its release." >&2
   exit 1
 fi
 
@@ -561,7 +561,7 @@ fetch_file imp-host.service "$unit_file" || exit 1
 # An image from before the move to Podman has the no-docker label and a unit
 # that runs Docker, which would put this host back on Docker.
 if ! grep -q '^ExecStart=/usr/bin/podman run ' "$unit_file.new"; then
-  echo "upgrade: the imp-host.service in $image does not run Podman, which this host runs imp-host with; to go back to it, put back the units that the upgrade from it kept, or run systemctl stop $container, then podman network rm $HOST_NETWORK if the host has IPv6, then deploy/bootstrap.sh of its release. Nothing changed." >&2
+  echo "upgrade: the imp-host.service in $image does not run Podman, which this host runs imp-host with; to go back to it, put back the units that the upgrade from it kept, or run systemctl stop $container, then podman network rm $HOST_NETWORK if that network exists, then deploy/bootstrap.sh of its release. Nothing changed." >&2
   exit 1
 fi
 
