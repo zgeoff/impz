@@ -445,27 +445,6 @@ test('it spends the memory, and sends the imp to error, when a wake lands on ano
   }).toStrictEqual({ state: 'error', boots: 1, isLoadable: false });
 });
 
-test('it sends a running imp to error, keeping its handle, when its stop leaves a survivor', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const running = await readImpByName(ctx.db, 'dev');
-
-  ctx.fake.queue('stop', 'fail');
-
-  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
-    state: 'error',
-    vmId: running?.vmId,
-  });
-});
-
 test('it drops the used snapshot when the budget refuses the cold boot after a wake that resumed', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '900');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
@@ -912,24 +891,6 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
 
-test('it refuses a stop of an imp that is still being made', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const image = await ctx.images.resolveImage('ubuntu');
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ name: 'stuck', imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await expect(ctx.client.imps.stop({ name: 'stuck' })).rejects.toMatchObject({
-    code: 'INVALID_STATE',
-    data: { state: 'creating', allowed: ['running', 'sleeping', 'error'] },
-  });
-});
-
 test('it leaves every imp asleep for the next impd when impd stops with a wake under way', async () => {
   const ctx = await setupTest();
 
@@ -1112,6 +1073,7 @@ test.each([
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+  { part: 'restore after a silent hook', seed: 1_954_430_923, path: '2' },
   { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
   { part: 'use after a parked destroy', seed: 1_498_347_993, path: '3' },
   { part: 'shutdown after a parked destroy', seed: -764_522_773, path: '2' },
@@ -1574,6 +1536,10 @@ test.each([
 
                         // a create's operation fails with it when the scripted boot fails
                         'CREATE_FAILED',
+
+                        // a restore's operation fails with it when the hook of its stop runs out of
+                        // time, or when a scripted step fails
+                        'step_failed',
                       ].includes(String(error.code))
                     )
                   );

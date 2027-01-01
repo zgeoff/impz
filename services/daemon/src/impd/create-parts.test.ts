@@ -165,7 +165,7 @@ test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with
 
     invariant(copy, 'the core kept no copy of the disk');
 
-    await ctx.impd.governed.creates.startRestore(held, copy, target);
+    await ctx.imps.startRestore(held, copy, target);
   });
 
   const restored = await ctx.client.imps.get({ name: imp.name });

@@ -8,12 +8,12 @@ import { readImpWorkIds } from './read-imp-work-ids';
 export async function startLongWork(
   deps: Pick<ImpdDeps, 'clock' | 'background'>,
   lifecycle: Pick<ReturnType<typeof createImpdLifecycle>, 'begin' | 'stopping'>,
-  governed: Readonly<{ creates: { resumeCreates: () => Promise<void> } }>,
+  governed: Readonly<{ imps: { resumeOpenWork: () => Promise<void> } }>,
   tableCore: Pick<Awaited<ReturnType<typeof createImpdTables>>['tableCore'], 'recoverClaims'>,
 ): Promise<void> {
   lifecycle.begin('long-work');
 
-  await governed.creates.resumeCreates();
+  await governed.imps.resumeOpenWork();
 
   lifecycle.begin('claims');
 

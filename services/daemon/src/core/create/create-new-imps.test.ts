@@ -288,7 +288,7 @@ test.each([
     disk.isBusy = false;
 
     await waitFor(async () => {
-      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+      await ctx.imps.retryParked(new AbortController().signal);
 
       const operation = await readOperation(ctx.db, created.id);
 
@@ -425,7 +425,7 @@ test.each(['disk', 'cgroup'] as const)(
     busy.add(kept);
 
     await waitFor(async () => {
-      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+      await ctx.imps.retryParked(new AbortController().signal);
 
       expect(ctx.fake.alive.has(pid)).toBeFalse();
     });
@@ -508,7 +508,7 @@ test.each(['oak', 'dev'] as const)(
     ctx.fake.setOwner(pid, { uid: process.getuid?.() ?? 0, cgroup: null });
 
     await waitFor(async () => {
-      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+      await ctx.imps.retryParked(new AbortController().signal);
 
       expect(ctx.fake.alive.has(pid)).toBeFalse();
     });
@@ -525,7 +525,7 @@ test.each(['oak', 'dev'] as const)(
     disk.isBusy = false;
 
     await waitFor(async () => {
-      await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+      await ctx.imps.retryParked(new AbortController().signal);
 
       const states = await ctx.listStates();
 

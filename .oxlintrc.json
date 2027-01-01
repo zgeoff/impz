@@ -304,6 +304,9 @@
           "daemon-create-dependencies": [
             "services/daemon/src/core/files/{artifacts/types,build-sleep-tag}.ts",
             "services/daemon/src/core/life/{leases/write-guest-link,restore/read-disk-held-artifact-ids}.ts",
+            // the fit of its disk, and the removal of an imp whose create failed
+            "services/daemon/src/core/life/grow/{fit-stopped-disk,types}.ts",
+            "services/daemon/src/core/life/remove/{remove-locked-imp,stop-locked-imp,types}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts"
           ],
           "daemon-core-fits": ["services/daemon/src/core/fits/**"],
@@ -343,12 +346,12 @@
           // the imp as an update leaves it, which the access check and the write both read
           "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
           "daemon-state-input": [
-            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
+            "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-use-dependencies": [
-            "services/daemon/src/core/state/list-cold-boots.ts",
+            "services/daemon/src/core/state/{build-invalid-state-error,list-cold-boots}.ts",
             "services/daemon/src/core/tables/refused.ts"
           ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
@@ -403,6 +406,11 @@
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
+          // the CPU limits and the page cache of a VM that stops, its uses and its guest
+          "daemon-stop-dependencies": [
+            "services/daemon/src/core/uses/{create-use-tracker,dial-imp-agent}.ts",
+            "services/daemon/src/vm/runtime/index.ts"
+          ],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
           "daemon-core-grow": ["services/daemon/src/core/life/grow/**"],
@@ -505,17 +513,28 @@
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/build-imp-paths.ts"
           ],
+          "daemon-core-recovery": ["services/daemon/src/core/life/recovery/**"],
+          "daemon-recovery-dependencies": [
+            "services/daemon/src/core/capture/memory-capture-params.ts",
+            "services/daemon/src/core/life/remove/{read-open-removals,types}.ts",
+            "services/daemon/src/core/life/sleep/{create-paused-guests,sleep-params}.ts",
+            "services/daemon/src/core/life/stop/create-stored-stops.ts",
+            "services/daemon/src/core/uses/create-use-tracker.ts"
+          ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
           "daemon-restore-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
-            "services/daemon/src/core/life/start/boot-params.ts",
+            "services/daemon/src/core/host-memory/memory-admission.ts",
+            "services/daemon/src/core/life/{leases/create-slot-leases,start/boot-params}.ts",
+            "services/daemon/src/core/uses/create-use-tracker.ts",
+            "services/daemon/src/vm/runtime/index.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
             "services/daemon/src/platform/db/{append-imp-event,list-imps,observe-imp-writes,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
-          "daemon-imp-row-removal": ["services/daemon/src/core/life/remove/remove-imp-row.ts"],
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
@@ -1167,8 +1186,11 @@
               "daemon-platform",
               "daemon-stop-input",
               "daemon-state-input",
+              "daemon-stop-dependencies",
               "daemon-claim-contract",
-              "daemon-target-check"
+              "daemon-target-check",
+              "daemon-turn-entry",
+              "daemon-vm-contract"
             ],
             "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
@@ -1184,8 +1206,12 @@
               "daemon-state-writer",
               "daemon-core-restart",
               "daemon-core-restore",
+              "daemon-claim-checks",
               "daemon-disk-contract",
-              "daemon-target-check"
+              "daemon-held-record",
+              "daemon-target-check",
+              "daemon-turn-entry",
+              "daemon-vm-contract"
             ],
             "reason": "Inject the host operations for removal at the composition root."
           },
@@ -1237,6 +1263,7 @@
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-platform",
+              "daemon-state-input",
               "daemon-vm-contract"
             ],
             "reason": "Keep which saved memory an imp sleeps on or woke from. The steps of its life read it from here."
@@ -1426,14 +1453,33 @@
               "daemon-core-hooks",
               "daemon-core-boot",
               "daemon-core-restore",
+              "daemon-operation-starter-format",
               "daemon-restore-dependencies",
               "daemon-platform",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-target-check"
             ],
             "reason": "Pass the VM and artifact services to the restore under the held turn."
+          },
+          {
+            "name": "daemon-layer-core-recovery",
+            "from": ["daemon-core-recovery"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-claim-contract",
+              "daemon-core-recovery",
+              "daemon-held-record",
+              "daemon-imp-operation-kinds",
+              "daemon-platform",
+              "daemon-recovery-dependencies",
+              "daemon-state-input",
+              "daemon-turn-entry",
+              "daemon-vm-contract"
+            ],
+            "reason": "Pass in what goes on with each kind of work. The recovery only takes the imp's turn for it."
           },
           {
             "name": "daemon-layer-imps",
@@ -1445,9 +1491,7 @@
             ],
             "allow": [
               "daemon-imp-operation-kinds",
-              "daemon-imp-row-removal",
               "daemon-open-captures",
-              "daemon-open-removals",
               "daemon-cold-boots",
               "daemon-slot-lease",
               "daemon-imp-change",
@@ -1469,6 +1513,7 @@
               "daemon-target-check",
               "daemon-core-create",
               "daemon-core-stop",
+              "daemon-core-remove",
               "daemon-core-boot",
               "daemon-core-hooks",
               "daemon-core-leases",
@@ -1480,6 +1525,7 @@
               "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
+              "daemon-core-recovery",
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",
@@ -2253,6 +2299,7 @@
               "daemon-core-vms",
               "daemon-core-wake",
               "daemon-core-grow",
+              "daemon-core-recovery",
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",

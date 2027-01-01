@@ -1,22 +1,14 @@
 import { rm } from 'node:fs/promises';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { DiskOperations } from '../../drivers/disk/types';
 import { buildImpDiskHolder } from '../../files/artifacts/build-imp-disk-holder';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
-import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { FilesID } from '../../tables/types';
-import type { BootDependencies, ChildVmOps } from '../boot/build-child-boot';
 import { buildChildBoot } from '../boot/build-child-boot';
-import type { RestoreCalls } from './create-restore-operation';
+import type { ChildVmOps } from '../boot/types';
 import { readDiskHeldArtifactIds } from './read-disk-held-artifact-ids';
-
-interface RestoreDependencies extends Pick<RestoreCalls, 'now' | 'startHooks'>, BootDependencies {
-  readonly findPaths: (id: string) => { readonly snapshotDir: string };
-  readonly disk: DiskOperations;
-  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
-}
+import type { RestoreCalls, RestoreDependencies } from './types';
 
 export function buildRestoreCalls(
   context: RestoreDependencies,

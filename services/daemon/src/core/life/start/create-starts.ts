@@ -3,10 +3,7 @@ import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { toSettledResult } from '@zgeoff/std';
-import {
-  buildRebootNeededError,
-  buildStoppingError,
-} from '../../../platform/errors/build-not-found-error';
+import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import { requireHeldClaim } from '../../claims/require-held-claim';
@@ -23,6 +20,7 @@ import { runAfterBoot } from '../hooks/run-after-boot';
 import type { TemplateFiles } from '../templates/boot-templates';
 import type { BootParent } from '../vms/types';
 import { admitColdVm } from './admit-cold-vm';
+import { buildRebootNeededError } from './build-reboot-needed-error';
 import { getColdPoolCharge } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
 import { pickColdPages, readPageSettings } from './pick-huge-pages';

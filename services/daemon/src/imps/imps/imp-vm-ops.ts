@@ -1,38 +1,34 @@
-import { rmSync } from 'node:fs';
-import { getErrorMessage } from '@impz/shared';
 import { findImpHandle } from '../../core/drivers/vm/find-imp-handle';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
+import type { ChildVmOps } from '../../core/life/boot/types';
 import { growGuestDisk } from '../../core/life/grow/grow-guest-disk';
 import { lookAtNewVM } from '../../core/life/match/look-at-running-vms';
 import type { MatchDependencies } from '../../core/life/match/types';
+import { createMemoryDrops } from '../../core/life/saved-memory/create-memory-drops';
 import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
 import type { PausedGuests } from '../../core/life/sleep/create-paused-guests';
 import { createSleeps } from '../../core/life/sleep/create-sleeps';
 import { readSeenSessions } from '../../core/life/sleep/read-seen-sessions';
 import { createStarts } from '../../core/life/start/create-starts';
+import { holdSurvivorPool } from '../../core/life/start/hold-survivor-pool';
 import type { StartDependencies, Starts } from '../../core/life/start/types';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
+import { createVMStops } from '../../core/life/stop/create-vm-stops';
+import type { VMStops } from '../../core/life/stop/create-vm-stops';
 import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
 import { createWakes } from '../../core/life/wake/create-wakes';
 import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/state/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readImageArtifact } from '../../services/images/storage/create-image';
 import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
-import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations {
-  readonly observeStop: (
-    imp: ImpRecord,
-    recovering: boolean,
-    trigger?: string,
-  ) => Promise<ObservedImpFact>;
+  readonly observeStop: VMStops['observeStop'];
   readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (
     imp: HeldRecord,
@@ -83,61 +79,13 @@ export function createImpVmOps(
     return updated;
   };
 
-  // The artifact loses its tag and the imp's hold in the write, so retention takes it. The imp's
-  // snapshot folder goes now, with the record of the blocks its page handler served.
-  const prepareMemoryDrop = async (
-    impID: string,
-    keptTemplateID?: string,
-  ): Promise<WriteWithFact> => {
-    const write = await context.sleepMemory.prepareDrop(impID, keptTemplateID);
+  const drops = createMemoryDrops(context);
 
-    rmSync(context.findPaths(impID).snapshotDir, { recursive: true, force: true });
-
-    return write;
+  const holdSurvivor = (imp: ImpRecord): void => {
+    holdSurvivorPool(context, imp, findImpHandle(imp));
   };
 
-  const dropMemory = async (impID: string, keptTemplateID?: string): Promise<void> => {
-    const write = await prepareMemoryDrop(impID, keptTemplateID);
-
-    await withImpTransaction(context.db, write);
-  };
-
-  const stopImpGroup = async (imp: ImpRecord, isGraceful: boolean): Promise<void> => {
-    const handle = findImpHandle(imp);
-
-    if (handle !== null) {
-      await context.vms.stopVm(handle, { isGraceful });
-    }
-  };
-
-  const observeStop = async (
-    imp: ImpRecord,
-    recovering: boolean,
-    trigger?: string,
-  ): Promise<ObservedImpFact> => {
-    if (recovering) {
-      context.faults.rememberStartup(imp);
-      context.faults.sampleKernelFault(imp);
-    }
-
-    await context.memoryWarm?.stop(imp.id, 'stopped');
-
-    try {
-      await stopImpGroup(imp, trigger === undefined);
-    } catch (error) {
-      holdSurvivorPool(context, imp, findImpHandle(imp));
-
-      context.inners.forget(imp.id);
-
-      const message = `could not stop: ${getErrorMessage(error)}`;
-
-      return { kind: 'failed', survivor: imp.vmId, error: message };
-    }
-
-    await dropMemory(imp.id);
-
-    return finishStop(imp, trigger);
-  };
+  const stops = createVMStops({ ...context, dropMemory: drops.dropMemory, holdSurvivor });
 
   const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     await lookAtNewVM(context, imp.id, handle);
@@ -158,8 +106,8 @@ export function createImpVmOps(
   > = {
     isStopping: () => isStopping,
     readImage: (filesID) => readImageArtifact(context.db, filesID),
-    dropMemory: (impID, kept) => dropMemory(impID, kept?.artifactId),
-    prepareMemoryDrop: (impID) => prepareMemoryDrop(impID),
+    dropMemory: (impID, kept) => drops.dropMemory(impID, kept?.artifactId),
+    prepareMemoryDrop: (impID) => drops.prepareMemoryDrop(impID),
     holdSurvivor: (imp, vmID, pages) => {
       holdSurvivorPool(context, imp, findImpHandle({ vmId: vmID }), pages);
     },
@@ -174,27 +122,8 @@ export function createImpVmOps(
     ...context,
     ...startCalls,
     wakeImp: (imp) => wakes.wakeImp(imp),
-    stopVM: (imp) => stopImpGroup(imp, false),
+    stopVM: stops.stopVM,
   });
-
-  const finishStop = async (imp: ImpRecord, trigger?: string) => {
-    await context.cgroups.remove(imp.id);
-
-    context.faults.sampleKernelFault(imp);
-
-    const fact = context.faults.readVMEndFact(imp, {
-      kind: 'stopped',
-      ...(trigger !== undefined && { trigger }),
-    });
-
-    if (imp.vmId !== null) {
-      context.tracker.endVm(imp.id, imp.vmId);
-    }
-
-    context.inners.forget(imp.id);
-
-    return fact;
-  };
 
   const sleepDeps = {
     ...context,
@@ -223,18 +152,10 @@ export function createImpVmOps(
     holdChildVm: (imp, handle) => {
       holdSurvivorPool(context, imp, handle);
     },
-    haltForRestore: async (imp) => {
-      await context.memoryWarm?.stop(imp.id, 'stopped');
-
-      await stopImpGroup(imp, false);
-
-      return finishStop(imp, 'restore');
-    },
+    haltForRestore: stops.haltForRestore,
     prepareChildBoot: starts.prepareChildBoot,
     finishChildBoot: starts.finishChildBoot,
-    holdSurvivor: (source) => {
-      holdSurvivorPool(context, source, findImpHandle(source));
-    },
+    holdSurvivor,
     matchCalls: {
       prepareMemoryDrop: startCalls.prepareMemoryDrop,
       holdSurvivor: (imp, vmID) => {
@@ -246,7 +167,7 @@ export function createImpVmOps(
     },
     updateState,
     startNewImp: starts.startNewImp,
-    observeStop,
+    observeStop: stops.observeStop,
     ...buildStopOperations(sleeps, stored),
     pausedGuests: createPausedGuests({ ...sleepDeps, runInSlot: sleeps.runInSlot }),
     requireRunningImp: starts.startImp,

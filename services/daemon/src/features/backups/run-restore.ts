@@ -10,14 +10,11 @@ import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import {
-  NOT_BACKED_UP_REASON,
-  buildNotBackedUpError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
+import { NOT_BACKED_UP_REASON } from './constants';
 import { createRestoredImp } from './create-restored-imp';
 import { parseBackupManifest } from './parse-backup-manifest';
 import { parseSavedParts } from './parse-saved-parts';
@@ -393,7 +390,9 @@ function buildLeftOutError(
   const unknown = excluded.find((imp) => imp.id === null);
 
   if (unknown === undefined) {
-    return buildNotBackedUpError(label, `${backup} holds none of its files`);
+    return new ImpdError('PRECONDITION_FAILED', {
+      message: `imp ${label} is left out of backups (${NOT_BACKED_UP_REASON}): ${backup} holds none of its files`,
+    });
   }
 
   return new ImpdError('PRECONDITION_FAILED', {

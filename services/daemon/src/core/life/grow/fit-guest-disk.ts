@@ -1,7 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import { buildAgentOutdatedApiError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
@@ -29,9 +28,10 @@ export async function fitGuestDisk(
       .warning('the guest did not grow into its disk: {message}', { message });
 
     if (isAgentError(error, 'AGENT_OUTDATED')) {
-      throw buildAgentOutdatedApiError(
-        "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
-      );
+      throw new ImpdError('AGENT_OUTDATED', {
+        message:
+          "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
+      });
     }
 
     throw new ImpdError('INTERNAL_SERVER_ERROR', {
