@@ -5,7 +5,7 @@ import type { NetworkService } from './network-service';
 import type { PolicyStore } from './types';
 
 export interface NetworkPolicyCalls {
-  readonly egress: Pick<EgressService, 'setPolicy'>;
+  readonly egress: Pick<EgressService, 'setPolicy' | 'start'>;
   readonly networks: Omit<NetworkService, 'checkNetworks'>;
   readonly store: Pick<PolicyStore, 'readSlot'>;
   readonly nowMs: () => number;
@@ -56,6 +56,7 @@ export function createNetworkPolicyPart(calls: NetworkPolicyCalls) {
     name: 'network-policy',
     hookCodes: { start: ['POLICY_NOT_IN_FORCE'] },
     procedures,
+    beforeImps: calls.egress.start,
   } as const;
 }
 

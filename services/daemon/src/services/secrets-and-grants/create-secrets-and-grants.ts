@@ -29,17 +29,11 @@ export interface SecretsAndGrantsDeps extends Pick<SecretStoreDeps, 'listImps' |
   readonly log: Log;
 }
 
-// Ends the file work that a stop cut, before anything reads a secret.
-export async function createSecretsAndGrants(
-  deps: Readonly<SecretsAndGrantsDeps>,
-): Promise<SecretsAndGrants> {
+export function createSecretsAndGrants(deps: Readonly<SecretsAndGrantsDeps>): SecretsAndGrants {
   const storage = deps.secretTables;
   const files = deps.files;
   const now = deps.now;
   const log = deps.log;
-
-  await removeStaleSecretFiles({ storage, files, log }, new Date(now()));
-  await rewriteGithubAppFiles({ storage, files, log });
 
   const refresher = createOAuthRefresher({
     storage,
@@ -111,6 +105,10 @@ export async function createSecretsAndGrants(
       refreshAfterRejection: refresher.refreshAfterRejection,
     }),
     listGrantedHosts: () => listGrantedHosts(storage, null),
+    recoverFiles: async () => {
+      await removeStaleSecretFiles({ storage, files, log }, new Date(now()));
+      await rewriteGithubAppFiles({ storage, files, log });
+    },
     startRefreshes: refresher.start,
     stopRefreshes: () => {
       draining ??= refresher.stop();

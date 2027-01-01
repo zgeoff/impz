@@ -25,6 +25,7 @@ import type { ForkHost } from './build-fork-deps';
 import { buildLeaseDeps } from './build-lease-deps';
 import { buildWatchdogDrivers } from './build-watchdog-drivers';
 import { createCommandDeps } from './create-command-deps';
+import type { ImpdFirewall } from './create-impd-firewall';
 import { createProgramAccess } from './create-program-access';
 import { createSessionDeps } from './create-session-deps';
 import { createTunnelDeps } from './create-tunnel-deps';
@@ -50,6 +51,7 @@ interface SharedParts extends Pick<
   'checkpoints' | 'grantCopies' | 'movePorts'
 > {
   readonly core: PartCore;
+  readonly firewall: Pick<ImpdFirewall, 'policies' | 'secrets'>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly programs: ReturnType<typeof createPrograms>;
   readonly preparedSessions: ReturnType<typeof createPreparedSessions>;
@@ -173,9 +175,9 @@ export function createGuestParts(
       captureDisk: captures.captureDisk,
       governed: sources.core,
       files,
-      grants: sources.firewall.secrets,
+      grants: shared.firewall.secrets,
       grantCopies: shared.grantCopies,
-      policies: sources.firewall.policies,
+      policies: shared.firewall.policies,
       storage: sources.storage,
       movePorts: shared.movePorts,
       mayMove: core.exposures.mayMove,

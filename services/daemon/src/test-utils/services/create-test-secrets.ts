@@ -21,7 +21,7 @@ export async function createTestSecrets(
 ): Promise<SecretsAndGrants> {
   const core = await createTestSecretCore(host.db);
 
-  return createSecretsAndGrants({
+  const secrets = createSecretsAndGrants({
     secretTables: core.secretTables,
     imps: core.imps,
     listImps: () => listImps(host.db),
@@ -32,4 +32,8 @@ export async function createTestSecrets(
     now: Date.now,
     ...buildSecretTools(host.tickers.timer),
   });
+
+  await secrets.recoverFiles();
+
+  return secrets;
 }

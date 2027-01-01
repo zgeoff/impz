@@ -21,10 +21,13 @@ export interface SecretStore {
   readonly removeSecret: (name: string, by?: HostCheck) => Promise<Refused | null>;
 }
 
-export type SecretsAndGrantsCalls = Grants & SecretStore;
+export interface SecretsAndGrantsCalls extends Grants, SecretStore {
+  // Ends the file work that a stop of impd cut. A start runs it before anything reads a secret.
+  readonly recoverFiles: () => Promise<void>;
+}
 
 // The one owner of the host's secrets, of the grants on them, and of the tokens made from them.
-export interface SecretsAndGrants extends Grants, SecretStore, Credentials {
+export interface SecretsAndGrants extends SecretsAndGrantsCalls, Credentials {
   // each host that a live grant of any imp serves
   readonly listGrantedHosts: () => Promise<readonly GrantedHost[]>;
 

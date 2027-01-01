@@ -124,6 +124,16 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
   });
 });
 
+test('it puts the table of its firewall in force with an empty part list', async () => {
+  const ctx = await setupTest();
+
+  ctx.nftScripts.length = 0;
+
+  await ctx.restartImpd();
+
+  expect(ctx.nftScripts).toStrictEqual([expect.stringMatching(/^table /v)]);
+});
+
 test('it creates, sleeps, wakes, stops, starts, restores and removes an imp with an empty part list', async () => {
   const ctx = await setupTest();
   const imp = await ctx.createReadyImp('orchard');

@@ -15,7 +15,7 @@ import type { InstallBundle, TrustedImp } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
-import { loadOrCreateBrokerCa } from './tls/broker-ca';
+import type { BrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 import type {
   BrokerSecrets,
@@ -79,6 +79,10 @@ interface SetupFailure {
 
 export interface BrokerDeps {
   readonly config: BrokerConfig;
+
+  // signs the certificate that a guest sees for each granted host
+  readonly ca: BrokerCa;
+
   readonly log: Log;
   readonly storage: BrokerTables;
 
@@ -118,12 +122,11 @@ export interface BrokerDeps {
 // what a guest's program finds in the variable of a secret, because the value stays on the host
 const PLACEHOLDER = 'imp-broker-placeholder';
 
-export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
+export function createBroker(deps: BrokerDeps): BrokerService {
   const config = deps.config;
   const now = deps.now;
   const secrets = deps.secrets;
-
-  const ca = await loadOrCreateBrokerCa(join(config.dataDir, 'broker', 'ca'), now);
+  const ca = deps.ca;
 
   const identity =
     config.identityIssuer === null

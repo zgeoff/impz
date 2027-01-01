@@ -56,6 +56,7 @@ import type { GuestParts } from './create-guest-parts';
 import { createHostWork } from './create-host-work';
 import { createImageBuildDeps } from './create-image-build-deps';
 import { createImageParts } from './create-image-parts';
+import { createImpdFirewall } from './create-impd-firewall';
 import { createMoveClaims } from './create-move-claims';
 import { createMoveFileHolds } from './create-move-file-holds';
 import { createSshDeps } from './create-ssh-deps';
@@ -88,8 +89,6 @@ export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export type { TemplateDeps } from '../features/templates/types';
 export type { HeldImp } from '../features/watchdog/types';
-export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
-export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 export type BackupsDeps = Parameters<typeof createBackups>[0];
@@ -138,7 +137,7 @@ export function createParts(
   const audit = access.audit;
   const storage = sources.storage;
   const saved = sources.saved;
-  const firewall = sources.firewall;
+  const firewall = createImpdFirewall(config, deps, sources);
   const secrets = firewall.secrets;
   const grantCopies = createGrantCopies(tables, secrets);
 
@@ -230,7 +229,7 @@ export function createParts(
     tables,
     saved,
     diskBudget: storage.diskBudget,
-    testRegistry: firewall.testRegistry,
+    testRegistry: sources.firewall.testRegistry,
     stopping: sources.stopping,
     audit,
   });
@@ -244,6 +243,7 @@ export function createParts(
       ? null
       : createGuestParts(config, deps, sources, {
           core: partCore,
+          firewall,
           wakeProxy,
           programs,
           preparedSessions,
@@ -517,8 +517,10 @@ export function createParts(
   });
 
   return {
-    // those that impd starts and stops: an impd without parts only answers calls
+    // an impd without parts starts none, and still has its firewall in force before any imp runs
     parts: guestParts === null ? [] : parts,
+    partsBeforeImps: parts,
+    firewall,
     apiParts,
     api,
     views,

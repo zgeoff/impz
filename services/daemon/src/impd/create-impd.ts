@@ -27,7 +27,6 @@ import { buildNetworkStartParts } from './build-network-start-parts';
 import { createActivityLoop } from './create-activity-loop';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
-import { createImpdFirewall } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdStorage } from './create-impd-storage';
@@ -37,6 +36,7 @@ import { followDbWrites } from './follow-db-writes';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
+import { loadImpdFirewall } from './load-impd-firewall';
 import { loadImpdHost } from './load-impd-host';
 import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
@@ -222,19 +222,11 @@ async function startImpdParts(
     runRetention: core.runRetention,
   });
 
-  const firewall = await createImpdFirewall(
-    config,
-    deps,
-    { secretFiles, ipv6, plan, findLease: imps.guestNetwork.findLease },
-    tables,
-  );
+  const loaded = await loadImpdFirewall(config, deps);
 
-  const egress = firewall.egress;
-  const secrets = firewall.secrets;
-  const broker = firewall.broker;
   const state = { ready: false };
 
-  const made = createParts(config, deps, {
+  const { firewall, ...made } = createParts(config, deps, {
     selection: boundaries.parts,
     self,
     host,
@@ -242,7 +234,7 @@ async function startImpdParts(
     core,
     storage: stored,
     saved: savedFiles,
-    firewall,
+    firewall: { ...loaded, secretFiles, ipv6 },
     access,
     peers,
     readTailscale,
@@ -251,13 +243,22 @@ async function startImpdParts(
     isReady: () => lifecycle.isReady(state.ready),
   });
 
+  const egress = firewall.egress;
+  const secrets = firewall.secrets;
+  const broker = firewall.broker;
+  const sessions = made.sessions;
+
+  Object.assign(plan, {
+    secrets,
+    broker,
+    egress,
+    https: made.https,
+    stopSessionLogs: sessions?.close,
+  });
+
   const owners = boundaries.parts === 'none' ? TABLES_ONLY_OWNERS : new Set(Object.keys(folders));
 
   tables.requireOwners(owners);
-
-  const sessions = made.sessions;
-
-  Object.assign(plan, { https: made.https, stopSessionLogs: sessions?.close });
 
   // the network comes first, so each part after it is asked about a guest whose traffic is ruled
   core.join({
@@ -301,12 +302,12 @@ async function startImpdParts(
     },
   };
 
-  // the leases and their namespaces come first, as an operation that a restart cut can resume a
-  // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
-  await lifecycle.runPhase('beforeImps', made.parts);
+  await lifecycle.runPhase('beforeImps', made.partsBeforeImps);
 
   begin('networks');
 
+  // the leases and their namespaces come first, as an operation that a restart cut can resume a
+  // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await imps.restoreNetwork();
 
   await removeStaleOperationHolders(db);
