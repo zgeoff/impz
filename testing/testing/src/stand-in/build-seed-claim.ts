@@ -2,6 +2,7 @@ import type { Claim, ClaimToken } from '@impz/daemon/host/core/claim';
 import { buildRefused } from '@impz/daemon/host/core/refused';
 import type { MoveState } from '@impz/daemon/host/platform/db/to-move-claim';
 import { toTagged } from '@zgeoff/std';
+import { match } from 'ts-pattern';
 
 export function buildSeedClaim(
   id: string,
@@ -15,15 +16,7 @@ export function buildSeedClaim(
     token: toTagged<ClaimToken>(JSON.stringify([row.claim_feature, row.claim_key])),
     ownerMay: row.claim_owner_may,
     isHidden: row.claim_hidden === 1,
-    refusal:
-      mark === 'builder'
-        ? buildRefused(
-            'PRECONDITION_FAILED',
-            `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
-          )
-        : buildRefused('MOVING', `${name} is moving between hosts; try again in 30 s`, {
-            retryAfterS: 30,
-          }),
+    refusal: buildSeedRefusal(name, mark),
   };
 }
 
@@ -46,16 +39,6 @@ export function buildSeedClaimColumns(
     moved: `gone/${ticketId ?? 'seed'}`,
   };
 
-  const refusal =
-    mark === 'builder'
-      ? buildRefused(
-          'PRECONDITION_FAILED',
-          `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
-        )
-      : buildRefused('MOVING', `${name} is moving between hosts; try again in 30 s`, {
-          retryAfterS: 30,
-        });
-
   const ownerMay = mark === 'moved' ? 'remove' : 'keep';
 
   return {
@@ -63,6 +46,28 @@ export function buildSeedClaimColumns(
     claim_key: keys[mark],
     claim_owner_may: mark === 'builder' ? 'run' : ownerMay,
     claim_hidden: Number(mark !== 'sending'),
-    claim_refusal: JSON.stringify(refusal),
+    claim_refusal: JSON.stringify(buildSeedRefusal(name, mark)),
   };
+}
+
+function buildSeedRefusal(name: string, mark: MoveState | 'builder') {
+  return match(mark)
+    .with('builder', () =>
+      buildRefused(
+        'PRECONDITION_FAILED',
+        `${name} is an image builder that impd made for one build; impd removes it when the build ends`,
+      ),
+    )
+    .with('sending', () =>
+      buildRefused('MOVING', `${name} is moving between hosts; try again in 30 s`, {
+        retryAfterS: 30,
+      }),
+    )
+    .with('receiving', () =>
+      buildRefused('ARRIVING', `${name} is arriving from another host`, { name }),
+    )
+    .with('moved', () =>
+      buildRefused('MOVED', 'Another host owns this imp. Use the destination host.', { name }),
+    )
+    .exhaustive();
 }

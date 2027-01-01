@@ -197,7 +197,9 @@ that feature isn't in this impd, the imp stays claimed, and the log says so at e
 **Hidden imps.** Whoever calls `listImps` or `followImps` says `'shown'` or `'all'`. The firewall
 and host memory ask for all, because a helper sends packets and uses memory. To a follower of shown
 imps, a staged imp that arrives is a new one, with `before: null`, and an imp that is handed over is
-a removed one. `readImp` finds a hidden imp, claim included.
+a removed one. `readImp` finds a hidden imp, claim included. A caller who reads one gets
+`NOT_FOUND`. A caller who may use or change an imp that a move hides gets
+[the move's own refusal](../features/moves.md).
 
 ## Hard case: an accept that is asked twice
 
@@ -361,7 +363,7 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `core/write-imp/create-imp-writer.test.ts`. The accept itself is tested with
       [moves](../features/moves.md)
 - [x] A handed-over imp stays claimed, whoever asks:
-      `it shows a moved source in its move status alone, and lets no call start or remove it` in
+      `it hides an imp that this host handed over, and lets no call start or remove it` in
       `impd/create-impd.test.ts`
 - [x] A claimed imp goes to its owner's recovery before anything listens:
       `it recovers a claim after matching the running VM and before afterImps` in

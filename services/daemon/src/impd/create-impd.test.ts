@@ -831,6 +831,7 @@ test('it hides an imp that this host handed over, and lets no call start or remo
   const operator = ctx.buildClient(own.secret);
   const target = { name: 'dev' };
   const missing = { code: 'NOT_FOUND', data: { kind: 'imp', name: 'dev' } };
+  const moved = { code: 'MOVED', data: { name: 'dev' } };
 
   await expect(client.imps.list()).resolves.toStrictEqual([]);
   await expect(client.imps.get(target)).rejects.toMatchObject(missing);
@@ -840,18 +841,26 @@ test('it hides an imp that this host handed over, and lets no call start or remo
     data: { kind: 'imp', name: id },
   });
 
-  await expect(operator.imps.start({ name: id })).rejects.toMatchObject({
-    code: 'MOVING',
-    data: { retryAfterS: 30 },
+  await expect(reader.imps.start({ name: id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: id },
   });
 
-  await expect(operator.imps.remove({ name: id })).rejects.toMatchObject({
-    code: 'MOVING',
-    data: { retryAfterS: 30 },
-  });
-
-  await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);
+  await expect(operator.imps.start({ name: id })).rejects.toMatchObject(moved);
+  await expect(operator.imps.remove({ name: id })).rejects.toMatchObject(moved);
+  await expect(client.exec.ticket(target)).rejects.toMatchObject(moved);
   await expect(client.imps.policy(target)).rejects.toMatchObject(missing);
+});
+
+test('it refuses a template from an imp that is still arriving with ARRIVING', async () => {
+  const ctx = await setupTest();
+
+  await createImp(ctx.db, buildMockNewImp({ name: 'dev', moveState: 'receiving' }));
+
+  await expect(ctx.client.images.add({ name: 'copy', imp: 'dev' })).rejects.toMatchObject({
+    code: 'ARRIVING',
+    data: { name: 'dev' },
+  });
 });
 
 test('it recovers a claim after matching the running VM and before afterImps', async () => {

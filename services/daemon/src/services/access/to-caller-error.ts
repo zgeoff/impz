@@ -1,9 +1,7 @@
-import { isRecord } from '@zgeoff/std';
 import { RamBudgetError } from '../../core/host-memory/ram-budget-error';
 import type { ProtectedImp } from '../../core/host-memory/ram-budget-error';
 import type { Principal } from '../../platform/caller/types';
 import { AddressTakenError } from '../../platform/errors/address-taken-error';
-import { buildMovingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { isImpVisible } from './principal/is-imp-visible';
 
@@ -19,15 +17,6 @@ export function toCallerError(error: unknown, viewer: Readonly<Viewer> | null): 
       isImpVisible(viewer.principal, error.holder, 'read', viewer.nowMs)
       ? new ImpdError(error.code, { message: error.fullMessage, data: error.data })
       : error;
-  }
-
-  if (
-    error instanceof ImpdError &&
-    (error.code === 'ARRIVING' || error.code === 'MOVED') &&
-    isRecord(error.data) &&
-    typeof error.data['name'] === 'string'
-  ) {
-    return buildMovingError(error.data['name']);
   }
 
   if (!(error instanceof RamBudgetError)) {

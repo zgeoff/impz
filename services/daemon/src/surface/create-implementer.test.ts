@@ -25,6 +25,7 @@ import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { bindProcedures, createImplementer } from './create-implementer';
 
 interface TargetInput {
@@ -113,6 +114,8 @@ async function setupTest(example: Example = {}) {
       UNAUTHORIZED: { message: 'Unauthorized' },
       FORBIDDEN: { message: 'Forbidden', data: z.unknown() },
       MOVING: { message: 'Moving', data: z.object({ retryAfterS: z.number() }) },
+      MOVED: { message: 'Moved', data: z.object({ name: z.string() }) },
+      ARRIVING: { message: 'Arriving', data: z.object({ name: z.string() }) },
     })
     .meta({ name: 'policy', init: (meta) => ({ ...meta, ...leaf.rules }) })
     .input(leaf.input)
@@ -491,16 +494,16 @@ test('it refuses a call on an imp being sent without entering the handler', asyn
 });
 
 test.each(['ARRIVING', 'MOVED'])(
-  'it answers NOT_FOUND when a move hides the imp after the access check and a write refuses with %s',
+  'it passes on the %s of a write when a move hides the imp after the access check',
   async (code) => {
     const ctx = await setupTest({
       run: () => Promise.resolve(buildRefused(code, 'Another host has it', { name: 'orchard' })),
     });
 
     await expect(ctx.invoke()).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-      message: 'imp orchard not found',
-      data: { kind: 'imp', name: 'orchard' },
+      code,
+      message: 'Another host has it',
+      data: { name: 'orchard' },
     });
   },
 );
@@ -684,8 +687,73 @@ test('it rejects malformed retry information from a part', async () => {
   await expect(ctx.invoke()).rejects.toThrow('invalid data for MOVING');
 });
 
+test.each([
+  { moveState: 'receiving', onClaimedImp: 'refused', code: 'ARRIVING' },
+  { moveState: 'receiving', onClaimedImp: 'answers', code: 'ARRIVING' },
+  { moveState: 'moved', onClaimedImp: 'refused', code: 'MOVED' },
+  { moveState: 'moved', onClaimedImp: 'answers', code: 'MOVED' },
+] as const)(
+  'it answers $code to a caller who may use an imp that is $moveState, on a call that is $onClaimedImp',
+  async (row) => {
+    const ctx = await setupTest({ onClaimedImp: row.onClaimedImp });
+
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({ name: 'orchard', moveState: row.moveState }),
+    );
+
+    ctx.read.mockResolvedValue(imp);
+
+    await expect(ctx.invoke()).rejects.toMatchObject({ code: row.code, data: { name: 'orchard' } });
+
+    expect(ctx.run).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { scope: 'exec', expected: { code: 'MOVED', data: { name: 'orchard' } } },
+  { scope: 'read', expected: { code: 'NOT_FOUND', data: { kind: 'imp', name: 'orchard' } } },
+] as const)(
+  'it answers $expected.code to the second check of a $scope call when the imp is handed over in between',
+  async (row) => {
+    const ctx = await setupTest({
+      scope: row.scope,
+      onClaimedImp: 'answers',
+      run: async (_input, request) => {
+        await updateImpMove(ctx.db, request.impID, 'moved');
+
+        return ctx.tableCore.transact(async (trx) => {
+          const imp = await ctx.tableCore.imps.readImp(request.impID, trx);
+
+          invariant(imp);
+
+          return request.by(trx, imp);
+        });
+      },
+    });
+
+    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
+
+    ctx.read.mockResolvedValue(imp);
+
+    await expect(ctx.invoke()).rejects.toMatchObject(row.expected);
+  },
+);
+
+test('it answers NOT_FOUND to a read of an imp that a move hides', async () => {
+  const ctx = await setupTest({ scope: 'read', onClaimedImp: 'answers' });
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'moved' }));
+
+  ctx.read.mockResolvedValue(imp);
+
+  await expect(ctx.invoke()).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'orchard' },
+  });
+});
+
 test.each(['receiving', 'moved'] as const)(
-  'it hides an imp with a %s claim before checking scope',
+  'it hides an imp with a %s claim from a caller who may only read it',
   async (moveState) => {
     const ctx = await setupTest();
     const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState }));

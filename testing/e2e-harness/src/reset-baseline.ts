@@ -177,7 +177,12 @@ async function removeImpUnlessGone(
 }
 
 function isMoving(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'MOVING';
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error.code === 'MOVING' || error.code === 'ARRIVING')
+  );
 }
 
 export async function removeTokenIfPresent(client: ImpClient, name: string): Promise<void> {
