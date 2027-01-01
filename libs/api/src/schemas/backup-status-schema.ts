@@ -1,5 +1,4 @@
 import * as z from 'zod';
-import { ImpSchema } from './imp-schema';
 import { isImpRef } from './is-imp-ref';
 
 /* @internal */
@@ -46,9 +45,13 @@ const RestoredDatabaseSchema = z
   })
   .readonly();
 
+const RestoredImpSchema = z
+  .object({ id: z.string(), name: z.string(), project: z.string().nullable() })
+  .readonly();
+
 export const BackupRestoreSchema = z
   .object({
-    imps: z.array(ImpSchema).readonly(),
+    imps: z.array(RestoredImpSchema).readonly(),
     skippedGrants: z.array(SkippedGrantSchema).readonly(),
 
     notRestorable: z.array(NotRestorableSchema).readonly().optional(),

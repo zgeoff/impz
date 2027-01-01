@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { BackupRestore, Imp, ImpRef } from '@impz/api';
+import type { BackupRestore, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
@@ -35,12 +35,19 @@ import type {
   RestoreInput,
   RestoreManifest,
   RestoredImage,
+  RestoredImp,
   RestoredImpDeps,
   SavedPart,
   SkippedGrant,
 } from './types';
 
-export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promise<BackupRestore> {
+export async function runRestore(
+  given: RestoreDeps,
+  input: RestoreInput,
+  signal?: AbortSignal,
+): Promise<BackupRestore> {
+  const deps: RestoreDeps = { ...given, restic: toCancellable(given.restic, signal) };
+
   // read once: the restore awaits below, and a caller must not change what it decided on
   const requested = input.name;
   const all = input.all;
@@ -127,7 +134,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   }
 
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
-  const restored: Imp[] = [];
+  const restored: RestoredImp[] = [];
   const skippedGrants: SkippedGrant[] = [];
   const loweredCpuLimits: LoweredCpuLimit[] = [];
   const wasPublic: string[] = [];
@@ -141,6 +148,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     const parts =
       all === true ? await readSavedParts(deps, { point, base, manifest, workDir }) : null;
 
+    signal?.throwIfAborted();
+
     if (all === true) {
       deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
     }
@@ -151,11 +160,13 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       manifest,
       imps: work.missing,
       parts,
+      signal,
     });
 
     failed.push(...host.failed);
 
     for (const imp of work.missing) {
+      signal?.throwIfAborted();
       const name = input.as ?? imp.name;
 
       const createImp = async () => {
@@ -167,6 +178,9 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       const created = await toSettledResult(createImp());
 
       if (created.status === 'rejected') {
+        // a download that a cancel ended is no failure of the imp
+        signal?.throwIfAborted();
+
         if (all !== true) {
           throw created.reason;
         }
@@ -220,6 +234,33 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
+}
+
+// The restic of one restore: a cancel ends the download under way, and no other one starts.
+function toCancellable(
+  restic: RestoreDeps['restic'],
+  signal: AbortSignal | undefined,
+): RestoreDeps['restic'] {
+  return {
+    unlock: restic.unlock,
+    listSnapshots: () =>
+      Promise.try(() => {
+        signal?.throwIfAborted();
+
+        return restic.listSnapshots();
+      }),
+    dump: (snapshotID, path) =>
+      Promise.try(() => {
+        signal?.throwIfAborted();
+
+        return restic.dump(snapshotID, path);
+      }),
+    restore: async (snapshotID, directory, folder) => {
+      signal?.throwIfAborted();
+
+      await restic.restore(snapshotID, directory, folder, signal);
+    },
+  };
 }
 
 // The plain name the snapshots of the imp that a reference names are tagged with; none for an ID of
@@ -369,7 +410,7 @@ function withLegacyDatabase<T>(
   const directory = join(options.workDir, dirname(file));
 
   return deps.diskBudget.withRoom(options.database.sizeBytes, async () => {
-    await deps.restic.restore(options.point.id, join(options.base, dirname(file)), directory, []);
+    await deps.restic.restore(options.point.id, join(options.base, dirname(file)), directory);
 
     const copy = await deps.openDatabase(join(options.workDir, file), () => deps.now().getTime());
 

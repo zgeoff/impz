@@ -330,9 +330,12 @@ the other six. impd never repeats it by itself.
 - restic runs at the lowest priority, with no variable of impd's but its own, and under one fixed
   host name. It removes only locks that restic calls stale.
 
-Each run, restore, check and prune is a stored operation of one step, so that a caller has something
-to follow. The step has the restart rule `fail`, so cut work isn't resumed. A run, a check or a
-prune falls due again. A restore waits until somebody asks for it again.
+Each run, restore or check that a caller asks for is a stored operation of one step, so that the
+caller has something to follow. The step has the restart rule `fail`, so cut work isn't resumed. A
+run or a check falls due again. A restore waits until somebody asks for it again.
+
+A run, a check or a prune on the schedule stores no operation, because nobody waits for its answer.
+It stays in the log.
 
 ## Refusals and warnings
 
@@ -376,6 +379,7 @@ the code of the last failure. It leaves out the error, which can name the reposi
 | a restore's imp exists while it downloads                  | changed: it appears whole        | `run-restore.test.ts`                                                    |
 | a restored checkpoint gets a new ID                        | changed: it keeps the ID it had  | `create-backup-service.test.ts`                                          |
 | an unchanged disk isn't read again on XFS                  | kept, on ZFS too                 | "it reads nothing of a sleeping imp the second time"                     |
+| a run, a restore and a check answer when they have ended   | changed: with an operation       | `create-backups.test.ts`                                                 |
 
 ## Builder decides
 

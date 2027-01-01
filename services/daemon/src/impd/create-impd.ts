@@ -446,18 +446,21 @@ async function startImpdParts(
     checkpoints: services.checkpointDeps,
     forks: services.forkDeps,
     imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
-    backups:
-      config.backup === null
-        ? null
-        : {
-            ...services.backupWork,
-            dataDir: config.dataDir,
-            backup: config.backup,
-            db,
-            openDatabase: deps.openDatabase,
-            imps: { ...imps, toApi: views.toApi },
-            runCommand: deps.runCommand,
-          },
+    backups: {
+      ...services.backupCalls,
+      service:
+        config.backup === null
+          ? null
+          : {
+              ...services.backupWork,
+              dataDir: config.dataDir,
+              backup: config.backup,
+              db,
+              openDatabase: deps.openDatabase,
+              imps,
+              runCommand: deps.runCommand,
+            },
+    },
     governed,
     buildUpkeepDeps,
   };

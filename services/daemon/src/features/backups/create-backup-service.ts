@@ -42,6 +42,7 @@ import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
 import type {
+  BackupCall,
   BackupImps,
   BackupPartDeps,
   BackupProgress,
@@ -70,19 +71,15 @@ interface RunSuccess {
   committed: boolean;
 }
 
-// rejects when the caller may no longer ask for the run
-type RunGuard = () => Promise<unknown>;
-
 interface BackupService {
   // finds when the last run before this start of impd worked, so a warning can tell
   readonly readProgress: () => Promise<void>;
   readonly listWarnings: () => readonly { readonly code: string; readonly message: string }[];
 
-  // `guard` runs once the backup mutex is held, before its first repository work
-  readonly runBackup: (guard?: RunGuard) => Promise<BackupRun>;
+  readonly runBackup: (call?: BackupCall) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
-  readonly restoreBackup: (input: RestoreInput, guard?: RunGuard) => Promise<BackupRestore>;
-  readonly checkBackups: (subset?: string, guard?: RunGuard) => Promise<void>;
+  readonly restoreBackup: (input: RestoreInput, call?: BackupCall) => Promise<BackupRestore>;
+  readonly checkBackups: (subset?: string, call?: BackupCall) => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -144,6 +141,16 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
+
+  const runAsked = <T>(call: BackupCall | undefined, task: () => Promise<T>) =>
+    runExclusive(async () => {
+      call?.signal.throwIfAborted();
+
+      await call?.requireLive();
+
+      return task();
+    });
+
   const retry = { failures: 0, lastFailureAt: 0 };
   const intervalMs = deps.backup.intervalS * 1000;
   const progress: BackupProgress = { intervalMs, lastSuccessMs: now(), failure: null };
@@ -297,23 +304,20 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return { ...known, disk: await createCopy(imp) };
   };
 
-  const withFailure = async <T>(work: () => Promise<T>): Promise<T> => {
-    try {
-      return await work();
-    } catch (error) {
-      progress.failure = { code: readFailureCode(error) };
-      throw error;
-    }
-  };
-
-  const runBackup = async (guard?: RunGuard): Promise<BackupRun> => {
-    await withFailure(() => diskBudget.requireRoom(0));
-    await guard?.();
-
+  const runBackup = async (signal?: AbortSignal): Promise<BackupRun> => {
     const success: RunSuccess = { committed: false };
 
     try {
-      return await withFailure(() => runHeldBackup(success));
+      await diskBudget.requireRoom(0);
+
+      return await runHeldBackup(success, signal);
+    } catch (error) {
+      // a run that somebody cancelled says nothing about the next one
+      if (signal?.aborted !== true) {
+        progress.failure = { code: readFailureCode(error) };
+      }
+
+      throw error;
     } finally {
       if (!success.committed) {
         await deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.runHold));
@@ -321,7 +325,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     }
   };
 
-  const runHeldBackup = async (success: RunSuccess): Promise<BackupRun> => {
+  const runHeldBackup = async (success: RunSuccess, signal?: AbortSignal): Promise<BackupRun> => {
     const started = performance.now();
     const runId = Bun.randomUUIDv7();
 
@@ -347,6 +351,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       .map((imp) => ({ id: imp.id, project: imp.project, name: imp.name }));
 
     for (const imp of shown) {
+      signal?.throwIfAborted();
+
       if (!imp.isBackedUp) {
         continue;
       }
@@ -422,11 +428,15 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
         const names = shown.filter((imp) => tree.impIds.has(imp.id)).map((imp) => imp.name);
 
-        const summary = await restic.backup(paths.tree, [
+        const tags = [
           `run=${runId}`,
           ...names.map((name) => `imp=${name}`),
           ...excluded.map((imp) => `excluded=${imp.name}`),
-        ]);
+        ];
+
+        signal?.throwIfAborted();
+
+        const summary = await restic.backup(paths.tree, tags, signal);
 
         return { names, summary };
       } finally {
@@ -494,7 +504,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       return overdue === null ? [] : [overdue];
     },
 
-    runBackup: (guard) => runExclusive(() => runBackup(guard)),
+    runBackup: (call) => runAsked(call, () => runBackup(call?.signal)),
 
     readStatus: async () => {
       const points = await restic.listSnapshots();
@@ -519,19 +529,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       };
     },
 
-    restoreBackup: (input, guard) =>
-      runExclusive(async () => {
-        await guard?.();
+    restoreBackup: (input, call) =>
+      runAsked(call, () => runRestore(restoreDeps, input, call?.signal)),
 
-        return runRestore(restoreDeps, input);
-      }),
-
-    checkBackups: (subset, guard) =>
-      runExclusive(async () => {
-        await guard?.();
-
-        return upkeep.runCheck(subset);
-      }),
+    checkBackups: (subset, call) => runAsked(call, () => upkeep.runCheck(subset, call?.signal)),
 
     runScheduled: () =>
       runExclusive(async () => {

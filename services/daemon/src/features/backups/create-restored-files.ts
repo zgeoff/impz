@@ -133,7 +133,7 @@ async function createRestoredDisk(
 
   const download: WriteStage = async (stage) => {
     try {
-      await deps.restic.restore(options.point.id, join(options.base, directory), scratch, []);
+      await deps.restic.restore(options.point.id, join(options.base, directory), scratch);
 
       // with no disk before it, there is no file to write over yet
       const target = await open(stage.disk, 'a');

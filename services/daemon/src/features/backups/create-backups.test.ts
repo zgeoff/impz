@@ -1,18 +1,20 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitForOperation } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { waitFor } from '@zgeoff/testing';
+import { TEST_TOKEN } from '@impz/testing/test-token';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { LiveCredential, Principal } from '../../api/types';
-import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
+import { listImps } from '../../platform/db/list-imps';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
+import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { createBackups } from './create-backups';
 
 async function setupTest() {
@@ -30,11 +32,7 @@ async function setupTest() {
 
   const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
 
-  const createPart = (
-    intervalS: number,
-    requireLive: Parameters<typeof createBackups>[0]['requireLive'] = () =>
-      Promise.reject(new Error('This test makes no call.')),
-  ) => {
+  const createPart = (intervalS: number) => {
     const part = createBackups({
       service: {
         ...host.impd.backupWork,
@@ -49,7 +47,9 @@ async function setupTest() {
         now: host.now,
         backup: buildMockBackupConfig({ intervalS }),
       },
-      requireLive,
+      requireLive: () => Promise.reject(new Error('This test makes no call.')),
+      begin: () => Promise.reject(new Error('This test makes no call.')),
+      runOperation: () => Promise.reject(new Error('This test makes no call.')),
     });
 
     const [loop] = part.loops ?? [];
@@ -59,9 +59,14 @@ async function setupTest() {
     return { ...part, loop, afterImps: part.afterImps, listWarnings: part.listWarnings };
   };
 
-  const startHostWithBackups = (intervalS: number) =>
+  const startHostWithBackups = (
+    intervalS: number,
+    options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'wrapDatabase'> = {},
+  ) =>
     startTestImpd(stack, {
+      ...options,
       frozenClockMs: Date.UTC(2026, 9, 2),
+      boundaries: { runCommand: createStubResticCommand(restic.restic) },
       env: {
         IMP_BACKUP_REPOSITORY: 'store',
         IMP_BACKUP_PASSWORD_FILE: 'password-file',
@@ -69,7 +74,51 @@ async function setupTest() {
       },
     });
 
-  return Object.assign(host, { restic, createPart, startHostWithBackups });
+  return Object.assign(host, {
+    restic,
+    createPart,
+    startHostWithBackups,
+
+    // a host with the imp `dev` in one backup
+    startBackedUpHost: async () => {
+      const backedUp = await startHostWithBackups(3600);
+
+      await backedUp.createTestImage('base');
+
+      writeFileSync(join(backedUp.dataDir, 'images', 'base', 'config.json'), '{}');
+
+      await backedUp.imps.createImp({ name: 'dev', start: false });
+      await backedUp.client.backups.run();
+
+      return backedUp;
+    },
+
+    // stops the next work of restic until the test lets it go on
+    holdRestic: () => {
+      const reached = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+
+      onTestFinished(() => {
+        released.resolve();
+      });
+
+      const hold = () => {
+        reached.resolve();
+
+        return released.promise;
+      };
+
+      restic.state.onCommand = hold;
+      restic.state.onRestore = hold;
+
+      return {
+        reached: reached.promise,
+        release: () => {
+          released.resolve();
+        },
+      };
+    },
+  });
 }
 
 test('it tells the caller of each backup call what to set on a host with backups off', async () => {
@@ -184,53 +233,323 @@ test('it warns again only two intervals after the last backup that worked, acros
   ]);
 });
 
-test('it refuses a caller whose credential ends while the call waits, and backs nothing up', async () => {
+test('#run answers with its operation before the backup ends, and the backup is made', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  const held = ctx.holdRestic();
+  const caller = host.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.backups.run({});
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(caller, answer.operationID ?? '');
+
+  expect({ answer, ended }).toStrictEqual({
+    answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
+    ended: {
+      id: answer.operationID ?? '',
+      kind: 'backup.run',
+      impId: null,
+      parentId: null,
+      principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
+      retryKey: null,
+      state: 'succeeded',
+      currentStep: null,
+      steps: [
+        {
+          name: 'run',
+          state: 'succeeded',
+          startedAt: expect.toBeValidDate(),
+          endedAt: expect.toBeValidDate(),
+        },
+      ],
+      result: {
+        snapshotId: 'snap2',
+        imps: ['dev'],
+        skipped: [],
+        excluded: [],
+        dataAddedBytes: 10,
+        durationMs: expect.toBeNumber(),
+      },
+      error: null,
+      cancelRequested: false,
+      revision: expect.toBeNumber(),
+      createdAt: expect.toBeValidDate(),
+      startedAt: expect.toBeValidDate(),
+      endedAt: expect.toBeValidDate(),
+    },
+  });
+});
+
+test('#run answers with what it saved when the backup ends within the wait', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+  const answer = await host.buildRawClient(TEST_TOKEN).backups.run({ waitSeconds: 25 });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: {
+      snapshotId: 'snap2',
+      imps: ['dev'],
+      skipped: [],
+      excluded: [],
+      dataAddedBytes: 10,
+      durationMs: expect.toBeNumber(),
+    },
+    error: null,
+  });
+});
+
+test('#restore answers with its operation before the imp is back, and the imp comes', async () => {
   const ctx = await setupTest();
 
-  const checker = buildMockPrincipal();
-  const waiting = buildMockPrincipal();
-  const other = buildMockPrincipal();
-  const checkerIsLive = Promise.withResolvers<LiveCredential>();
+  await ctx.startBackedUpHost();
 
-  const gone = new Set<Principal>([other]);
+  const fresh = await ctx.startHostWithBackups(3600);
 
-  const asked: Principal[] = [];
+  const held = ctx.holdRestic();
+  const caller = fresh.buildRawClient(TEST_TOKEN);
 
-  const requireLive = (principal: Principal) => {
-    asked.push(principal);
+  const answer = await caller.backups.restore({ name: 'dev' });
 
-    if (principal === checker) {
-      return checkerIsLive.promise;
-    }
+  await held.reached;
 
-    return gone.has(principal)
-      ? Promise.reject(buildCredentialGoneError())
-      : Promise.resolve({ principal, nowMs: ctx.now() });
-  };
+  held.release();
 
-  const part = ctx.createPart(3600, requireLive);
-  const partWithOwnQueue = ctx.createPart(3600, requireLive);
-  const check = part.procedures.backups.check({}, buildStubHostCall(checker));
+  const ended = await waitForOperation(caller, answer.operationID ?? '');
+  const imps = await listImps(fresh.db);
 
-  await waitFor(() => asked.length === 1);
-
-  const run = part.procedures.backups.run({}, buildStubHostCall(waiting));
-
-  // a run that starts later and doesn't wait gets to its credential first
-  await Promise.allSettled([partWithOwnQueue.procedures.backups.run({}, buildStubHostCall(other))]);
-
-  gone.add(waiting);
-  checkerIsLive.resolve({ principal: checker, nowMs: ctx.now() });
-
-  const answers = await Promise.allSettled([check, run]);
-
-  expect({ asked, answers }).toMatchObject({
-    asked: [checker, other, waiting],
-    answers: [
-      { status: 'fulfilled', value: {} },
-      { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+  expect({
+    answer,
+    ended: [ended.kind, ended.state, ended.error, ended.result],
+    imps: imps.map((imp) => imp.name),
+  }).toStrictEqual({
+    answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
+    ended: [
+      'backup.restore',
+      'succeeded',
+      null,
+      {
+        imps: [{ id: imps[0]?.id ?? '', name: 'dev', project: null }],
+        skippedGrants: [],
+        notRestorable: [],
+        loweredCpuLimits: [],
+        wasPublic: [],
+      },
     ],
+    imps: ['dev'],
+  });
+});
+
+test('#restore answers with what came back when the restore ends within the wait', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  const answer = await host
+    .buildRawClient(TEST_TOKEN)
+    .backups.restore({ name: 'dev', as: 'copy', waitSeconds: 25 });
+
+  const copy = await host.client.imps.get({ name: 'copy' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: {
+      imps: [{ id: copy.id, name: 'copy', project: null }],
+      skippedGrants: [],
+      notRestorable: [],
+      loweredCpuLimits: [],
+      wasPublic: [],
+    },
+    error: null,
+  });
+});
+
+test('#check answers with its operation before the check ends', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  const held = ctx.holdRestic();
+  const caller = host.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.backups.check({});
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(caller, answer.operationID ?? '');
+
+  expect({
+    answer,
+    ended: [ended.kind, ended.state, ended.error, ended.result],
+  }).toStrictEqual({
+    answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
+    ended: ['backup.check', 'succeeded', null, null],
+  });
+});
+
+test('#check answers that the check has ended when it ends within the wait', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+  const answer = await host.buildRawClient(TEST_TOKEN).backups.check({ waitSeconds: 25 });
+  const status = await host.client.backups.list({});
+
+  expect({ answer, lastCheck: status.lastCheck }).toStrictEqual({
+    answer: {
+      operationID: expect.any(String),
+      state: 'succeeded',
+      result: null,
+      error: null,
+    },
+    lastCheck: { at: new Date(Date.UTC(2026, 9, 2)) },
+  });
+});
+
+test('#check fails on a damaged repository, and the list of the backups says what it found', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  ctx.restic.state.failCheck = true;
+
+  const answer = await host.buildRawClient(TEST_TOKEN).backups.check({ waitSeconds: 25 });
+  const status = await host.client.backups.list({});
+
+  expect({ state: answer.state, lastCheck: status.lastCheck }).toStrictEqual({
+    state: 'failed',
+    lastCheck: {
+      at: new Date(Date.UTC(2026, 9, 2)),
+      error: expect.toInclude('ciphertext verification failed'),
+    },
+  });
+});
+
+test('it backs nothing up for a caller whose credential ends while the backup waits for its turn', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+  const made = await host.client.tokens.create({ name: 'ci', scope: 'manage' });
+
+  const held = ctx.holdRestic();
+  const owner = host.buildRawClient(TEST_TOKEN);
+
+  await owner.backups.check({});
+
+  await held.reached;
+
+  const waiting = await host.buildRawClient(made.secret).backups.run({});
+
+  await host.client.tokens.remove({ name: 'ci' });
+
+  held.release();
+
+  const ending = waitForOperation(owner, waiting.operationID ?? '');
+
+  await expect(ending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(ctx.restic.readSnapshots()).toHaveLength(1);
+});
+
+test('it ends a backup that is cancelled during its upload, and keeps no backup of it', async () => {
+  const ctx = await setupTest();
+  const host = await ctx.startBackedUpHost();
+
+  const held = ctx.holdRestic();
+  const caller = host.buildRawClient(TEST_TOKEN);
+
+  const running = await caller.backups.run({});
+
+  await held.reached;
+
+  await caller.operations.cancel({ id: running.operationID ?? '' });
+
+  held.release();
+
+  await expect(waitForOperation(caller, running.operationID ?? '')).rejects.toMatchObject({
+    code: 'CANCELLED',
   });
 
-  expect(ctx.restic.readSnapshots()).toStrictEqual([]);
+  const ended = await caller.operations.get({ id: running.operationID ?? '' });
+
+  expect({ state: ended.state, snapshots: ctx.restic.readSnapshots().length }).toStrictEqual({
+    state: 'cancelled',
+    snapshots: 1,
+  });
+});
+
+test('it says what to do about a restore that a restart cut, and the same restore then works', async () => {
+  const ctx = await setupTest();
+
+  await ctx.startBackedUpHost();
+
+  const fresh = await ctx.startHostWithBackups(3600);
+
+  const held = ctx.holdRestic();
+  const caller = fresh.buildRawClient(TEST_TOKEN);
+
+  const cut = await caller.backups.restore({ name: 'dev' });
+
+  await held.reached;
+
+  await fresh.restartImpd();
+
+  held.release();
+
+  const ended = await caller.operations.get({ id: cut.operationID ?? '' });
+  const again = await caller.backups.restore({ name: 'dev', waitSeconds: 25 });
+
+  expect({
+    ended: [ended.state, ended.error],
+    again: again.result?.imps.map((imp) => imp.name),
+  }).toStrictEqual({
+    ended: [
+      'failed',
+      {
+        code: 'INTERRUPTED',
+        message:
+          'impd stopped before the restore ended, and the imps that came back stay. Run a restore of every imp again, and it brings back the rest. Run a restore of one imp again only if the imp is not here.',
+      },
+    ],
+    again: ['dev'],
+  });
+});
+
+test('it says the same when the restart falls before the stored restore has begun', async () => {
+  const ctx = await setupTest();
+
+  await ctx.startBackedUpHost();
+
+  const killer = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'backup.restore', name: 'restore', state: 'queued' },
+  });
+
+  const fresh = await ctx.startHostWithBackups(3600, { wrapDatabase: killer.wrap });
+
+  const asked = fresh.client.backups.restore({ name: 'dev' });
+
+  ignoreRejection(asked, 'no answer comes from an impd that has stopped');
+
+  await killer.stopped;
+
+  await fresh.restartImpd();
+
+  const [stored] = await readOperationsOfKind(fresh.db, 'backup.restore');
+
+  invariant(stored);
+
+  const ended = await toSettledResult(waitForOperation(fresh.client, stored.id));
+
+  expect(ended).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'INTERRUPTED',
+      message: expect.toStartWith('impd stopped before the restore ended'),
+    }),
+  });
 });

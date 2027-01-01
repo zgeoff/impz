@@ -1,28 +1,21 @@
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { LiveCheck } from '../../platform/db/types';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { parseStorageKey } from '../../vm/storage/parse-storage-key';
 import type { LiveStorage } from '../../vm/storage/storage-backend';
 import { readOpenRemovals } from '../life/remove/read-open-removals';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 
-// One transaction checks the credential and reads every name, so nothing changes between two reads.
-// The keys that are being published come first: a key whose row commits leaves that set only after
-// the commit.
+// One transaction reads every name, so nothing changes between two reads. The keys that are being
+// published come first: a key whose row commits leaves that set only after the commit.
 export function readLiveStorage(
   db: ImpDatabase,
   publishingKeys: ReadonlySet<string> = new Set(),
-  guard?: LiveCheck,
 ): Promise<LiveStorage> {
   const publishing = [...publishingKeys];
 
-  return db.transaction().execute(async (trx) => {
-    await guard?.(trx);
-
-    return readNames(trx, publishing);
-  });
+  return db.transaction().execute((trx) => readNames(trx, publishing));
 }
 
 const RemovalStages = z.object({ stages: z.array(z.string()) });

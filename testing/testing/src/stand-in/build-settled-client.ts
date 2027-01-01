@@ -1,5 +1,12 @@
-import { pickMadeCheckpoint } from '@impz/api';
+import {
+  BackupRunSchema,
+  parseStoredBackupRestore,
+  parseStoredStorageGc,
+  pickMadeCheckpoint,
+} from '@impz/api';
 import type {
+  BackupRestore,
+  BackupRun,
   Changed,
   Checkpoint,
   ForkResult,
@@ -7,6 +14,7 @@ import type {
   Imp,
   ImpContract,
   Operation,
+  StorageGc,
   UpdateResult,
 } from '@impz/api';
 import { ORPCError, OperationError, waitForOperation } from '@impz/client';
@@ -81,17 +89,49 @@ type SettledImps = Omit<Client['imps'], ImpChange> & SettledImpChanges;
 
 type SettledCheckpoints = Omit<Client['checkpoints'], CheckpointChange> & SettledCheckpointChanges;
 
-export type SettledClient = Omit<Client, 'imps' | 'checkpoints' | 'templates'> & {
+type Backups = Client['backups'];
+
+interface SettledBackups extends Pick<Backups, 'list'> {
+  readonly run: (
+    input?: Readonly<Record<string, never>>,
+    options?: Parameters<Backups['run']>[1],
+  ) => Promise<BackupRun>;
+  readonly restore: SettledCall<
+    Parameters<Backups['restore']>[0],
+    Parameters<Backups['restore']>[1],
+    BackupRestore
+  >;
+  readonly check: SettledCall<
+    Parameters<Backups['check']>[0],
+    Parameters<Backups['check']>[1],
+    void
+  >;
+}
+
+interface SettledSystem extends Omit<Client['system'], 'gc'> {
+  readonly gc: SettledCall<
+    Parameters<Client['system']['gc']>[0],
+    Parameters<Client['system']['gc']>[1],
+    StorageGc
+  >;
+}
+
+export type SettledClient = Omit<
+  Client,
+  'imps' | 'checkpoints' | 'templates' | 'backups' | 'system'
+> & {
   readonly imps: SettledImps;
   readonly checkpoints: SettledCheckpoints;
   readonly templates: SettledTemplates;
+  readonly backups: SettledBackups;
+  readonly system: SettledSystem;
 };
 
 const WAITS = { waitSeconds: 25 } as const;
 
-// A client whose changes return the imp, the checkpoint or the template once they are done, for the
-// tests that only need that state. A change that failed throws its code, its message and its
-// operation's ID, whenever it ended.
+// A client whose changes return the imp, the checkpoint or the template once they are done, and whose
+// work on the host returns its report, for the tests that only need that state. A change that failed
+// throws its code, its message and its operation's ID, whenever it ended.
 export function buildSettledClient(client: Client): SettledClient {
   const waitForEnd = async (changed: Changed<unknown>): Promise<Operation> => {
     const operationId = changed.operationID;
@@ -131,6 +171,22 @@ export function buildSettledClient(client: Client): SettledClient {
     invariant(ended.impId !== null, 'a change of an imp names it');
 
     return readResult(ended.impId, ended);
+  };
+
+  // for work on the host itself, whose operation keeps what it reported
+  const settleReport = async <T>(
+    answer: Promise<Changed<T>>,
+    parse: (stored: unknown) => T,
+  ): Promise<T> => {
+    const changed = await answer;
+
+    if (changed.result !== null) {
+      return changed.result;
+    }
+
+    const ended = await waitForEnd(changed);
+
+    return parse(ended.result);
   };
 
   const readImp = (name: string): Promise<UpdateResult> => client.imps.get({ name });
@@ -206,7 +262,41 @@ export function buildSettledClient(client: Client): SettledClient {
   invariant(hasSettledImps(settledImps));
   invariant(hasSettledCheckpoints(settledCheckpoints));
 
-  return { ...client, imps: settledImps, checkpoints: settledCheckpoints, templates };
+  const backups = client.backups;
+  const system = client.system;
+
+  const settledBackups: SettledBackups = {
+    list: backups.list,
+    run: (_input, options) =>
+      settleReport(backups.run(WAITS, options), (stored) => BackupRunSchema.parse(stored)),
+    restore: (input, options) =>
+      settleReport(backups.restore({ ...WAITS, ...input }, options), parseStoredBackupRestore),
+    check: async (input, options) => {
+      const checked = await backups.check({ ...WAITS, ...input }, options);
+
+      if (checked.state !== 'succeeded') {
+        await waitForEnd(checked);
+      }
+    },
+  };
+
+  const settledSystem: SettledSystem = {
+    info: system.info,
+    features: system.features,
+    fits: system.fits,
+    copyDatabase: system.copyDatabase,
+    gc: (input, options) =>
+      settleReport(system.gc({ ...WAITS, ...input }, options), parseStoredStorageGc),
+  };
+
+  return {
+    ...client,
+    imps: settledImps,
+    checkpoints: settledCheckpoints,
+    templates,
+    backups: settledBackups,
+    system: settledSystem,
+  };
 }
 
 // the calls of an oRPC client come from a proxy, so a spread would lose them

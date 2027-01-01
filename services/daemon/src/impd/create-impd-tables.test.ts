@@ -221,6 +221,8 @@ test('it opens SSH with its original settings after assembling another part list
       creates,
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },
+      cleanUpOperation: { definition: { kind: 'host.clean-up' } },
+      backupOperations: { interruptions: new Map() },
     },
     imps: {
       ...imps,
@@ -239,7 +241,7 @@ test('it opens SSH with its original settings after assembling another part list
       procedures: { templates: { create: refuseOpen } },
     },
     imageBuilds: buildStubImageBuildDeps(),
-    backups: null,
+    backups: { service: null, begin: refuseOpen, runOperation: refuseOpen },
     buildUpkeepDeps: buildStubHostUpkeep,
     mcp: createMcpLink(createFakeClock(), null).deps,
   };

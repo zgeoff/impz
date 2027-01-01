@@ -13,6 +13,7 @@ import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
 import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/imp-ops/read-move-leftovers';
@@ -3275,12 +3276,14 @@ test('it leaves active leases and holds on the original imp when restoring a bac
 
   onTestFinished(() => rm(repoDir, { recursive: true, force: true }));
 
+  const stub = buildStubRestic({ repoDir, now: () => new Date(nowMs) });
+
   const ctx = await setupTest({
     env: {
       IMP_BACKUP_REPOSITORY: repoDir,
       IMP_BACKUP_PASSWORD_FILE: join(repoDir, 'fixture-password'),
     },
-    boundaries: { runCommand: createStubResticCommand({ repoDir, now: () => new Date(nowMs) }) },
+    boundaries: { runCommand: createStubResticCommand(stub.restic) },
   });
 
   ctx.setClock(nowMs);

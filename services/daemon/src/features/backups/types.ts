@@ -1,4 +1,4 @@
-import type { BackupRestore, GuestArch, Imp } from '@impz/api';
+import type { BackupRestore, GuestArch } from '@impz/api';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { RunCreateRequest } from '../../core/create/types';
 import type { ImpCopy } from '../../core/definition/export-imp';
@@ -134,6 +134,8 @@ export interface LeftOutImp {
   readonly name: string;
 }
 
+export type RestoredImp = BackupRestore['imps'][number];
+
 export type SkippedGrant = BackupRestore['skippedGrants'][number];
 
 export type LoweredCpuLimit = NonNullable<BackupRestore['loweredCpuLimits']>[number];
@@ -219,7 +221,6 @@ interface BackupCheckpoints {
 export interface RestoredImpDeps extends RestoredFilesDeps {
   readonly db: ImpDatabase;
   readonly imps: {
-    readonly toApi: (imp: ImpRecord) => Promise<Imp>;
     readonly readCpuHost: () => { readonly hostCpus: number };
   };
   readonly requireCreatable: (input: RestoredInput) => Promise<void>;
@@ -240,6 +241,15 @@ export interface RestoredImage {
   readonly saved: SavedImage | undefined;
   readonly name: string;
   readonly arch: GuestArch;
+}
+
+// who asked for a piece of work, and how it ends early
+export interface BackupCall {
+  // Runs once the work's turn has come. It rejects when the caller may no longer ask.
+  readonly requireLive: () => Promise<unknown>;
+
+  // once it is aborted, the work ends at the next place where it can stop
+  readonly signal: AbortSignal;
 }
 
 export interface RestoreInput {

@@ -10,10 +10,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import type { StageMark, WorkID } from '../../core/drivers/disk/types';
 import type { FilesID } from '../../core/tables/types';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
+import type { LiveStorage, StorageBackend } from '../../vm/storage/storage-backend';
 import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { seedLegacyZfsCheckpoint } from '../vm/seed-legacy-zfs-checkpoint';
@@ -572,11 +575,16 @@ export const diskContract = {
     const retention = await seedDiskRetention(ctx);
 
     const daemon = retention.daemon;
+    const caller = daemon.buildRawClient(TEST_TOKEN);
 
-    await daemon.client.system.gc({ orphans: true });
-    await daemon.client.system.gc({ orphans: true });
+    const first = await caller.system.gc({ orphans: true, waitSeconds: 25 });
+    const second = await caller.system.gc({ orphans: true, waitSeconds: 25 });
 
-    expect(retention.sweeps).toStrictEqual([...retention.starts, ...retention.starts]);
+    expect(retention.sweeps).toStrictEqual([
+      ...retention.starts.map((live) => toLiveDuring(live, first.operationID)),
+      ...retention.starts.map((live) => toLiveDuring(live, second.operationID)),
+    ]);
+
     expect(readFileSync(retention.image, 'utf8')).toBe('image');
     expect(readFileSync(retention.template, 'utf8')).toBe('template');
 
@@ -640,6 +648,17 @@ async function prepareMemory(
   if (call === 'clearMemoryMark') {
     await ctx.driver.markMemoryUsed(FILES_ID);
   }
+}
+
+// A clean-up is itself an open operation, so its sweep keeps what could be its stage.
+function toLiveDuring(live: LiveStorage, cleanUpID: string | null): LiveStorage {
+  invariant(cleanUpID !== null);
+
+  return {
+    ...live,
+    openOperationIds: new Set([...live.openOperationIds, cleanUpID]),
+    artifactKeys: new Set([...live.artifactKeys, buildStagedArtifactId('sleep', cleanUpID)]),
+  };
 }
 
 function startRemoval(ctx: Awaited<ReturnType<typeof createDiskFixture>>) {

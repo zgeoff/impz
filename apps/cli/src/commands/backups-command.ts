@@ -1,9 +1,12 @@
+import { BackupRunSchema, formatImpRef, parseStoredBackupRestore } from '@impz/api';
+import { waitForChangeEnd, waitForReport } from '@impz/client/internal';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import { formatImps } from '../output/format-imps';
-import { formatBackupRun, formatBackupStatus } from '../output/format-table';
+import { WAIT_SECONDS } from '../operations/constants';
+import { waitWithProgress } from '../operations/wait-with-progress';
+import { formatBackupRun, formatBackupStatus, formatTable } from '../output/format-table';
 
 // a time without a zone reads as UTC, never as this machine's zone, so it
 // names the same moment on every machine
@@ -41,13 +44,20 @@ const runCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const run = await client.backups.run();
+      const impz = ctx.extensions.impz;
+
+      const changed = await client.backups.run({ waitSeconds: WAIT_SECONDS });
+
+      const run = await waitForReport(client, changed, {
+        parse: (stored) => BackupRunSchema.parse(stored),
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
 
       if (run.warning !== undefined) {
-        ctx.extensions.impz.io.printError(`impz: ${run.warning}`);
+        impz.io.printError(`impz: ${run.warning}`);
       }
 
-      ctx.extensions.impz.print(run, formatBackupRun);
+      impz.print(run, formatBackupRun);
     }),
 });
 
@@ -84,12 +94,20 @@ const restoreCommand = defineCommand({
         );
       }
 
-      const result = await client.backups.restore({
+      const impz = ctx.extensions.impz;
+
+      const changed = await client.backups.restore({
         ...(args.name !== undefined && { name: args.name }),
         ...(args.all === true && { all: true }),
         ...(args.at !== undefined && { at: parseUtcTime(args.at) }),
         ...(args.as !== undefined && { as: args.as }),
         ...(args.merge === true && { merge: true }),
+        waitSeconds: WAIT_SECONDS,
+      });
+
+      const result = await waitForReport(client, changed, {
+        parse: parseStoredBackupRestore,
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
       });
 
       for (const skipped of result.skippedGrants) {
@@ -135,7 +153,12 @@ const restoreCommand = defineCommand({
         }
       }
 
-      ctx.extensions.impz.print(result, (restored) => formatImps(restored.imps));
+      impz.print(result, (restored) =>
+        formatTable(
+          ['NAME', 'ID'],
+          restored.imps.map((imp) => [formatImpRef(imp), imp.id]),
+        ),
+      );
 
       const failed = result.failed ?? [];
 
@@ -170,11 +193,18 @@ const checkCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.backups.check({
+      const impz = ctx.extensions.impz;
+
+      const changed = await client.backups.check({
         ...(ctx.values.subset !== undefined && { subset: ctx.values.subset }),
+        waitSeconds: WAIT_SECONDS,
       });
 
-      ctx.extensions.impz.print({}, () => 'the repository checks out');
+      await waitForChangeEnd(client, changed, {
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      impz.print({}, () => 'the repository checks out');
     }),
 });
 

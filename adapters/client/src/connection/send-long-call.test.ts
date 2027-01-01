@@ -25,68 +25,6 @@ function setupTest() {
   return { stack, origin, clock, client };
 }
 
-test('#backups.run ends at its 24 hour deadline when impd sends no answer', async () => {
-  const ctx = setupTest();
-  const call = ctx.client.backups.run();
-
-  await ctx.origin.longHeld;
-
-  expect(ctx.clock.countPending()).toBe(1);
-
-  const pendingMs = readNextDelayMs(ctx.clock);
-
-  fireNextTimer(ctx.clock);
-
-  expect(pendingMs).toBe(86_400_000);
-
-  await expect(call).rejects.toMatchObject({
-    name: 'TimeoutError',
-    message: 'impd sent no answer to backups.run in 24 hours',
-  });
-
-  await ctx.origin.longGone;
-});
-
-test('#backups.restore ends at its 24 hour deadline when impd sends no answer', async () => {
-  const ctx = setupTest();
-  const call = ctx.client.backups.restore({ name: 'dev' });
-
-  await ctx.origin.longHeld;
-
-  expect(ctx.clock.countPending()).toBe(1);
-
-  const pendingMs = readNextDelayMs(ctx.clock);
-
-  fireNextTimer(ctx.clock);
-
-  expect(pendingMs).toBe(86_400_000);
-
-  await expect(call).rejects.toMatchObject({
-    name: 'TimeoutError',
-    message: 'impd sent no answer to backups.restore in 24 hours',
-  });
-});
-
-test('#backups.check ends at its 24 hour deadline when impd sends no answer', async () => {
-  const ctx = setupTest();
-  const call = ctx.client.backups.check({});
-
-  await ctx.origin.longHeld;
-
-  expect(ctx.clock.countPending()).toBe(1);
-
-  const pendingMs = readNextDelayMs(ctx.clock);
-
-  fireNextTimer(ctx.clock);
-
-  expect(pendingMs).toBe(86_400_000);
-
-  await expect(call).rejects.toMatchObject({
-    name: 'TimeoutError',
-    message: 'impd sent no answer to backups.check in 24 hours',
-  });
-});
-
 test('#images.add ends at its 6 hour deadline when impd sends no answer', async () => {
   const ctx = setupTest();
   const call = ctx.client.images.add({ ref: 'busybox:1.37' });
@@ -125,26 +63,8 @@ test('#images.build ends at its 24 hour deadline when impd sends no answer', asy
     name: 'TimeoutError',
     message: 'impd sent no answer to images.build in 24 hours',
   });
-});
 
-test('#system.gc ends at its one hour deadline when impd sends no answer', async () => {
-  const ctx = setupTest();
-  const call = ctx.client.system.gc({});
-
-  await ctx.origin.longHeld;
-
-  expect(ctx.clock.countPending()).toBe(1);
-
-  const pendingMs = readNextDelayMs(ctx.clock);
-
-  fireNextTimer(ctx.clock);
-
-  expect(pendingMs).toBe(3_600_000);
-
-  await expect(call).rejects.toMatchObject({
-    name: 'TimeoutError',
-    message: 'impd sent no answer to system.gc in an hour',
-  });
+  await ctx.origin.longGone;
 });
 
 test('#moves.send ends at its one hour deadline when impd sends no answer', async () => {
@@ -167,7 +87,7 @@ test('#moves.send ends at its one hour deadline when impd sends no answer', asyn
   });
 });
 
-test('#backups.run hands on the answer that comes before its deadline, and stops the deadline', async () => {
+test('#images.build hands on the answer that comes before its deadline, and stops the deadline', async () => {
   const ctx = setupTest();
 
   const origin = startStubSilentOrigin(ctx.stack, {
@@ -189,7 +109,7 @@ test('#backups.run hands on the answer that comes before its deadline, and stops
     signal: control.signal,
   });
 
-  const call = client.backups.run();
+  const call = client.images.build({ contextDir: '/srv/app', name: 'app' });
 
   await Promise.all([origin.controlHeld, origin.longHeld]);
 
@@ -204,7 +124,7 @@ test('#backups.run hands on the answer that comes before its deadline, and stops
 });
 
 // a browser the SDK serves (Firefox 121–123) has no AbortSignal.any
-test('#backups.run ends at its deadline in a runtime without AbortSignal.any', async () => {
+test('#images.build ends at its deadline in a runtime without AbortSignal.any', async () => {
   const ctx = setupTest();
   const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
 
@@ -216,7 +136,7 @@ test('#backups.run ends at its deadline in a runtime without AbortSignal.any', a
     Object.defineProperty(AbortSignal, 'any', any);
   });
 
-  const call = ctx.client.backups.run();
+  const call = ctx.client.images.build({ contextDir: '/srv/app', name: 'app' });
 
   await ctx.origin.longHeld;
 
@@ -226,13 +146,13 @@ test('#backups.run ends at its deadline in a runtime without AbortSignal.any', a
 
   await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
-    message: 'impd sent no answer to backups.run in 24 hours',
+    message: 'impd sent no answer to images.build in 24 hours',
   });
 
   await ctx.origin.longGone;
 });
 
-test('#backups.run ends when its caller aborts in a runtime without AbortSignal.any', async () => {
+test('#images.build ends when its caller aborts in a runtime without AbortSignal.any', async () => {
   const ctx = setupTest();
   const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
 
@@ -246,7 +166,10 @@ test('#backups.run ends when its caller aborts in a runtime without AbortSignal.
 
   const caller = new AbortController();
 
-  const call = ctx.client.backups.run(undefined, { signal: caller.signal });
+  const call = ctx.client.images.build(
+    { contextDir: '/srv/app', name: 'app' },
+    { signal: caller.signal },
+  );
 
   await ctx.origin.longHeld;
 
@@ -257,7 +180,7 @@ test('#backups.run ends when its caller aborts in a runtime without AbortSignal.
   await ctx.origin.longGone;
 });
 
-test('#backups.run throws the error of a transport that throws at once, and stops its deadline', async () => {
+test('#images.build throws the error of a transport that throws at once, and stops its deadline', async () => {
   const clock = createFakeClock();
 
   const transportError = new Error('no transport');
@@ -273,7 +196,9 @@ test('#backups.run throws the error of a transport that throws at once, and stop
     fetch: sendClientRequest,
   });
 
-  const [settled] = await Promise.allSettled([client.backups.run()]);
+  const [settled] = await Promise.allSettled([
+    client.images.build({ contextDir: '/srv/app', name: 'app' }),
+  ]);
 
   if (settled?.status !== 'rejected') {
     throw new Error('the call did not reject');
@@ -396,7 +321,7 @@ test('#createRpcClient applies the same limit to its custom transport under a pa
     },
   });
 
-  const pending = rpc.backups.run();
+  const pending = rpc.images.build({ contextDir: '/srv/app', name: 'app' });
 
   const path = await received.promise;
 
@@ -404,7 +329,7 @@ test('#createRpcClient applies the same limit to its custom transport under a pa
 
   await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
 
-  expect(path).toBe('/branch/leaf/rpc/backups/run');
+  expect(path).toBe('/branch/leaf/rpc/images/build');
   expect(clock.delays).toStrictEqual([86_400_000]);
 });
 

@@ -1388,10 +1388,8 @@ test('#restoreBackup restores the disk and checkpoints newest first, each checkp
   const newest = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
   const oldest = await ctx.storage.openPart(checkpoints[1]?.storageKey ?? '', 'disk');
 
-  expect(result.imps).toStrictEqual([
-    expect.objectContaining({ name: 'dev', state: 'stopped', httpPort: 3000, memoryMib: 256 }),
-  ]);
-
+  expect(result.imps).toStrictEqual([{ id: restored.id, name: 'dev', project: null }]);
+  expect(restored).toMatchObject({ state: 'stopped', httpPort: 3000, memoryMib: 256 });
   expect(readFileSync(buildImpPaths(ctx.dataDir, restored.id).disk, 'utf8')).toBe('now');
 
   expect(checkpoints).toStrictEqual([
@@ -1881,10 +1879,9 @@ test('#restoreBackup recovers the disk, image and checkpoint from a version 1 ba
   );
 
   await ctx.restic.restic.backup(archive, ['run=old-run', 'imp=rowan']);
+  await backups.restoreBackup({ name: 'rowan' });
 
-  const restored = await backups.restoreBackup({ name: 'rowan' });
-
-  const [imp] = restored.imps;
+  const imp = await readImpByName(ctx.db, 'rowan');
 
   invariant(imp);
 
@@ -1900,7 +1897,7 @@ test('#restoreBackup recovers the disk, image and checkpoint from a version 1 ba
     name: imp.name,
     disk: await Bun.file(ctx.storage.resolveImpPaths(imp.id).disk).slice(0, 14).text(),
     checkpoint: [savedCheckpoint.label, await Bun.file(checkpointDisk).slice(0, 14).text()],
-    image: [imp.image, await Bun.file(imageDisk).text()],
+    image: [imp.imageName, await Bun.file(imageDisk).text()],
   }).toStrictEqual({
     name: 'rowan',
     disk: 'old rowan disk',
@@ -2871,12 +2868,14 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
 
   await seedImageName(fresh, { to: 'base' });
 
-  const restored = await freshBackups.restoreBackup({ all: true });
+  await freshBackups.restoreBackup({ all: true });
+
+  const imps = await listImps(fresh.db);
   const freshDev = await readImpByName(fresh.db, 'dev');
 
   invariant(freshDev);
 
-  expect(restored.imps.map((imp) => [imp.name, imp.state, imp.image])).toStrictEqual([
+  expect(imps.map((imp) => [imp.name, imp.state, imp.imageName])).toStrictEqual([
     ['dev', 'stopped', 'base-base'],
     ['web', 'stopped', 'base-base'],
   ]);
@@ -3023,8 +3022,9 @@ test('#restoreBackup brings an imp back without its image when both names the im
   await seedImageName(fresh, { from: 'third', to: 'base-base' });
 
   const restored = await freshBackups.restoreBackup({ name: 'dev' });
+  const imps = await listImps(fresh.db);
 
-  expect(restored.imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['dev', 'stopped']]);
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['dev', 'stopped']]);
 
   expect(restored.failed).toStrictEqual([
     {
@@ -3137,14 +3137,15 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   });
 
   await fresh.createTestImage('tools');
+  await freshBackups.restoreBackup({ all: true });
 
-  const restored = await freshBackups.restoreBackup({ all: true });
   const spare = await readImageByName(fresh.db, 'spare');
   const copy = await readImpByName(fresh.db, 'copy');
+  const imps = await listImps(fresh.db);
 
   invariant(copy);
 
-  expect(restored.imps.map((imp) => [imp.name, imp.image])).toStrictEqual([
+  expect(imps.map((imp) => [imp.name, imp.imageName])).toStrictEqual([
     ['copy', `tools-${tools.digest.slice(-8)}`],
     ['dev', 'base'],
   ]);
@@ -3218,9 +3219,12 @@ test('#restoreBackup brings an imp back without its image when the backup holds 
   }));
 
   const restored = await backups.restoreBackup({ name: 'dev', as: 'copy' });
+  const copy = await readImpByName(ctx.db, 'copy');
 
-  expect(restored.imps.map((imp) => [imp.name, imp.state, imp.image])).toStrictEqual([
-    ['copy', 'stopped', 'image-base'],
+  expect([restored.imps.map((imp) => imp.name), copy?.state, copy?.imageName]).toStrictEqual([
+    ['copy'],
+    'stopped',
+    'image-base',
   ]);
 
   expect(restored.failed).toStrictEqual([
@@ -5301,9 +5305,12 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
   const restored = await freshBackups.restoreBackup({ all: true });
   const template = await readImageByName(fresh.db, 'tools');
   const grants = await listGrants(fresh, 'dev');
+  const imp = await readImpByName(fresh.db, 'dev');
+
+  expect(imp?.imageName).toBe('base');
 
   expect(restored).toMatchObject({
-    imps: [{ name: 'dev', image: 'base' }],
+    imps: [{ name: 'dev', project: null }],
     failed: [],
     skippedGrants: [],
     database: { tokens: ['agent'], secrets: ['gh'], skipped: [] },
@@ -5563,6 +5570,137 @@ test('#runBackup keeps the identity key and the host key out of a snapshot, a st
   expect(files.filter((file) => /\.pem$|identity/u.test(file))).toStrictEqual([]);
 });
 
+test('#runBackup that is cancelled uploads nothing, and no warning blames it', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig({ intervalS: 3600 }),
+  });
+
+  const controller = new AbortController();
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  // somebody cancels while the run copies its first imp
+  ctx.freezer.freeze = () => {
+    controller.abort(new Error('cancelled'));
+
+    return Promise.resolve();
+  };
+
+  const cut = backups.runBackup({
+    requireLive: () => Promise.resolve(),
+    signal: controller.signal,
+  });
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  ctx.advance(2 * 3600 * 1000);
+
+  expect({
+    snapshots: ctx.restic.readSnapshots(),
+    warnings: backups.listWarnings(),
+  }).toStrictEqual({
+    snapshots: [],
+    warnings: [
+      {
+        code: 'BACKUP_OVERDUE',
+        message: 'BACKUP_OVERDUE: no backup has worked for 2 intervals; the daemon log says why',
+      },
+    ],
+  });
+});
+
+test('#checkBackups that is cancelled reports no damage', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      check: () => {
+        controller.abort(new Error('cancelled'));
+
+        return Promise.reject(new Error('Fatal: context canceled'));
+      },
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  const cut = backups.checkBackups('100%', {
+    requireLive: () => Promise.resolve(),
+    signal: controller.signal,
+  });
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  const status = await backups.readStatus();
+
+  expect({
+    lastCheck: status.lastCheck,
+    alarms: ctx.backupLogs.filter((line) => line.includes('CHECK FAILED')),
+  }).toStrictEqual({ lastCheck: null, alarms: [] });
+});
+
+test('#checkBackups that is cancelled while it unlocks the repository reads nothing back', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      unlock: () => {
+        controller.abort(new Error('cancelled'));
+
+        return Promise.resolve();
+      },
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  const cut = backups.checkBackups('100%', {
+    requireLive: () => Promise.resolve(),
+    signal: controller.signal,
+  });
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  expect(ctx.restic.calls).toStrictEqual([]);
+});
+
+test('#restoreBackup that is cancelled while it unlocks the repository looks for no backup', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      unlock: () => {
+        controller.abort(new Error('cancelled'));
+
+        return Promise.resolve();
+      },
+      listSnapshots: () => Promise.reject(new Error('it listed the backups')),
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  const cut = backups.restoreBackup(
+    { name: 'dev' },
+    { requireLive: () => Promise.resolve(), signal: controller.signal },
+  );
+
+  await expect(cut).rejects.toThrow('cancelled');
+});
+
 test('#runBackup refuses a caller whose guard fails once it holds the backup lock, and freezes nothing', async () => {
   const ctx = await setupTest();
 
@@ -5571,7 +5709,10 @@ test('#runBackup refuses a caller whose guard fails once it holds the backup loc
   await ctx.createTestImage('base');
   await ctx.imps.createImp({ name: 'dev' });
 
-  const refused = backups.runBackup(() => Promise.reject(buildCredentialGoneError()));
+  const refused = backups.runBackup({
+    requireLive: () => Promise.reject(buildCredentialGoneError()),
+    signal: new AbortController().signal,
+  });
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
@@ -5583,8 +5724,12 @@ test('#restoreBackup refuses a caller whose guard fails once it holds the backup
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  const refused = backups.restoreBackup({ all: true }, () =>
-    Promise.reject(buildCredentialGoneError()),
+  const refused = backups.restoreBackup(
+    { all: true },
+    {
+      requireLive: () => Promise.reject(buildCredentialGoneError()),
+      signal: new AbortController().signal,
+    },
   );
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -5598,7 +5743,11 @@ test('#checkBackups refuses a caller whose guard fails once it holds the backup 
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-  const refused = backups.checkBackups(undefined, () => Promise.reject(buildCredentialGoneError()));
+
+  const refused = backups.checkBackups(undefined, {
+    requireLive: () => Promise.reject(buildCredentialGoneError()),
+    signal: new AbortController().signal,
+  });
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 

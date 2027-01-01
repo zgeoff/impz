@@ -1,5 +1,4 @@
 import { formatImpRef } from '@impz/api';
-import type { Imp } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { toCreateParams } from '../../core/create/to-create-params';
@@ -14,6 +13,7 @@ import type {
   LoweredCpuLimit,
   RestorableImp,
   RestoredImage,
+  RestoredImp,
   RestoredImpDeps,
   SkippedGrant,
 } from './types';
@@ -23,8 +23,8 @@ interface RestoreTarget {
   readonly image: RestoredImage;
 }
 
-interface RestoredImp {
-  readonly imp: Imp;
+interface CreatedImp {
+  readonly imp: RestoredImp;
   readonly skippedGrants: readonly SkippedGrant[];
   readonly loweredCpuLimit: LoweredCpuLimit | null;
 }
@@ -42,7 +42,7 @@ interface CreateRestoredImpOptions {
 export async function createRestoredImp(
   deps: RestoredImpDeps,
   options: CreateRestoredImpOptions,
-): Promise<RestoredImp> {
+): Promise<CreatedImp> {
   const imp = options.imp;
   const target = options.target;
 
@@ -109,7 +109,9 @@ export async function createRestoredImp(
         ? null
         : { imp: formatImpRef({ project: imp.project, name: target.name }), ...wanted.loweredCpu };
 
-    return { imp: await deps.imps.toApi(restored), skippedGrants: skipped, loweredCpuLimit };
+    const made = { id: restored.id, name: restored.name, project: restored.project };
+
+    return { imp: made, skippedGrants: skipped, loweredCpuLimit };
   } finally {
     const dropped = await toSettledResult(
       deps.transactions.transact((trx) => deps.files.dropFiles(trx, deps.restoreHold)),

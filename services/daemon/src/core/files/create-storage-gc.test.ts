@@ -8,10 +8,8 @@ import { runChecked } from '@impz/shared/commands/run-checked';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { openSecretFiles } from '../../test-utils/secrets/open-secret-files';
@@ -571,28 +569,70 @@ test('it removes the secret values kept aside when told to with orphans', async 
   expect(files.listKept()).toStrictEqual([]);
 });
 
-test('it runs its guard once, with the read of the live names, with secret values to remove as well', async () => {
+test('it names a cleaner that fails, and still runs the other one', async () => {
   const ctx = await setupTest();
+
+  const files = openSecretFiles(ctx.dataDir);
+
+  files.write('late.b2', 'npm_LATE');
+  files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
 
   const gc = createStorageGc({
     db: ctx.db,
-    storage: ctx.storage,
+    storage: { dropUnnamed: () => Promise.reject(new Error('the pool is gone')) },
+    publishingKeys: new Set(),
+    secretFiles: files,
+  });
+
+  const report = await gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    isSecretFiles: true,
+    isRemoveSecretFiles: true,
+  });
+
+  expect(report).toStrictEqual({
+    dryRun: false,
+    dropped: [{ kind: 'secrets', id: '2026-10-04T05-30-00.000Z' }],
+    kept: [],
+    failed: [{ name: 'files', error: 'the pool is gone' }],
+  });
+});
+
+test('it starts the hourly pass only once a clean-up that runs has ended', async () => {
+  const ctx = await setupTest();
+
+  const held = Promise.withResolvers<void>();
+  const steps: string[] = [];
+
+  const gc = createStorageGc({
+    db: ctx.db,
+    storage: {
+      dropUnnamed: async (_readLive, options) => {
+        const name = options.isOrphans ? 'manual' : 'hourly';
+
+        steps.push(`${name} starts`);
+
+        await held.promise;
+
+        steps.push(`${name} ends`);
+
+        return { dropped: [], kept: [] };
+      },
+    },
     publishingKeys: new Set(),
   });
 
-  const live = buildStubLiveGuard();
+  const passes = [gc.runGc({ isDryRun: false, isOrphans: true }), gc.runScheduled()];
 
-  await gc.runGc({
-    isDryRun: false,
-    isOrphans: true,
-    isRemoveSecretFiles: true,
-    guard: live.guard,
-  });
+  held.resolve();
 
-  expect(live.inTransaction).toStrictEqual([true]);
+  await Promise.all(passes);
+
+  expect(steps).toStrictEqual(['manual starts', 'manual ends', 'hourly starts', 'hourly ends']);
 });
 
-test('it refuses an XFS collection whose credential is gone, and removes nothing', async () => {
+test('it starts no cleaner once it is cancelled', async () => {
   const ctx = await setupTest();
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
@@ -606,121 +646,12 @@ test('it refuses an XFS collection whose credential is gone, and removes nothing
     publishingKeys: new Set(),
   });
 
-  const refused = gc.runGc({
-    isDryRun: false,
-    isOrphans: true,
-    guard: () => Promise.reject(buildCredentialGoneError()),
-  });
+  const cleaning = gc.runGc(
+    { isDryRun: false, isOrphans: true },
+    AbortSignal.abort(new Error('cancelled')),
+  );
 
-  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(cleaning).rejects.toThrow('cancelled');
 
   expect(existsSync(lost.disk)).toBeTrue();
-});
-
-test('it checks a ZFS collection after the sweep lists the pool and before its first destroy, and a refusal destroys nothing', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
-
-  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
-
-  const database = await createTestDatabase();
-
-  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
-  const commands: string[] = [];
-
-  const backend = createZfsBackend({
-    dataDir,
-    root: 'tank/imp',
-    run: (argv) => {
-      commands.push(argv.slice(0, 2).join(' '));
-
-      return zfs.run(argv);
-    },
-    readMounts: zfs.readMounts,
-    readModuleVersion: () => '2.4.4',
-  });
-
-  const live = await readLiveStorage(database.db);
-
-  await backend.start(live);
-  await backend.createImpDisk('a', { kind: 'empty' });
-
-  const gc = createStorageGc({
-    db: database.db,
-    storage: backend,
-    publishingKeys: new Set(),
-  });
-
-  const seen: string[][] = [];
-
-  // only the collection's own commands count
-  commands.length = 0;
-
-  const refused = gc.runGc({
-    isDryRun: false,
-    isOrphans: true,
-    guard: () => {
-      seen.push([...commands]);
-
-      return Promise.reject(buildCredentialGoneError());
-    },
-  });
-
-  const [settled] = await Promise.allSettled([refused]);
-
-  const ranBefore = seen.flat();
-  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
-
-  expect({
-    settled: reason,
-    isListed: ranBefore.includes('zfs list'),
-    isDestroyed: commands.some((command) => command === 'zfs destroy'),
-    datasets: zfs.listDatasets(),
-  }).toMatchObject({
-    settled: { code: 'UNAUTHORIZED' },
-    isListed: true,
-    isDestroyed: false,
-    datasets: expect.arrayContaining(['tank/imp/disks/a']),
-  });
-});
-
-test('it checks a ZFS collection whose only candidate is an orphan imp folder, and a refusal keeps the folder', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
-
-  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
-
-  const database = await createTestDatabase();
-
-  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
-
-  const backend = createZfsBackend({
-    dataDir,
-    root: 'tank/imp',
-    run: zfs.run,
-    readMounts: zfs.readMounts,
-    readModuleVersion: () => '2.4.4',
-  });
-
-  const live = await readLiveStorage(database.db);
-
-  await backend.start(live);
-
-  const orphan = backend.resolveImpPaths('orphan').directory;
-
-  await mkdir(orphan, { recursive: true });
-
-  const gc = createStorageGc({
-    db: database.db,
-    storage: backend,
-    publishingKeys: new Set(),
-  });
-
-  const collection = gc.runGc({
-    isDryRun: false,
-    isOrphans: true,
-    guard: () => Promise.reject(buildCredentialGoneError()),
-  });
-
-  await expect(collection).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  expect(existsSync(orphan)).toBeTrue();
 });

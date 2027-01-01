@@ -8,7 +8,7 @@ import { parseRetryKey } from '../core/events/parse-retry-key';
 export function toApiOperation(
   operation: Readonly<Operation>,
   parked: { readonly why: string } | null,
-  kind: 'create' | 'restore' | 'other',
+  kind: 'create' | 'restore' | 'host' | 'other',
 ): ApiOperation {
   const isCreate = kind === 'create';
   const error = kind === 'restore' ? toRestoreError(operation.error) : operation.error;
@@ -30,7 +30,7 @@ export function toApiOperation(
       ...(step.endedAt !== null && { endedAt: new Date(step.endedAt) }),
       ...(isCreate && step.error !== null && { error: step.error }),
     })),
-    result: isCreate ? z.json().parse(operation.result) : null,
+    result: isCreate || kind === 'host' ? z.json().parse(operation.result) : null,
     error: parked === null ? error : { code: 'PARKED', message: parked.why },
     cancelRequested: operation.cancelRequested,
     revision: operation.revision,

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubRestic } from './build-stub-restic';
@@ -108,7 +108,6 @@ test('it restores a snapshot’s dir into the target and records it', async () =
     summary.snapshotId,
     join(ctx.treeDir, 'imps', 'i1'),
     join(ctx.directoryPath, 'out'),
-    [],
   );
 
   expect(readFileSync(join(ctx.directoryPath, 'out', 'disk.ext4'), 'utf8')).toBe('disk');
@@ -116,17 +115,27 @@ test('it restores a snapshot’s dir into the target and records it', async () =
   expect(hooked).toStrictEqual(['imps/i1']);
 });
 
-test('it refuses a restore with include patterns', async () => {
+test('it writes nothing for a restore that is cancelled while it runs', async () => {
   const ctx = setupTest();
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
   const summary = await restic.restic.backup(ctx.treeDir, []);
 
+  const cancel = new AbortController();
+
+  restic.state.onRestore = () => {
+    cancel.abort(new Error('cancelled'));
+
+    return Promise.resolve();
+  };
+
+  const out = join(ctx.directoryPath, 'out');
+
   await expect(
-    restic.restic.restore(summary.snapshotId, ctx.treeDir, join(ctx.directoryPath, 'out'), [
-      '/imps/i1',
-    ]),
-  ).rejects.toThrow('the stub restic restores whole dirs, without includes');
+    restic.restic.restore(summary.snapshotId, ctx.treeDir, out, cancel.signal),
+  ).rejects.toThrow('cancelled');
+
+  expect(existsSync(out)).toBeFalse();
 });
 
 test('it rejects a restore of a snapshot that is not there as NOT_FOUND', async () => {
@@ -134,7 +143,7 @@ test('it rejects a restore of a snapshot that is not there as NOT_FOUND', async 
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
   await expect(
-    restic.restic.restore('snap9', ctx.treeDir, join(ctx.directoryPath, 'out'), []),
+    restic.restic.restore('snap9', ctx.treeDir, join(ctx.directoryPath, 'out')),
   ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'backup snap9 not found' });
 });
 
@@ -175,6 +184,41 @@ test('it fails a check when the test sets failCheck', async () => {
     'Fatal: pack 9f2c: ciphertext verification failed',
   );
 });
+
+test.each([{ command: 'backup' }, { command: 'check' }] as const)(
+  'it ends a $command that is cancelled while the test holds it',
+  async (row) => {
+    const ctx = setupTest();
+
+    const stub = buildStubRestic({
+      repoDir: ctx.repoDir,
+      now: () => new Date('2026-10-02T00:00:00Z'),
+    });
+
+    const controller = new AbortController();
+
+    const seen: string[] = [];
+
+    stub.state.onCommand = (command) => {
+      seen.push(command);
+      controller.abort(new Error('cancelled'));
+
+      return Promise.resolve();
+    };
+
+    const work = {
+      backup: () => stub.restic.backup(ctx.treeDir, [], controller.signal),
+      check: () => stub.restic.check('5%', controller.signal),
+    };
+
+    await expect(work[row.command]()).rejects.toThrow('cancelled');
+
+    expect({ seen, snapshots: stub.readSnapshots() }).toStrictEqual({
+      seen: [row.command],
+      snapshots: [],
+    });
+  },
+);
 
 test('it fails each prune with the next queued error, in order', async () => {
   const ctx = setupTest();

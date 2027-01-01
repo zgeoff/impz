@@ -40,12 +40,17 @@ test.each([
     Promise.resolve(
       Response.json({
         json: {
-          snapshotId: 'a1b2c3d4e5f6',
-          imps: ['web'],
-          skipped: [],
-          dataAddedBytes: 2_097_152,
-          durationMs: 1000,
-          warning: 'Could not apply backup retention. See the daemon log for details.',
+          operationID: 'op-1',
+          state: 'succeeded',
+          result: {
+            snapshotId: 'a1b2c3d4e5f6',
+            imps: ['web'],
+            skipped: [],
+            dataAddedBytes: 2_097_152,
+            durationMs: 1000,
+            warning: 'Could not apply backup retention. See the daemon log for details.',
+          },
+          error: null,
         },
       }),
     ),
@@ -72,13 +77,18 @@ test('it says what a restore of every imp brought back, left alone and could not
     Promise.resolve(
       Response.json({
         json: {
-          imps: [],
-          skippedGrants: [],
-          skipped: ['web', 'api'],
-          failed: [{ imp: 'worker', reason: 'the bucket timed out' }],
-          backup: { id: 'a1b2c3', time: '2026-10-02T06:00:00.000Z' },
+          operationID: 'op-1',
+          state: 'succeeded',
+          result: {
+            imps: [],
+            skippedGrants: [],
+            skipped: ['web', 'api'],
+            failed: [{ imp: 'worker', reason: 'the bucket timed out' }],
+            backup: { id: 'a1b2c3', time: '2026-10-02T06:00:00.000Z' },
+          },
+          error: null,
         },
-        meta: [['date', 'backup', 'time']],
+        meta: [['date', 'result', 'backup', 'time']],
       }),
     ),
   );
@@ -99,6 +109,57 @@ impz: some of the backup was not restored; fix the causes above, then run it aga
   });
 });
 
+test.each([
+  {
+    format: 'human',
+    args: ['--human'],
+    stdout: 'NAME      ID\nshop/web  0199aa00-0000-7000-8000-000000000001\n',
+  },
+  {
+    format: 'JSON',
+    args: [],
+    stdout:
+      '{"imps":[{"id":"0199aa00-0000-7000-8000-000000000001","name":"web","project":"shop"}],"skippedGrants":[]}\n',
+  },
+])(
+  'it prints the imps that a restore brought back from its report alone with $format output',
+  async (row) => {
+    const stack = new AsyncDisposableStack();
+
+    onTestFinished(() => stack.disposeAsync());
+
+    const paths: string[] = [];
+
+    const impd = startStubImpdRelease(stack, (request) => {
+      paths.push(new URL(request.url).pathname);
+
+      return Promise.resolve(
+        Response.json({
+          json: {
+            operationID: 'op-1',
+            state: 'succeeded',
+            result: {
+              imps: [{ id: '0199aa00-0000-7000-8000-000000000001', name: 'web', project: 'shop' }],
+              skippedGrants: [],
+            },
+            error: null,
+          },
+        }),
+      );
+    });
+
+    const result = await runCLIInProcess({
+      args: ['backups', 'restore', 'web', ...row.args],
+      env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+    });
+
+    expect({ result, paths }).toStrictEqual({
+      result: { code: 0, stdout: row.stdout, stderr: '' },
+      paths: ['/rpc/backups/restore'],
+    });
+  },
+);
+
 test('it says that one imp came back without its image, and exits 0', async () => {
   const stack = new AsyncDisposableStack();
 
@@ -108,9 +169,14 @@ test('it says that one imp came back without its image, and exits 0', async () =
     Promise.resolve(
       Response.json({
         json: {
-          imps: [],
-          skippedGrants: [],
-          failed: [{ imp: 'base', reason: 'image base: a pack is damaged' }],
+          operationID: 'op-1',
+          state: 'succeeded',
+          result: {
+            imps: [],
+            skippedGrants: [],
+            failed: [{ imp: 'base', reason: 'image base: a pack is damaged' }],
+          },
+          error: null,
         },
       }),
     ),
@@ -137,10 +203,15 @@ test('it says which restored imps got a lower CPU limit and which were public', 
     Promise.resolve(
       Response.json({
         json: {
-          imps: [],
-          skippedGrants: [],
-          loweredCpuLimits: [{ imp: 'worker', from: 16, to: 8 }],
-          wasPublic: ['shop/web'],
+          operationID: 'op-1',
+          state: 'succeeded',
+          result: {
+            imps: [],
+            skippedGrants: [],
+            loweredCpuLimits: [{ imp: 'worker', from: 16, to: 8 }],
+            wasPublic: ['shop/web'],
+          },
+          error: null,
         },
       }),
     ),
@@ -173,9 +244,14 @@ test('it names the tokens and secrets that a restore brought back from the datab
 
     return Response.json({
       json: {
-        imps: [],
-        skippedGrants: [],
-        database: { tokens: ['ci-deploy', 'laptop'], secrets: ['forge'], skipped: [] },
+        operationID: 'op-1',
+        state: 'succeeded',
+        result: {
+          imps: [],
+          skippedGrants: [],
+          database: { tokens: ['ci-deploy', 'laptop'], secrets: ['forge'], skipped: [] },
+        },
+        error: null,
       },
     });
   });
@@ -185,10 +261,12 @@ test('it names the tokens and secrets that a restore brought back from the datab
     env: { IMP_URL: impd.url, IMP_TOKEN: 'root-token' },
   });
 
-  expect(requests).toStrictEqual([{ path: '/rpc/backups/restore', body: { json: { all: true } } }]);
+  expect(requests).toStrictEqual([
+    { path: '/rpc/backups/restore', body: { json: { all: true, waitSeconds: 25 } } },
+  ]);
 
   expect(result).toStrictEqual({
-    stdout: 'NAME  STATE  IMAGE  VCPUS  MEMORY  RAM  DISK  USED  CPU  SESSIONS  IP  URL  NOTE\n',
+    stdout: 'NAME  ID\n',
     stderr:
       'impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings\n' +
       'impz: tokens restored: ci-deploy, laptop\n' +

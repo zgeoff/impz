@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
@@ -37,16 +36,6 @@ test('it names the artifact that open work makes before the artifact has a row',
   const live = await readLiveStorage(database.db);
 
   expect(live.artifactKeys).toStrictEqual(new Set([`sl-${operationId}`, 'cp-made']));
-});
-
-test('it runs the guard once, in the transaction that reads the names', async () => {
-  const database = await createTestDatabase();
-
-  const live = buildStubLiveGuard();
-
-  await readLiveStorage(database.db, new Set(), live.guard);
-
-  expect(live.inTransaction).toStrictEqual([true]);
 });
 
 test('it names files that are in place before their row commits', async () => {

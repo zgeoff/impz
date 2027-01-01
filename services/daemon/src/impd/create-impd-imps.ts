@@ -48,7 +48,11 @@ import { createImpdSaves } from './create-impd-saves';
 import type { ImpdStorage } from './create-impd-storage';
 import { createImpdVmRunner } from './create-impd-vm-runner';
 import { createMemoryReadings } from './create-memory-readings';
-import { createTemplateOperation } from './create-parts';
+import {
+  createBackupOperations,
+  createCleanUpOperation,
+  createTemplateOperation,
+} from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { makeCallerRunner } from './make-caller-runner';
 import { makeImageCall } from './make-image-call';
@@ -92,6 +96,8 @@ export interface GovernedImps {
   readonly beginner: Beginner;
   readonly capture: ReturnType<ImpdStorage['createCapture']>;
   readonly templateOperation: ReturnType<typeof createTemplateOperation>;
+  readonly cleanUpOperation: ReturnType<typeof createCleanUpOperation>;
+  readonly backupOperations: ReturnType<typeof createBackupOperations>;
   readonly governor: ReturnType<typeof createRamGovernor>;
   readonly readVmInventory: ReturnType<typeof createMemoryReadings>['readInventory'];
   readonly artifacts: ArtifactService;
@@ -202,6 +208,9 @@ export function createImpdImps(
     noteStored: beginner.noteStored,
   });
 
+  const cleanUpOperation = createCleanUpOperation();
+  const backupOperations = createBackupOperations(() => Bun.randomUUIDv7());
+
   const artifactSealer = createArtifactSealer({
     db: deps.db,
     storage: deps.storage,
@@ -279,6 +288,8 @@ export function createImpdImps(
         ...capture.definitions,
         ...createsLink.definitions,
         templateOperation.definition,
+        cleanUpOperation.definition,
+        ...Object.values(backupOperations.definitions),
       ],
     }),
     beginner,
@@ -447,6 +458,8 @@ export function createImpdImps(
     beginner,
     capture,
     templateOperation,
+    cleanUpOperation,
+    backupOperations,
     governor,
     readVmInventory: readings.readInventory,
     artifacts,

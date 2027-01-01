@@ -2,13 +2,12 @@ import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { buildStubRestic } from './build-stub-restic';
+import type { buildStubRestic } from './build-stub-restic';
 
+// Runs each command for real but restic's, which `restic` answers.
 export function createStubResticCommand(
-  options: Parameters<typeof buildStubRestic>[0],
+  restic: ReturnType<typeof buildStubRestic>['restic'],
 ): CommandRunner {
-  const restic = buildStubRestic(options).restic;
-
   return async (argv, commandOptions) => {
     const start = argv.indexOf('restic');
 
@@ -27,7 +26,7 @@ export function createStubResticCommand(
 
         const tags = args.flatMap((arg, index) => (args[index - 1] === '--tag' ? [arg] : []));
 
-        const result = await restic.backup(directory, tags);
+        const result = await restic.backup(directory, tags, commandOptions?.signal);
 
         return JSON.stringify({
           message_type: 'summary',
@@ -37,6 +36,15 @@ export function createStubResticCommand(
           files_unmodified: result.filesUnmodified,
           data_added: result.dataAddedBytes,
         });
+      })
+      .with('check', async () => {
+        const subset = args.at(-1);
+
+        invariant(subset !== undefined);
+
+        await restic.check(subset, commandOptions?.signal);
+
+        return '';
       })
       .with('snapshots', async () => {
         const snapshots = await restic.listSnapshots();
@@ -60,11 +68,12 @@ export function createStubResticCommand(
 
         invariant(split > 0);
 
-        const includes = args.flatMap((arg, index) =>
-          args[index - 1] === '--include' ? [arg] : [],
+        await restic.restore(
+          source.slice(0, split),
+          source.slice(split + 1),
+          target,
+          commandOptions?.signal,
         );
-
-        await restic.restore(source.slice(0, split), source.slice(split + 1), target, includes);
 
         return '';
       })
