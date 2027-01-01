@@ -787,8 +787,6 @@
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
-          "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
-          "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
           "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/surface/create-app.test.ts",
@@ -1567,7 +1565,7 @@
               "services/daemon/src/features/credential-broker/**",
               "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/moves/**/*.test.ts",
-              "services/daemon/src/services/host-identity/**",
+              "services/daemon/src/services/host-identity/*.test.ts",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
               "services/daemon/src/services/network-policy/**",
@@ -2070,12 +2068,6 @@
               "daemon-image-record"
             ],
             "reason": "A run also takes the capture, the held imp and the room on the disk, by their types."
-          },
-          {
-            "name": "daemon-layer-host-identity",
-            "from": ["daemon-host-identity"],
-            "allow": ["daemon-host-identity", "daemon-durable-files"],
-            "reason": "Host identity needs only the platform's durable file writer."
           },
           {
             "name": "daemon-layer-grant-formats",
