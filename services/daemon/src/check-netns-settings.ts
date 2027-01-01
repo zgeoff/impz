@@ -1,5 +1,5 @@
-import { isNamespaceLinkOverlap } from './derive-slot-address';
-import type { Subnet } from './derive-slot-address';
+import { isNamespaceLinkOverlap } from './host-net/net/derive-slot-address';
+import type { Subnet } from './host-net/net/derive-slot-address';
 
 interface NetnsSettings {
   readonly IMP_SUBNET: string;

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { buildRangeMatcher } from './build-range-matcher';
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import { REFUSED_RANGES4 } from './refused-ranges4';
 import {
   TunnelRefusedError,

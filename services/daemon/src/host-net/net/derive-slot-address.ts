@@ -1,9 +1,9 @@
 import { toPlainOctets } from '@impz/shared';
+import { parseAddress } from '@impz/shared/addresses/parse-address';
+import { parseCidr } from '@impz/shared/addresses/parse-cidr';
 import { IPv4 } from 'ipaddr.js';
 import { deriveGuestIp6 } from './derive-guest-ip6';
 import type { Prefix64 } from './derive-guest-ip6';
-import { parseAddress } from './parse-address';
-import { parseCidr } from './parse-cidr';
 
 const SLOT_SIZE = 4;
 const SLOT_PREFIX_LENGTH = 30;

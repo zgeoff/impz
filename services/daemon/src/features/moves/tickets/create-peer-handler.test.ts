@@ -1,11 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 import { buildRefused } from '../../../core/tables/refused';
-import { buildPeerRanges } from '../../../host-net/net/build-peer-ranges';
 import {
   buildTrustedRecord,
   createStubPeerHost,
 } from '../../../test-utils/imp-ops/create-stub-peer-host';
 import type { StubPeerHost } from '../../../test-utils/imp-ops/create-stub-peer-host';
+import { buildPeerRanges } from '../peers/build-peer-ranges';
 import { buildTicketHeader } from '../peers/build-ticket-header';
 import { readPeerResponse } from '../peers/read-peer-response';
 import { signPeerRequest } from '../peers/sign-peer-request';

@@ -1,6 +1,6 @@
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import * as z from 'zod';
-import { buildPeerRanges, parsePeerUrlAddress } from './host-net/net/build-peer-ranges';
-import { buildRangeMatcher } from './host-net/net/build-range-matcher';
+import { buildPeerRanges, parsePeerUrlAddress } from './peers/build-peer-ranges';
 
 export const MovesEnvSchema = z.object({
   IMP_PEER_URL: z.url().optional(),

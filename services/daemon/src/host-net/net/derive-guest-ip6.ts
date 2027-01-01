@@ -1,6 +1,6 @@
+import { parseAddress } from '@impz/shared/addresses/parse-address';
+import { parseCidr } from '@impz/shared/addresses/parse-cidr';
 import { IPv6 } from 'ipaddr.js';
-import { parseAddress } from './parse-address';
-import { parseCidr } from './parse-cidr';
 
 const GROUPS = 8;
 const GROUP_BITS = 16n;

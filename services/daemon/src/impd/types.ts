@@ -11,11 +11,11 @@ import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { UseRequest } from '../core/uses/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { CommandRunner } from '../platform/process/command-runner';
 import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
+import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { AccessTables } from '../services/access/storage/types';
 import type { ExecBackend, ProgramRuntime } from '../services/programs/types';
 import type { assembleTelemetry } from './assemble-telemetry';
@@ -59,7 +59,7 @@ export interface TailnetNamesAssembly {
 
 export interface MovesAssembly {
   readonly readSelf: () => HostSelf;
-  readonly isPeerAddress: (address: string) => boolean;
+  readonly testCidr: string | null;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 

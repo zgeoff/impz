@@ -738,6 +738,7 @@
             "services/daemon/src/features/backups/backup-config.ts",
             "services/daemon/src/features/https/read-https-config.ts",
             "services/daemon/src/features/idle-sleep/read-idle-sleep-config.ts",
+            "services/daemon/src/features/moves/read-moves-config.ts",
             "services/daemon/src/features/sign-in/oauth/public-mcp-config.ts",
             "services/daemon/src/features/ssh/read-ssh-config.ts",
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
@@ -768,7 +769,7 @@
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
@@ -776,8 +777,7 @@
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
-            "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
-            "services/daemon/src/host-net/net/tailscale-status.ts"
+            "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts"
           ],
           "daemon-standalone-access-tables": [
             "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts"
@@ -1905,6 +1905,8 @@
             ],
             "ignore": [
               "services/daemon/src/test-utils/network/create-stub-tailscale-api.ts",
+              // the journey of tailnet names reads tailscaled's answer as the feature does
+              "services/daemon/e2e/journey-tailscale-names.test.ts",
               // write the exposure of an imp, to test what else reads or keeps it
               "services/daemon/src/core/capture/create-paused-capture.test.ts",
               "services/daemon/src/features/forks/create-forks.test.ts",

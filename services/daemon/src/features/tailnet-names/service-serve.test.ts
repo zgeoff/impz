@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
-import { parseServeStatus } from '../../host-net/net/read-serve-ports';
 import type { CommandOptions } from '../../platform/process/command-runner';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
+import { parseServeStatus } from './read-serve-ports';
 import { createServiceServe, listServeEntries } from './service-serve';
 
 test('it lists HTTPS on 443 and HTTP on 80 as what a service to a target serves', () => {

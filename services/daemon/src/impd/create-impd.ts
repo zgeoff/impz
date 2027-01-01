@@ -7,7 +7,6 @@ import { removeStaleOperationHolders } from '../core/files/artifacts/remove-stal
 import { writeDiskOriginHolds } from '../core/files/artifacts/write-disk-origin-holds';
 import { readLiveStorage } from '../core/files/read-live-storage';
 import type { FollowImpRows } from '../core/state/types';
-import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
@@ -16,6 +15,7 @@ import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
 import { wireBuilders } from '../services/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
 import { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';

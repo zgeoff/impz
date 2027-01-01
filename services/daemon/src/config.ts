@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
+import { checkNetnsSettings } from './check-netns-settings';
 import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
 import type { PriorityRam } from './core/host-memory/types';
 import { loadBackupConfig } from './features/backups/backup-config';
@@ -15,6 +16,8 @@ import {
   readIdleSleepConfig,
 } from './features/idle-sleep/read-idle-sleep-config';
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
+import { MovesEnvSchema, readMovesConfig } from './features/moves/read-moves-config';
+import type { MovesConfig } from './features/moves/read-moves-config';
 import {
   PublicMcpEnvSchema,
   parsePublicMcpConfig,
@@ -26,7 +29,6 @@ import {
 } from './features/tailnet-names/tailnet-names-config';
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
-import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
 import {
   countSlots,
@@ -35,7 +37,6 @@ import {
   parseSubnet,
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
-import { readNetnsInstance } from './host-net/net/read-netns-instance';
 import { checkPublicPorts } from './impd/check-public-ports';
 import {
   BUILD_IMAGE_PATTERN,
@@ -45,8 +46,7 @@ import type { ImpsConfig, TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
-import { MovesEnvSchema, readMovesConfig } from './read-moves-config';
-import type { MovesConfig } from './read-moves-config';
+import { readNetnsInstance } from './read-netns-instance';
 import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';
 import type { KsmConfig } from './vm/vm-config';
 

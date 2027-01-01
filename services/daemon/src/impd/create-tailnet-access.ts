@@ -1,11 +1,11 @@
 import type { Config } from '../config';
-import { createStatusCache } from '../host-net/net/tailscale-status';
-import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import {
   createTailnetIdentities,
   runWhois,
 } from '../services/access/auth/create-tailnet-identities';
 import { createKnownHosts } from '../services/access/auth/is-allowed-ambient-request';
+import { createStatusCache } from '../services/access/auth/tailscale-status';
+import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { CallerSources } from '../services/access/auth/types';
 import type { ImpdDeps } from './impd-deps';
 

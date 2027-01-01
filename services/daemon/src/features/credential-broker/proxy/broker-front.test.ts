@@ -6,11 +6,11 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EgressMode } from '@impz/api';
+import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { buildRangeMatcher } from '../../../host-net/net/build-range-matcher';
 import { REFUSED_RANGES4 } from '../../../host-net/net/refused-ranges4';
 import {
   TunnelRefusedError,

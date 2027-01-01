@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { parseTailscaleStatus } from '../../host-net/net/tailscale-status';
 import { isTailnetAddress, parseWhois } from '../../services/access/auth/create-tailnet-identities';
+import { parseTailscaleStatus } from '../../services/access/auth/tailscale-status';
 import { buildStubTailscale } from './build-stub-tailscale';
 
 test('it reports a running node with one tailnet address by default', () => {

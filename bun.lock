@@ -230,6 +230,9 @@
     "libs/shared": {
       "name": "@impz/shared",
       "version": "0.0.0",
+      "dependencies": {
+        "ipaddr.js": "catalog:",
+      },
       "devDependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@faker-js/faker": "catalog:",

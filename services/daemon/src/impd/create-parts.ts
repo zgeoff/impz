@@ -37,6 +37,7 @@ import { createEndedSessions } from '../features/sign-in/sessions/create-ended-s
 import { createSsh } from '../features/ssh/create-ssh';
 import type { SshSettings } from '../features/ssh/read-ssh-config';
 import type { SshDeps } from '../features/ssh/types';
+import { readServePorts } from '../features/tailnet-names/read-serve-ports';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { createWatchdog } from '../features/watchdog/create-watchdog';
 import { readImpById } from '../platform/db/list-imps';
@@ -342,6 +343,7 @@ export function createParts(
           config: httpsConfig,
           https: wireHttpsService({
             ...wireHttpsDeps(httpsConfig, httpsOptions),
+            readServePorts: () => readServePorts(httpsOptions.runCommand),
             config: httpsConfig,
             imps: core.imps,
             proxy: wakeProxy,
