@@ -52,7 +52,7 @@ and a restart of impd costs it nothing. The files need no credential, since they
 ```ts
 const { position } = await client.events.snapshot();
 
-for await (const event of client.events.stream({ after: position })) {
+for await (const event of await client.events.stream(position)) {
   if (event.ev === 'Reset') {
     return startAgain(); // every kept answer is stale
   }

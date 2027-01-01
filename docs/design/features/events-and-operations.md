@@ -10,32 +10,42 @@ decides who sees what.
 ## The calls
 
 ```ts
-const { imps, position } = await client.events.snapshot();
+const { imps, position } = await client.events.snapshot(); // position: { after, logID }
 
-for await (const event of client.events.stream({ after: position })) {
-  // { ev: 'ImpChanged', reason: 'woke', imp: {…}, position, at }
-  // { ev: 'Position', position }   nothing for you, but go on from here
-  // { ev: 'Reset' }                take a new snapshot; the stream ends
+for await (const event of await client.events.stream(position)) {
+  // { ev: 'ImpChanged', reason: 'woke', imp: {…}, seq, logID, at }
+  // { ev: 'Position', seq, logID, at }   nothing for you, but go on from here
+  // { ev: 'Reset', seq, logID, at }      take a new snapshot; the stream ends
 }
 
 const operation = await client.operations.wait({ id, revision: 4 }); // 60 s at most
 const answer = await client.operations.cancel({ id }); // the operation, or refused: TOO_LATE
 ```
 
-| Procedure                           | Rule                                                                                 |
-| ----------------------------------- | ------------------------------------------------------------------------------------ |
-| `events.snapshot`                   | each imp that the caller may see, as an `EventImp`, and the log's end at that moment |
-| `events.stream`, `events.list`      | the same events, live or by page; `after` is required                                |
-| `operations.get`, `operations.list` | every kind of work on an imp that the caller may see, open work first                |
-| `operations.wait`                   | answers at a newer revision, at the end, when the work is parked, or after 60 s      |
-| `operations.cancel`                 | needs `manage` on the imp, or on the host for work without an imp                    |
+| Procedure                           | Rule                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| `events.snapshot`                   | the log's end, and then each imp that the caller may see, as an `EventImp`      |
+| `events.stream`, `events.list`      | the same events, live or by page; `after` and `logID` are required              |
+| `operations.get`, `operations.list` | every kind of work on an imp that the caller may see, open work first           |
+| `operations.wait`                   | answers at a newer revision, at the end, when the work is parked, or after 60 s |
+| `operations.cancel`                 | needs `manage` on the imp, or on the host for work without an imp               |
 
 - A snapshot repairs nothing. An imp whose VM has just died shows as running until the next pass of
   [guest activity](../../../services/daemon/src/services/guest-activity/DESIGN.md), 2 s at most, and
   that pass then gives an event.
-- `events.list` takes a `limit` of up to 500, and answers with the events and the next position.
-- `operations.list` takes `impID`, `isOpen` and a `limit` of up to 100. It looks through all open
-  work and the newest 1,000 that ended.
+- impd reads the position first and then the imps, so the client misses no change. A change made
+  between the two reads is in the snapshot and comes again as an event. `ImpAdded` and `ImpChanged`
+  have the whole imp, so applying one twice does no harm.
+- A position is `{ after, logID }`, the `seq` and the `logID` of the last event that the client has
+  read. It has the `logID`, because after a database is put back the same `seq` stands for another
+  event.
+- `events.list` takes a `limit` of up to 1,000, and answers with the events, the next `after` and
+  `logID`, and `hasMore`.
+- `operations.list` takes a `limit` of up to 1,000, and reads all stored work of the kinds that it
+  shows. It has no filter by imp or by state. Adding one later is no break, because the input would
+  be optional.
+- `operations.list` shows the copy that a checkpoint makes, even after it has ended. It shows the
+  copies of a backup only while they run, because nobody asked for each one.
 
 ## What an event says
 
@@ -46,18 +56,22 @@ without this feature too. The test
 `it creates, sleeps and wakes an imp in a build without Events and operations` in
 `scripts/generate/generate-public-api.test.ts` covers that build.
 
-The types below are the form that those schemas take in v9:
+The types below are the form that those schemas take in v9. The fields of an event are flat: an
+event of a part has its own fields beside `ev`, with the ID and the name of its imp. A client that
+wants the whole imp calls `imps.get`.
 
 ```ts
 // the view of imps.get, made for no one caller
 export type EventImp = ImpView;
 
 interface Placed {
-  readonly position: EventPosition; // opaque to a client
+  readonly v: 1; // the version of the format
+  readonly seq: number; // with logID, the position of the event
+  readonly logID: string;
   readonly at: Date;
 }
 
-export type ImpdEvent =
+export type ImpEvent =
   // "appeared": it came into the caller's sight, or arrived from another host
   | (Placed & {
       readonly ev: 'ImpAdded';
@@ -72,14 +86,12 @@ export type ImpdEvent =
     })
   | (Placed & { readonly ev: 'ImpRemoved'; readonly imp: EventImp })
   | (Placed & {
-      // the owner's public.ts declares the kind and its body
+      // with the fields of its kind beside these, such as `checkpoint`
       readonly ev: PartEventKind;
-      readonly imp: EventImp | null;
-      readonly body: Json;
+      readonly name: string;
+      readonly impID?: ImpID; // absent on an event logged before impd stored the ID
     })
-  | (Placed & { readonly ev: 'Unreadable'; readonly impID: ImpID | null })
-  | { readonly ev: 'Position'; readonly position: EventPosition }
-  | { readonly ev: 'Reset' };
+  | (Placed & { readonly ev: 'Position' | 'Reset' });
 
 export type PartEventKind =
   | 'CheckpointAdded'
@@ -155,7 +167,6 @@ export interface EventDeps {
   readonly imps: Pick<Imps, 'listImps' | 'readImp'>;
   readonly events: Pick<Core['events'], 'read' | 'follow'>;
   readonly operations: Pick<Core['operations'], 'list' | 'follow' | 'cancel'>;
-  readonly transact: Core['transact'];
   readonly access: Pick<Access, 'canSee' | 'checkImp' | 'checkHost'>;
   readonly showEventImps: (imps: readonly Imp[]) => Promise<readonly EventImp[]>;
   readonly stopping: Stop;
@@ -163,20 +174,19 @@ export interface EventDeps {
   readonly nowMs: () => number;
 }
 
-const readSnapshot = (deps: EventDeps, caller: Caller) =>
-  deps.transact(async (trx) => {
-    const end = await deps.events.read(null, 0, trx);
+const readSnapshot = async (deps: EventDeps, caller: Caller) => {
+  // first, so the log after it holds each change made while the imps are read
+  const end = await deps.events.read(null, 0);
 
-    if (isRefused(end)) {
-      return end;
-    }
+  if (isRefused(end)) {
+    return end;
+  }
 
-    const imps = await deps.imps.listImps('shown', trx);
+  const imps = await deps.imps.listImps('shown');
+  const seen = imps.filter((each) => deps.access.canSee(caller, each));
 
-    const seen = imps.filter((each) => deps.access.canSee(caller, each));
-
-    return { position: end.next, imps: await deps.showEventImps(seen) };
-  });
+  return { position: end.next, imps: await deps.showEventImps(seen) };
+};
 ```
 
 ```ts
@@ -194,7 +204,7 @@ async function* streamEvents(deps: EventDeps, call: HostCall, after: EventPositi
       const page = await deps.events.read(position, 500);
 
       if (isRefused(page)) {
-        yield { ev: 'Reset' as const };
+        yield buildCursorEvent('Reset', await readEnd(deps)); // the end of this log
 
         return;
       }
@@ -204,7 +214,7 @@ async function* streamEvents(deps: EventDeps, call: HostCall, after: EventPositi
       position = page.next;
 
       if (seen.length < page.events.length) {
-        yield { ev: 'Position' as const, position };
+        yield buildCursorEvent('Position', position);
       }
 
       if (page.events.length === 0) {
@@ -250,11 +260,11 @@ function pickChange(
 
 - An event shows the imp's row as it was then, never as it is at the read.
 - A caller's position moves past events that it may not see, and never tells what they were.
-- An event of a part, such as `CheckpointAdded`, is judged by the imp in it. One with no imp shows
-  only to a caller with `manage` on the host.
+- An event of a part, such as `CheckpointAdded`, is judged by the imp that the log holds with it.
+  One with no imp shows only to a caller with `manage` on the host.
 - An event about many imps gives a count and no names.
-- An event that can't be read by its schema goes out as `Unreadable`, with the imp's ID when the
-  caller may see the imp. The client then reads that imp again.
+- impd leaves out an event that fails its schema, and reports it in impd's own log. The position
+  moves past the event. The client isn't told, because the repair belongs in impd.
 - A comment goes out every 5 s on a quiet stream.
 - A position of another log, such as that of a database that was put back, or one before the cut,
   gives `Reset`. `events.list` answers it as its one event.
@@ -341,12 +351,13 @@ Its only state is the position of each open stream.
 | a position of another log gives `Reset`                | kept                                                   | `create-event-routes.test.ts`                                  |
 | the words of `reason`, and what `detail` holds         | kept                                                   | `create-event-routes.test.ts`                                  |
 | an event has `ev` and `at`                             | kept                                                   | `create-event-routes.test.ts`                                  |
-| an event has `seq` and `logID`                         | changed: one opaque `position` for the two             | the builder changes the clients' tests                         |
-| a part's event has its fields beside the envelope      | changed: in `body`, with the imp beside it             | the builder changes the clients' tests                         |
+| an event has `seq` and `logID`                         | kept                                                   | `create-event-routes.test.ts`                                  |
+| a client may leave out `logID` with its position       | changed: refused                                       | `create-event-routes.test.ts`                                  |
+| a part's event has its fields beside the envelope      | kept                                                   | `read-api-event.test.ts`                                       |
 | the stream starts with a snapshot                      | changed: a call of its own, so `Reset` has one meaning | the builder writes "it misses no change around a snapshot"     |
 | an event has the view of `imps.get`, for no one caller | kept                                                   | `create-event-routes.test.ts`                                  |
 | an imp that leaves a caller's sight just goes silent   | changed: `ImpRemoved`                                  | the builder writes "it removes an imp that leaves sight"       |
-| an unreadable event is left out                        | changed: `Unreadable`                                  | `create-event-check.test.ts`                                   |
+| an unreadable event is logged and left out             | kept                                                   | `create-event-check.test.ts`                                   |
 | only creates show as operations                        | changed: all work on an imp                            | the builder writes "it shows a restore to who may see the imp" |
 
 ## Builder decides

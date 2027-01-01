@@ -202,7 +202,8 @@ server reads it.
 - A call that gives an imp or a service a name may also answer `CONFLICT` and `NAME_RESERVED`, and
   lists them itself.
 - A refusal that names other imps leaves out those that the caller may not see, and counts them.
-- An internal error gives the client an ID to find in the log, and no detail.
+- On an internal error, the client gets no detail and no ID. To find the error, look in the log of
+  the host that answered, at the time of the call.
 - The view of an imp is the core's fields and those that each part declares, which are all optional.
 - The `message` on the wire is the whole text: what is wrong and what to do. A client prints it, and
   builds no text from the code or the data. The data is for programs.
@@ -243,14 +244,15 @@ The type is [`Changed`](../../../services/daemon/src/api/types.ts).
   for minutes is never silent.
 - One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
   wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
-- A client that lost its answer lists the operations of the imp. Work that waits has the state
-  `parked`, with the reason, and a wait for it ends at once.
+- A client that lost its answer finds the operation in `operations.list`, by its `impID`. The list
+  has no filter by imp. Adding one later is no break, because the input would be optional. Work that
+  waits has the state `parked`, with the reason, and a wait for it ends at once.
 
 ## What impd answers so that clients don't work it out
 
 | Question                                  | Where                                  | Answered by                                                |
 | ----------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
-| Which host is this?                       | `system.info`: `hostID`, name, version | [host identity](../services/host-identity.md)              |
+| Which host is this?                       | `system.info`: `moves.issuer`, version | [host identity](../services/host-identity.md)              |
 | Would this imp fit here, and if not, why? | `system.fits`                          | [host memory](./host-memory.md), and each part with a rule |
 | Could this sleeping imp move there awake? | the refusal of `moves.send`            | [`features/moves`](../features/moves.md)                   |
 | What may I do with this imp?              | `allowedActions` on the imp            | [access](../services/access.md) and the imp's state        |
@@ -264,6 +266,8 @@ await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project
 // { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { freeMib: 1024 } }] }
 ```
 
+- `system.info` has no field `hostID` and no field `name`. The ID is in `moves.issuer`, as
+  `host:<ID>`, and a client knows the host by the address that it called.
 - `system.fits` takes the input of a create, except the retry key and the wait. It runs the rules
   that a create runs, reserves nothing and changes nothing. It gives every reason, not only the
   first. A create may still be refused a moment later.
@@ -275,10 +279,10 @@ await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project
 A small controller of the shop `lanternfish` keeps a table of all its imps on two hosts.
 
 ```ts
-const { imps, position } = await client.events.snapshot(); // the imps, and the log's end at that moment
+const { imps, position } = await client.events.snapshot(); // position: { after, logID }
 await store.replaceAll(hostID, imps, position);
 
-for await (const event of client.events.stream({ after: position })) {
+for await (const event of await client.events.stream(position)) {
   if (event.ev === 'Reset') {
     return startAgain(); // the log was cut past our position, or the database was put back
   }
@@ -287,10 +291,13 @@ for await (const event of client.events.stream({ after: position })) {
 }
 ```
 
-- The server reads the imps and the end of the log in one transaction, so nothing falls between
-  them. After any break the controller asks again from its stored position.
-- An event has the imp as it was then, and the core's own events also have it as it was before. It
-  goes only to a caller who may have seen that imp.
+- The server reads the end of the log first and then the imps, so nothing falls between them. A
+  change can be in the snapshot and come again as an event, and applying it twice does no harm.
+  After any break the controller asks again from its stored position.
+- The position has the `logID`, so a host whose database was put back answers `Reset`.
+- An event about a change to an imp has the imp as it was then. An event of a part, such as
+  `CheckpointAdded`, has the name of the imp and its own fields. Each goes only to a caller who may
+  have seen that imp.
 - impd never calls a controller, and works the same without one. A plugin acts with a token of its
   own, and finds its imps by label.
 

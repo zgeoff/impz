@@ -31,7 +31,6 @@ export interface HostUpkeepDeps {
   readonly nowMs: () => number;
   readonly log: Log;
   readonly version: string; // of impd
-  readonly hostID: string;
 
   // every part of the list, this one left out
   readonly parts: readonly SharedAnswers[];
@@ -85,9 +84,9 @@ ended operations.
   name. A part that is late is handled as in
   [features and wiring](../core/features-and-wiring.md#when-one-answer-has-facts-from-many-parts),
   so a DNS provider that hangs delays no login.
-- Its own facts are the host's ID, the version, the figures of `readHostMemory` and `readDiskUse`,
-  the count of imps by state, and the versions in `readHostFacts`. It also lists the saved files
-  with `isMissing`: the ID, the kind and who holds them, the oldest 50, and the count of all.
+- Its own facts are the version, the figures of `readHostMemory` and `readDiskUse`, the count of
+  imps by state, and the versions in `readHostFacts`. It also lists the saved files with
+  `isMissing`: the ID, the kind and who holds them, the oldest 50, and the count of all.
 - It wakes nothing, asks no guest and repairs no row.
 - Any reader sees the host's totals. No answer here names an imp, except for the operations and
   files that a warning is about. Only a caller who may read the host sees those.
