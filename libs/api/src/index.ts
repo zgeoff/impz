@@ -117,7 +117,6 @@ export { GuestArchSchema } from './schemas/guest-arch-schema';
 export type { GuestArch } from './schemas/guest-arch-schema';
 export { ImageSchema, ImageSourceSchema } from './schemas/image-schema';
 export type { Image, ImageSource } from './schemas/image-schema';
-export { callerContract as legacyCallerContract } from './contract/caller-contract';
 export { callerContract } from './generated/caller-contract';
 export { collectClientGroups, readExecTicket } from './generated/collect-client-groups';
 export { PROCEDURE_LIMITS } from './contract/procedure-limits';
@@ -125,8 +124,7 @@ export { publicParts, procedureOwners, partFlagGaps } from './generated/public-p
 export { impContract } from './contract/imp-contract';
 export type { ImpContract } from './contract/imp-contract';
 export { collectProcedureAccess } from './contract/collect-procedure-access';
-export type { ProcedureMeta } from './contract/contract-base';
-export type { CallerAccess } from './schemas/procedure-access-schema';
+export type { CallerAccess, ProcedureMeta } from './schemas/procedure-access-schema';
 export { ImpCreateInputSchema } from './schemas/imp-create-input-schema';
 export { IMP_ERRORS } from './contract/imp-errors';
 export { ERROR_STATUS_MAP } from './contract/error-status-map';

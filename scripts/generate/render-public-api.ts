@@ -12,12 +12,6 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   const parts: string[] = [];
   const errors: string[] = [];
   const statuses: string[] = [];
-
-  const claimCodes = new Set(api.parts.flatMap((part) => part.api.claimCodes ?? []));
-  const stopCodes = new Set(api.parts.flatMap((part) => part.api.hookCodes?.stop ?? []));
-
-  const claimErrors: string[] = [];
-  const stopErrors: string[] = [];
   const flagSchemas: string[] = [];
   const flagGaps: string[] = [];
   const fieldImports: string[] = [];
@@ -47,15 +41,6 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     const ref = `${renderOwner(owner)}.errors.${code}`;
 
     errors.push(`${code}:${ref}`);
-
-    if (claimCodes.has(code)) {
-      claimErrors.push(`${code}:partErrors.${code}`);
-    }
-
-    if (stopCodes.has(code)) {
-      stopErrors.push(`${code}:partErrors.${code}`);
-    }
-
     statuses.push(`${code}:${ref}.status`);
   }
 
@@ -120,8 +105,6 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       `export const publicParts={${parts.join(',')}} as const;`,
       `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
       `export const partErrors={${errors.join(',')}};`,
-      `export const partClaimErrors={${claimErrors.join(',')}};`,
-      `export const partStopErrors={${stopErrors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,
       `export const procedureOwners={${owners.join(',')}} as const;`,
     ].join('\n'),
@@ -144,29 +127,10 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     [...fieldImports, '', `export const partFields={${fields.join(',')}};`].join('\n'),
   );
 
-  const renderBranch = (branch: Branch, prefix: string): string => {
-    const entries: string[] = [];
-
-    if (!prefix || api.branches.has(prefix)) {
-      const spread = prefix ? `...legacyCallerContract.${prefix}` : '...legacyCallerContract';
-
-      entries.push(spread);
-    }
-
-    for (const [key, value] of branch.children) {
-      const path = prefix ? `${prefix}.${key}` : key;
-
-      entries.push(`${key}:${typeof value === 'string' ? value : renderBranch(value, path)}`);
-    }
-
-    return `{${entries.join(',')}}`;
-  };
-
   const bindings = [
     ...(api.procedures.length > 0
       ? ["import { bindProcedure } from '../contract/bind-procedure';"]
       : []),
-    "import { callerContract as legacyCallerContract } from '../contract/caller-contract';",
     ...(hasErrors ? ["import { IMP_ERRORS } from '../contract/imp-errors';"] : []),
     ...(wholeImp ? ["import { ImpSchema } from '../schemas/imp-schema';"] : []),
     ...(api.procedures.length > 0 ? ["import { publicParts } from './public-parts';"] : []),
@@ -174,10 +138,10 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
 
   files.set(
     'caller-contract.ts',
-    `${bindings.join('\n')}\n\nexport const callerContract = ${renderBranch(root, '')};`,
+    `${bindings.join('\n')}\n\nexport const callerContract = ${renderBranch(root)};`,
   );
 
-  const keys = api.groups.map((key) => JSON.stringify(key)).join('|');
+  const keys = api.groups.map((key) => JSON.stringify(key)).join('|') || 'never';
   const groups = api.groups.map((group) => `${group}:rpc.${group}`).join(',');
   const commands = api.parts.some((part) => part.name === 'commands');
 
@@ -204,4 +168,12 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
 
 function renderOwner(owner: string): string {
   return owner.includes('-') ? `publicParts[${JSON.stringify(owner)}]` : `publicParts.${owner}`;
+}
+
+function renderBranch(branch: Branch): string {
+  const entries = [...branch.children].map(
+    ([key, value]) => `${key}:${typeof value === 'string' ? value : renderBranch(value)}`,
+  );
+
+  return `{${entries.join(',')}}`;
 }

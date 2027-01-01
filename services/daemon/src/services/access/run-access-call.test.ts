@@ -1,0 +1,146 @@
+import { expect, mock, test } from 'bun:test';
+import type { ImpRef } from '@impz/api';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { createTestAccess } from '../../test-utils/identity/create-test-access';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+
+async function setupTest() {
+  const database = await createTestDatabase();
+
+  const readImp = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
+    Promise.resolve(undefined),
+  );
+
+  const record = mock(() => {});
+
+  const access = createTestAccess({
+    db: database.db,
+    readImp,
+    audit: { record },
+    now: () => 0,
+  });
+
+  const viewer = { principal: buildMockPrincipal({ revokedBy: [] }), nowMs: 0 };
+
+  return {
+    runCall: access.runCall,
+    readImp,
+    record,
+    removal: {
+      ...viewer,
+      procedure: 'imps.remove',
+      meta: { access: { on: 'imp', scope: 'manage', fields: ['name'] } },
+      onClaimedImp: 'refused',
+    } as const,
+    creation: {
+      ...viewer,
+      procedure: 'imps.create',
+      meta: { access: { on: 'create', scope: 'manage' } },
+      onClaimedImp: 'names no imp',
+    } as const,
+  };
+}
+
+test('it records a failed destroy of a missing name by that name with no imp ID, after one read of the name', async () => {
+  const ctx = await setupTest();
+
+  const destroying = ctx.runCall({ ...ctx.removal, input: { name: 'dev-a' } }, () =>
+    Promise.reject(new Error('the handler ran')),
+  );
+
+  await expect(destroying).rejects.toThrow();
+
+  expect(ctx.readImp).toHaveBeenCalledOnce();
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.remove',
+      imp: { id: null, project: null, name: 'dev-a' },
+    }),
+    expect.anything(),
+  );
+});
+
+test('it records a destroy whose read of the imp failed once, by the project and name it spells, and never runs it', async () => {
+  const ctx = await setupTest();
+
+  const failure = new Error('database is locked');
+
+  ctx.readImp.mockRejectedValue(failure);
+
+  const run = mock(() => Promise.resolve({ output: {} }));
+  const destroying = ctx.runCall({ ...ctx.removal, input: { name: 'orchard/plot-7' } }, run);
+
+  await expect(destroying).rejects.toThrow('database is locked');
+
+  expect(run).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.remove',
+      imp: { id: null, project: 'orchard', name: 'plot-7' },
+    }),
+    failure,
+  );
+});
+
+test('it records a successful create against the imp its handler names, not an imp that the new name reads as', async () => {
+  const ctx = await setupTest();
+
+  ctx.readImp.mockResolvedValue(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' }));
+
+  await ctx.runCall({ ...ctx.creation, input: { name: 'dev-a' } }, (admitted) => {
+    admitted.auditDetail.imp = { name: 'dev-a', id: 'imp-made', project: null };
+
+    return Promise.resolve({ output: {} });
+  });
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: 'imp-made', project: null, name: 'dev-a' },
+    }),
+    null,
+  );
+});
+
+test('it records a successful create in the project its input names, with a generated name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.runCall({ ...ctx.creation, input: { project: 'shop' } }, (admitted) => {
+    admitted.auditDetail.imp = { name: 'imp-abcd', id: 'imp-made', project: 'shop' };
+
+    return Promise.resolve({ output: {} });
+  });
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: 'imp-made', project: 'shop', name: 'imp-abcd' },
+    }),
+    null,
+  );
+});
+
+test('it records a failed create in the project its input names', async () => {
+  const ctx = await setupTest();
+
+  const failure = new Error('create failed');
+
+  const creating = ctx.runCall(
+    { ...ctx.creation, input: { name: 'pr-142', project: 'shop' } },
+    () => Promise.reject(failure),
+  );
+
+  await expect(creating).rejects.toThrow('create failed');
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: null, project: 'shop', name: 'pr-142' },
+    }),
+    failure,
+  );
+});

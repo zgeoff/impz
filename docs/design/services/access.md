@@ -229,13 +229,8 @@ commit that stored it.
   request, and
   [one function](../../../services/daemon/src/services/access/auth/require-live-credential.ts) reads
   the rows of tokens and SSH keys, and asks sign-in's `readLive` for a session or an OAuth grant.
-- Give each operation that still takes a principal and a
-  [`checkHeld`](../../../services/daemon/src/platform/db/read-imp-by-target.ts) a `Check` in their
-  place, and give a create its `checkCreate`. Then images, checkpoints and the imps code stop
-  importing this service's decision. For a route that isn't registered as a part,
-  [`buildWriteTarget`](../../../services/daemon/src/services/access/build-write-target.ts) makes the
-  `checkHeld`. Delete it with the last such route: 17.5 moves the checkpoint routes and 17.25 the
-  routes of the imps API.
+- Give each operation that still takes a principal a `Check` in its place, and give a create its
+  `checkCreate`. Then images, checkpoints and the imps code stop importing this service's decision.
 - Judge the source of a fork again after its capture. A source that was relabelled in between
   answers `CONFLICT`.
 - Give the `Access` object the calls of the contract, as each feature moves from a principal to a
@@ -266,7 +261,7 @@ Look beside each tick for the check. See unticked items for what is missing. Eac
 
 - [x] A write whose token is removed while the call waits for the imp is refused:
       `it refuses a $route call whose token went while it waited on the imp’s lock` in
-      `surface/create-imp-routes.test.ts`. The same holds while the imp starts:
+      `features/imps-api/create-imps-api.test.ts`. The same holds while the imp starts:
       `it answers $code to a $call and sends nothing when its $loss during the wake` in
       `features/commands/create-file-api.test.ts` and
       `features/guest-services/create-service-api.test.ts`, and
@@ -276,7 +271,7 @@ Look beside each tick for the check. See unticked items for what is missing. Eac
       `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
       and
       `#imps.update goes on for an imp that moved to another project of the caller while waiting` in
-      `surface/create-imp-routes.test.ts`
+      `features/imps-api/create-imps-api.test.ts`
 - [x] An imp out of sight is answered with the words for a missing one:
       `it fails %s on an imp no grant reaches with the error of a name that does not exist` in
       `services/access/require-call-access.test.ts`

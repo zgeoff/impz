@@ -17,7 +17,6 @@ export interface PublicApi {
   readonly errors: ReadonlyMap<string, string>;
   readonly flags: ReadonlyMap<string, string>;
   readonly procedures: readonly PathOwner[];
-  readonly branches: ReadonlySet<string>;
   readonly groups: readonly string[];
 }
 
@@ -46,7 +45,7 @@ export function resolvePublicApi(
 
   const procedures: PathOwner[] = [];
 
-  const groups = new Set(legacy.groups);
+  const groups = new Set<string>();
   const paths = new Set<string>();
   const prefixes = new Set<string>();
 
@@ -82,12 +81,7 @@ export function resolvePublicApi(
     paths.add(path);
   };
 
-  for (const path of legacy.paths) {
-    register(path);
-  }
-
   const reserved = new Set([...legacy.reserved, 'CLAIM_CHANGED', 'CLAIM_ENDED']);
-  const branches = new Set(prefixes);
 
   for (const part of parts) {
     const name = part.name;
@@ -195,7 +189,6 @@ export function resolvePublicApi(
     errors,
     flags,
     procedures,
-    branches,
     groups: [...groups].toSorted(),
   };
 }

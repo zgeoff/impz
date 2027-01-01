@@ -1,7 +1,6 @@
 import * as z from 'zod';
 import type { AnswerLimit } from '../public/procedure-rules';
 import type { PublicPart, PublicProcedure, PublicProcedures } from '../public/public-part';
-import { collectProcedureAccess } from './collect-procedure-access';
 
 interface ProcedureLimit {
   readonly deadlineMs: number | null;
@@ -12,24 +11,9 @@ interface ProcedureLimit {
 const FIXED_WAITS = new Set(['operations.wait']);
 
 export function collectProcedureLimits(
-  legacy: object,
   parts: Readonly<Record<string, PublicPart>>,
 ): ReadonlyMap<string, ProcedureLimit> {
   const limits = new Map<string, ProcedureLimit>();
-
-  for (const entry of collectProcedureAccess(legacy)) {
-    const path = entry.path;
-    const access = entry.access;
-
-    limits.set(path, {
-      deadlineMs: null,
-      liftsIdle:
-        access?.on === 'imp' ||
-        access?.on === 'create' ||
-        access?.on === 'grant' ||
-        (access?.on === 'any' && access.filter !== undefined),
-    });
-  }
 
   const visit = (procedures: PublicProcedures, prefix: string): void => {
     for (const [name, node] of Object.entries(procedures)) {

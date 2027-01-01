@@ -14,6 +14,7 @@
   "idle-sleep": "features",
   "image-builds": "features",
   "images": "services",
+  "imps-api": "features",
   "leases": "features",
   "mcp": "features",
   "moves": "features",

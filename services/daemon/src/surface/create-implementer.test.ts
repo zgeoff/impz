@@ -3,7 +3,6 @@ import type { ImpRef } from '@impz/api';
 import { procedure as declareProcedure } from '@impz/api/public';
 import type { ProcedureAccess } from '@impz/api/public';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
-import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
 import { oc } from '@orpc/contract';
 import { ORPCError, Procedure, call } from '@orpc/server';
 import { toSettledResult } from '@zgeoff/std';
@@ -26,7 +25,7 @@ import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
-import { bindProcedures, createImplementer } from './create-implementer';
+import { createImplementer } from './create-implementer';
 
 interface TargetInput {
   readonly target: string;
@@ -48,23 +47,6 @@ async function setupTest(example: Example = {}) {
   const database = await createTestDatabase();
 
   const db = database.db;
-
-  const readImpRecordByRef = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
-    Promise.resolve(buildMockImpRecord({ name: 'dev-a' })),
-  );
-
-  const record = mock(() => {});
-
-  const implementer = createImplementer({
-    access: createTestAccess({
-      db,
-      readImp: readImpRecordByRef,
-      audit: { record },
-      now: () => 0,
-    }),
-    now: () => 0,
-  });
-
   const clock = createFakeClock({ startMs: 1 });
 
   const core = await createImpdTables(
@@ -146,10 +128,9 @@ async function setupTest(example: Example = {}) {
     'inner',
   );
 
-  const readImp = mock(() => Promise.resolve(buildMockImp({ id: original.id })));
+  const showImp = mock(() => Promise.resolve(buildMockImp({ id: original.id })));
 
-  const bound = bindProcedures(
-    {},
+  const bound = createImplementer(
     registry,
     { press: { list: contract } },
     {
@@ -162,10 +143,9 @@ async function setupTest(example: Example = {}) {
           now: clock.now,
         }),
         clock,
-        imps: { readImp },
         now: clock.now,
       },
-      readView: (_viewer, imp) => imp,
+      showImp,
     },
   );
 
@@ -189,9 +169,6 @@ async function setupTest(example: Example = {}) {
     });
 
   return {
-    implementer,
-    readImpRecordByRef,
-    record,
     audit,
     run,
     read,
@@ -199,164 +176,9 @@ async function setupTest(example: Example = {}) {
     original,
     db,
     tableCore: core.tableCore,
-    readImp,
+    showImp,
   };
 }
-
-test('it runs a procedure whose metadata lets the caller in', async () => {
-  const ctx = await setupTest();
-
-  const handler = mock((): never => {
-    throw new Error('the handler ran');
-  });
-
-  const procedure = ctx.implementer.imps.list.handler(handler);
-
-  await expect(
-    call(procedure, undefined, {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'list'],
-    }),
-  ).rejects.toThrow();
-
-  expect(handler).toHaveBeenCalledOnce();
-});
-
-test('it refuses a procedure without access metadata at a path the contract rules, before its handler runs', async () => {
-  const ctx = await setupTest();
-
-  const handler = mock((): never => {
-    throw new Error('the handler ran');
-  });
-
-  const implemented = ctx.implementer.imps.list.handler(handler);
-
-  const stripped = new Procedure({ ...implemented['~orpc'], meta: {} });
-
-  await expect(
-    call(stripped, undefined, {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'list'],
-    }),
-  ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'this call has no access rule' });
-
-  expect(handler).not.toHaveBeenCalled();
-});
-
-test('it reads the imp a call names once for the access check and the audit', async () => {
-  const ctx = await setupTest();
-
-  const procedure = ctx.implementer.imps.sleep.handler((): never => {
-    throw new Error('the handler ran');
-  });
-
-  const outcome = call(
-    procedure,
-    { name: 'dev-a' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'sleep'],
-    },
-  );
-
-  await expect(outcome).rejects.toThrow();
-
-  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
-});
-
-test('it records a failed destroy of a missing name by that name with no imp ID, after one read of the name', async () => {
-  const ctx = await setupTest();
-
-  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
-
-  const procedure = ctx.implementer.imps.remove.handler((): never => {
-    throw new Error('the handler ran');
-  });
-
-  const outcome = call(
-    procedure,
-    { name: 'dev-a' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'remove'],
-    },
-  );
-
-  await expect(outcome).rejects.toThrow();
-
-  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
-
-  expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({
-      procedure: 'imps.remove',
-      imp: { id: null, project: null, name: 'dev-a' },
-    }),
-    expect.anything(),
-  );
-});
-
-test('it records a successful create against the imp its handler names, not an imp that the new name reads as', async () => {
-  const ctx = await setupTest();
-
-  ctx.readImpRecordByRef.mockImplementation(() =>
-    Promise.resolve(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' })),
-  );
-
-  const procedure = ctx.implementer.imps.create.handler((context) => {
-    context.context.auditDetail.imp = { name: 'dev-a', id: 'imp-made', project: null };
-
-    return buildMockOperation();
-  });
-
-  await call(
-    procedure,
-    { name: 'dev-a' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'create'],
-    },
-  );
-
-  expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({
-      procedure: 'imps.create',
-      imp: { id: 'imp-made', project: null, name: 'dev-a' },
-    }),
-    null,
-  );
-});
-
-test('it records a destroy whose read of the imp failed once, by the project and name it spells, and never runs it', async () => {
-  const ctx = await setupTest();
-
-  const failure = new Error('database is locked');
-
-  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
-
-  const handler = mock(() => ({}));
-  const procedure = ctx.implementer.imps.remove.handler(handler);
-
-  const destroying = call(
-    procedure,
-    { name: 'orchard/plot-7' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'remove'],
-    },
-  );
-
-  await expect(destroying).rejects.toThrow();
-
-  expect(handler).not.toHaveBeenCalled();
-
-  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      procedure: 'imps.remove',
-      imp: { id: null, project: 'orchard', name: 'plot-7' },
-    }),
-    failure,
-  );
-});
 
 test('it records a thrown credential refusal from a handler that audits only refusals', async () => {
   const ctx = await setupTest({
@@ -367,64 +189,6 @@ test('it records a thrown credential refusal from a handler that audits only ref
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect(ctx.audit).toHaveBeenCalledOnce();
-});
-
-test('it records a failed create in the project its input names', async () => {
-  const ctx = await setupTest();
-
-  const failure = new Error('create failed');
-
-  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
-
-  const procedure = ctx.implementer.imps.create.handler((): never => {
-    throw failure;
-  });
-
-  const creating = call(
-    procedure,
-    { name: 'pr-142', project: 'shop' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'create'],
-    },
-  );
-
-  await expect(creating).rejects.toThrow();
-
-  expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({
-      procedure: 'imps.create',
-      imp: { id: null, project: 'shop', name: 'pr-142' },
-    }),
-    failure,
-  );
-});
-
-test('it records a successful create in the project its input names, with a generated name', async () => {
-  const ctx = await setupTest();
-
-  const procedure = ctx.implementer.imps.create.handler((context) => {
-    context.context.auditDetail.imp = { name: 'imp-abcd', id: 'imp-made', project: 'shop' };
-
-    return buildMockOperation();
-  });
-
-  await call(
-    procedure,
-    { project: 'shop' },
-    {
-      context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
-      path: ['imps', 'create'],
-    },
-  );
-
-  expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({
-      procedure: 'imps.create',
-      imp: { id: 'imp-made', project: 'shop', name: 'imp-abcd' },
-    }),
-    null,
-  );
 });
 
 test('it parses a part input before resolving the audited target once', async () => {
@@ -662,7 +426,7 @@ test('it validates the identity and schema returned by showImp', async () => {
     },
   });
 
-  ctx.readImp.mockResolvedValue(buildMockImp({ name: 'orchard' }));
+  ctx.showImp.mockResolvedValue(buildMockImp({ name: 'orchard' }));
 
   await expect(ctx.invoke()).rejects.toThrow('A different imp took this name');
 });

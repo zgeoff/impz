@@ -146,7 +146,11 @@ test('it renders the protocol and CLI and type-checks the shared schema without 
 
   await Bun.write(
     join(ctx.root, 'services/daemon/src/features/fruit/public.ts'),
-    "import * as z from 'zod'; export const PUBLIC={impFields:{orchardName:z.string().optional()}};\n",
+    `import { ImpRefInputSchema, procedure } from '@impz/api/public';
+import * as z from 'zod';
+const get=procedure({access:{on:'imp',scope:'read',fields:['name']},refusals:[],answersWithin:{seconds:2},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'answers'}).input(ImpRefInputSchema).output('imp');
+export const PUBLIC={procedures:{imps:{get}},impFields:{orchardName:z.string().optional()}};
+`,
   );
 
   const result = run();
@@ -521,9 +525,11 @@ test('it merges two owners in one group and preserves refinements across nested 
  import { Label } from './schemas';
  import * as z from 'zod';
  const access={ on:'imp',scope:'exec',fields:['name'] } as const;
- const rules={access, refusals:['CONFLICT'],may:['stop'],answersWithin:{seconds:42},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'refused'} as const;
+ const look={access, refusals:['CONFLICT'],answersWithin:{seconds:42},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'refused'} as const;
+ const rules={...look,may:['stop']} as const;
+ const input=z.strictObject({name:ImpRefSchema,label:Label});
  export const PUBLIC={
-  procedures:{imps:{alert:procedure(rules).input(z.strictObject({name:ImpRefSchema,label:Label})).output('imp')}},
+  procedures:{imps:{alert:procedure(rules).input(input).output('imp'),look:procedure(look).input(input).output('imp')}},
   impFields:{alertLabel:Label.optional()},
   errors:{
     ALERT_MISSING:{message:'No matching alert',status:409,data:Label,tailor:true},
@@ -571,6 +577,7 @@ test('it merges two owners in one group and preserves refinements across nested 
 
   expect(paths).toStrictEqual({
     'imps.alert': 'alerts',
+    'imps.look': 'alerts',
     'imps.meter.list': 'meter',
     'meter.list': 'meter',
   });
@@ -590,18 +597,16 @@ test('it merges two owners in one group and preserves refinements across nested 
 
   const errors = z
     .object({
-      imps: z.object({ stop: ProcedureSchema, sleep: ProcedureSchema, get: ProcedureSchema }),
+      imps: z.object({ alert: ProcedureSchema, look: ProcedureSchema }),
     })
     .parse(client.impContract);
 
   const stopErrors = { ALERT_MISSING: client.IMP_ERRORS['ALERT_MISSING'] };
 
   expect(errors).toStrictEqual({
-    imps: { stop: stopErrors, sleep: stopErrors, get: {} },
+    imps: { alert: stopErrors, look: {} },
   });
 
-  expect(client.impContract).toHaveProperty('imps.get');
-  expect(client.impContract).toHaveProperty('imps.alert');
   expect(client.impContract).toHaveProperty('imps.meter.list');
 
   const label: unknown = client.ImpSchema.shape['alertLabel'];
@@ -650,6 +655,7 @@ test.each([
 test.each([
   { schema: 'ImpEventSchema', entry: 'imp-event-schema' },
   { schema: 'ForkResultSchema', entry: 'fork-result-schema' },
+  { schema: 'ImpSchema', entry: 'imp-schema' },
 ])('it rejects a part that adds an imp field and imports the whole imp in $schema', async (row) => {
   const ctx = setupTest();
 

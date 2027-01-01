@@ -12,7 +12,6 @@ import type { LiveCredential } from '../platform/db/types';
 export interface PartAccess {
   readonly parts: readonly ApiPart[];
   readonly selection: 'all' | 'inner';
-  readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
   readonly readCredential: (
     trx: Trx,
     principal: LiveCredential['principal'],
@@ -262,6 +261,12 @@ export interface Gauge {
   readonly labels: Readonly<Record<string, string>>;
 }
 
+// the caller and the moment that decide what a view shows
+export interface Sight {
+  readonly caller: PartCaller;
+  readonly nowMs: number;
+}
+
 export interface ApiPart {
   readonly readHostInfo?: () => Promise<Wire | undefined>;
 
@@ -279,6 +284,13 @@ export interface ApiPart {
   readonly explainAwake?: (
     imp: Pick<Imp, 'id' | 'state' | 'vmID'>,
   ) => Promise<{ readonly because: string; readonly message: string } | null>;
+
+  // The view of an imp as the caller sees it now, for every part's `call.showImp`. Only the part that
+  // builds the views has it.
+  readonly showImp?: (
+    imp: Pick<Imp, 'id' | 'name' | 'project'>,
+    sight: Sight,
+  ) => Promise<ImpView | Refused>;
 
   // one more reason why a create would be refused
   readonly checkFit?: CheckFit;

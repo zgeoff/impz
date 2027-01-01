@@ -6,7 +6,6 @@ import {
   LegacyImpSchema,
   RESTORE_ERRORS,
   collectProcedureAccess,
-  legacyCallerContract,
   legacyInventory,
 } from '@impz/api/legacy';
 import type {
@@ -185,14 +184,7 @@ export function checkPublicContract(
     }
   }
 
-  const expected = new Set(collectProcedureAccess(legacyCallerContract).map((entry) => entry.path));
-
-  for (const key of owners.keys()) {
-    invariant(!expected.has(key), `Overlap with legacy path ${key}`);
-
-    expected.add(key);
-  }
-
+  const expected = new Set(owners.keys());
   const actual = new Set(collectProcedureAccess(api.impContract).map((entry) => entry.path));
 
   invariant(isDeepStrictEqual(expected, actual), 'Procedure inventory differs');

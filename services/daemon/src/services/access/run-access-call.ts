@@ -1,12 +1,10 @@
 import type { ImpRef } from '@impz/api';
-import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { ApiAudit } from './audit/api-audit';
 import { readAuditedImp } from './audit/read-audited-imp';
 import { toMadeImp } from './audit/to-made-imp';
-import { buildWriteTarget } from './build-write-target';
 import {
   findDeclaredAccess,
   isAuditedAccess,
@@ -72,11 +70,6 @@ export async function runAccessCall<T extends { readonly output: unknown }>(
     ...(await requireAdmission(readers, { ...call, requireLive })),
     auditDetail,
     requireLive,
-    buildWriteTarget: (imp, reference) => {
-      invariant(access !== null, 'A call that writes needs an access rule.');
-
-      return buildWriteTarget({ principal, scope: access.scope, reference }, imp);
-    },
   });
 
   if (isAudited) {

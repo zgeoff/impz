@@ -5,7 +5,6 @@ import { callerContract } from '../generated/caller-contract';
 import { publicParts } from '../generated/public-parts';
 import { procedure } from '../public/procedure';
 import type { ProcedureRules } from '../public/procedure-rules';
-import { callerContract as legacyCallerContract } from './caller-contract';
 import { collectProcedureLimits } from './collect-procedure-limits';
 import { IMP_ERRORS } from './imp-errors';
 
@@ -62,7 +61,7 @@ test('it distinguishes caller deadlines from server idle limits by full path', (
     second: { procedures: { bravo: { read: longer, wait, grant, hours } } },
   };
 
-  const limits = collectProcedureLimits({}, parts);
+  const limits = collectProcedureLimits(parts);
 
   expect([...limits]).toStrictEqual([
     ['alpha.read', { deadlineMs: 25_000, liftsIdle: false }],
@@ -76,7 +75,7 @@ test('it distinguishes caller deadlines from server idle limits by full path', (
 });
 
 test('it lets operations.wait hold a connection open for its fixed wait, with no caller deadline', () => {
-  const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+  const limits = collectProcedureLimits(publicParts);
 
   expect([limits.get('operations.wait'), limits.get('operations.get')]).toStrictEqual([
     { deadlineMs: null, liftsIdle: true },
@@ -93,7 +92,7 @@ test.each([0, -1, Number.MAX_SAFE_INTEGER])(
       .input(z.strictObject({}))
       .output(z.string());
 
-    expect(() => collectProcedureLimits({}, { one: { procedures: { run } } })).toThrow('deadline');
+    expect(() => collectProcedureLimits({ one: { procedures: { run } } })).toThrow('deadline');
   },
 );
 
@@ -102,7 +101,7 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
   (path) => {
     const registered = Object.hasOwn(publicParts, 'commands');
     const call: unknown = getRouterContract(callerContract, path.split('.'));
-    const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+    const limits = collectProcedureLimits(publicParts);
     const errors: unknown = call instanceof ProcedureContract ? call['~orpc'].errorMap : {};
     const errorMap = z.object({ PRECONDITION_FAILED: z.unknown().optional() }).parse(errors);
 
@@ -120,7 +119,7 @@ test.each(['exec.ticket', 'files.write', 'files.remove'])(
 );
 
 test('it gives audit.calls no SDK deadline and lifts the server idle limit', () => {
-  const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+  const limits = collectProcedureLimits(publicParts);
 
   expect(limits.get('audit.calls')).toStrictEqual({ deadlineMs: null, liftsIdle: true });
 });
@@ -128,7 +127,7 @@ test('it gives audit.calls no SDK deadline and lifts the server idle limit', () 
 test.each(['addKey', 'create', 'list', 'remove', 'removeKey', 'update', 'whoami'])(
   'it keeps the ordinary connection limit and no SDK deadline for tokens.%s',
   (action) => {
-    const limits = collectProcedureLimits(legacyCallerContract, publicParts);
+    const limits = collectProcedureLimits(publicParts);
 
     expect(limits.get(`tokens.${action}`)).toStrictEqual({ deadlineMs: null, liftsIdle: false });
   },

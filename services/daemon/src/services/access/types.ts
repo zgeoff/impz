@@ -20,7 +20,6 @@ import type {
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { LiveCredential, LiveGuard } from '../../platform/db/types';
 import type { AuditedImp } from './audit/api-audit';
 import type { canGiveSecret } from './principal/can-give-secret';
@@ -28,8 +27,6 @@ import type { isHostManager } from './principal/is-host-manager';
 import type { isImpVisible } from './principal/is-imp-visible';
 import type { isOperationVisible } from './principal/is-operation-visible';
 import type { requireAllowed } from './principal/require-allowed';
-import type { requireNetworkScope } from './require-network-scope';
-import type { requireTemplateSource } from './require-template-source';
 
 // A secret a call grants or revokes. `generation` is its current generation, or null when no such
 // secret exists, which no grantable entry matches.
@@ -106,10 +103,6 @@ export interface CallAccessRequest {
   readonly access: Readonly<CallerAccess> | null;
   readonly input: unknown;
   readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
-
-  // false when the call parses its input after this check; it refuses a missing imp itself, so that
-  // a wrong input is refused first
-  readonly isInputParsed?: boolean;
 }
 
 export type ResolvedImps = Readonly<Record<string, ImpRecord>>;
@@ -129,7 +122,6 @@ export interface AdmittedCall extends LiveCredential {
   readonly auditDetail: AuditDetail;
   readonly imps: ResolvedImps;
   readonly requireLive: LiveGuard;
-  readonly buildWriteTarget: (imp: ImpRecord, reference: string) => ImpTarget;
 }
 
 interface CheckedCallRequest extends Omit<DeclaredCall, 'onClaimedImp'> {
@@ -175,7 +167,5 @@ export interface Access {
   readonly isOperationVisible: typeof isOperationVisible;
 
   readonly requireAllowed: typeof requireAllowed;
-  readonly requireNetworkScope: typeof requireNetworkScope;
-  readonly requireTemplateSource: typeof requireTemplateSource;
   readonly canGiveSecret: typeof canGiveSecret;
 }

@@ -11,6 +11,8 @@ export {
   KeptCheckpointSchema,
 } from '../schemas/checkpoint-schema';
 
+export { CpuLimitSchema } from '../schemas/cpu-limit-schema';
+export { CpuWeightSchema } from '../schemas/cpu-weight-schema';
 export { EgressPolicyInputSchema, EgressPolicySchema } from '../schemas/egress-policy-schema';
 export { EmptySchema } from '../schemas/empty-schema';
 
@@ -44,6 +46,8 @@ export { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 export { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 export { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 export { ImageSchema } from '../schemas/image-schema';
+export { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
+export { ImpIDSchema } from '../schemas/imp-id-schema';
 export { ImpRefSchema } from '../schemas/imp-ref-schema';
 export { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 export { LabelsSchema } from '../schemas/labels-schema';
@@ -105,3 +109,5 @@ export {
   SshPublicKeySchema,
   TokenSchema,
 } from '../schemas/token-schema';
+
+export { VcpusSchema } from '../schemas/vcpus-schema';

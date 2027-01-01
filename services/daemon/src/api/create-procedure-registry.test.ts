@@ -82,6 +82,20 @@ test('it accepts an empty core without any declarations', () => {
   ).toStrictEqual([]);
 });
 
+test('it asks for no answer to a hook refusal of a part that is absent', () => {
+  const ctx = setupTest();
+  const registry = createProcedureRegistry(ctx.declarations, [ctx.sheds], ctx.owners, 'inner');
+
+  expect([...registry.tailored]).toStrictEqual([]);
+});
+
+test('it asks for an answer to a hook refusal of a part that is present', () => {
+  const ctx = setupTest();
+  const registry = createProcedureRegistry(ctx.declarations, [ctx.orchard], ctx.owners, 'inner');
+
+  expect([...registry.tailored]).toStrictEqual(['OCCUPIED']);
+});
+
 test('it rejects a duplicate before merging a later registration', () => {
   const ctx = setupTest();
 

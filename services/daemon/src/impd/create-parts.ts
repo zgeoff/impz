@@ -28,6 +28,7 @@ import { wireHttpsService } from '../features/https/wire-https-service';
 import { createIdleSleep } from '../features/idle-sleep/create-idle-sleep';
 import { createImageBuilds } from '../features/image-builds/create-image-builds';
 import { emptyUploadFolder } from '../features/image-builds/empty-upload-folder';
+import { createImpsAPI } from '../features/imps-api/create-imps-api';
 import { createLeases } from '../features/leases/create-leases';
 import { createMcp } from '../features/mcp/create-mcp';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
@@ -103,6 +104,8 @@ import type { EventAndOperationWiring } from './wire-event-and-operation-deps';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
 import { wireHttpsDeps } from './wire-https-deps';
+import { wireImpsAPIDeps } from './wire-imps-api-deps';
+import type { ImpsAPIWiring } from './wire-imps-api-deps';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
 
 export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
@@ -137,6 +140,8 @@ export type HostUpkeepDeps = Parameters<typeof createHostUpkeep>[0];
 export type ImageBuildDeps = Parameters<typeof createImageBuilds>[0];
 
 export type ImageCalls = Omit<ImagesPartDeps, 'requireLive'>;
+
+export type ImpsAPIDeps = Parameters<typeof createImpsAPI>[0];
 
 export type LeaseDeps = Parameters<typeof createLeases>[0];
 
@@ -190,9 +195,9 @@ interface PartCore
   readonly dataDir?: string | undefined;
 }
 
-interface RuntimeWiring {
+interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'> {
   readonly buildUpkeepDeps: (others: readonly Part[]) => HostUpkeepDeps;
-  readonly governed: EventAndOperationWiring['governed'];
+  readonly governed: EventAndOperationWiring['governed'] & ImpsAPIWiring['governed'];
   readonly access: SignInAccess & {
     readonly authorizedKeys: AuthorizedKeys;
     readonly tokens: TokenStore;
@@ -200,6 +205,7 @@ interface RuntimeWiring {
   };
   readonly imps: SshRuntime &
     EventAndOperationWiring['imps'] &
+    ImpsAPIWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
@@ -303,7 +309,11 @@ export function createParts(
   };
 
   if (selection === 'none') {
-    const createRuntimeParts: RuntimeParts = (_config, _host, ...args) => assembleRights(...args);
+    const createRuntimeParts: RuntimeParts = (_config, host, wiring, rights) => {
+      const others = assembleRights(wiring, rights);
+
+      return [...others, createImpsAPI(wireImpsAPIDeps(core, host.clock, wiring, others))];
+    };
 
     core.checkList();
     core.requireOwners(TABLES_ONLY_OWNERS);
@@ -423,6 +433,7 @@ export function createParts(
     ssh: sshFolder,
     'events-and-operations': eventFolder,
     'host-upkeep': upkeepFolder,
+    'imps-api': impsFolder,
     ...earlyFolders
   } = folders;
 
@@ -431,6 +442,7 @@ export function createParts(
   invariant(sshFolder === 'features', 'No feature folder for SSH');
   invariant(eventFolder === 'features', 'No feature folder for Events and operations');
   invariant(upkeepFolder === 'features', 'No feature folder for Host upkeep');
+  invariant(impsFolder === 'features', 'No feature folder for the imps API');
   invariant(accessFolder === 'services', 'No service folder for Access');
 
   core.requireOwners(new Set(['access', ...requireRegisteredParts(earlyFolders, earlyParts)]));
@@ -473,6 +485,7 @@ export function createParts(
 
     const parts = [
       ...others,
+      createImpsAPI(wireImpsAPIDeps(core, host.clock, wiring, others)),
       createHostUpkeep(wiring.buildUpkeepDeps(others)),
       createEventsAndOperations(wireEventAndOperationDeps(core.db, host.clock, wiring, others)),
     ];

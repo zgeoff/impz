@@ -1,7 +1,6 @@
 import type { PartAccess } from '../api/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { CallerSources } from '../services/access/auth/types';
-import type { NetworkService } from '../services/network-policy/network-service';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { createApp } from '../surface/create-app';
@@ -19,12 +18,9 @@ export interface ImpdAppParts {
   readonly services: ImpdServices;
   readonly imps: Imps;
   readonly secretTables: SecretTables;
-  readonly networks: NetworkService;
   readonly peers: AppDeps['peers'];
   readonly tailnet: CallerSources['tailnet'];
-  readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly isReady: () => boolean;
-  readonly hostId: string;
 }
 
 export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppParts>) {
@@ -53,17 +49,11 @@ export function createImpdApp(deps: Readonly<ImpdDeps>, parts: Readonly<ImpdAppP
   return createApp({
     access,
     apiParts: parts.apiParts,
-    db: deps.db,
     clock: deps.clock,
     peers: parts.peers,
     imps: parts.imps,
-    creates: parts.governed.creates,
-    operations: parts.governed.operations,
-    images: parts.storage.images,
-    networks: parts.networks,
     storage: deps.storage,
     isReady: parts.isReady,
-    hostId: parts.hostId,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
   });

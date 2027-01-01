@@ -1,16 +1,17 @@
-import { ImpSchema, legacyCallerContract } from '@impz/api';
-import type { Imp, ProcedureMeta } from '@impz/api';
+import { ImpSchema } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
-import { isRecord, toSettledResult } from '@zgeoff/std';
+import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { answerChange } from '../api/answer-change';
 import { resolveRefusal } from '../api/resolve-refusal';
 import { runPartProcedure } from '../api/run-part-procedure';
-import type { AnyCall, OpenCall, PairedProcedure, ProcedureRegistry } from '../api/types';
+import type { AnyCall, ApiPart, OpenCall, PairedProcedure, ProcedureRegistry } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
+import { isRefused } from '../core/tables/refused';
+import type { ImpID } from '../core/tables/types';
 import type { Principal } from '../platform/caller/types';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import type { Access, AdmittedCall } from '../services/access/types';
@@ -23,203 +24,31 @@ export interface RpcContext {
   readonly ends: AbortSignal | null;
 }
 
-export type RpcImplementer = ReturnType<typeof createImplementer>;
-
 interface ImplementerDeps {
-  readonly access: Pick<Access, 'buildCaller' | 'requireLive' | 'runCall' | 'toCallerError'>;
+  readonly access: Pick<
+    Access,
+    'buildCall' | 'buildCaller' | 'requireCall' | 'requireLive' | 'runCall' | 'toCallerError'
+  >;
+  readonly clock: RouterDeps['clock'];
   readonly now: () => number;
-}
-
-export function createImplementer(deps: ImplementerDeps, registry?: ProcedureRegistry) {
-  return implement(legacyCallerContract)
-    .$context<RpcContext>()
-    .use(createAccessMiddleware(deps, registry));
-}
-
-const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
-
-function createAccessMiddleware(
-  deps: ImplementerDeps,
-  registry: ProcedureRegistry | undefined,
-  part?: PairedProcedure,
-): Middleware<RpcContext, AdmittedCall, unknown, unknown, ErrorMap> {
-  return async (options, input) => {
-    const procedure = part?.path ?? options.path.join('.');
-    const meta = options.procedure['~orpc'].meta;
-    const viewer = { principal: options.context.principal, nowMs: deps.now() };
-    const toApiError = (error: unknown) => toORPCError(deps.access.toCallerError(error, viewer));
-
-    const resolveError = async (error: unknown) => {
-      if (!(error instanceof StopRefusalError)) {
-        return toApiError(error);
-      }
-
-      invariant(registry, 'A stop refusal needs registered handlers.');
-
-      const live = await toSettledResult(deps.access.requireLive(viewer.principal));
-
-      if (live.status === 'rejected') {
-        return toApiError(live.reason);
-      }
-
-      const shown = await resolveRefusal(error.refusal, {
-        path: procedure,
-        errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
-        refusals: registry.refusals,
-        caller: deps.access.buildCaller({
-          principal: live.value.principal,
-          ended: options.context.ends ?? new AbortController().signal,
-        }),
-      });
-
-      return toORPCError(shown);
-    };
-
-    const onClaimedImp = part?.declaration.rules.onClaimedImp ?? pickClaimRule(meta);
-    const isInputParsed = part !== undefined;
-
-    try {
-      const result = await deps.access.runCall(
-        { ...viewer, procedure, meta, input, onClaimedImp, isInputParsed },
-        (admitted) => options.next({ context: admitted }),
-      );
-
-      return withStreamErrors(result, toApiError);
-    } catch (error) {
-      throw await resolveError(error);
-    }
-  };
-}
-
-function pickClaimRule(meta: Readonly<ProcedureMeta>): 'answers' | 'refused' {
-  const access = meta.access;
-
-  return access !== undefined && access.on !== 'none' && access.scope === 'read'
-    ? 'answers'
-    : 'refused';
-}
-
-// a stream's error comes after the procedure returned, outside the catch above
-function withStreamErrors<T extends { readonly output: unknown }>(
-  result: T,
-  toApiError: (error: unknown) => unknown,
-): T {
-  if (!isAsyncIterator(result.output)) {
-    return result;
-  }
-
-  const output = wrapAsyncIteratorPreservingEventMeta(result.output, {
-    mapError: (failure) => toInternalError(toApiError(failure)),
-  });
-
-  return { ...result, output };
-}
-
-function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
-  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
-}
-
-interface CallContext extends AdmittedCall, RpcContext {
-  readonly principal: Principal;
-}
-
-interface ProcedureRequest {
-  readonly procedure: PairedProcedure;
-  readonly input: unknown;
-  readonly context: CallContext;
-  readonly signal: AbortSignal | undefined;
-}
-
-function createProcedureCall(
-  deps: ProcedureDeps,
-  call: ProcedureRequest,
-  readView: (viewer: CallContext, imp: Promise<Imp>) => Promise<Imp>,
-) {
-  const context = call.context;
-  const input = call.input;
-  const procedure = call.procedure;
-  const rules = procedure.declaration.rules;
-  const ended = context.ends ?? new AbortController().signal;
-
-  const waitSeconds =
-    isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
-
-  const common: AnyCall = {
-    caller: deps.access.buildCaller({ principal: context.principal, ended }),
-    holder: context.principal.id.sub,
-    signal:
-      rules.whenCallerLeaves === 'ends' && call.signal
-        ? AbortSignal.any([ended, call.signal])
-        : ended,
-    answer: (begun, show) => answerChange({ clock: deps.clock, waitSeconds }, begun, show),
-    showImp: async (id) => {
-      const live = await context.requireLive();
-
-      const seen = await deps.access.requireCall({
-        ...live,
-        procedure: 'imps.get',
-        onClaimedImp: 'answers',
-        meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
-        input: { name: id },
-      });
-
-      const imp = seen['name'];
-
-      if (imp === undefined || imp.id !== id) {
-        throw buildNotFoundError('imp', id);
-      }
-
-      const view = await readView(
-        { ...context, ...live },
-        deps.imps.readImp({ kind: 'resolved', imp, caller: live.principal }),
-      );
-
-      invariant(view.id === id, 'A different imp took this name.');
-
-      return ImpSchema.parseAsync(view);
-    },
-  };
-
-  return deps.access.buildCall(
-    {
-      procedure: procedure.path,
-      meta: { access: rules.access },
-      principal: context.principal,
-      input,
-      resolved: context.imps,
-      requireLive: context.requireLive,
-      recordImp: (imp) => {
-        context.auditDetail.imp = imp;
-      },
-      recordDetail: (detail) => {
-        context.auditDetail.value = detail;
-      },
-    },
-    common,
-  );
 }
 
 type Contract = ProcedureContract<Schema<unknown, unknown>, Schema<unknown, unknown>, ErrorMap>;
 
-interface ProcedureDeps extends ImplementerDeps {
-  readonly access: ImplementerDeps['access'] & Pick<Access, 'buildCall' | 'requireCall'>;
-  readonly clock: RouterDeps['clock'];
-  readonly imps: Pick<RouterDeps['imps'], 'readImp'>;
-}
-
 interface BindingOptions {
-  readonly deps: ProcedureDeps;
-  readonly readView: (viewer: CallContext, imp: Promise<Imp>) => Promise<Imp>;
+  readonly deps: ImplementerDeps;
+
+  // undefined when the registry leaves out the part that builds the views
+  readonly showImp: ApiPart['showImp'];
 }
 
-export function bindProcedures<Legacy extends Readonly<Record<string, Router<RpcContext>>>>(
-  legacy: Legacy,
+export function createImplementer(
   registry: ProcedureRegistry,
   contract: Parameters<typeof walkProcedureContractsSync>[0],
   bindings: BindingOptions,
 ) {
   const deps = bindings.deps;
-  const router = { ...legacy };
+  const router: Record<string, Router<RpcContext>> = {};
   const open: Record<string, Router<OpenCall>> = {};
 
   const contracts = new Map<string, Contract>();
@@ -275,7 +104,7 @@ export function bindProcedures<Legacy extends Readonly<Record<string, Router<Rpc
           const call = createProcedureCall(
             deps,
             { procedure, input: options.input, context: options.context, signal: options.signal },
-            bindings.readView,
+            bindings.showImp,
           );
 
           return runPartProcedure(binding, options.input, call);
@@ -333,4 +162,165 @@ function addHandler(root: object, path: string, handler: object): void {
   invariant(!Object.hasOwn(current, last), `Duplicate handler ${path}`);
 
   Object.defineProperty(current, last, { value: handler, enumerable: true });
+}
+
+const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
+
+function createAccessMiddleware(
+  deps: ImplementerDeps,
+  registry: ProcedureRegistry,
+  part: PairedProcedure,
+): Middleware<RpcContext, AdmittedCall, unknown, unknown, ErrorMap> {
+  return async (options, input) => {
+    const procedure = part.path;
+    const meta = options.procedure['~orpc'].meta;
+    const viewer = { principal: options.context.principal, nowMs: deps.now() };
+    const toApiError = (error: unknown) => toORPCError(deps.access.toCallerError(error, viewer));
+
+    const resolveError = async (error: unknown) => {
+      if (!(error instanceof StopRefusalError)) {
+        return toApiError(error);
+      }
+
+      const live = await toSettledResult(deps.access.requireLive(viewer.principal));
+
+      if (live.status === 'rejected') {
+        return toApiError(live.reason);
+      }
+
+      const shown = await resolveRefusal(error.refusal, {
+        path: procedure,
+        errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
+        refusals: registry.refusals,
+        caller: deps.access.buildCaller({
+          principal: live.value.principal,
+          ended: options.context.ends ?? new AbortController().signal,
+        }),
+      });
+
+      return toORPCError(shown);
+    };
+
+    const onClaimedImp = part.declaration.rules.onClaimedImp;
+
+    try {
+      const result = await deps.access.runCall(
+        { ...viewer, procedure, meta, input, onClaimedImp },
+        (admitted) => options.next({ context: admitted }),
+      );
+
+      return withStreamErrors(result, toApiError);
+    } catch (error) {
+      throw await resolveError(error);
+    }
+  };
+}
+
+// a stream's error comes after the procedure returned, outside the catch above
+function withStreamErrors<T extends { readonly output: unknown }>(
+  result: T,
+  toApiError: (error: unknown) => unknown,
+): T {
+  if (!isAsyncIterator(result.output)) {
+    return result;
+  }
+
+  const output = wrapAsyncIteratorPreservingEventMeta(result.output, {
+    mapError: (failure) => toInternalError(toApiError(failure)),
+  });
+
+  return { ...result, output };
+}
+
+function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
+  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
+interface CallContext extends AdmittedCall, RpcContext {
+  readonly principal: Principal;
+}
+
+interface ProcedureRequest {
+  readonly procedure: PairedProcedure;
+  readonly input: unknown;
+  readonly context: CallContext;
+  readonly signal: AbortSignal | undefined;
+}
+
+function createProcedureCall(
+  deps: ImplementerDeps,
+  call: ProcedureRequest,
+  readView: ApiPart['showImp'],
+) {
+  const context = call.context;
+  const input = call.input;
+  const procedure = call.procedure;
+  const rules = procedure.declaration.rules;
+  const ended = context.ends ?? new AbortController().signal;
+
+  const waitSeconds =
+    isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
+
+  const common: AnyCall = {
+    caller: deps.access.buildCaller({ principal: context.principal, ended }),
+    holder: context.principal.id.sub,
+    signal:
+      rules.whenCallerLeaves === 'ends' && call.signal
+        ? AbortSignal.any([ended, call.signal])
+        : ended,
+    answer: (begun, show) => answerChange({ clock: deps.clock, waitSeconds }, begun, show),
+    showImp: async (id) => {
+      invariant(readView, 'No part shows an imp.');
+
+      const live = await context.requireLive();
+
+      const seen = await deps.access.requireCall({
+        ...live,
+        procedure: 'imps.get',
+        onClaimedImp: 'answers',
+        meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
+        input: { name: id },
+      });
+
+      const imp = seen['name'];
+
+      if (imp === undefined || imp.id !== id) {
+        throw buildNotFoundError('imp', id);
+      }
+
+      const view = await readView(
+        { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project },
+        {
+          caller: deps.access.buildCaller({ principal: live.principal, ended }),
+          nowMs: live.nowMs,
+        },
+      );
+
+      if (isRefused(view)) {
+        throw buildNotFoundError('imp', id);
+      }
+
+      invariant(view.id === id, 'A different imp took this name.');
+
+      return ImpSchema.parseAsync(view);
+    },
+  };
+
+  return deps.access.buildCall(
+    {
+      procedure: procedure.path,
+      meta: { access: rules.access },
+      principal: context.principal,
+      input,
+      resolved: context.imps,
+      requireLive: context.requireLive,
+      recordImp: (imp) => {
+        context.auditDetail.imp = imp;
+      },
+      recordDetail: (detail) => {
+        context.auditDetail.value = detail;
+      },
+    },
+    common,
+  );
 }

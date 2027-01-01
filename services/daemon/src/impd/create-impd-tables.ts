@@ -231,7 +231,6 @@ export async function createImpdTables(
         apiParts: {
           parts,
           selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-          readViewImps: tableCore.readViewImps,
           readCredential: tableCore.readCredential,
         },
       };
