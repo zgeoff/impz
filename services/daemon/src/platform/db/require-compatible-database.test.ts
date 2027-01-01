@@ -30,6 +30,39 @@ async function setupTest() {
   };
 }
 
+test('it refuses a WAL when SQLite exits successfully before reading the tables', async () => {
+  const ctx = await setupTest();
+
+  const db = createUnmigratedDatabase(ctx.source);
+
+  await runMigrations(db);
+  await copyFile(ctx.source, ctx.path);
+  await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
+
+  await db.destroy();
+
+  const checking = requireCompatibleDatabase(ctx.path, (argv, options) =>
+    runCommand(argv, { ...options, stdin: '.quit\n' }),
+  );
+
+  await expect(checking).rejects.toThrow('SQLite did not finish the WAL check');
+});
+
+test('it accepts a WAL when SQLite finishes reading a database with no tables', async () => {
+  const ctx = await setupTest();
+
+  const db = createUnmigratedDatabase(ctx.source);
+
+  db.sqlite.run('PRAGMA user_version = 1');
+
+  await copyFile(ctx.source, ctx.path);
+  await copyFile(`${ctx.source}-wal`, `${ctx.path}-wal`);
+
+  await db.destroy();
+
+  await expect(requireCompatibleDatabase(ctx.path, runCommand)).resolves.toBeUndefined();
+});
+
 test('it waits for an existing reader of a compatible WAL to close', async () => {
   const ctx = await setupTest();
 

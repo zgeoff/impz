@@ -179,6 +179,8 @@ async function requireCompatibleWAL(
   await requireNoDroppedWork(tables, (query) => readWALRows(reader, query, run));
 }
 
+const WAL_READ_COMPLETE = 'impz-wal-read-complete';
+
 async function readWALRows(
   reader: Readonly<{ path: string; command: readonly string[]; signal: AbortSignal }>,
   query: string,
@@ -188,35 +190,36 @@ async function readWALRows(
 
   url.searchParams.set('mode', 'rw');
 
-  // Exclusive mode keeps the WAL index in memory. The CLI can also disable checkpointing on
-  // close, which Bun's SQLite API cannot do. Ordinary read-only connections can create a -shm.
-  const argv = [
-    ...reader.command,
-    '-batch',
-    '-bail',
-    '-json',
-    '-init',
-    '/dev/null',
-    '-cmd',
+  const argv = [...reader.command, '-batch', '-bail', '-json', '-init', '/dev/null', url.href];
+
+  // With -bail, SQLite 3.53.4 can exit successfully after the first SQL -cmd and skip the query.
+  // Send one script on stdin. Exclusive mode keeps the WAL index in memory and no_ckpt_on_close
+  // prevents a checkpoint on close. Ordinary read-only connections can create a -shm.
+  const stdin = [
     '.output /dev/null',
-    '-cmd',
     '.dbconfig no_ckpt_on_close on',
-    '-cmd',
     `.timeout ${WAL_BUSY_TIMEOUT_MS}`,
-    '-cmd',
     'PRAGMA locking_mode = EXCLUSIVE; PRAGMA query_only = ON;',
-    '-cmd',
     '.output stdout',
-    url.href,
-    query,
-  ];
+    `${query};`,
+    `.print ${WAL_READ_COMPLETE}\n`,
+  ].join('\n');
 
   try {
     reader.signal.throwIfAborted();
 
-    const stdout = await runChecked(argv, { signal: reader.signal }, run);
+    const stdout = await runChecked(argv, { signal: reader.signal, stdin }, run);
 
-    const rows: unknown = stdout.trim() === '' ? [] : JSON.parse(stdout);
+    // SQLite prints no JSON for zero rows. Only the final line confirms it ran the query.
+    const lines = stdout.trimEnd().split('\n');
+
+    if (lines.pop() !== WAL_READ_COMPLETE) {
+      throw new Error(
+        `SQLite did not finish the WAL check for ${reader.path}. Check that sqlite3 runs a complete script from stdin.`,
+      );
+    }
+
+    const rows: unknown = lines.length === 0 ? [] : JSON.parse(lines.join('\n'));
 
     return rows;
   } catch (error) {
