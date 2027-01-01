@@ -1010,10 +1010,12 @@ test.each([
 
       const artifacts = await runSql(ctx.target.db, 'SELECT kind FROM artifacts');
       const stored = await ctx.target.storage.readArtifactKeys('');
+      const left = await readMoveLeftovers(ctx.target);
 
-      expect({ artifacts, files: stored.length }).toStrictEqual({
+      expect({ artifacts, files: stored.length, left }).toStrictEqual({
         artifacts: row.needed.map((kind) => ({ kind })),
         files: row.needed.length,
+        left: NOTHING_LEFT,
       });
     });
   },

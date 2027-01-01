@@ -26,110 +26,129 @@ limit: a way in that has them hands over the refusal, and the proxy writes its p
 ```ts
 const sendToImp = async (
   request: Request,
-  peerAddress: string | null, // of the socket
   route: ImpRoute,
-): Promise<Response> => {
-  // counts the use before any wait, so the imp can't fall asleep between here and the send
-  const ask = { id: route.id, by: route.by };
+  forward: Forward,
+): Promise<Response | undefined> => {
+  const lease = new AbortController(); // fires when the imp gives up its slot
+  const until = AbortSignal.any([lease.signal, ...(route.until ? [route.until] : [])]);
+  const signal = AbortSignal.any([request.signal, until]);
 
-  const guest = await deps.imps
-    .openGuest(ask, { countAs: 'proxy', isRequest: true, mode: 'wake' })
-    .catch((error: unknown) => {
+  let guest: OpenedGuest | undefined;
+  let endConnection: (() => void) | undefined;
+  let forwarded = false;
+
+  const release = runOnce(() => {
+    try {
+      guest?.end();
+    } finally {
       route.release?.();
-      throw error;
-    });
-
-  if (isRefused(guest)) {
-    route.release?.();
-
-    return buildRefusedPage(guest, route.visitor);
-  }
+    }
+  });
 
   const finish = () => {
-    guest.end();
-    route.release?.();
+    endConnection?.();
+    release();
   };
 
+  signal.addEventListener('abort', release, { once: true });
+
   try {
-    if (hasEnded(route)) {
+    // counts the use before any wait, so the imp can't fall asleep between here and the send
+    const opened = signal.aborted
+      ? signal.reason
+      : await deps.imps.openGuest(route, signal).catch((error: unknown) => error);
+
+    if (!isOpenedGuest(opened)) {
+      return hasEnded(route) ? buildNotFoundPage(route) : buildWakeErrorPage(route, opened);
+    }
+
+    if (signal.aborted) {
+      opened.end();
+
+      return buildNotFoundPage(route);
+    }
+
+    guest = opened;
+
+    const imp = guest.imp;
+
+    endConnection = deps.addConnection({
+      impID: imp.id,
+      slot: imp.slot,
+      cut: () => lease.abort(),
+    });
+
+    const port = route.service === null ? imp.httpPort : findServicePort(imp, route.service);
+
+    if (imp.id !== route.id || port === undefined || !route.isStill(imp)) {
+      return buildNotFoundPage(route);
+    }
+
+    if (route.service !== null) {
+      const refusal = await waitForService({
+        route,
+        imp,
+        service: route.service,
+        port,
+        signal,
+      }).catch(() => buildServicePage('unchecked', route));
+
+      if (refusal !== null) {
+        return hasEnded(route) ? buildNotFoundPage(route) : refusal;
+      }
+    }
+
+    if (signal.aborted) {
+      return hasEnded(route) ? buildNotFoundPage(route) : buildStoppedPage(route, port);
+    }
+
+    const response = await forward(`${imp.ip}:${port}`, {
+      release: finish,
+      signal,
+      until, // the client's own signal can't cut a WebSocket that is open
+      wokeMs: guest.wokeMs,
+      formatFailure: (reason) => `nothing answered on port ${port} (${reason})`,
+      route,
+    });
+
+    forwarded = true;
+
+    return response;
+  } finally {
+    if (!forwarded) {
       finish();
-
-      return buildNotFoundPage(route.visitor); // the route ended during the wake
     }
-
-    const sent = await sendToGuest(request, peerAddress, route, guest);
-
-    if (sent instanceof Response) {
-      finish(); // a page of the proxy's own
-
-      return sent;
-    }
-
-    route.until?.addEventListener('abort', sent.cut);
-
-    // a signal that has fired calls no listener that comes later
-    if (hasEnded(route)) {
-      sent.cut();
-    }
-
-    connections.add(guest.lease.leaseID, sent); // for afterSlotFreed
-    void sent.ended.finally(finish);
-
-    return await sent.response;
-  } catch (error) {
-    finish(); // a second call does nothing
-    throw error;
   }
 };
 
-const sendToGuest = async (
-  request: Request,
-  peerAddress: string | null,
-  route: ImpRoute,
-  guest: OpenGuest,
-) => {
-  const port = readPort(guest.imp, route);
+const waitForService = async (wait: ServiceWait): Promise<Response | null> => {
+  const { route, imp, service, port, signal } = wait;
 
-  if (port === undefined || !route.isStill(guest.imp)) {
-    return buildNotFoundPage(route.visitor);
+  const isListening = await deps.waitForPort(imp.ip, port, signal);
+
+  if (signal.aborted) {
+    return null;
   }
 
-  if (route.service !== null) {
-    const isListening = await deps.adapters.waitForPort(guest.lease.address, port, request.signal);
-
-    if (!isListening) {
-      return buildServicePage('not-listening', route);
-    }
-
-    // the address may have gone to another program during the wait
-    const now = await deps.imps.readImp(route.id);
-
-    if (now === null || readPort(now, route) !== port) {
-      return buildServicePage('moved', route);
-    }
+  if (!isListening) {
+    return buildServicePage('not-listening', route);
   }
 
-  const to = {
-    address: guest.lease.address,
-    port,
-    route,
-    peerAddress,
-    peerHandle: null, // for the API alone
-    wokeMs: guest.wokeMs,
-  };
+  // the address may have gone to another program during the wait
+  const now = await deps.imps.readImp(imp.id);
 
-  return deps.adapters.forward(request, to);
+  return now !== null && findServicePort(now, service) === port && route.isStill(now)
+    ? null
+    : buildServicePage('moved', route);
 };
 
 const hasEnded = (route: ImpRoute) => route.until?.aborted === true;
-
-const readPort = (imp: Imp, route: ImpRoute) =>
-  route.service === null ? imp.httpPort : imp.servicePorts[route.service];
 ```
 
 - The core writes the time of the request, since the use is opened with `isRequest`.
-- `serve` gives the address of the socket with each request. For an `api` route the proxy calls
-  `forward` with impd's own address and a new peer handle.
+- `forward` reads the client's address from the socket. For an `api` route the proxy calls `forward`
+  with impd's own address, and a request on a path that checks its caller gets a new peer handle.
+- An abort ends the use at once. `afterSlotFreed` also waits until `forward` has called `release`.
 - The proxy dials the guest's address itself. The guest's agent takes no part.
 - A client that leaves ends its request to the imp, and never the wake.
 - `release` is called once, however the request ends, also when a step throws.

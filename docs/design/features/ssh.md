@@ -264,9 +264,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
   programs and forwards but keeps the connection. A program started after it
   [wakes the imp again](#opening-something-over-a-login).
 - [x] "it accepts no client of a listener from an earlier VM":
-      `it refuses a listener client after a forced sleep and wake replaces its VM` in
-      `impd/create-activity-loop.test.ts` and
-      `it refuses an old listener when the replacement VM reuses the same listener ID` in
+      `#openAccept refuses a client of a listener from before a sleep and a wake, and asks nothing of the new VM`
+      in `impd/create-ssh-deps.test.ts` and
+      `it finds no listener of an old VM whose ID the replacement VM gives again` in
       `core/uses/create-guest-listeners.test.ts`
 - [x] Each program writes an audit row, a refused one too:
       `it audits a command an ssh login opens as the key that logged in` and

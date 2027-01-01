@@ -427,11 +427,16 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `features/moves/tickets/create-move-tickets.test.ts`
 - [x] A target that is killed once, before and after the commit of each step of its receive and of
       its create, ends the move with one usable imp:
-      `it ends with one usable imp when the target is killed at any one point` in
+      `it ends with one usable imp when the target is killed at any one point, part %d of 30` in
       `features/moves/tickets/create-receiver.test.ts`
 - [x] "it ends with one usable imp" passes with each host killed before and after each commit and
-      each call, once and twice, in `features/moves/tickets/create-sender.test.ts` and
-      `features/moves/tickets/create-receiver.test.ts`
+      each call, once and twice:
+      `it ends with one usable imp when the source is killed at any one point, part %d of 48` and
+      `it ends with one usable imp when the source is killed at any point and again after it starts, part %d of 72`
+      in `features/moves/tickets/create-sender.test.ts`, and
+      `it ends with one usable imp when the target is killed at any one point, part %d of 30` and
+      `it ends with one usable imp when the target is killed at any point and again after it starts, part %d of 42`
+      in `features/moves/tickets/create-receiver.test.ts`
 - [x] Losing the SQLite worker before and after each hand-over and activation commit leaves one
       usable imp, even when the worker exits before it reports a successful commit:
       `it exits before a caller hears of a commit when the worker dies just $moment it` in
@@ -440,9 +445,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       in `features/moves/tickets/create-move-tickets.test.ts`
 - [x] With and without `--stop`, a full target leaves the source unclaimed, with its leases and
       sleeping memory or running VM intact:
-      `it keeps the lease of an imp when the target of its move has no room` in
+      `it keeps the lease of an imp when the target of its move has no room, with stop %p` in
       `features/leases/create-leases.test.ts`, and
-      `it leaves a sleeping imp its memory when the target has no room` in
+      `it leaves a sleeping imp its memory when the target has no room, with stop %p` in
       `features/moves/create-move-calls.test.ts`
 - [x] `--stop` moves a sleeping imp cold: `it moves a sleeping imp cold with --stop` in
       `features/moves/create-move-calls.test.ts`
@@ -467,15 +472,18 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] All grants are dropped when the target stops keeping them before the commit:
       `it brings no grant once the target stops keeping them before the hand-over, and says so` in
       `features/moves/tickets/create-move-tickets.test.ts`
-- [x] "it sends no done when its own commit was refused" passes, in
+- [x] "it sends no done when its own commit was refused" passes:
+      `it sends no done when its own commit was refused, and keeps the imp hidden` in
       `impd/build-arrival-host.test.ts`
 - [x] "it keeps no file that the arrived imp doesn't need" passes, with a checkpoint deleted after
-      the move, for a stopped imp and a sleeping one, in
-      `features/moves/tickets/create-move-tickets.test.ts`
+      the move, for a stopped imp and a sleeping one:
+      `it keeps no file that the arrived imp doesn't need, once the checkpoint that it had before its $action is deleted`
+      in `features/moves/tickets/create-move-tickets.test.ts`
 - [x] "it answers the status of a hidden imp to whoever sent it, and NOT_FOUND to a stranger"
       passes, in `features/moves/create-move-calls.test.ts`
 - [x] On real Firecracker, with two hosts, a sleeping imp moves and wakes with its processes:
       `it moves a sleeping imp over a set with its memory, and a process that was counting keeps counting on the target`
       in `services/daemon/e2e/journey-moves-sets.zfs.test.ts`
-- [x] "it moves an imp there and back, with its checkpoints" passes on XFS and on ZFS, in
+- [x] "it moves an imp there and back, with its checkpoints" passes on XFS and on ZFS:
+      `it moves an imp there and back, with its checkpoints, between hosts on %s` in
       `features/moves/tickets/create-move-tickets.test.ts`

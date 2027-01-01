@@ -192,14 +192,18 @@ Turned off, the feature leaves its services on the tailnet as they are, serves n
 
 ## Done when
 
-- [x] "it lets a name go before the hand-over is answered" passes, with a second call after it. "it
-      releases the tailnet name before it answers an accept" proves the order in the hand-over.
+The tests are in `services/daemon/src/features/tailnet-names/`. Unless a line names another file,
+its test is in `create-tailnet-names.test.ts`.
+
+- [x] "it lets a name go before the hand-over is answered" passes, with a second call after it. The
+      order in the hand-over is proven by
+      `it takes the name of an imp away before the host that takes the imp hears that it may`.
 - [x] "it puts no name back for an imp that was handed over" passes with a pass that began before.
-- [x] "it answers 503 for a moving imp on its tailnet name" passes.
-- [x] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale.
+- [x] "it answers 503 for a moving imp on its tailnet name" passes, in
+      `serve-tailnet-sockets.test.ts`.
+- [x] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale:
+      `it goes on after a kill at each step of taking a name: $step`.
 - [x] The listed tests that are kept pass against the new folder.
 - ~~"it answers at its own tailnet name, which wakes it and goes with it" passes on the test
-  tailnet.~~ Struck here, because the feature's
-  [list](../../../services/daemon/src/features/tailnet-names/DESIGN.md#done-when) holds the same
-  line, which stays open until a run on a host with KVM:
-  `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`.
+  tailnet.~~ Struck, for the reason in the feature's
+  [list](../../../services/daemon/src/features/tailnet-names/DESIGN.md#done-when).

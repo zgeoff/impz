@@ -13,6 +13,7 @@ import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused, isRefused } from '../../core/tables/refused';
+import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
@@ -3348,16 +3349,26 @@ test.each([false, true])(
 
     await source.leases.acquire({ name: 'willow', label: 'build', ttlSeconds: 900 });
 
+    const before = await readImpByName(ctx.source.db, 'willow');
+
+    invariant(typeof before?.vmId === 'string');
+
     await expect(ctx.runMove('willow', stop)).rejects.toMatchObject({ code: 'DISK_FULL' });
 
-    const imp = await source.imps.get({ name: 'willow' });
+    const imp = await readImpByName(ctx.source.db, 'willow');
     const leases = await source.leases.list({ name: 'willow' });
 
     expect({
-      state: imp.state,
+      state: imp?.state,
+      vmID: imp?.vmId,
       leases: leases.map((lease) => lease.owner.label),
       kept: await readMoveLeftovers(ctx.source),
-    }).toStrictEqual({ state: 'running', leases: ['build'], kept: NOTHING_LEFT });
+    }).toStrictEqual({
+      state: 'running',
+      vmID: before.vmId,
+      leases: ['build'],
+      kept: NOTHING_LEFT,
+    });
   },
 );
 
