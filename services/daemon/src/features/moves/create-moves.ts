@@ -7,6 +7,7 @@ import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { createMoveCalls } from './create-move-calls';
 import type { MoveCallDeps } from './create-move-calls';
+import { PEER_CALL_PREFIX, PEER_READS } from './tickets/constants';
 import type { PeerHandler } from './tickets/create-peer-handler';
 import type { MoveTicket } from './tickets/types';
 import type { TrustBundle } from './trust/create-trust-bundle';
@@ -17,7 +18,12 @@ const TICKETS_EVERY_MS = 5000;
 
 // how long a move waits for the other host before the warnings say so
 const WAITS_AFTER_MS = 600_000;
-const PEER_PATHS = ['/move/:step', '/move/set/index', '/move/set/blob/:hex'] as const;
+
+const PEER_PATHS = [
+  `${PEER_CALL_PREFIX}:step`,
+  PEER_READS.index,
+  `${PEER_READS.blobPrefix}:hex`,
+] as const;
 
 export interface MoveDeps extends MoveCallDeps {
   readonly trust: Pick<TrustBundle, 'listIssuers' | 'addIssuer' | 'removeIssuer'>;

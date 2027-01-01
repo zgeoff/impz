@@ -2,13 +2,18 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
+import type { ImpClient } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
   createHeldMove,
   createImage,
+  createMoveHosts,
+  createUbuntuImage,
   readCheckpointById,
+  readPeerStep,
 } from '@impz/daemon/test-utils';
+import type { PeerStep } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -24,55 +29,134 @@ import {
   resetBaseline,
 } from './reset-baseline';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+  // one impd and its root client, for a test that cleans up on a single host
+  const startImpd = async () => {
+    const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  const dataDir = harness.dataDir;
-  const sendClientRequest = (request: Request) => harness.impd.api.app.handle(request);
+    const sendClientRequest = (request: Request) => harness.impd.api.app.handle(request);
 
-  const client = createImpClient({
-    url: 'http://impd.test',
-    token: 'root-token',
-    fetch: sendClientRequest,
-  });
+    const client = createImpClient({
+      url: 'http://impd.test',
+      token: 'root-token',
+      fetch: sendClientRequest,
+    });
 
-  return {
-    stack,
-    client,
-    db: harness.db,
-    storage: harness.storage,
-    dataDir,
-    vmm: harness.fake,
-    impd: harness.impd,
-    createTestImage: harness.createTestImage,
+    return {
+      stack,
+      client,
+      db: harness.db,
+      storage: harness.storage,
+      dataDir: harness.dataDir,
+      vmm: harness.fake,
+      impd: harness.impd,
+      createTestImage: harness.createTestImage,
+    };
   };
+
+  // Two hosts whose target holds the call or read it names until the target gives the move up: it
+  // refuses an abort, or it tells the source that it drops the imp. The source answers the drop
+  // only once the held read has ended, so the drop frees it before it goes on.
+  const startHeldMoveHosts = async (held: PeerStep) => {
+    const reached = Promise.withResolvers<void>();
+    const freed = Promise.withResolvers<void>();
+
+    const hosts = await createMoveHosts(stack, {
+      targetHook: async (request, forward) => {
+        const step = readPeerStep(request);
+
+        if (step === 'drop') {
+          freed.resolve();
+        }
+
+        if (step === held) {
+          reached.resolve();
+
+          await freed.promise;
+        }
+
+        return forward(request);
+      },
+    });
+
+    const rootClient = createImpClient({
+      url: 'http://impd.test',
+      token: TEST_TOKEN,
+      fetch: (request: Request) => hosts.target.impd.api.app.handle(request),
+    });
+
+    // the target's calls, where an abort of a move frees the held step once it settles
+    const targetClient = {
+      imps: rootClient.imps,
+      networks: rootClient.networks,
+      secrets: rootClient.secrets,
+      auth: rootClient.auth,
+      tokens: rootClient.tokens,
+      images: rootClient.images,
+      moves: {
+        list: rootClient.moves.list,
+        status: rootClient.moves.status,
+        abort: async (...args: Parameters<ImpClient['moves']['abort']>) => {
+          try {
+            return await rootClient.moves.abort(...args);
+          } finally {
+            freed.resolve();
+          }
+        },
+      },
+    };
+
+    // Starts the move, and returns once the target holds the step, or fails when the move ends
+    // before it gets there.
+    const startHeldMove = async (name: string) => {
+      const moving = Promise.allSettled([hosts.runMove(name)]);
+
+      await Promise.race([
+        reached.promise,
+        moving.then(([sent]) => {
+          throw new Error(`the move of ${name} ended before the target held ${held}`, {
+            cause: sent,
+          });
+        }),
+      ]);
+
+      // in an object, because an async function that returns a promise waits for it
+      return { moving };
+    };
+
+    return { ...hosts, targetClient, startHeldMove };
+  };
+
+  return { stack, startImpd, startHeldMoveHosts };
 }
 
 test('#resetBaseline removes the imps a journey named with its prefix, with their checkpoints', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  await host.createTestImage('ubuntu');
 
-  const checkpoint = await ctx.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
-  const stored = await readCheckpointById(ctx.db, checkpoint.id);
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
+
+  const checkpoint = await host.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
+  const stored = await readCheckpointById(host.db, checkpoint.id);
 
   invariant(stored);
 
-  const checkpointDisk = await ctx.storage.openPart(stored.storageKey, 'disk');
-  const impsBefore = await ctx.client.imps.list();
+  const checkpointDisk = await host.storage.openPart(stored.storageKey, 'disk');
+  const impsBefore = await host.client.imps.list();
 
   const hadCheckpointDisk = existsSync(checkpointDisk);
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
-  await runArtifactRetention(ctx);
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+  await runArtifactRetention(host);
 
-  const imps = await ctx.client.imps.list();
+  const imps = await host.client.imps.list();
 
   expect(impsBefore.map((row) => row.name)).toStrictEqual(['e2e-x-dev']);
   expect(hadCheckpointDisk).toBeTrue();
@@ -81,37 +165,41 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
 });
 
 test('#resetBaseline removes the networks a journey named with its prefix', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.networks.create({ name: 'e2e-x-lab' });
+  const host = await ctx.startImpd();
 
-  const before = await ctx.client.networks.list();
+  await host.client.networks.create({ name: 'e2e-x-lab' });
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  const before = await host.client.networks.list();
 
-  const after = await ctx.client.networks.list();
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+
+  const after = await host.client.networks.list();
 
   expect(before.map((network) => network.name)).toStrictEqual(['e2e-x-lab']);
   expect(after).toBeEmpty();
 });
 
 test('#resetBaseline removes the secrets a journey named with its prefix, and their grants to other imps', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  await host.createTestImage('ubuntu');
 
-  await ctx.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'e2e-x-gh' });
+  await createReadyImp(host.client, { name: 'dev' });
 
-  const secretsBefore = await ctx.client.secrets.list();
-  const grantsBefore = await ctx.client.grants.listNames({ name: 'dev' });
+  await host.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
+  await host.client.grants.add({ name: 'dev', secret: 'e2e-x-gh' });
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  const secretsBefore = await host.client.secrets.list();
+  const grantsBefore = await host.client.grants.listNames({ name: 'dev' });
 
-  const secrets = await ctx.client.secrets.list();
-  const grants = await ctx.client.grants.listNames({ name: 'dev' });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+
+  const secrets = await host.client.secrets.list();
+  const grants = await host.client.grants.listNames({ name: 'dev' });
 
   expect(secretsBefore.map((secret) => secret.name)).toStrictEqual(['e2e-x-gh']);
   expect(grantsBefore).toStrictEqual(['e2e-x-gh']);
@@ -120,169 +208,185 @@ test('#resetBaseline removes the secrets a journey named with its prefix, and th
 });
 
 test('#resetBaseline removes a prefixed imp together with the grants it holds', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  await host.createTestImage('ubuntu');
 
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
-  await ctx.client.grants.add({ name: 'e2e-x-dev', secret: 'gh' });
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  const grantsBefore = await ctx.client.grants.listNames({ name: 'e2e-x-dev' });
+  await host.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
+  await host.client.grants.add({ name: 'e2e-x-dev', secret: 'gh' });
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  const grantsBefore = await host.client.grants.listNames({ name: 'e2e-x-dev' });
 
-  const secrets = await ctx.client.secrets.list();
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+
+  const secrets = await host.client.secrets.list();
 
   expect(grantsBefore).toStrictEqual(['gh']);
   expect(secrets.map((secret) => secret.imps)).toStrictEqual([[]]);
 });
 
 test('#resetBaseline removes the tokens a journey named with its prefix', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
+  const host = await ctx.startImpd();
 
-  const before = await ctx.client.tokens.list();
+  await host.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  const before = await host.client.tokens.list();
 
-  const after = await ctx.client.tokens.list();
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+
+  const after = await host.client.tokens.list();
 
   expect(before.map((token) => token.name)).toStrictEqual(['e2e-x-reader']);
   expect(after).toBeEmpty();
 });
 
 test('#resetBaseline removes the OAuth clients a journey named with its prefix', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.auth.client.add({
+  const host = await ctx.startImpd();
+
+  await host.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });
 
-  const before = await ctx.client.auth.client.list();
+  const before = await host.client.auth.client.list();
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
 
-  const after = await ctx.client.auth.client.list();
+  const after = await host.client.auth.client.list();
 
   expect(before.map((client) => client.name)).toStrictEqual(['e2e-x-conn']);
   expect(after).toBeEmpty();
 });
 
 test('#resetBaseline removes the images a journey named with its prefix, after the imps that boot them', async () => {
-  const ctx = await setupTest();
-  const ubuntu = await ctx.createTestImage('ubuntu');
+  const ctx = setupTest();
+
+  const host = await ctx.startImpd();
+  const ubuntu = await host.createTestImage('ubuntu');
 
   const prefixedImage = buildMockNewImage({ name: 'e2e-x-img', sizeBytes: 6 });
 
-  await Bun.write(buildImagePaths(ctx.dataDir, prefixedImage.digest).rootfs, 'rootfs');
+  await Bun.write(buildImagePaths(host.dataDir, prefixedImage.digest).rootfs, 'rootfs');
 
-  await createImage(ctx.db, prefixedImage);
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev', image: 'e2e-x-img' });
+  await createImage(host.db, prefixedImage);
+  await createReadyImp(host.client, { name: 'e2e-x-dev', image: 'e2e-x-img' });
 
-  const before = await ctx.client.images.list();
+  const before = await host.client.images.list();
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
 
-  const after = await ctx.client.images.list();
+  const after = await host.client.images.list();
 
   expect(before.map((image) => image.name)).toIncludeSameMembers([ubuntu.name, 'e2e-x-img']);
   expect(after.map((image) => image.name)).toStrictEqual([ubuntu.name]);
 });
 
 test('#resetBaseline removes the templates a journey made from its imps', async () => {
-  const ctx = await setupTest();
-  const ubuntu = await ctx.createTestImage('ubuntu');
+  const ctx = setupTest();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  const host = await ctx.startImpd();
+  const ubuntu = await host.createTestImage('ubuntu');
 
-  await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  const before = await ctx.client.images.list();
+  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  const before = await host.client.images.list();
 
-  const after = await ctx.client.images.list();
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
+
+  const after = await host.client.images.list();
 
   expect(before.map((image) => image.name)).toIncludeSameMembers([ubuntu.name, 'e2e-x-golden']);
   expect(after.map((image) => image.name)).toStrictEqual([ubuntu.name]);
 });
 
 test('#resetBaseline removes the broker test upstreams file a journey wrote', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  const upstreams = join(ctx.dataDir, 'broker-test-upstreams.json');
+  const host = await ctx.startImpd();
+
+  const upstreams = join(host.dataDir, 'broker-test-upstreams.json');
 
   await Bun.write(upstreams, '{"ca":"","upstreams":{}}');
 
   const hadUpstreams = existsSync(upstreams);
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
 
   expect(hadUpstreams).toBeTrue();
   expect(existsSync(upstreams)).toBeFalse();
 });
 
 test('#resetBaseline removes what any of several prefixes names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.networks.create({ name: 'e2e-x-lab' });
-  await ctx.client.networks.create({ name: 'e2e-y-lab' });
+  const host = await ctx.startImpd();
 
-  const before = await ctx.client.networks.list();
+  await host.client.networks.create({ name: 'e2e-x-lab' });
+  await host.client.networks.create({ name: 'e2e-y-lab' });
+
+  const before = await host.client.networks.list();
 
   await resetBaseline({
-    client: ctx.client,
+    client: host.client,
     prefixes: ['e2e-x-', 'e2e-y-'],
-    dataDir: ctx.dataDir,
+    dataDir: host.dataDir,
   });
 
-  const after = await ctx.client.networks.list();
+  const after = await host.client.networks.list();
 
   expect(before.map((network) => network.name)).toIncludeSameMembers(['e2e-x-lab', 'e2e-y-lab']);
   expect(after).toBeEmpty();
 });
 
 test('#resetBaseline never removes what another owner named, a near-miss prefix included', async () => {
-  const ctx = await setupTest();
-  const ubuntu = await ctx.createTestImage('ubuntu');
+  const ctx = setupTest();
+
+  const host = await ctx.startImpd();
+  const ubuntu = await host.createTestImage('ubuntu');
 
   for (const name of ['e2e-tiny-0123abcd', 'e2e-xy-img']) {
     const image = buildMockNewImage({ name, sizeBytes: 6 });
 
-    await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+    await Bun.write(buildImagePaths(host.dataDir, image.digest).rootfs, 'rootfs');
 
-    await createImage(ctx.db, image);
+    await createImage(host.db, image);
   }
 
-  await createReadyImp(ctx.client, { name: 'e2e-y-dev', image: 'e2e-tiny-0123abcd' });
-  await createReadyImp(ctx.client, { name: 'e2e-xy-dev' });
+  await createReadyImp(host.client, { name: 'e2e-y-dev', image: 'e2e-tiny-0123abcd' });
+  await createReadyImp(host.client, { name: 'e2e-xy-dev' });
 
-  await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.networks.create({ name: 'e2e-xy-lab' });
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
-  await ctx.client.secrets.add({ name: 'e2e-xy-gh', kind: 'github', value: 'ghp_near' });
-  await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
-  await ctx.client.tokens.create({ name: 'e2e-xy-reader', scope: 'read' });
+  await host.client.networks.create({ name: 'lab' });
+  await host.client.networks.create({ name: 'e2e-xy-lab' });
+  await host.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
+  await host.client.secrets.add({ name: 'e2e-xy-gh', kind: 'github', value: 'ghp_near' });
+  await host.client.tokens.create({ name: 'reader', scope: 'read' });
+  await host.client.tokens.create({ name: 'e2e-xy-reader', scope: 'read' });
 
   for (const name of ['conn', 'e2e-xy-conn']) {
-    await ctx.client.auth.client.add({
+    await host.client.auth.client.add({
       name,
       redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
     });
   }
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
 
-  const imps = await ctx.client.imps.list();
-  const images = await ctx.client.images.list();
-  const networks = await ctx.client.networks.list();
-  const secrets = await ctx.client.secrets.list();
-  const tokens = await ctx.client.tokens.list();
-  const clients = await ctx.client.auth.client.list();
+  const imps = await host.client.imps.list();
+  const images = await host.client.images.list();
+  const networks = await host.client.networks.list();
+  const secrets = await host.client.secrets.list();
+  const tokens = await host.client.tokens.list();
+  const clients = await host.client.auth.client.list();
 
   expect(imps.map((imp) => imp.name)).toIncludeSameMembers(['e2e-xy-dev', 'e2e-y-dev']);
 
@@ -299,22 +403,25 @@ test('#resetBaseline never removes what another owner named, a near-miss prefix 
 });
 
 test('#resetBaseline fails when impd refuses to remove what the prefix names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
+  const host = await ctx.startImpd();
 
   const image = buildMockNewImage({ name: 'e2e-x-img', sizeBytes: 6 });
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+  await Bun.write(buildImagePaths(host.dataDir, image.digest).rootfs, 'rootfs');
 
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev', image: 'e2e-x-img' });
+  await createImage(host.db, image);
+  await createReadyImp(host.client, { name: 'dev', image: 'e2e-x-img' });
 
   await expect(
-    resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),
+    resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#resetBaseline ends the open move of an imp, then removes the imp', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const held = await createHeldMove(ctx.stack, 'e2e-x-dev');
 
   const source = held.source;
@@ -337,47 +444,54 @@ test('#resetBaseline ends the open move of an imp, then removes the imp', async 
 });
 
 test('#resetBaseline removes an imp that a failed boot left in error', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  ctx.vmm.queue('boot', 'fail');
+  await host.createTestImage('ubuntu');
 
-  await expect(createReadyImp(ctx.client, { name: 'e2e-x-dev' })).rejects.toMatchObject({
+  host.vmm.queue('boot', 'fail');
+
+  await expect(createReadyImp(host.client, { name: 'e2e-x-dev' })).rejects.toMatchObject({
     code: 'CREATE_FAILED',
   });
 
-  const before = await ctx.client.imps.list();
+  const before = await host.client.imps.list();
 
-  await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await resetBaseline({ client: host.client, prefixes: ['e2e-x-'], dataDir: host.dataDir });
 
-  const after = await ctx.client.imps.list();
+  const after = await host.client.imps.list();
 
   expect(before.map((imp) => [imp.name, imp.state])).toStrictEqual([['e2e-x-dev', 'error']]);
   expect(after).toBeEmpty();
 });
 
 test('#removeImpIfPresent removes the imp it names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
-  await removeImpIfPresent(ctx.client, 'e2e-x-dev');
+  await host.createTestImage('ubuntu');
 
-  const imps = await ctx.client.imps.list();
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
+  await removeImpIfPresent(host.client, 'e2e-x-dev');
+
+  const imps = await host.client.imps.list();
 
   expect(imps).toBeEmpty();
 });
 
 test('#removeImpIfPresent passes over an imp that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeImpIfPresent(ctx.client, 'e2e-x-dev')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeImpIfPresent(host.client, 'e2e-x-dev')).toResolve();
 });
 
 test('#removeImpIfPresent ends the open move of an imp, then removes the imp', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const held = await createHeldMove(ctx.stack, 'e2e-x-dev');
 
   const source = held.source;
@@ -396,14 +510,101 @@ test('#removeImpIfPresent ends the open move of an imp, then removes the imp', a
   expect(imps).toBeEmpty();
 });
 
+test('#removeImpIfPresent waits on a target for a move it can no longer give up, then removes the imp', async () => {
+  const ctx = setupTest();
+
+  const hosts = await ctx.startHeldMoveHosts('accept');
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const started = await hosts.startHeldMove('e2e-x-dev');
+
+  await removeImpIfPresent(hosts.targetClient, 'e2e-x-dev');
+
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
+
+  expect({ sent, imps, open }).toStrictEqual({
+    sent: { status: 'fulfilled', value: { ticket: expect.any(String) } },
+    imps: [],
+    open: [],
+  });
+});
+
+test('#removeImpIfPresent gives up a move that a target still fetches before it has the imp', async () => {
+  const ctx = setupTest();
+
+  const hosts = await ctx.startHeldMoveHosts('index');
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const started = await hosts.startHeldMove('e2e-x-dev');
+
+  await removeImpIfPresent(hosts.targetClient, 'e2e-x-dev');
+
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
+
+  expect({ sent: sent?.status, imps, open }).toStrictEqual({
+    sent: 'rejected',
+    imps: [],
+    open: [],
+  });
+});
+
+test('#resetBaseline waits on a target for a move of a prefixed imp it can no longer give up, then removes the imp', async () => {
+  const ctx = setupTest();
+
+  const hosts = await ctx.startHeldMoveHosts('accept');
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const started = await hosts.startHeldMove('e2e-x-dev');
+
+  await resetBaseline({
+    client: hosts.targetClient,
+    prefixes: ['e2e-x-'],
+    dataDir: hosts.target.dataDir,
+  });
+
+  const [[sent], imps, open] = await Promise.all([
+    started.moving,
+    hosts.targetClient.imps.list(),
+    hosts.targetClient.moves.list(),
+  ]);
+
+  expect({ sent, imps, open }).toStrictEqual({
+    sent: { status: 'fulfilled', value: { ticket: expect.any(String) } },
+    imps: [],
+    open: [],
+  });
+});
+
 test('#removeImpIfPresent fails when impd refuses the removal', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  await host.createTestImage('ubuntu');
 
-  const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
+
+  const sendStrangerRequest = (request: Request) => host.impd.api.app.handle(request);
 
   const stranger = createImpClient({
     url: 'http://impd.test',
@@ -417,66 +618,78 @@ test('#removeImpIfPresent fails when impd refuses the removal', async () => {
 });
 
 test('#removeImageIfPresent removes the template it names', async () => {
-  const ctx = await setupTest();
-  const ubuntu = await ctx.createTestImage('ubuntu');
+  const ctx = setupTest();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  const host = await ctx.startImpd();
+  const ubuntu = await host.createTestImage('ubuntu');
 
-  await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await removeImageIfPresent(ctx.client, 'e2e-x-golden');
+  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
 
-  const images = await ctx.client.images.list();
+  await removeImageIfPresent(host.client, 'e2e-x-golden');
+
+  const images = await host.client.images.list();
 
   expect(images.map((image) => image.name)).toStrictEqual([ubuntu.name]);
 });
 
 test('#removeImageIfPresent passes over an image that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeImageIfPresent(ctx.client, 'e2e-x-golden')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeImageIfPresent(host.client, 'e2e-x-golden')).toResolve();
 });
 
 test('#removeImageIfPresent fails while an imp boots the image', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  await host.createTestImage('ubuntu');
 
-  await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-copy', image: 'e2e-x-golden' });
+  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
 
-  await expect(removeImageIfPresent(ctx.client, 'e2e-x-golden')).rejects.toMatchObject({
+  await createReadyImp(host.client, { name: 'e2e-x-copy', image: 'e2e-x-golden' });
+
+  await expect(removeImageIfPresent(host.client, 'e2e-x-golden')).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
 
 test('#removeTokenIfPresent removes the token it names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
+  const host = await ctx.startImpd();
 
-  await removeTokenIfPresent(ctx.client, 'e2e-x-reader');
+  await host.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
 
-  const tokens = await ctx.client.tokens.list();
+  await removeTokenIfPresent(host.client, 'e2e-x-reader');
+
+  const tokens = await host.client.tokens.list();
 
   expect(tokens).toBeEmpty();
 });
 
 test('#removeTokenIfPresent passes over a token that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeTokenIfPresent(ctx.client, 'e2e-x-reader')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeTokenIfPresent(host.client, 'e2e-x-reader')).toResolve();
 });
 
 test('#removeTokenIfPresent fails when impd refuses the removal', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
+  const host = await ctx.startImpd();
 
-  const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
+  await host.client.tokens.create({ name: 'e2e-x-reader', scope: 'read' });
+
+  const sendStrangerRequest = (request: Request) => host.impd.api.app.handle(request);
 
   const stranger = createImpClient({
     url: 'http://impd.test',
@@ -490,36 +703,42 @@ test('#removeTokenIfPresent fails when impd refuses the removal', async () => {
 });
 
 test('#removeSecretIfPresent removes the secret it names, and its grants', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.createTestImage('ubuntu');
+  const host = await ctx.startImpd();
 
-  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+  await host.createTestImage('ubuntu');
 
-  await ctx.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
-  await ctx.client.grants.add({ name: 'e2e-x-dev', secret: 'e2e-x-gh' });
+  await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await removeSecretIfPresent(ctx.client, 'e2e-x-gh');
+  await host.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
+  await host.client.grants.add({ name: 'e2e-x-dev', secret: 'e2e-x-gh' });
 
-  const secrets = await ctx.client.secrets.list();
-  const grants = await ctx.client.grants.listNames({ name: 'e2e-x-dev' });
+  await removeSecretIfPresent(host.client, 'e2e-x-gh');
+
+  const secrets = await host.client.secrets.list();
+  const grants = await host.client.grants.listNames({ name: 'e2e-x-dev' });
 
   expect(secrets).toBeEmpty();
   expect(grants).toBeEmpty();
 });
 
 test('#removeSecretIfPresent passes over a secret that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeSecretIfPresent(ctx.client, 'e2e-x-gh')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeSecretIfPresent(host.client, 'e2e-x-gh')).toResolve();
 });
 
 test('#removeSecretIfPresent fails when impd refuses the removal', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
+  const host = await ctx.startImpd();
 
-  const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
+  await host.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
+
+  const sendStrangerRequest = (request: Request) => host.impd.api.app.handle(request);
 
   const stranger = createImpClient({
     url: 'http://impd.test',
@@ -533,29 +752,35 @@ test('#removeSecretIfPresent fails when impd refuses the removal', async () => {
 });
 
 test('#removeNetworkIfPresent removes the network it names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.networks.create({ name: 'e2e-x-lab' });
+  const host = await ctx.startImpd();
 
-  await removeNetworkIfPresent(ctx.client, 'e2e-x-lab');
+  await host.client.networks.create({ name: 'e2e-x-lab' });
 
-  const networks = await ctx.client.networks.list();
+  await removeNetworkIfPresent(host.client, 'e2e-x-lab');
+
+  const networks = await host.client.networks.list();
 
   expect(networks).toBeEmpty();
 });
 
 test('#removeNetworkIfPresent passes over a network that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeNetworkIfPresent(ctx.client, 'e2e-x-lab')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeNetworkIfPresent(host.client, 'e2e-x-lab')).toResolve();
 });
 
 test('#removeNetworkIfPresent fails when impd refuses the removal', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.networks.create({ name: 'e2e-x-lab' });
+  const host = await ctx.startImpd();
 
-  const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
+  await host.client.networks.create({ name: 'e2e-x-lab' });
+
+  const sendStrangerRequest = (request: Request) => host.impd.api.app.handle(request);
 
   const stranger = createImpClient({
     url: 'http://impd.test',
@@ -569,35 +794,41 @@ test('#removeNetworkIfPresent fails when impd refuses the removal', async () => 
 });
 
 test('#removeOAuthClientIfPresent removes the OAuth client it names', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.auth.client.add({
+  const host = await ctx.startImpd();
+
+  await host.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });
 
-  await removeOAuthClientIfPresent(ctx.client, 'e2e-x-conn');
+  await removeOAuthClientIfPresent(host.client, 'e2e-x-conn');
 
-  const clients = await ctx.client.auth.client.list();
+  const clients = await host.client.auth.client.list();
 
   expect(clients).toBeEmpty();
 });
 
 test('#removeOAuthClientIfPresent passes over an OAuth client that is already gone', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await expect(removeOAuthClientIfPresent(ctx.client, 'e2e-x-conn')).toResolve();
+  const host = await ctx.startImpd();
+
+  await expect(removeOAuthClientIfPresent(host.client, 'e2e-x-conn')).toResolve();
 });
 
 test('#removeOAuthClientIfPresent fails when impd refuses the removal', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
-  await ctx.client.auth.client.add({
+  const host = await ctx.startImpd();
+
+  await host.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });
 
-  const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
+  const sendStrangerRequest = (request: Request) => host.impd.api.app.handle(request);
 
   const stranger = createImpClient({
     url: 'http://impd.test',

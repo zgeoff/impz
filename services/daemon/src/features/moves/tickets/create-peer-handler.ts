@@ -13,7 +13,7 @@ import { signPeerStream } from '../peers/sign-peer-stream';
 import { findSigningKey } from '../trust/find-signing-key';
 import { isContentDigestMatching } from '../trust/is-content-digest-matching';
 import type { PeerRead, SignedMessage } from '../trust/types';
-import { NO_TICKET, PEER_READS } from './constants';
+import { NO_TICKET, PEER_CALL_PREFIX, PEER_READS } from './constants';
 import type { TicketResponder } from './create-ticket-responder';
 import type { SignedCall } from './types';
 
@@ -305,5 +305,5 @@ function pickStep(request: Request): string | null | undefined {
     return path === PEER_READS.index || path.startsWith(PEER_READS.blobPrefix) ? null : undefined;
   }
 
-  return request.method === 'POST' ? path.slice('/move/'.length) : undefined;
+  return request.method === 'POST' ? path.slice(PEER_CALL_PREFIX.length) : undefined;
 }

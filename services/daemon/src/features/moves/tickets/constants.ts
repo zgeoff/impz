@@ -38,6 +38,9 @@ export const PEER_CALLS = {
   drop: { ask: TicketAskSchema.extend({ why: ErrorSchema }), answer: HeardSchema },
 } as const;
 
+// the path of each call, with the call's name after it
+export const PEER_CALL_PREFIX = '/move/';
+
 export const PEER_READS = {
   index: '/move/set/index',
   blobPrefix: '/move/set/blob/',
