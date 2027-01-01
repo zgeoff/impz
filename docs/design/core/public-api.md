@@ -395,11 +395,11 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `it binds the parsed input, the access rule and the joined imp answer to each leaf` in
       `api/types.test.ts`
 - [x] An undeclared core refusal or invalid error data fails: `it fails internally on $title` in
-      `surface/create-implementer.test.ts`
+      `api/create-implementer.test.ts`
 - ~~The same fails in the test daemon.~~ Struck, because no part of the daemon gives such a refusal.
   The test above puts a part that does behind the same server code.
 - [x] A read, a successful ticket and a lease list leave no audit row:
-      `it skips audit on success for %j` in `surface/create-implementer.test.ts`,
+      `it skips audit on success for %j` in `api/create-implementer.test.ts`,
       `it audits an exec ticket that it refuses up front, and none that it gives` in
       `features/commands/create-commands.test.ts` and
       `it records the imp for a release and leaves the filtered list out of the audit log` in
@@ -420,7 +420,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `it reproduces all committed modules from the full daemon in an empty directory` in
       `scripts/generate/generate-public-api.test.ts`
 - [x] "it refuses each call on a claimed imp that says so" walks the whole contract:
-      `it refuses each call on a claimed imp that says so` in `surface/create-router.test.ts`
+      `it refuses each call on a claimed imp that says so` in `api/create-router.test.ts`
 - [x] A silent call with a limit in hours may answer late, for every such call:
       `it lets a silent call answer late for every hour limit` in `api/create-app.test.ts`
 - [x] "it answers with the operation before the work ends" and "it answers with the result when the

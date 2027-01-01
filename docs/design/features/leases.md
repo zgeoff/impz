@@ -335,7 +335,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it leaves active leases and holds on the original imp when restoring a backup` and
       `it leaves live leases and holds behind when an already sleeping imp moves` in
       `features/leases/create-leases.test.ts`
-- [ ] The answer of a move reports them
+- [x] The answer of a move reports them:
+      `it follows a move to its end, and names the leases and the networks that it left behind, in $form`
+      in `apps/cli/src/commands/move-command.test.ts`
 - [x] "it keeps the time on the imp equal to the latest live row" after each call and each kind of
       stop: `it keeps the time on the imp equal to the latest live row after $title`,
       `it keeps the time on the imp equal to its hold after an asked %s` and
