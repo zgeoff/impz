@@ -248,7 +248,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it leaves an imp whose guest ran from its memory and died to boot cold when impd dies in write $stop $moment of its restart`
       in `core/life/match/create-matching.test.ts`
 - [x] "it writes the size of a disk that differs from its row" passes with a database from before a
-      growth and from before a restore, in `core/life/grow/measure-imp-disk.test.ts`
+      growth and from before a restore:
+      `it writes the size of a disk that differs from its row, with a database from before a growth`
+      and
+      `it writes the size of a disk that differs from its row, with a database from before a restore`
+      in `core/life/grow/measure-imp-disk.test.ts`
 - [x] "it opens while a restore goes on: the API answers, and a call on that imp waits" passes, in
       `core/life/restore/create-restore-operation.test.ts`
 - [x] "it opens although a claim’s recovery hangs, once 30 seconds of its clock have passed" passes,

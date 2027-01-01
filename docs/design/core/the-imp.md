@@ -359,7 +359,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `#restoreBackup brings back every carried field of an imp, each with a value other than its default`
       in `features/backups/create-backup-service.test.ts`. Only the move carries `isBackedUp` off,
       because a backup takes no such imp.
-- [x] "it answers a repeated create after its image was removed" passes, in
+- [x] "it answers a repeated create after its image was removed" passes:
+      `it answers a repeated create with the first imp after its image has gone` in
       `core/create/create-new-imps.test.ts`
 - [x] "it refuses a copy with a field it doesn't know, and writes nothing" passes:
       `it refuses a copy with a field that it does not know, and writes nothing` in
