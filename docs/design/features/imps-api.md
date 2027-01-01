@@ -353,7 +353,7 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `features/imps-api/create-imps-api.test.ts`
 - [x] "it gives the first imp for a repeated key after the image has gone":
       `it answers a repeated create with the first imp after its image has gone` in
-      `imps/imps/create-imp-creates.test.ts`
+      `core/create/create-new-imps.test.ts`
 - [x] A repeated key is refused when its caller can no longer see the imp:
       `#imps.create refuses a retry once the caller can no longer read the imp` in
       `features/events-and-operations/create-operation-routes.test.ts`
