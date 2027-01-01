@@ -4,10 +4,10 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createEventLogPruner } from './create-event-log-pruner';
-import { createImp } from './list-imps';
 import type { ImpTransaction } from './with-imp-transaction';
 
 async function setupTest() {

@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
 import type { ImpID } from '../../../core/tables/types';
-import { createImp } from '../../../platform/db/list-imps';
 import { createImage } from '../../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createTestExposureStore } from './create-test-exposure-store';
 import { seedImpExposure } from './seed-imp-exposure';

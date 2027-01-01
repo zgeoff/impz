@@ -14,6 +14,7 @@ import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-che
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { removeImp } from '../../test-utils/platform/remove-imp';
@@ -22,7 +23,7 @@ import { seedImageTagsGone } from '../../test-utils/platform/seed-image-tags-gon
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
 import type { LoggedImpEvent } from './imp-log-entry';
-import { createImp, updateImpActivity } from './list-imps';
+import { updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
 import type { ImpDatabase } from './open-database';
 import { MIGRATIONS } from './run-migrations';

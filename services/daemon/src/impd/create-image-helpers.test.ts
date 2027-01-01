@@ -18,7 +18,6 @@ import { loadConfig } from '../config';
 import { createDiskBudget } from '../core/files/disk-budget';
 import type { DiskBudget } from '../core/files/disk-budget';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImp } from '../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { createImage, listImages, readImageByName } from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -32,6 +31,7 @@ import { createTestImageBuilds } from '../test-utils/imps/create-test-image-buil
 import { spawnSparseFilesTar } from '../test-utils/imps/spawn-sparse-files-tar';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createImp } from '../test-utils/platform/create-imp';
 import { readImageLastUsed } from '../test-utils/platform/read-image-last-used';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { buildStubStoragePressure } from '../test-utils/vm/build-stub-storage-pressure';

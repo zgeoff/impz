@@ -17,7 +17,7 @@ import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImp, readImpByName } from '../platform/db/list-imps';
+import { readImpByName } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { BUILDER_IMAGE } from '../services/images/constants';
@@ -26,6 +26,7 @@ import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal'
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createImp } from '../test-utils/platform/create-imp';
 import { readImageLastUsed } from '../test-utils/platform/read-image-last-used';
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';

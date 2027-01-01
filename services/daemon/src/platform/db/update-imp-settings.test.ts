@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { createImp, readImpById } from './list-imps';
+import { readImpById } from './list-imps';
 import { updateImpSettings } from './update-imp-settings';
 
 test('#updateImpSettings changes the CPU, the vcpus and the port', async () => {

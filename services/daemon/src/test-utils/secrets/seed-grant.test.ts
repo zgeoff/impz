@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from '../platform/create-imp';
 import { createTestDatabase } from '../platform/create-test-database';
 import { seedSecret } from '../platform/seed-secret';
 import { listGrants } from './list-grants';

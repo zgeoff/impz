@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { listColdBoots, writeColdBootRow } from '../../core/state/list-cold-boots';
-import { createImp } from '../../platform/db/list-imps';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 import { seedColdBootAt } from './seed-cold-boot-at';
 

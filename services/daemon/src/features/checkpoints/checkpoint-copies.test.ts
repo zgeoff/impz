@@ -3,12 +3,12 @@ import {
   buildCheckpointStore,
   buildCopiedCheckpointStore,
 } from '../../impd/build-checkpoint-store';
-import { createImp } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';

@@ -12,7 +12,7 @@ import * as z from 'zod';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
 import { createImpdTables } from '../impd/create-impd-tables';
-import { createImp, readImpById } from '../platform/db/list-imps';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
 import { buildCredentialGoneError } from '../services/access/build-credential-gone-error';
@@ -22,6 +22,7 @@ import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-re
 import { createTestAccess } from '../test-utils/identity/create-test-access';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
+import { createImp } from '../test-utils/platform/create-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { createImplementer } from './create-implementer';

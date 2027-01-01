@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createImp } from './create-imp';
 import { createTestDatabase } from './create-test-database';
 import { seedUnsettledPort } from './seed-unsettled-port';
 

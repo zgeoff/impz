@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { createImp, listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { createImage } from '../../services/images/storage/create-image';
@@ -9,6 +9,7 @@ import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';

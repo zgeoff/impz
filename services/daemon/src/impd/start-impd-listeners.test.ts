@@ -32,10 +32,11 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { seedOAuthGrant } from '../features/sign-in/test-utils/seed-oauth-grant';
-import { createImp, readImpByName } from '../platform/db/list-imps';
+import { readImpByName } from '../platform/db/list-imps';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createMockCertificate } from '../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { createImp } from '../test-utils/platform/create-imp';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 
 async function setupTest(
