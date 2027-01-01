@@ -1558,11 +1558,18 @@ test('it gives the URL of each service that has a port', async () => {
 
   const urls = await ctx.rootClient.imps.url({ name: 'dev' });
 
+  const [own, web] = urls.addresses;
+
   expect(ctx.sent).toMatchObject([
     {
       result: {
         content: [
-          { text: expect.stringContaining(`service web ${String(urls.services?.[0]?.local)}`) },
+          {
+            text: expect.toIncludeMultiple([
+              `local ${String(own?.url)}`,
+              `service web ${String(web?.url)}`,
+            ]),
+          },
         ],
       },
     },

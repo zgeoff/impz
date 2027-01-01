@@ -3844,100 +3844,51 @@
       "output": {
         "type": "object",
         "properties": {
-          "local": {
-            "type": "string",
-            "format": "uri"
-          },
-          "https": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uri"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "public": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uri"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "service": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uri"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tailnet": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uri"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "services": {
+          "addresses": {
             "readOnly": true,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "name": {
-                  "type": "string"
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "local",
+                    "https",
+                    "public",
+                    "tailnet",
+                    "tailnet-name"
+                  ]
                 },
-                "port": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 65535
-                },
-                "local": {
+                "url": {
                   "type": "string",
                   "format": "uri"
                 },
-                "https": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uri"
-                    },
-                    {
-                      "type": "null"
-                    }
+                "service": {
+                  "type": [
+                    "string",
+                    "null"
                   ]
                 }
               },
               "required": [
-                "name",
-                "port",
-                "local",
-                "https"
+                "kind",
+                "url",
+                "service"
               ],
               "additionalProperties": false
+            }
+          },
+          "missing": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
         "required": [
-          "local",
-          "https",
-          "public",
-          "service",
-          "tailnet"
+          "addresses"
         ],
         "additionalProperties": false
       },

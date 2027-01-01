@@ -7,7 +7,7 @@ import { buildCoreImp } from '../core/write-imp/read-core-imp';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { readShares } from '../platform/process/read-shares';
 import { createBaseViews } from './create-parts';
-import type { BaseViewDeps, ImpsAPIDeps, SeenImp } from './create-parts';
+import type { BaseViewDeps, SeenImp } from './create-parts';
 
 type SharedImp = Pick<
   ImpRecord,
@@ -30,30 +30,15 @@ interface ImpViewSources {
     readonly present: (imp: SharedImp) => Promise<object>;
   }[];
   readonly readDiskUsage: BaseViewDeps['readDiskUsage'];
-  readonly urlReaders: Pick<
-    ImpsAPIDeps['urls'],
-    'formatHTTPSURL' | 'readPublicURL' | 'readServiceURL'
-  >;
-
-  // An older tailnet node can hold the configured name, so the live name can differ from it.
-  readonly readTailnetHostname: () => Promise<string | null>;
 }
 
 // The views of stored imps, for the calls on imps and for each other part that shows one.
 export function wireImpViews(
-  config: Pick<
-    Config,
-    'proxyPort' | 'subnet' | 'portBase' | 'tailscaleEnabled' | 'tailscaleHostname'
-  >,
+  config: Pick<Config, 'proxyPort' | 'subnet' | 'portBase'>,
   clock: Pick<Clock, 'now' | 'schedule'>,
   sources: ImpViewSources,
 ) {
   const imps = sources.imps;
-
-  const addresses = {
-    findPort: (slot: number) => deriveSlotAddress(slot, config).tailnetPort,
-    formatLocalURL: (label: string) => `http://${label}.imp.localhost:${String(config.proxyPort)}`,
-  };
 
   const toSeenImp = (record: ImpRecord, atMs = clock.now()): SeenImp => ({
     ...buildCoreImp(record, [], { isBusy: () => false, uses: () => ({}) }),
@@ -84,7 +69,8 @@ export function wireImpViews(
 
   const views = createBaseViews({
     now: clock.now,
-    ...addresses,
+    findPort: (slot) => deriveSlotAddress(slot, config).tailnetPort,
+    formatLocalURL: (label) => `http://${label}.imp.localhost:${String(config.proxyPort)}`,
     readDiskUsage: sources.readDiskUsage,
     countProxyUses: (impID) => imps.tracker.count(impID, 'proxy'),
     readShares: (seen) =>
@@ -112,12 +98,6 @@ export function wireImpViews(
     return view;
   };
 
-  const readTailnetHost = async () => {
-    const live = await sources.readTailnetHostname();
-
-    return live ?? config.tailscaleHostname;
-  };
-
   return {
     toSeenImp,
     readBaseViews: views.readViews,
@@ -125,11 +105,6 @@ export function wireImpViews(
     toApi: readView,
     readRecordApi: (record: ImpRecord, atMs: number) =>
       views.showCore(toSeenImp(record, atMs), atMs),
-    urls: {
-      ...addresses,
-      ...sources.urlReaders,
-      readTailnetHost: config.tailscaleEnabled ? readTailnetHost : null,
-    },
   };
 }
 

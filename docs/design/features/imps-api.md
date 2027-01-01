@@ -315,19 +315,19 @@ interface Explained {
 
 The tests are in `create-imps-api.test.ts`, but for the ones that the builder writes.
 
-| Behaviour                                                         | Here                                                         | Held by                                                                                                         |
-| ----------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| a list shows only what the caller may see                         | kept                                                         | "#imps.list shows a caller whose grant covers dev-* only the imps with no project that match"                   |
-| a create checks the image that it uses                            | kept                                                         | "#imps.create checks a scoped caller and creates from one resolved record"                                      |
-| a template needs manage on its own source                         | kept                                                         | "#imps.create refuses a scoped caller the template of an imp that another imp has since replaced"               |
-| an update decides on the old place and the new                    | kept                                                         | "#imps.update decides a move to another project again on the grants its token’s row holds, and changes nothing" |
-| a list repairs each imp whose VM died                             | changed: guest activity does, within 2 s                     | the builder writes "it repairs nothing in a list"                                                               |
-| an update answers with a warning when the DNS record isn't there  | changed: `imps.url` says so, whoever changed the project     | the [public exposure](./public-exposure.md) page                                                                |
-| an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                          | the builder writes "it gives every new imp an identity"                                                         |
-| the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words | `it says why the next wake of a sleeping imp is cold, and nothing keeps it awake`                               |
-| the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound        | the builder writes "it shows what an imp's disk takes"                                                          |
-| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them     | the builder writes "it lists no helper"                                                                         |
-| `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                | the builder writes "it lists the addresses that each part gives"                                                |
+| Behaviour                                                         | Here                                                          | Held by                                                                                                         |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| a list shows only what the caller may see                         | kept                                                          | "#imps.list shows a caller whose grant covers dev-* only the imps with no project that match"                   |
+| a create checks the image that it uses                            | kept                                                          | "#imps.create checks a scoped caller and creates from one resolved record"                                      |
+| a template needs manage on its own source                         | kept                                                          | "#imps.create refuses a scoped caller the template of an imp that another imp has since replaced"               |
+| an update decides on the old place and the new                    | kept                                                          | "#imps.update decides a move to another project again on the grants its token’s row holds, and changes nothing" |
+| a list repairs each imp whose VM died                             | changed: guest activity does, within 2 s                      | `it lists 100 imps without writing any row, even when their VMs have died`                                      |
+| an update answers with a warning when the DNS record isn't there  | changed: the `public` of its view says so, whoever changed it | the [public exposure](./public-exposure.md) page                                                                |
+| an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                           | the builder writes "it gives every new imp an identity"                                                         |
+| the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words  | `it says why the next wake of a sleeping imp is cold, and nothing keeps it awake`                               |
+| the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound         | the builder writes "it shows what an imp's disk takes"                                                          |
+| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them      | the builder writes "it lists no helper"                                                                         |
+| `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                 | `it lists the addresses that each part gives`                                                                   |
 
 ## Builder decides
 
@@ -351,8 +351,13 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [x] No imp is made on a network that doesn't exist:
       `it leaves no imp when a create names a network that does not exist` in
       `services/network-policy/network-service.test.ts`
-- [ ] "it repairs nothing in a list", and "it repairs the one imp that a caller reads"
-- [ ] "it answers without a share that is late, and names its part"
+- [x] "it repairs nothing in a list", and "it repairs the one imp that a caller reads":
+      `it lists 100 imps without writing any row, even when their VMs have died` and
+      `it returns the committed row and logs the cause when a repair fails during cleanup` in
+      `core/life/match/check-liveness.test.ts`
+- [x] "it answers without a share that is late, and names its part":
+      `it gives each imp its own measured fields, and names the shares that are late` in
+      `features/imps-api/create-base-views.test.ts`
 - [x] An imp with parked work allows only a removal, and a claimed one nothing:
       `#imps.get allows only a removal for an imp with parked work` in
       `features/events-and-operations/create-operation-routes.test.ts`, and

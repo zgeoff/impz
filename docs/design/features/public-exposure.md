@@ -68,8 +68,10 @@ export interface PublicExposure extends Feature, ApiPart {
   // the imp's `public`: how a visitor proves who they are, and why its DNS record is late
   readonly impFields: ImpFields;
 
-  // the public URL, or null while the imp isn't public
-  readonly readUrl: (imp: Pick<Imp, 'id' | 'project' | 'name'>) => Promise<string | null>;
+  // the URL on the internet, of kind `public`; empty while the imp isn't public
+  readonly listAddresses: (
+    imp: Pick<Imp, 'id' | 'project' | 'name'>,
+  ) => Promise<readonly ImpAddress[]>;
 }
 ```
 

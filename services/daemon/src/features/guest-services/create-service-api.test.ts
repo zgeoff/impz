@@ -195,6 +195,15 @@ async function setupTest(
     };
   };
 
+  // the services of an imp that have an address, each with the port that the address leads to
+  const readPorts = async (impName: string) => {
+    const imps = await harness.impd.tableCore.imps.listImps('shown');
+
+    const imp = imps.find((each) => each.name === impName);
+
+    return Object.entries(imp?.servicePorts ?? {}).map(([name, port]) => ({ name, port }));
+  };
+
   return Object.assign(harness, {
     writeOutput,
     requests,
@@ -203,6 +212,7 @@ async function setupTest(
     buildLog,
     closedLogs,
     createReads,
+    readPorts,
   });
 }
 
@@ -313,12 +323,9 @@ test('it keeps an existing port when a replacement omits it', async () => {
   });
 
   const current = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect([current.services[0]?.argv, urls.services?.[0]?.port]).toStrictEqual([
-    ['httpd', '-v'],
-    3000,
-  ]);
+  expect([current.services[0]?.argv, ports[0]?.port]).toStrictEqual([['httpd', '-v'], 3000]);
 });
 
 test('it returns the agent’s refusal of a command as BAD_REQUEST', async () => {
@@ -1220,14 +1227,14 @@ test.each([
     await ctx.client.imps.wake({ name: imp.name });
 
     const list = await ctx.client.services.list({ name: imp.name });
-    const urls = await ctx.client.imps.url({ name: imp.name });
+    const ports = await ctx.readPorts(imp.name);
 
     const web = list.services.find((service) => service.name === 'web');
 
     expect({
       command: web?.argv,
       pending: web?.isUnsettled,
-      port: urls.services?.find((service) => service.name === 'web')?.port,
+      port: ports.find((service) => service.name === 'web')?.port,
       unmatched: list.addressesWithoutService,
     }).toStrictEqual({
       command: [example.command],
@@ -1927,7 +1934,6 @@ test('it gives a service with a port a URL of its own, and leaves the imp’s as
   await ctx.createTestImage('base');
 
   const imp = await createReadyImp(ctx.client, { name: 'dev', project: 'shop' });
-  const before = await ctx.client.imps.url({ name: imp.id });
 
   await ctx.client.services.add({
     name: imp.id,
@@ -1938,14 +1944,9 @@ test('it gives a service with a port a URL of its own, and leaves the imp’s as
   const urls = await ctx.client.imps.url({ name: imp.id });
 
   expect(urls).toStrictEqual({
-    ...before,
-    services: [
-      {
-        name: 'web',
-        port: 3000,
-        local: before.local.replace('dev--shop', 'web--dev--shop'),
-        https: null,
-      },
+    addresses: [
+      { kind: 'local', url: imp.url, service: null },
+      { kind: 'local', url: imp.url.replace('dev--shop', 'web--dev--shop'), service: 'web' },
     ],
   });
 });
@@ -2070,9 +2071,9 @@ test('it keeps the old port when the agent refuses a replace that names another'
     }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services?.map((service) => service.port)).toStrictEqual([3000]);
+  expect(ports.map((service) => service.port)).toStrictEqual([3000]);
 });
 
 test('it takes the address away with the service', async () => {
@@ -2090,9 +2091,9 @@ test('it takes the address away with the service', async () => {
 
   await ctx.client.services.remove({ name: 'dev', service: 'web' });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services).toStrictEqual([]);
+  expect(ports).toStrictEqual([]);
 });
 
 test('it takes the address away of a service that the guest no longer has', async () => {
@@ -2121,9 +2122,9 @@ test('it takes the address away of a service that the guest no longer has', asyn
 
   await ctx.client.services.remove({ name: 'dev', service: 'web' });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect([orphaned.addressesWithoutService, urls.services]).toStrictEqual([
+  expect([orphaned.addressesWithoutService, ports]).toStrictEqual([
     [{ name: 'web', port: 3000 }],
     [],
   ]);
@@ -2149,10 +2150,10 @@ test('it keeps the port of the add that won when two adds of one service race', 
     }),
   ]);
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
   const current = await ctx.client.services.list({ name: 'dev' });
 
-  const added = [current.services[0]?.argv[0], urls.services?.[0]?.port];
+  const added = [current.services[0]?.argv[0], ports[0]?.port];
 
   expect(added).toBeOneOf([
     ['first', 3000],
@@ -2299,21 +2300,21 @@ test.each([
       socket.destroy();
     });
 
-    const provisional = await ctx.client.imps.url({ name: 'dev' });
+    const provisional = await ctx.readPorts('dev');
 
-    expect(provisional.services?.[0]?.port).toBe(4000);
+    expect(provisional[0]?.port).toBe(4000);
 
     await ctx.restartImpd();
 
     await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
 
-    const startup = await ctx.client.imps.url({ name: 'dev' });
+    const startup = await ctx.readPorts('dev');
 
-    expect(startup.services?.[0]?.port ?? null).toBe(trial.port);
+    expect(startup[0]?.port ?? null).toBe(trial.port);
   }
 
   const list = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
   const repeated = await ctx.client.services.list({ name: 'dev' });
 
   if (socket !== null) {
@@ -2324,7 +2325,7 @@ test.each([
 
   expect([
     list.services[0]?.argv[0] ?? null,
-    urls.services?.[0]?.port ?? null,
+    ports[0]?.port ?? null,
     list.services[0]?.isUnsettled,
     list.addressesWithoutService,
     repeated,
@@ -2481,7 +2482,7 @@ test('it lists once after settling two addresses whose guest calls together take
   replySecond();
 
   const listed = await listing;
-  const urls = await ctx.client.imps.url({ name: imp.name });
+  const ports = await ctx.readPorts(imp.name);
 
   expect({
     elapsedMs: ctx.now() - observedAtMs,
@@ -2493,7 +2494,7 @@ test('it lists once after settling two addresses whose guest calls together take
       isUnsettled: service.isUnsettled,
     })),
     unmatched: listed.addressesWithoutService,
-    ports: urls.services?.map((service) => ({ name: service.name, port: service.port })),
+    ports,
   }).toStrictEqual({
     elapsedMs: 12_000,
     operations: ['services.reconcile', 'services.reconcile', 'services.list'],
@@ -2637,11 +2638,11 @@ test('it lists a published address without a service while reconciliation fails'
   });
 
   const listed = await ctx.client.services.list({ name: imp.name });
-  const urls = await ctx.client.imps.url({ name: imp.name });
+  const ports = await ctx.readPorts(imp.name);
 
   expect({
     services: listed,
-    advertised: urls.services?.map((service) => ({ name: service.name, port: service.port })),
+    advertised: ports,
   }).toStrictEqual({
     services: {
       recorded: true,
@@ -2665,14 +2666,14 @@ test('it publishes on a running guest and removes the address after sleep', asyn
     port: 3000,
   });
 
-  const added = await ctx.client.imps.url({ name: imp.name });
+  const added = await ctx.readPorts(imp.name);
 
   await ctx.client.imps.sleep({ name: imp.name });
   await ctx.client.services.remove({ name: imp.name, service: 'web' });
 
-  const removed = await ctx.client.imps.url({ name: imp.name });
+  const removed = await ctx.readPorts(imp.name);
 
-  expect([added.services?.[0]?.port, removed.services]).toStrictEqual([3000, []]);
+  expect([added, removed]).toStrictEqual([[{ name: 'web', port: 3000 }], []]);
 });
 
 test.each([
@@ -2712,12 +2713,12 @@ test.each([
   await expect(ctx.impd.imps.requireMovable(imp.id)).rejects.toMatchObject({ code: 'BUSY' });
 
   const listed = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
   expect({
     unsettled: listed.services[0]?.isUnsettled,
     command: agent.services[0]?.def?.argv[0],
-    ports: urls.services?.map((service) => service.port),
+    ports: ports.map((service) => service.port),
     wakes: ctx.fake.wakes,
   }).toStrictEqual({
     unsettled: undefined,
@@ -2772,13 +2773,13 @@ test.each([
 
   await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
   const listed = await ctx.client.services.list({ name: 'dev' });
 
   expect({
     writes: killer.countWrites(),
     sent: agent.requests.map((request) => request.op).filter((op) => op.startsWith('services.')),
-    ports: urls.services?.map((entry) => entry.port),
+    ports: ports.map((entry) => entry.port),
     unsettled: listed.services[0]?.isUnsettled,
   }).toStrictEqual({
     writes: 5,
@@ -2860,7 +2861,7 @@ test.each([
 
   await waitFor(() => ctx.impd.imps.requireMovable(imp.id));
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
   const listed = await ctx.client.services.list({ name: 'dev' });
 
   expect({
@@ -2868,7 +2869,7 @@ test.each([
     sent: agent.requests.filter((request) => request.op === 'services.add-checked').length,
     services: listed.services.map((service) => service.name),
     withoutService: listed.addressesWithoutService ?? [],
-    ports: (urls.services ?? []).map((entry) => entry.port),
+    ports: ports.map((entry) => entry.port),
   }).toStrictEqual({
     commits: row.stopAt,
     sent: row.sent,
@@ -2917,11 +2918,11 @@ test('it drops the address of an absent add after a failed observation', async (
   agent.failing.reconcile.delete('web');
 
   const listed = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
   await ctx.impd.imps.requireMovable(imp.id);
 
-  expect({ listed, ports: urls.services, wakes: ctx.fake.wakes }).toStrictEqual({
+  expect({ listed, ports, wakes: ctx.fake.wakes }).toStrictEqual({
     listed: { recorded: true, services: [] },
     ports: [],
     wakes: [],
@@ -2964,9 +2965,9 @@ test('it keeps the addressed service that the agent added before a warm wake', a
     await ctx.impd.imps.requireMovable(imp.id);
   });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services?.map((entry) => entry.port)).toStrictEqual([3000]);
+  expect(ports.map((entry) => entry.port)).toStrictEqual([3000]);
 });
 
 test.each([
@@ -3008,9 +3009,9 @@ test.each([
     await ctx.impd.imps.requireMovable(imp.id);
   });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services?.map((entry) => entry.port)).toStrictEqual([...example.ports]);
+  expect(ports.map((entry) => entry.port)).toStrictEqual([...example.ports]);
 });
 
 test('it leaves the newer address in place when an older reconciliation arrives last', async () => {
@@ -3062,10 +3063,10 @@ test('it leaves the newer address in place when an older reconciliation arrives 
 
   await listing;
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
   expect({
-    ports: urls.services?.map((entry) => entry.port),
+    ports: ports.map((entry) => entry.port),
     command: agent.services[0]?.def?.argv[0],
   }).toStrictEqual({ ports: [5000], command: 'third' });
 });
@@ -3533,9 +3534,9 @@ test('it finishes an addressed add that wakes an imp and preserves its address o
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const second = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect([second, urls.services?.[0]?.port]).toStrictEqual([first, 3000]);
+  expect([second, ports[0]?.port]).toStrictEqual([first, 3000]);
 });
 
 test('it retains a sleeping imp’s recorded list after impd restarts', async () => {
@@ -3591,9 +3592,9 @@ test('it settles a cut add when the imp wakes, before another list', async () =>
   await waitFor(async () => {
     ctx.advance(500);
 
-    const urls = await ctx.client.imps.url({ name: 'dev' });
+    const ports = await ctx.readPorts('dev');
 
-    expect(urls.services).toStrictEqual([]);
+    expect(ports).toStrictEqual([]);
   });
 });
 
@@ -3621,9 +3622,9 @@ test('it restores the settled port after a cut duplicate with the same definitio
 
   await ctx.client.services.list({ name: 'dev' });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services?.[0]?.port).toBe(3000);
+  expect(ports[0]?.port).toBe(3000);
 });
 
 test('it settles a cut replacement before trying to take another port for the same service', async () => {
@@ -3665,9 +3666,9 @@ test('it settles a cut replacement before trying to take another port for the sa
     }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect(urls.services?.[0]?.port).toBe(3000);
+  expect(ports[0]?.port).toBe(3000);
 });
 
 test.each([
@@ -3698,9 +3699,9 @@ test.each([
   await expect(ctx.client.services.remove({ name: 'dev', service: 'web' })).rejects.toThrow();
 
   const listed = await ctx.client.services.list({ name: 'dev' });
-  const urls = await ctx.client.imps.url({ name: 'dev' });
+  const ports = await ctx.readPorts('dev');
 
-  expect([listed.services.length > 0, urls.services?.[0]?.port ?? null]).toStrictEqual([
+  expect([listed.services.length > 0, ports[0]?.port ?? null]).toStrictEqual([
     trial.present,
     trial.port,
   ]);

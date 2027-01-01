@@ -189,6 +189,7 @@ async function startImpdParts(
     https: { ...deps, config, readTailscale },
     tailnetNames: { ...deps, config, readTailscale, hostID: self.id },
     peers,
+    readTailscale,
   });
 
   Object.assign(plan, { https: parts.https, stopSessionLogs: parts.sessions?.close });
@@ -255,12 +256,6 @@ async function startImpdParts(
     imps,
     fieldPresenters: parts.fieldPresenters,
     readDiskUsage: stored.diskUsage.read,
-    urlReaders: parts.urlReaders,
-    readTailnetHostname: async () => {
-      const status = await readTailscale();
-
-      return status.hostname;
-    },
   });
 
   const retention = createArtifactRetention({ db, storage });

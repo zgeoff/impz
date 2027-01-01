@@ -13,7 +13,6 @@ export function buildStubImpsAPIWiring(): StubWiring {
     imps: {
       listImps: refuseCall,
       readImp: refuseCall,
-      findImp: refuseCall,
       startImp: refuseCall,
       wakeImp: refuseCall,
       stopImp: refuseCall,
@@ -30,14 +29,6 @@ export function buildStubImpsAPIWiring(): StubWiring {
       toApi: refuseCall,
       readViews: refuseCall,
       readRecordApi: refuseCall,
-      urls: {
-        findPort: refuseCall,
-        formatLocalURL: refuseCall,
-        formatHTTPSURL: refuseCall,
-        readPublicURL: refuseCall,
-        readServiceURL: refuseCall,
-        readTailnetHost: null,
-      },
     },
     storedImages: { resolveCallerImage: refuseCall, requireImageFiles: refuseCall },
     networks: { requireNetworks: refuseCall },

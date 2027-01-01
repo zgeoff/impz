@@ -3,6 +3,7 @@ import { findHttpsLabel } from '../core/create/find-https-label';
 import type { Files } from '../core/files/types';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { buildWakeProxyAssembly } from './build-wake-proxy-assembly';
@@ -57,6 +58,7 @@ interface RuntimePorts extends Pick<
   readonly readDiagnosisCapture: WatchdogPorts['readCapture'];
   readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
   readonly peers: ForwardedPeers;
+  readonly readTailscale: () => Promise<Pick<TailscaleStatus, 'hostname'>>;
   readonly boundaries: Pick<
     ImpdBoundaries,
     'parts' | 'startParts' | 'stopParts' | 'extraTablePart' | 'claimOwners'
@@ -73,8 +75,16 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     readDiagnosisCapture,
     createAudit,
     peers,
+    readTailscale,
     ...registration
   } = ports;
+
+  // An older tailnet node can hold the configured name, so the live name can differ from it.
+  const readTailnetHost = async (): Promise<string> => {
+    const status = await readTailscale();
+
+    return status.hostname ?? config.tailscaleHostname;
+  };
 
   const { counters, ...bindings } = buildRuntimeBindings(deps, readImps, createAudit);
 
@@ -89,6 +99,7 @@ export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports:
     wakeProxy: buildWakeProxyAssembly(config, {
       ...deps,
       peers,
+      readTailnetHost: config.tailscaleEnabled ? readTailnetHost : null,
       openGuest: (target, options) => readImps().openGuest(target, options),
     }),
     moves: {
