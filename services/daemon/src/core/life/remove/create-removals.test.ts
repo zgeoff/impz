@@ -208,7 +208,10 @@ test('it lists the imps while a removal waits for its VM to exit', async () => {
   const pause = ctx.processes.holdPause(100);
   const removing = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  await Promise.race([pause.reached, removing]);
+  const first = await Promise.race([
+    pause.reached.then(() => 'waiting'),
+    removing.then(() => 'removed'),
+  ]);
 
   const listed = await ctx.imps.listImps();
 
@@ -216,5 +219,8 @@ test('it lists the imps while a removal waits for its VM to exit', async () => {
 
   await removing;
 
-  expect(listed).toPartiallyContain({ name: 'dev', state: 'running' });
+  expect({ first, listed }).toStrictEqual({
+    first: 'waiting',
+    listed: [expect.objectContaining({ name: 'dev', state: 'running' })],
+  });
 });

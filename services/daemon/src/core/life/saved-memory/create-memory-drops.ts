@@ -14,12 +14,12 @@ interface MemoryDropDeps {
 export interface MemoryDrops {
   // The artifact loses its tag and the imp's hold in the write, so retention takes it. The imp's
   // snapshot folder goes now, with the record of the blocks its page handler served.
-  readonly prepareMemoryDrop: (impID: string, keptTemplateID?: string) => Promise<WriteWithFact>;
+  readonly prepareMemoryDrop: (impID: string) => Promise<WriteWithFact>;
   readonly dropMemory: (impID: string, keptTemplateID?: string) => Promise<void>;
 }
 
 export function createMemoryDrops(deps: MemoryDropDeps): MemoryDrops {
-  const prepareMemoryDrop: MemoryDrops['prepareMemoryDrop'] = async (impID, keptTemplateID) => {
+  const prepareDrop = async (impID: string, keptTemplateID?: string): Promise<WriteWithFact> => {
     const write = await deps.sleepMemory.prepareDrop(impID, keptTemplateID);
 
     rmSync(deps.findPaths(impID).snapshotDir, { recursive: true, force: true });
@@ -28,9 +28,9 @@ export function createMemoryDrops(deps: MemoryDropDeps): MemoryDrops {
   };
 
   return {
-    prepareMemoryDrop,
+    prepareMemoryDrop: (impID) => prepareDrop(impID),
     dropMemory: async (impID, keptTemplateID) => {
-      const write = await prepareMemoryDrop(impID, keptTemplateID);
+      const write = await prepareDrop(impID, keptTemplateID);
 
       await withImpTransaction(deps.db, write);
     },

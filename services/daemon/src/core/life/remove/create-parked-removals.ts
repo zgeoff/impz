@@ -10,7 +10,7 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { requireHeldClaim } from '../../claims/require-held-claim';
-import type { DiskOperations, WorkID } from '../../drivers/disk/types';
+import type { WorkID } from '../../drivers/disk/types';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import { isHeldRecord } from '../../turns/is-held-record';
 import type { HeldRecord } from '../../turns/types';
@@ -22,22 +22,7 @@ import { REMOVE_KIND, REMOVE_RECOVERY, readOpenRemovals } from './read-open-remo
 import { removeImpDisk } from './remove-imp-disk';
 import { removeImpRow } from './remove-imp-row';
 import { stopRemovedImp } from './stop-removed-imp';
-import type { ImpRemovalCalls } from './types';
-
-interface ParkedEntry {
-  readonly id: string;
-  readonly kind: string;
-  readonly params: unknown;
-  readonly targetId: string | null;
-  readonly canRetry: boolean;
-  readonly impIds: readonly string[];
-}
-
-export interface RemovalCalls extends ImpRemovalCalls {
-  readonly now: () => number;
-  readonly listParked: () => readonly ParkedEntry[];
-  readonly disk: Pick<DiskOperations, 'dropStage'>;
-}
+import type { ParkedEntry, RemovalCalls } from './types';
 
 export interface StoredRemovals {
   readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
