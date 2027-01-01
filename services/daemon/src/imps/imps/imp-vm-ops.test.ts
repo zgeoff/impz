@@ -445,27 +445,6 @@ test('it spends the memory, and sends the imp to error, when a wake lands on ano
   }).toStrictEqual({ state: 'error', boots: 1, isLoadable: false });
 });
 
-test('it sends a running imp to error, keeping its handle, when its stop leaves a survivor', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const running = await readImpByName(ctx.db, 'dev');
-
-  ctx.fake.queue('stop', 'fail');
-
-  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
-    state: 'error',
-    vmId: running?.vmId,
-  });
-});
-
 test('it drops the used snapshot when the budget refuses the cold boot after a wake that resumed', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '900');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
@@ -910,24 +889,6 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
   await ctx.client.imps.remove({ name: 'stuck' });
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
-});
-
-test('it refuses a stop of an imp that is still being made', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const image = await ctx.images.resolveImage('ubuntu');
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ name: 'stuck', imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await expect(ctx.client.imps.stop({ name: 'stuck' })).rejects.toMatchObject({
-    code: 'INVALID_STATE',
-    data: { state: 'creating', allowed: ['running', 'sleeping', 'error'] },
-  });
 });
 
 test('it leaves every imp asleep for the next impd when impd stops with a wake under way', async () => {

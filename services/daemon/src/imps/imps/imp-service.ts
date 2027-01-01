@@ -5,20 +5,25 @@ import invariant from 'tiny-invariant';
 import { createNewImps } from '../../core/create/create-new-imps';
 import type { NewImpDeps } from '../../core/create/types';
 import type { AgentDial } from '../../core/drivers/vm/types';
-import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { createResizes } from '../../core/life/grow/create-resizes';
 import type { Resizes } from '../../core/life/grow/create-resizes';
 import { restoreNetwork } from '../../core/life/leases/restore-network';
 import type { LoadCalls } from '../../core/life/load/types';
+import { checkLiveness } from '../../core/life/match/check-liveness';
 import { createMatching } from '../../core/life/match/create-matching';
 import { lookAtRunningVMs } from '../../core/life/match/look-at-running-vms';
 import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
+import { createRemovals } from '../../core/life/remove/create-removals';
+import type { Removals } from '../../core/life/remove/create-removals';
 import { createShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
 import type { ShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
 import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
 import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
+import { createStops } from '../../core/life/stop/create-stops';
+import type { Stops } from '../../core/life/stop/create-stops';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
+import { readStopGuest } from '../../core/life/stop/read-stop-guest';
 import type {
   MoveOmission,
   ReadSnapshotMetadata,
@@ -28,6 +33,7 @@ import type {
 import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import type { WakeDependencies } from '../../core/life/vms/types';
 import { isRefused } from '../../core/tables/refused';
+import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import type { VMUsageReader } from '../../core/usage/create-vm-usage';
@@ -35,7 +41,6 @@ import { createGuestOpener } from '../../core/uses/create-guest-opener';
 import type { OpenImpGuest } from '../../core/uses/create-guest-opener';
 import type { UseTracker } from '../../core/uses/create-use-tracker';
 import { dialImpAgent } from '../../core/uses/dial-imp-agent';
-import type { WorkCaller } from '../../core/write-imp/ask';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -48,13 +53,8 @@ import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
 import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
+import { createImpCommands } from './imp-commands';
 import type { ImpCommands } from './imp-commands';
-import {
-  buildCreateCalls,
-  buildRemovalSteps,
-  createImpCommands,
-  wireImpTurns,
-} from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
 import { createImpVmOps } from './imp-vm-ops';
@@ -83,7 +83,6 @@ interface MoveTurn {
 }
 
 interface ImpCheckpointHooks {
-  readonly destroyImpId: ImpCommands['destroyImpId'];
   readonly withImp: <T>(
     name: ImpTarget,
     action: (imp: HeldRecord) => Promise<T>,
@@ -130,32 +129,34 @@ interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'>, ShutdownSl
   readonly memoryWarm: MemoryWarm | null;
 }
 
-export type ImpService = ImpCommands & {
-  readonly resizeDisk: Resizes['resizeDisk'];
-  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
-  readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
+export type ImpService = ImpCommands &
+  Stops &
+  Pick<Removals, 'destroyImp' | 'destroyImpId'> &
+  Pick<Resizes, 'resizeDisk'> & {
+    readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+    readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
 
-  readonly guestNetwork: ImpVms['guestNetwork'];
+    readonly guestNetwork: ImpVms['guestNetwork'];
 
-  readonly isUnmergeable: (id: string) => boolean;
+    readonly isUnmergeable: (id: string) => boolean;
 
-  readonly events: ImpEventLog;
+    readonly events: ImpEventLog;
 
-  readonly lookAtVMs: () => Promise<void>;
-  readonly readUsage: VMUsageReader['readUsage'];
-  readonly readCPUMs: VMUsageReader['readCPUMs'];
-  readonly readMemory: VMUsageReader['readMemory'];
+    readonly lookAtVMs: () => Promise<void>;
+    readonly readUsage: VMUsageReader['readUsage'];
+    readonly readCPUMs: VMUsageReader['readCPUMs'];
+    readonly readMemory: VMUsageReader['readMemory'];
 
-  // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
-  readonly readPluggedMib: (id: string) => number | undefined;
-  readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
+    // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
+    readonly readPluggedMib: (id: string) => number | undefined;
+    readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
 
-  readonly readRebootReason: () => string | null;
+    readonly readRebootReason: () => string | null;
 
-  // what the steps of a start, a sleep and a capture ask of impd, which the core's loads and the
-  // VM runtime take when they are built
-  readonly wakeDependencies: LoadCalls & WakeDependencies;
-};
+    // what the steps of a start, a sleep and a capture ask of impd, which the core's loads and the
+    // VM runtime take when they are built
+    readonly wakeDependencies: LoadCalls & WakeDependencies;
+  };
 
 export type Imps = ImpService &
   ImpRuntime &
@@ -171,15 +172,9 @@ export type Imps = ImpService &
     readonly observeStop: ImpVmOps['observeStop'];
   };
 
-export function createImpService(
-  deps: ImpServiceDeps,
-  connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
-    readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
-    readonly resume: (imp: HeldRecord, id: string) => Promise<void>;
-  },
-): Imps {
+export function createImpService(deps: ImpServiceDeps): Imps {
   const context = createImpContext(deps);
-  const turns = wireImpTurns(context);
+  const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));
   const parts = deps.impParts.stop;
 
   const readSnapshotMetadata: ReadSnapshotMetadata = async (dial) => {
@@ -205,14 +200,14 @@ export function createImpService(
   const ops = createImpVmOps(context, deps.storedStops, readSnapshotMetadata);
   const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
   const events = context.db.log;
-  const removals = connectRemovals(buildRemovalSteps(context));
+  const removals = createRemovals({ ...context, turns, stored: deps.work.removals });
+  const stops = createStops({ ...context, turns, storedStops: deps.storedStops });
   const resizes = createResizes({ ...context, ...deps.work, turns });
 
   const creates = createImpCreates({
     creates: createNewImps({
       ...context,
       ...deps.work,
-      ...buildCreateCalls(context),
       turns,
       encodeClaim: deps.encodeClaim,
       writeImageUse: deps.writeImageUse,
@@ -226,10 +221,10 @@ export function createImpService(
     ops,
     operations: deps.work,
     resumeGrow: resizes.resumeGrow,
-    resumeRemoval: removals.resume,
+    resumeRemoval: removals.resumeRemoval,
   });
 
-  const commands = createImpCommands({ context, turns, ops, remove: removals.remove });
+  const commands = createImpCommands({ context, turns, ops });
   const matching = createMatching({ ...context, ...turns, ...ops.matchCalls });
 
   const attempts = createSleepAttempts({
@@ -250,6 +245,9 @@ export function createImpService(
 
   return {
     ...commands,
+    stopImp: stops.stopImp,
+    destroyImp: removals.destroyImp,
+    destroyImpId: removals.destroyImpId,
     resizeDisk: resizes.resizeDisk,
     ...shutdown,
     ...matching,
@@ -287,28 +285,7 @@ export function createImpService(
     tryWithImp: (id, action) => turns.tryWithImp(id, action),
     haltImp: ops.stopImpVm,
     observeStop: ops.observeStop,
-    readStopGuest: async (imp, signal) => {
-      if (imp.state !== 'running' || imp.vmId === null) {
-        return null;
-      }
-
-      const ready = await context.vms
-        .probeAgent(buildFirecrackerHandle(imp.vmId), 1000)
-        .catch(() => false);
-
-      if (!ready) {
-        return null;
-      }
-
-      return {
-        vmId: imp.vmId,
-        dial: () => {
-          signal.throwIfAborted();
-
-          return dialImpAgent(context.vms, imp).connect(1024, signal);
-        },
-      };
-    },
+    readStopGuest: (imp, signal) => readStopGuest(context.vms, imp, signal),
     readMoveOmissions: async (id) => {
       const reports = await Promise.all(
         parts.map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),
