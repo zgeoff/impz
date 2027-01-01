@@ -19,7 +19,12 @@ import (
 	"github.com/zgeoff/impz/agent/internal/proto"
 )
 
-const keygenTimeout = 30 * time.Second
+// impd gives a booting guest 15 s to answer, and one claimed from a boot
+// template 10 s. A keygen that takes longer than this fails the reset, which
+// the next boot tries again, and not the boot.
+const bootKeygenTimeout = 5 * time.Second
+
+const claimKeygenTimeout = 30 * time.Second
 
 const stagePrefix = ".imp-hostkeys-"
 
@@ -27,7 +32,7 @@ type keygenFunc func(prefix string) error
 
 // impd keeps asking, through imp.reset_identity=1, until a boot reports ok.
 func Reset(runner proc.Runner, root fsroot.FS, env []string) string {
-	err := resetIdentityAt(root, keygenIn(runner, root, env))
+	err := resetIdentityAt(root, keygenIn(runner, root, env, bootKeygenTimeout))
 	// the new files must outlive a crash: impd stops asking after this boot
 	unix.Sync()
 	if err != nil {
@@ -38,18 +43,18 @@ func Reset(runner proc.Runner, root fsroot.FS, env []string) string {
 }
 
 // nil when the image has no ssh-keygen, which resetHostKeys takes as no keys to make
-func keygenIn(runner proc.Runner, root fsroot.FS, env []string) keygenFunc {
+func keygenIn(runner proc.Runner, root fsroot.FS, env []string, timeout time.Duration) keygenFunc {
 	path, err := lookPathIn(root, "ssh-keygen", env)
 	if err != nil {
 		return nil
 	}
-	return func(prefix string) error { return runKeygen(runner, path, prefix, env) }
+	return func(prefix string) error { return runKeygen(runner, path, prefix, env, timeout) }
 }
 
-// ResetHostKeys makes new SSH host keys as a boot's Reset does. An image with
-// no ssh-keygen keeps its keys.
+// ResetHostKeys makes new SSH host keys as a boot's Reset does, with more time.
+// An image with no ssh-keygen keeps its keys.
 func ResetHostKeys(runner proc.Runner, root fsroot.FS, env []string) error {
-	return resetHostKeys(root, keygenIn(runner, root, env))
+	return resetHostKeys(root, keygenIn(runner, root, env, claimKeygenTimeout))
 }
 
 // WriteMachineID puts id in the files a boot's Reset writes.
@@ -102,6 +107,10 @@ func resetHostKeys(root fsroot.FS, keygen keygenFunc) error {
 	if keygen == nil {
 		log.Printf("identity: no ssh-keygen; ssh host keys kept")
 		return nil
+	}
+	// an image that holds no key has none to share
+	if shared, err := listHostKeys(root, dir); err != nil || len(shared) == 0 {
+		return err
 	}
 	stage := filepath.Join(dir, stagePrefix+sysutil.RandomHex(8))
 	made := filepath.Join(stage, "etc/ssh")
@@ -181,7 +190,7 @@ func lookPathIn(root fsroot.FS, file string, env []string) (string, error) {
 
 // ssh-keygen -A -f prefix writes every missing default host key under
 // prefix/etc/ssh.
-func runKeygen(runner proc.Runner, path, prefix string, env []string) error {
+func runKeygen(runner proc.Runner, path, prefix string, env []string, timeout time.Duration) error {
 	p, err := runner.Start(proc.Spec{
 		Argv:  []string{path, "-A", "-f", prefix},
 		Env:   env,
@@ -196,7 +205,7 @@ func runKeygen(runner proc.Runner, path, prefix string, env []string) error {
 			return fmt.Errorf("exit %d, signal %d", st.Code, st.Signal)
 		}
 		return nil
-	case <-time.After(keygenTimeout):
-		return fmt.Errorf("still running after %s", keygenTimeout)
+	case <-time.After(timeout):
+		return fmt.Errorf("still running after %s", timeout)
 	}
 }

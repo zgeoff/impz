@@ -54,9 +54,11 @@ image disk, impd requires the host's guest architecture and a disk at least as l
 
 An image made from an imp, which the API calls a template, carries the source's on-disk identity.
 impd wakes a sleeping source before freezing it for the copy, because its saved memory can contain
-unwritten disk data. For a new imp from that image, the agent attempts to reset the machine ID and
-SSH host keys before starting services. impd keeps the reset pending until the agent reports
-success.
+unwritten disk data.
+
+Any image can hold a machine ID and SSH host keys, which every imp made from it would share. At the
+first boot of a new imp, the agent attempts to replace those it finds before starting services. impd
+keeps the reset pending until the agent reports success.
 
 ## Workload container
 

@@ -186,7 +186,7 @@ test('it builds the template on the second boot of a shape, and the next restore
   expect(ctx.fake.restores).toStrictEqual([
     {
       hostname: 'second',
-      isIdentityReset: false,
+      isIdentityReset: true,
       memFile: secondFiles.memFile,
     },
   ]);

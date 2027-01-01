@@ -119,8 +119,8 @@ export async function prepareNewImp(
   const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
   const id = input.id ?? Bun.randomUUIDv7();
 
-  // A template's disk holds its source's machine-id and SSH host keys.
-  const isIdentityResetPending = input.isIdentityResetPending ?? held?.source === 'imp';
+  // An image's disk can hold a machine-id and SSH host keys, which each imp made from it would share.
+  const isIdentityResetPending = input.isIdentityResetPending ?? true;
 
   const writeRecord = async () => {
     const imp = await createImpRecord(
