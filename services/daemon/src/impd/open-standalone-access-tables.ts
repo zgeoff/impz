@@ -3,7 +3,7 @@ import { createOpenTables } from '../core/tables/create-open-tables';
 import { createTransactions } from '../core/tables/create-transactions';
 import { openTableCatalog } from '../core/tables/open-table-catalog';
 import type { Trx } from '../core/tables/types';
-import { listCopiedImps } from '../core/write-imp/read-core-imp';
+import { listCopiedImps } from '../core/write-imp/list-copied-imps';
 import { openAccessTables } from '../services/access/open-access-tables';
 import type { AccessTables } from '../services/access/storage/types';
 import accessDeclarations from '../services/access/tables.json' with { type: 'json' };

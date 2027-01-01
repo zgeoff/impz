@@ -4,7 +4,7 @@ import type { Caller } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID, Log } from '../../core/tables/types';
 import type { Ask, Check } from '../../core/write-imp/ask';
-import type { Imp } from '../../core/write-imp/imp';
+import type { ReferencedImp } from '../../core/write-imp/imp';
 import type { OpenProgram, ProgramStart, ProgramStream } from '../../services/programs/types';
 import type { AgentForwarding } from './agent-forwarding';
 
@@ -30,7 +30,7 @@ interface OpenedCall {
   readonly procedure: 'ssh';
   readonly caller: Caller;
   readonly reference: string;
-  readonly imp: Pick<Imp, 'id' | 'name' | 'project'> | null;
+  readonly imp: Pick<ReferencedImp, 'id' | 'name' | 'project'> | null;
   readonly startedAtMs: number;
   readonly refusedWith: string | null;
 }
@@ -41,7 +41,7 @@ interface SshAccess {
 
   // decides on the name alone, before the imp is read
   readonly couldReach: (caller: Caller, reference: string, ref: ImpRef) => boolean;
-  readonly decideImp: (caller: Caller, imp: Imp, need: ExecNeed) => Refused | null;
+  readonly decideImp: (caller: Caller, imp: ReferencedImp, need: ExecNeed) => Refused | null;
   readonly checkImp: (caller: Caller, need: ExecNeed) => Check;
   readonly recordCall: (call: OpenedCall) => void;
 }
@@ -147,7 +147,7 @@ export interface GuestClient {
 
 export interface LoginDeps extends GuestCalls {
   // also finds an imp that its claim hides
-  readonly readImp: (ref: ImpRef) => Promise<Imp | null>;
+  readonly readImp: (ref: ImpRef) => Promise<ReferencedImp | null>;
 
   // runs a check on the imp as it is stored now
   readonly checkStoredImp: (id: ImpID, by: Check) => Promise<Refused | null>;
@@ -174,7 +174,7 @@ export interface OpenFailure {
 
 export interface Login {
   readonly caller: Caller;
-  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
+  readonly imp: Pick<ReferencedImp, 'id' | 'name' | 'project'>;
 }
 
 // What one login may open. Each call but closeGuestClient first runs the login's check on the imp

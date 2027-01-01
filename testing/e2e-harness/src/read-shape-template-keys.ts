@@ -21,7 +21,7 @@ export function buildTemplateScript(memoryMib: number, action: 'read' | 'remove'
     `const found = (await readBootTemplates(db)).filter((template) => parseTemplateMeta(template.artifact.meta)?.memoryMib === ${String(memoryMib)});`,
     action === 'remove'
       ? [
-          "const { withImpTransaction } = await load('platform/db/with-imp-transaction');",
+          "const { withImpTransaction } = await load('core/rows/with-imp-transaction');",
           "const { removeHold } = await load('core/files/artifacts/remove-hold');",
           "const { buildTemplateTag } = await load('core/life/templates/build-template-tag');",
           'await withImpTransaction(db, async (trx) => {',

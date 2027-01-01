@@ -842,7 +842,7 @@ test('it refuses an accept when a restore replaces the VM ahead of it', async ()
 
   await ctx.client.checkpoints.create({ name, label: 'before' });
 
-  const original = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
+  const original = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
   invariant(original !== null && original.vmID !== null);
 
@@ -885,7 +885,7 @@ test('it refuses an accept when a restore replaces the VM ahead of it', async ()
       expect(ctx.imps.tracker.count(imp.id, 'tunnel')).toBe(1);
     });
 
-    const waiting = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
+    const waiting = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
     expect(waiting?.vmID).toBe(original.vmID);
   } finally {
@@ -894,7 +894,7 @@ test('it refuses an accept when a restore replaces the VM ahead of it', async ()
 
   await restoring;
 
-  const replacement = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
+  const replacement = await ctx.impd.tableCore.imps.readImp(toTagged<ImpID>(imp.id));
 
   invariant(replacement !== null && replacement.vmID !== null);
 

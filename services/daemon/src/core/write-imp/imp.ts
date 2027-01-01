@@ -78,6 +78,9 @@ export interface Imp extends Definition {
   readonly uses: Readonly<Record<string, number>>;
 }
 
+// What a reference to an imp finds: enough to check a call, before anyone reads the rest
+export type ReferencedImp = Pick<Imp, 'id' | 'name' | 'project' | 'owner' | 'labels' | 'claim'>;
+
 // Proof that the core let a write about this imp through, in this transaction. A row about an imp
 // can't be written without it, and using it in another transaction throws.
 export type { WritableImp } from '../tables/create-transactions';

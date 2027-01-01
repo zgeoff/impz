@@ -315,7 +315,11 @@
             "services/daemon/src/core/events/{append-imp-event,create-imp-event-log,imp-log-entry}.ts"
           ],
           "daemon-core-errors": ["services/daemon/src/core/errors/**"],
-          "daemon-core-rows": ["services/daemon/src/core/{errors,rows}/**"],
+          // without the write of an imp's settings, which only the core's writer makes
+          "daemon-core-rows": [
+            "services/daemon/src/core/errors/**",
+            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
+          ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,errors,rows,tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/files/{build-checkpoint-reader,checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
@@ -708,7 +712,7 @@
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
-            "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer,to-imp-attributes}.ts",
+            "services/daemon/src/core/write-imp/{ask,claim,find-claim-feature,imp,imp-writer,to-imp-attributes}.ts",
             "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
@@ -775,12 +779,7 @@
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,vm}/**",
-            "services/daemon/src/core/{create,fits}/**",
-            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
-            "services/daemon/src/core/life/{boot,remove,restore}/**",
-            "services/daemon/src/core/uses/**",
-            "services/daemon/src/core/repair/**",
-            "services/daemon/src/core/turns/**"
+            "services/daemon/src/core/**"
           ]
         },
         "edges": [
@@ -2258,7 +2257,10 @@
           },
           {
             "name": "store-opener-module",
-            "modules": ["@impz/daemon/host/platform/db/open-database"],
+            "modules": [
+              "@impz/daemon/host/platform/db/open-database",
+              "@impz/daemon/host/core/imp-database"
+            ],
             "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "allow": ["test-store"],
             "allowTypeOnly": true,

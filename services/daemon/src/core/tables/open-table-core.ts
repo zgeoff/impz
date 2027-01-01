@@ -14,13 +14,9 @@ import type { ClaimToken } from '../rows/types';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { Claim } from '../write-imp/claim';
 import { createImpWriter } from '../write-imp/create-imp-writer';
-import {
-  listCoreImps,
-  readCoreImp,
-  readCoreImpByRef,
-  readCoreImps,
-} from '../write-imp/read-core-imp';
+import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
+import { readReferencedImp } from '../write-imp/read-referenced-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
 import { openTableCatalog } from './open-table-catalog';
@@ -135,8 +131,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
       followImps: followers.followImps,
 
       // a hidden imp too, with the claim that hides it
-      readImpByRef: (ref: Readonly<ImpRef>, trx?: Trx) =>
-        readCoreImpByRef(transactions.read(trx), ref, options.activity),
+      readImpByRef: (ref: Readonly<ImpRef>) => readReferencedImp(transactions.read(), ref),
       readImp: async (id: ImpID, trx?: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 

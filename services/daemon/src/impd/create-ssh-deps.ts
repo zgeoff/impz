@@ -9,7 +9,7 @@ import { openCountedStream } from '../core/uses/open-counted-stream';
 import { MAX_RELAYS_PER_FORWARD, runGuestListener } from '../core/uses/run-guest-listener';
 import type { OpenGuest } from '../core/uses/types';
 import type { Ask } from '../core/write-imp/ask';
-import type { Imp } from '../core/write-imp/imp';
+import type { ReferencedImp } from '../core/write-imp/imp';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { findSignalNumber, getSignalName } from '../platform/process/get-signal-name';
 import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
@@ -27,7 +27,9 @@ import { toAgentRefusal } from './to-agent-refusal';
 import type { GuestRuntime } from './types';
 
 interface SshCore {
-  readonly imps: { readonly readImpByRef: (ref: Readonly<ImpRef>) => Promise<Imp | null> };
+  readonly imps: {
+    readonly readImpByRef: (ref: Readonly<ImpRef>) => Promise<ReferencedImp | null>;
+  };
 }
 
 interface SshKeys {
