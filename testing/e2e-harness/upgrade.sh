@@ -207,7 +207,6 @@ list_host() {
 # Runs deploy/upgrade.sh on the sender, with its host files in <folder>. Docker stands in for the
 # Podman and the systemd of a host, under the container name that the script expects.
 run_script() (
-  trap - ERR
   files=$1
   # the sourced script would take the folder as its own argument
   shift
@@ -252,7 +251,10 @@ check_script_refused() {
   local line=$1 files=$root/refused
   list_host > "$root/before"
   # Inside an if, bash would ignore the set -e of the script, so it runs as a job.
-  run_script "$files" > "$root/upgrade.log" 2>&1 &
+  (
+    trap - ERR
+    run_script "$files"
+  ) > "$root/upgrade.log" 2>&1 &
   if wait "$!"; then
     echo "::error::upgrade.sh went on while a move was open"
     return 1
