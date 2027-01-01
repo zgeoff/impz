@@ -1,10 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import {
-  buildStubExecGuest,
   buildStubImpdReleaseFetch,
   readImpByName,
-  startStubExecAgent,
   startStubImpdRelease,
   startStubServiceAgent,
 } from '@impz/daemon/test-utils';
@@ -13,6 +11,8 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -282,7 +282,7 @@ test.each([
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = createStubShell();
 
   await createReadyImp(ctx.rootClient, { name: 'prod' });
   await createReadyImp(ctx.rootClient, { name: 'agent-one' });
@@ -291,13 +291,9 @@ test.each([
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    exec: guest.exec,
+    stack: ctx.stack,
   });
 
   await ctx.mcp.receive(

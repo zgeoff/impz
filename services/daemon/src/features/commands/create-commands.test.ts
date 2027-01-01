@@ -1,5 +1,6 @@
 import { expect, jest, mock, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
+import { decodeJsonPayload } from '@impz/agent-protocol';
 import { EXEC_PATH, procedureOwners } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import type { TestExecHandler } from '@impz/testing';
@@ -7,6 +8,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { z } from 'zod';
@@ -24,10 +26,8 @@ import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
 import { tryImpdSocket } from '../../test-utils/surface/try-impd-socket';
-import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
-import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
 
 async function setupTest(
   options: Pick<TestImpdOptions, 'wrapDatabase'> & { readonly customAgent?: boolean } = {},
@@ -1342,24 +1342,19 @@ test('#tryExecSocket starts true without a terminal', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.client, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
   invariant(record);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, record.id).vsockSocket, {
+    stack: ctx.stack,
   });
 
   await tryExecSocket(ctx.port, '', 'dev', { authorization: 'Bearer root-token' });
 
-  expect(guest.requests).toStrictEqual([{ argv: ['true'], tty: false }]);
+  expect(guest.received.map((frame) => decodeJsonPayload(frame))).toStrictEqual([
+    { op: 'exec', argv: ['true'], tty: false },
+  ]);
 });

@@ -28,6 +28,9 @@ export interface TestGuestStartOptions {
   // session.attach-checked, and keeps no log
   readonly lacksOffsets?: boolean;
 
+  // an agent from before the kill grace ignores it
+  readonly lacksKillGrace?: boolean;
+
   // ends the guest; with none, it ends with the test
   readonly stack?: Readonly<AsyncDisposableStack>;
 }
@@ -103,6 +106,7 @@ export async function startTestGuest(
     ...(options.dial !== undefined && { dial: options.dial }),
     ...(options.isParked !== undefined && { isParked: options.isParked }),
     lacksOffsets: options.lacksOffsets,
+    lacksKillGrace: options.lacksKillGrace,
     readInner: () => options.inner,
   });
 

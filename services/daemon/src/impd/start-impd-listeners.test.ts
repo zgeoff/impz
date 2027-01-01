@@ -13,6 +13,8 @@ import {
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -34,9 +36,7 @@ import { createImp, readImpByName } from '../platform/db/list-imps';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createMockCertificate } from '../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
-import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 
 async function setupTest(
   options: { env?: Readonly<Record<string, string>>; dataDir?: string } = {},
@@ -607,13 +607,9 @@ test('it runs a command in an imp that the consent of a grant names', async () =
 
   invariant(imp);
 
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    buildStubExecGuest(),
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    exec: createStubShell().exec,
+    stack: ctx.stack,
   });
 
   const server = ctx.impd.oauth.server;

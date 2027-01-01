@@ -17,6 +17,9 @@ export interface GuestExecOptions {
   readonly imp: string;
   readonly pid: number;
   readonly handler: TestExecHandler;
+
+  // an older agent ignores the kill grace
+  readonly lacksKillGrace: boolean;
   readonly reportError: (error: unknown) => void;
 }
 
@@ -32,7 +35,7 @@ export interface GuestExec {
 // the frames impd sends to the handler, and answers EXIT with what the handler returns.
 export function startGuestExec(options: Readonly<GuestExecOptions>): GuestExec {
   const socket = options.socket;
-  const killGraceMs = readKillGraceMs(options.request);
+  const killGraceMs = options.lacksKillGrace ? null : readKillGraceMs(options.request);
 
   const writeFrame = (frame: Uint8Array): void => {
     if (socket.writable) {
