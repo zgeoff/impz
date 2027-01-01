@@ -24,8 +24,14 @@ export interface EventRouteDeps {
 
 // how work stands that a caller asked for, with a failure in the words of the API
 export type WorkState =
-  | { readonly state: 'running' | 'succeeded' }
-  | { readonly state: 'failed'; readonly code: string; readonly message: string };
+  | { readonly state: 'running' }
+  | { readonly state: 'succeeded'; readonly endedAtMs: number }
+  | {
+      readonly state: 'failed';
+      readonly endedAtMs: number;
+      readonly code: string;
+      readonly message: string;
+    };
 
 export interface OperationRouteDeps {
   readonly access: Pick<Access, 'isOperationVisible' | 'requireAllowed' | 'requireLive'>;

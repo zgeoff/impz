@@ -14,10 +14,13 @@ interface Listening {
   isOver: boolean;
 }
 
-// how work stands that a caller asked for, with a failure in the words of the API
-type WorkState =
-  | { readonly state: 'running' | 'succeeded' }
+// how a caller's work ended, with a failure in the words of the API
+type WorkOutcome =
+  | { readonly state: 'succeeded' }
   | { readonly state: 'failed'; readonly code: string; readonly message: string };
+
+// how work stands that a caller asked for
+type WorkState = { readonly state: 'running' } | (WorkOutcome & { readonly endedAtMs: number });
 
 // The ends that stay known. An older one reads as its first operation ended.
 const KEPT_ENDS = 1000;
@@ -25,7 +28,7 @@ const KEPT_ENDS = 1000;
 export type Beginner = ReturnType<typeof createBeginner>;
 
 // answering a caller with the first operation that its work stores
-export function createBeginner() {
+export function createBeginner(now: () => number) {
   const listening = new AsyncLocalStorage<Listening>();
 
   // the work that still runs, and how the latest work ended, by the first operation that it stored
@@ -44,7 +47,7 @@ export function createBeginner() {
       const outcome = await toSettledResult(ended);
 
       running.delete(operationID);
-      ends.set(operationID, toEnd(outcome));
+      ends.set(operationID, { ...toWorkOutcome(outcome), endedAtMs: now() });
 
       const [oldest] = ends.keys();
 
@@ -115,7 +118,7 @@ export function createBeginner() {
   };
 }
 
-function toEnd(outcome: PromiseSettledResult<unknown>): WorkState {
+function toWorkOutcome(outcome: PromiseSettledResult<unknown>): WorkOutcome {
   if (outcome.status === 'rejected') {
     return toFailure(outcome.reason);
   }
@@ -128,8 +131,10 @@ function toEnd(outcome: PromiseSettledResult<unknown>): WorkState {
 }
 
 // an error that the API has no code for says nothing of itself to a caller
-function toFailure(error: unknown): WorkState {
-  return error instanceof ImpdError && Object.hasOwn(ERROR_STATUS_MAP, error.code)
-    ? { state: 'failed', code: error.code, message: error.message }
-    : { state: 'failed', code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' };
+function toFailure(error: unknown): WorkOutcome {
+  if (error instanceof ImpdError && Object.hasOwn(ERROR_STATUS_MAP, String(error.code))) {
+    return { state: 'failed', code: String(error.code), message: error.message };
+  }
+
+  return { state: 'failed', code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' };
 }

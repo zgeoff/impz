@@ -217,7 +217,7 @@ test('it opens SSH with its original settings after assembling another part list
     ...sources,
     access: { ...wiring.access, ...buildStubSignInAccess(), tokens: tokenStore },
     governed: {
-      beginner: createBeginner(),
+      beginner: createBeginner(host.clock.now),
       creates,
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },

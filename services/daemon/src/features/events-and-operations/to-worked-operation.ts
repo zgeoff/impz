@@ -17,14 +17,16 @@ export function toWorkedOperation(operation: Operation, work: WorkState | null):
       error: null,
       endedAt: null,
     }))
-    .with({ state: 'succeeded' }, (): Operation => ({
+    .with({ state: 'succeeded' }, (succeeded): Operation => ({
       ...operation,
       state: 'succeeded',
       error: null,
+      endedAt: succeeded.endedAtMs,
     }))
     .with({ state: 'failed' }, (failed): Operation => ({
       ...operation,
       state: 'failed',
+      endedAt: failed.endedAtMs,
       error: { code: failed.code, message: failed.message },
     }))
     .exhaustive();

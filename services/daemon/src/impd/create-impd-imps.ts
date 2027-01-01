@@ -253,7 +253,7 @@ export function createImpdImps(
 
   runtimeHolder.vms = vms;
 
-  const beginner = createBeginner();
+  const beginner = createBeginner(now);
 
   const operations = makeCallerRunner(
     createImpdOperations({

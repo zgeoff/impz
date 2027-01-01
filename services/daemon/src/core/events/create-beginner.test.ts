@@ -5,7 +5,7 @@ import { buildRefused, isRefused } from '../tables/refused';
 import { createBeginner } from './create-beginner';
 
 function setupTest() {
-  const beginner = createBeginner();
+  const beginner = createBeginner(() => 5000);
   const caller = { iss: 'host:test', sub: 'token:dev' };
 
   return {
@@ -96,27 +96,22 @@ test('it names the caller to the work, and to nothing that runs outside it', asy
 
 test('it no longer names the caller to a timer that the work left behind', async () => {
   const ctx = setupTest();
-  const later = Promise.withResolvers<void>();
   const read = Promise.withResolvers<unknown>();
 
   await ctx.begin(() => {
-    setImmediate(async () => {
-      await later.promise;
-
+    setImmediate(() => {
       read.resolve(ctx.beginner.readStarter());
     });
 
     return Promise.resolve('done');
   });
 
-  later.resolve();
-
   await expect(read.promise).resolves.toBeNull();
 });
 
 test('it keeps two beginners apart', async () => {
   const ctx = setupTest();
-  const other = createBeginner();
+  const other = createBeginner(() => 5000);
 
   const begun = await ctx.begin(() => {
     other.noteStored('job');
@@ -168,7 +163,10 @@ test.each([
 
   await ctx.beginner.waitForWork('job');
 
-  expect([before, ctx.beginner.readWork('job')]).toStrictEqual([{ state: 'running' }, row.state]);
+  expect([before, ctx.beginner.readWork('job')]).toStrictEqual([
+    { state: 'running' },
+    { ...row.state, endedAtMs: 5000 },
+  ]);
 });
 
 test('#readWork knows nothing of an operation that no work stored first', () => {

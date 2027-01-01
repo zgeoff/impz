@@ -258,17 +258,18 @@ test('#operations.wait lasts until the cold boot that follows a wake whose memor
   const whileBooting = await ctx.client.operations.get({ id });
   const outcome = await waitForOutcome(waiting, 200);
 
+  ctx.advance(1000);
   held.release();
 
   const ended = await waiting;
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
-  expect([whileBooting.state, outcome, ended.state, ended.error, imp.state]).toStrictEqual([
-    'running',
-    'hung',
+  expect([whileBooting.state, outcome, imp.state]).toStrictEqual(['running', 'hung', 'running']);
+
+  expect([ended.state, ended.error, ended.endedAt?.getTime()]).toStrictEqual([
     'succeeded',
     null,
-    'running',
+    ctx.now(),
   ]);
 });
 
