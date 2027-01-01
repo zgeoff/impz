@@ -207,9 +207,12 @@ pkgs.testers.runNixOSTest {
       host.wait_for_unit("multi-user.target")
 
       def start_imp_host(want_rc="0"):
+          # the old container is gone before up.rc is: one that is still starting
+          # would write it again, and take the state meant for the new one
+          host.succeed("systemctl stop imp-host")
           host.succeed("rm -f ${stateDir}/up.rc")
           host.succeed("systemctl reset-failed imp-host || true")
-          host.succeed("systemctl restart imp-host")
+          host.succeed("systemctl start imp-host")
           host.wait_until_succeeds("test -s ${stateDir}/up.rc", timeout=120)
           rc = host.succeed("cat ${stateDir}/up.rc").strip()
           out = host.succeed("cat ${stateDir}/up.out")
