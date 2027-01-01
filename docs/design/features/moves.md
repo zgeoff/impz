@@ -415,16 +415,6 @@ The other columns of the tickets, how many tickets the loop takes at once, how p
 the blob layout of a file set and how long to keep ended tickets beyond the
 [rollback window](./host-upkeep.md#moving-a-host-to-another-release).
 
-## Build it
-
-1. Take a claim where a move had a mark, and keep the files of a set with `openHolds`.
-2. Move the code into the folder with the artifact sets, signing key and trust list.
-3. Give the tickets their phases. The migration stops on an open ticket and names it.
-4. Build the receiver: `check`, `drop`, `narrowImp`, and `createImp` from the new copy.
-5. Build the sender with the second export, and the CLI with it. In the same change, delete the old
-   header, its reader and its history, the replay of checkpoints, the read records, the artifact
-   sets and the kinds of stored work that they ran as.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
