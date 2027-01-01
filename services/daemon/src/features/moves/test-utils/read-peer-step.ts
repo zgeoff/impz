@@ -1,13 +1,11 @@
 import { isOneOf } from '@zgeoff/std';
-import { PEER_READS } from '../tickets/constants';
-import type { PEER_CALLS } from '../tickets/constants';
+import { PEER_CALLS, PEER_CALL_PREFIX, PEER_READS } from '../tickets/constants';
 
 type PeerCall = keyof typeof PEER_CALLS;
 
 export type PeerStep = PeerCall | 'index' | 'blob';
 
-const CALL_PREFIX = '/move/';
-const CALLS: readonly PeerCall[] = ['check', 'open', 'accept', 'done', 'drop'];
+const CALLS = Object.keys(PEER_CALLS).filter((key): key is PeerCall => key in PEER_CALLS);
 
 // Names the call or the read that one host sends another, or undefined for any other request.
 export function readPeerStep(request: Readonly<Request>): PeerStep | undefined {
@@ -21,7 +19,7 @@ export function readPeerStep(request: Readonly<Request>): PeerStep | undefined {
     return 'blob';
   }
 
-  const call = path.slice(CALL_PREFIX.length);
+  const call = path.slice(PEER_CALL_PREFIX.length);
 
-  return path.startsWith(CALL_PREFIX) && isOneOf(call, CALLS) ? call : undefined;
+  return path.startsWith(PEER_CALL_PREFIX) && isOneOf(call, CALLS) ? call : undefined;
 }

@@ -6,7 +6,7 @@ import type { Stop } from '../../../core/tables/types';
 import { sendToPeer } from '../peers/send-to-peer';
 import type { PeerDeps } from '../peers/send-to-peer';
 import type { TrustedIssuer } from '../trust/types';
-import { MoveIndexSchema, PEER_CALLS, PEER_READS } from './constants';
+import { MoveIndexSchema, PEER_CALLS, PEER_CALL_PREFIX, PEER_READS } from './constants';
 import type { PeerAnswer, PeerAsk, PeerCallName, PeerCalls } from './types';
 
 // a file read ends when no byte comes for this long, however many came before
@@ -30,7 +30,7 @@ export function createPeerCalls(deps: PeerDeps): PeerCalls {
     ask: PeerAsk<Name>,
     signal: Stop,
   ): Promise<PeerAnswer<Name> | Refused> => {
-    const path = `/move/${call}`;
+    const path = `${PEER_CALL_PREFIX}${call}`;
 
     const response = await sendToPeer(deps, {
       peer: requireURL(peer),

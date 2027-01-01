@@ -44,7 +44,7 @@ export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Pr
   // Imps go first, since each holds its checkpoints, leases, networks, grants
   // and image.
   for (const name of listOwned(imps)) {
-    await client.imps.remove({ name });
+    await removeImpIfPresent(client, name);
   }
 
   for (const name of listOwned(networks)) {
