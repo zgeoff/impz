@@ -402,8 +402,10 @@
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,types}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           // who started a stored operation, and the key they may retry it with, as its row keeps them
@@ -415,8 +417,10 @@
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
@@ -546,8 +550,11 @@
             "services/daemon/src/core/uses/create-use-tracker.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
-            "services/daemon/src/platform/db/{append-imp-event,list-imps,observe-imp-writes,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
-            "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
+            "services/daemon/src/core/errors/build-not-found-error.ts",
+            "services/daemon/src/core/events/append-imp-event.ts",
+            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,types}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts"
           ],
           // the files at the top of the core and of its life folder, which build the core from its parts
           "daemon-core-assembly": [
@@ -690,9 +697,9 @@
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
           "daemon-access-internals": [
             "services/daemon/src/services/access/{build-caller-access,build-checked-call,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
-            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
+            "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
-            "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"
+            "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal}.ts"
           ],
           "daemon-access-entries": [
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,create-caller-checks,create-login-access,is-move-claim,list-caller-imps,require-create-access,to-caller-error}.ts",
@@ -1062,7 +1069,6 @@
             "from": ["daemon-core-uses"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-core-rows",
               "daemon-core-uses",
               "daemon-driver-types",
               "daemon-claim-checks",
@@ -1078,19 +1084,13 @@
           {
             "name": "daemon-layer-core-repair",
             "from": ["daemon-core-repair"],
-            "allow": [
-              "daemon-core-rows",
-              "daemon-turn-input",
-              "daemon-turn-reads",
-              "daemon-held-record"
-            ],
+            "allow": ["daemon-turn-input", "daemon-turn-reads", "daemon-held-record"],
             "reason": "Read the imp under its turn and take the host checks from the runtime."
           },
           {
             "name": "daemon-turn-owners",
             "from": ["daemon-turn-owners"],
             "allow": [
-              "daemon-core-rows",
               "daemon-open-removals",
               "daemon-core-turns",
               "daemon-turn-reads",
@@ -1149,7 +1149,6 @@
             ],
             "from": ["daemon-core-turns"],
             "allow": [
-              "daemon-core-rows",
               "daemon-core-turns",
               "daemon-claim-checks",
               "daemon-trx-guard",
@@ -1185,8 +1184,6 @@
             "ignore": ["**/*.test.ts"],
             "from": ["daemon-core-remove"],
             "allow": [
-              "daemon-core-log",
-              "daemon-core-rows",
               "daemon-imp-disk-holder",
               "daemon-operation-starter-format",
               "daemon-core-remove",
@@ -1208,7 +1205,6 @@
             "from": ["daemon-core-grow"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-core-rows",
               "daemon-operation-starter-format",
               "daemon-core-grow",
               "daemon-grow-dependencies",
@@ -1229,7 +1225,6 @@
             "from": ["daemon-core-restart"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-core-rows",
               "daemon-core-restart",
               "daemon-core-vms",
               "daemon-restart-dependencies",
