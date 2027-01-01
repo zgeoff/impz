@@ -42,7 +42,14 @@ function setupTest() {
 
   writeFileSync(
     join(tempDirectory, 'deploy/upgrade.sh'),
-    'podman exec imp-host impz sleep active\nsystemctl stop imp-host\nsystemctl restart imp-host\n',
+    `[ "$#" = 0 ] || exit 2
+copy=/var/lib/imp/db-copies/imp-1.sqlite
+echo unit > "$IMP_HOST_UNIT_FILE"
+echo profile > "$IMP_HOST_SECCOMP_FILE"
+podman exec imp-host impz sleep active
+systemctl stop imp-host
+systemctl restart imp-host
+`,
   );
 
   createStubBin(stubDirectory, 'git', {

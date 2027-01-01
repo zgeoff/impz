@@ -200,14 +200,17 @@ check_images() {
 }
 
 list_host() {
-  impz list | jq -c 'map({id,state}) | sort'
+  impz list | jq -c 'map({id,name,state}) | sort'
   docker exec "$sender" find /var/lib/imp/db-copies
 }
 
 # Runs deploy/upgrade.sh on the sender, with its host files in <folder>. Docker stands in for the
 # Podman and the systemd of a host, under the container name that the script expects.
 run_script() (
+  trap - ERR
   files=$1
+  # the sourced script would take the folder as its own argument
+  shift
   mkdir "$files"
   printf 'IMP_HOST_IMAGE=%s\nIMP_STORAGE_BACKEND=%s\nIMP_ZFS_ROOT=%s\n' \
     "$candidate" "$storage" "${datasets[$sender]:-}" > "$files/imp-host.env"
@@ -227,8 +230,10 @@ run_script() (
     case "$1" in
       stop) stop_sender ;;
       restart)
+        [ -s "$IMP_HOST_UNIT_FILE" ]
+        [ -s "$IMP_HOST_SECCOMP_FILE" ]
         # the name that the later checks read the copy by
-        sudo sh -c 'cp -p "$1"/imp-*.sqlite "$1/rehearsal.sqlite"' sh "$root/$sender/db-copies"
+        sudo cp -p "$root/$sender/db-copies/${copy##*/}" "$root/$sender/db-copies/rehearsal.sqlite"
         check_records baseline
         start_host "$sender" "$candidate"
         ;;
@@ -256,7 +261,7 @@ check_script_refused() {
   grep -F "$line" "$root/upgrade.log" > /dev/null
   list_host > "$root/after"
   cmp "$root/before" "$root/after"
-  if [ -e "$files/systemctl-calls" ] || [ -e "$files/imp-host.service" ]; then
+  if [ "$(ls "$files")" != imp-host.env ]; then
     echo "::error::upgrade.sh changed the host before it refused"
     return 1
   fi

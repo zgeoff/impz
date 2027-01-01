@@ -82,25 +82,25 @@ export function checkSteps(
 ): void {
   const rows = db
     .query(`
- SELECT operations.kind || ' ' || position || ' ' || operation_steps.name || ' ' || operation_steps.state
+ SELECT operations.kind, position, operation_steps.name, operation_steps.state
  FROM operation_steps JOIN operations ON operations.id = operation_id
  WHERE operation_id = ? ORDER BY position`)
     .values(operationID);
 
-  const steps = z
-    .array(z.tuple([z.string()]))
-    .parse(rows)
-    .flat()
-    .join(', ');
-
-  const finishState = bootState === 'running' ? 'queued' : 'succeeded';
-
   const shapes = [
-    `imp.create 0 network succeeded, imp.create 1 disk succeeded, imp.create 2 boot ${bootState}`,
-    `imp.new 0 disk succeeded, imp.new 1 boot ${bootState}, imp.new 2 finish ${finishState}`,
+    [
+      ['imp.create', 0, 'network', 'succeeded'],
+      ['imp.create', 1, 'disk', 'succeeded'],
+      ['imp.create', 2, 'boot', bootState],
+    ],
+    [
+      ['imp.new', 0, 'disk', 'succeeded'],
+      ['imp.new', 1, 'boot', bootState],
+      ['imp.new', 2, 'finish', bootState === 'running' ? 'queued' : 'succeeded'],
+    ],
   ];
 
-  if (!shapes.includes(steps)) {
+  if (!shapes.some((shape) => Bun.deepEquals(shape, rows))) {
     throw new Error('Changed create steps');
   }
 }
@@ -115,7 +115,7 @@ export function checkNewCreate(db: Database, name: string): void {
   checkSteps(db, id);
 }
 
-// The ticket of the move that the imp has under way.
+// The ticket that offers the imp to another host, which has not taken it yet.
 export function readOpenTicket(db: Database, name: string) {
   const query = hasPhases(db)
     ? "SELECT id, imp_id FROM send_tickets WHERE imp_name = ? AND phase IN ('preparing', 'offered')"
