@@ -2,16 +2,24 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import { writeFileDurably, writeToDisk } from '../../platform/process/write-file-durably';
 
 export interface HostIdentity {
   readonly hostID: string;
   readonly issuer: string;
 }
 
-export function readValue(dataDir: string): HostIdentity {
+interface FileMode {
+  readonly mode: number;
+}
+
+interface DurableWrites {
+  readonly writeFileDurably: (path: string, data: string, options: FileMode) => void;
+  readonly writeToDisk: (paths: readonly string[]) => void;
+}
+
+export function readValue(dataDir: string, writes: DurableWrites): HostIdentity {
   const path = join(dataDir, 'tailnet-names', 'host-id');
-  const hostID = readHostID(path);
+  const hostID = readHostID(path, writes);
 
   if (!/^[0-9a-f]{32}$/v.test(hostID)) {
     throw new Error(`${path} must contain a host ID with 32 lowercase hexadecimal digits`);
@@ -20,10 +28,10 @@ export function readValue(dataDir: string): HostIdentity {
   return { hostID, issuer: `host:${hostID}` };
 }
 
-function readHostID(path: string): string {
+function readHostID(path: string, writes: DurableWrites): string {
   try {
     if (!existsSync(path)) {
-      writeHostID(path);
+      writeHostID(path, writes);
     }
 
     return readFileSync(path, 'utf8').trim();
@@ -34,7 +42,7 @@ function readHostID(path: string): string {
   }
 }
 
-function writeHostID(path: string): void {
+function writeHostID(path: string, writes: DurableWrites): void {
   const directory = dirname(path);
   const pending = `${path}.${randomBytes(8).toString('hex')}.tmp`;
   const id = randomBytes(16).toString('hex');
@@ -42,7 +50,7 @@ function writeHostID(path: string): void {
   mkdirSync(directory, { recursive: true });
 
   try {
-    writeFileDurably(pending, `${id}\n`, { mode: 0o600 });
+    writes.writeFileDurably(pending, `${id}\n`, { mode: 0o600 });
 
     try {
       linkSync(pending, path);
@@ -52,7 +60,7 @@ function writeHostID(path: string): void {
       }
     }
 
-    writeToDisk([directory]);
+    writes.writeToDisk([directory]);
   } finally {
     rmSync(pending, { force: true });
   }
