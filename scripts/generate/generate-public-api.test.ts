@@ -455,37 +455,41 @@ test('it removes Commands RPCs and the upgrade after deleting its registration a
 });
 
 test.each([
-  { feature: 'events-and-operations', command: 'events', args: [] },
-  { feature: 'leases', command: 'hold', args: ['dev', '2h'] },
-])('it reports that the local build lacks $command before contacting impd', async (row) => {
-  const ctx = setupTest();
+  { feature: 'events-and-operations', assembly: 'create-parts', command: 'events', args: [] },
+  { feature: 'leases', assembly: 'create-guest-parts', command: 'hold', args: ['dev', '2h'] },
+] as const)(
+  'it reports that the local build lacks $command before contacting impd',
+  async (row) => {
+    const ctx = setupTest();
 
-  ctx.generateWithout(row.feature);
+    ctx.generateWithout(row.feature, row.assembly);
 
-  const host = startStubServer(() => new Response('unexpected request', { status: 500 }));
-  const preload = join(import.meta.dir, '../src/test-utils/preload-omitted-cli.ts');
-  const cli = join(import.meta.dir, '../../apps/cli/src/main.ts');
+    // Events retries server errors. Refuse stray requests so the assertion can report them.
+    const host = startStubServer(() => new Response('unexpected request', { status: 403 }));
+    const preload = join(import.meta.dir, '../src/test-utils/preload-omitted-cli.ts');
+    const cli = join(import.meta.dir, '../../apps/cli/src/main.ts');
 
-  const result = await runChild(
-    [process.execPath, '--preload', preload, cli, row.command, ...row.args],
-    {
-      cwd: ctx.root,
-      env: {
-        XDG_CONFIG_HOME: ctx.root,
-        IMP_URL: host.url,
-        IMP_TOKEN: 'fixture',
-        OMITTED_FEATURE: row.feature,
+    const result = await runChild(
+      [process.execPath, '--preload', preload, cli, row.command, ...row.args],
+      {
+        cwd: ctx.root,
+        env: {
+          XDG_CONFIG_HOME: ctx.root,
+          IMP_URL: host.url,
+          IMP_TOKEN: 'fixture',
+          OMITTED_FEATURE: row.feature,
+        },
       },
-    },
-  );
+    );
 
-  expect({ ...result, requests: host.requests }).toStrictEqual({
-    stdout: '',
-    stderr: `{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"This impz build does not support ${row.command}."}}\n`,
-    exitCode: 1,
-    requests: [],
-  });
-});
+    expect({ ...result, requests: host.requests }).toStrictEqual({
+      stdout: '',
+      stderr: `{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"This impz build does not support ${row.command}."}}\n`,
+      exitCode: 1,
+      requests: [],
+    });
+  },
+);
 
 test('it creates, sleeps and wakes an imp in a build without Events and operations', async () => {
   const ctx = setupTest();
