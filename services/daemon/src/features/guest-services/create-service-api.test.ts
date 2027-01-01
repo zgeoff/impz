@@ -1019,7 +1019,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
     opened.text += chunk.value;
   }
 
-  const frames = await Array.fromAsync({ length: 80 }, async () => {
+  const frames = await Array.fromAsync({ length: 80 }, async (_, slot) => {
     const reading = reader.read();
 
     await jest.advanceTimersByTimeAsync(4999);
@@ -1028,7 +1028,10 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
 
     await jest.advanceTimersByTimeAsync(1);
 
-    invariant(Bun.peek.status(reading) !== 'pending', 'the stream missed a keepalive');
+    invariant(
+      Bun.peek.status(reading) !== 'pending',
+      `the stream missed keepalive ${slot + 1} of 80`,
+    );
 
     const frame = await reading;
 
@@ -2220,14 +2223,32 @@ test('it refuses a remove of a service named like an object’s own method as NO
 });
 
 test.each([
-  { when: 'before an add is applied', oldArgv: null, applies: false, restarts: false, port: null },
-  { when: 'after an add is applied', oldArgv: null, applies: true, restarts: false, port: 4000 },
+  {
+    when: 'before an add is applied',
+    oldArgv: null,
+    applies: false,
+    restarts: false,
+    port: null,
+    advertised: [],
+    argv: null,
+  },
+  {
+    when: 'after an add is applied',
+    oldArgv: null,
+    applies: true,
+    restarts: false,
+    port: 4000,
+    advertised: ['web'],
+    argv: 'second',
+  },
   {
     when: 'before a replacement is applied',
     oldArgv: 'first',
     applies: false,
     restarts: false,
     port: 3000,
+    advertised: ['web'],
+    argv: 'first',
   },
   {
     when: 'after a replacement is applied',
@@ -2235,6 +2256,8 @@ test.each([
     applies: true,
     restarts: false,
     port: 4000,
+    advertised: ['web'],
+    argv: 'second',
   },
   {
     when: 'before an add is applied and impd restarts',
@@ -2242,6 +2265,8 @@ test.each([
     applies: false,
     restarts: true,
     port: null,
+    advertised: [],
+    argv: null,
   },
   {
     when: 'before a replacement is applied and impd restarts',
@@ -2249,6 +2274,8 @@ test.each([
     applies: false,
     restarts: true,
     port: 3000,
+    advertised: ['web'],
+    argv: 'first',
   },
   {
     when: 'after an add is applied and impd restarts',
@@ -2256,6 +2283,8 @@ test.each([
     applies: true,
     restarts: true,
     port: 4000,
+    advertised: ['web'],
+    argv: 'second',
   },
   {
     when: 'after a replacement is applied and impd restarts',
@@ -2263,6 +2292,8 @@ test.each([
     applies: true,
     restarts: true,
     port: 4000,
+    advertised: ['web'],
+    argv: 'second',
   },
 ])('it reconciles a cut reply $when', async (trial) => {
   const ctx = await setupTest({ customAgent: true });
@@ -2386,9 +2417,11 @@ test.each([
 
   expect(advertised.addresses).toStrictEqual([
     { kind: 'local', url: imp.url, service: null },
-    ...(trial.port === null
-      ? []
-      : [{ kind: 'local' as const, url: imp.url.replace('dev', 'web--dev'), service: 'web' }]),
+    ...trial.advertised.map((service) => ({
+      kind: 'local' as const,
+      url: imp.url.replace('dev', `${service}--dev`),
+      service,
+    })),
   ]);
 
   expect([
@@ -2397,13 +2430,7 @@ test.each([
     list.services[0]?.isUnsettled,
     list.addressesWithoutService,
     repeated,
-  ]).toStrictEqual([
-    trial.applies ? 'second' : trial.oldArgv,
-    trial.port,
-    undefined,
-    undefined,
-    list,
-  ]);
+  ]).toStrictEqual([trial.argv, trial.port, undefined, undefined, list]);
 });
 
 test.each([

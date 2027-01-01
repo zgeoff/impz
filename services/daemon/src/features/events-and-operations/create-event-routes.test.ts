@@ -83,7 +83,7 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
 
   invariant(!opening.done, 'the event stream ended before opening');
 
-  const frames = await Array.fromAsync({ length: 80 }, async () => {
+  const frames = await Array.fromAsync({ length: 80 }, async (_, slot) => {
     const reading = reader.read();
 
     await jest.advanceTimersByTimeAsync(4999);
@@ -92,7 +92,10 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
 
     await jest.advanceTimersByTimeAsync(1);
 
-    invariant(Bun.peek.status(reading) !== 'pending', 'the stream missed a keepalive');
+    invariant(
+      Bun.peek.status(reading) !== 'pending',
+      `the stream missed keepalive ${slot + 1} of 80`,
+    );
 
     const frame = await reading;
 
