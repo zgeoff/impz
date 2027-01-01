@@ -42,11 +42,13 @@ import { createPolicyGuests } from './create-policy-guests';
 import { createPolicyLeases } from './create-policy-leases';
 import type { ImpdDeps } from './impd-deps';
 import type { loadImpdFirewall } from './load-impd-firewall';
+import type { ImpdStopParts } from './stop-impd';
 import type { PartSources } from './types';
 
 export interface FirewallSources extends Readonly<Awaited<ReturnType<typeof loadImpdFirewall>>> {
   readonly secretFiles: SecretFiles;
   readonly ipv6: Ipv6Plan | null;
+  readonly plan: Pick<ImpdStopParts, 'secrets' | 'broker' | 'egress'>;
 }
 
 export interface ImpdFirewall {
@@ -59,7 +61,8 @@ export interface ImpdFirewall {
   readonly writeNewPolicy: ReturnType<typeof createNewPolicyWriter>;
 }
 
-// Makes the secrets, the broker and the firewall, and starts none of them
+// Makes the secrets, the broker and the firewall. Each goes into the stop plan at once, so a start
+// that fails while it makes a later part still stops them.
 export function createImpdFirewall(
   config: Config,
   deps: Readonly<ImpdDeps>,
@@ -68,6 +71,7 @@ export function createImpdFirewall(
   const core = sources.tables;
   const parts = sources.firewall;
   const ipv6 = parts.ipv6;
+  const plan = parts.plan;
 
   // the broker and the resolver admit a source only through its open lease, with namespaces on or
   // off
@@ -110,6 +114,8 @@ export function createImpdFirewall(
     ...buildSecretTools(deps.tickerTimer),
   });
 
+  plan.secrets = secrets;
+
   const guests = createPolicyGuests(deps.db);
   const policies = createPolicyStore(core.policyTables, guests);
 
@@ -141,6 +147,8 @@ export function createImpdFirewall(
     now: brokerNow,
   });
 
+  plan.broker = broker;
+
   const egress = createEgressService({
     config,
     ...policyDeps,
@@ -167,6 +175,8 @@ export function createImpdFirewall(
     ...deps.egress,
     now: deps.egress?.now ?? deps.clock.now,
   });
+
+  plan.egress = egress;
 
   const networks = createNetworkService({ ...policyDeps, egress, owed: egress.owed });
 

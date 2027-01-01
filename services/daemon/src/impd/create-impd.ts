@@ -226,7 +226,7 @@ async function startImpdParts(
 
   const state = { ready: false };
 
-  const { firewall, ...made } = createParts(config, deps, {
+  const { firewall, partsBeforeImps, ...made } = createParts(config, deps, {
     selection: boundaries.parts,
     self,
     host,
@@ -234,7 +234,7 @@ async function startImpdParts(
     core,
     storage: stored,
     saved: savedFiles,
-    firewall: { ...loaded, secretFiles, ipv6 },
+    firewall: { ...loaded, secretFiles, ipv6, plan },
     access,
     peers,
     readTailscale,
@@ -248,13 +248,7 @@ async function startImpdParts(
   const broker = firewall.broker;
   const sessions = made.sessions;
 
-  Object.assign(plan, {
-    secrets,
-    broker,
-    egress,
-    https: made.https,
-    stopSessionLogs: sessions?.close,
-  });
+  Object.assign(plan, { https: made.https, stopSessionLogs: sessions?.close });
 
   const owners = boundaries.parts === 'none' ? TABLES_ONLY_OWNERS : new Set(Object.keys(folders));
 
@@ -302,7 +296,7 @@ async function startImpdParts(
     },
   };
 
-  await lifecycle.runPhase('beforeImps', made.partsBeforeImps);
+  await lifecycle.runPhase('beforeImps', partsBeforeImps);
 
   begin('networks');
 

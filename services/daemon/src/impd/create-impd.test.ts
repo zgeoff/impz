@@ -1157,6 +1157,35 @@ test('it closes the ports it opened when a later startup step fails', async () =
   expect(dns.port).toBe(dnsPort);
 });
 
+test('it cancels the switch of its identity key when a start fails on a bad CA file', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, { env: { IMP_IDENTITY_ISSUER: 'imp-host-a' } });
+
+  await ctx.client.identity.stageKey({ at: new Date(Date.now() + 600_000) });
+
+  const staged = Object.keys(ctx.tickers.readDelays());
+
+  // the data folder is there, so the config takes it, and no start can read a folder as a file
+  const restarting = ctx.restartImpd(undefined, {
+    env: {
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'cf-token',
+      IMP_ACME_CA_FILE: ctx.dataDir,
+    },
+  });
+
+  await expect(restarting).rejects.toMatchObject({ code: 'EISDIR' });
+
+  expect({ staged, left: Object.keys(ctx.tickers.readDelays()) }).toStrictEqual({
+    staged: expect.toIncludeAllMembers(['identity-key-switch']),
+    left: [],
+  });
+});
+
 test('it opens no proxy port for an imp written to its database after it stops', async () => {
   const ctx = await setupTest();
 
