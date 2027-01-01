@@ -316,10 +316,11 @@ pass before the release, and who decides, in the tracking issue that [the plan](
 ### 14. Memory forks
 
 - **Builds:** a capture with memory, and a create from it.
-- **The core runs a whole life.** It runs a start, with the hooks `beforeStart`, `afterStart` and
-  `afterSlotFreed`, and a wake, which waits for the same hooks. It also runs a sleep, and matches
-  imps to their VMs after a restart. The decisions move from `imps/imps` to [life](./core/life.md)
-  and [the state](./core/the-imp.md#the-status-of-an-imp), and the steps from `vm/runtime`.
+- **The core runs a whole life.** It runs a start, with the hooks `beforeStart` and `afterStart`,
+  and a wake, which waits for the same hooks. It calls `afterSlotFreed` when the lease of a slot
+  goes. It also runs a sleep, and matches imps to their VMs after a restart. The decisions move from
+  `imps/imps` to [life](./core/life.md) and [the state](./core/the-imp.md#the-status-of-an-imp), and
+  the steps from `vm/runtime`.
 - **`vm` holds only drivers.** Boot templates go behind `VmDriver.templates`. What is left in `vm`
   implements the [drivers](./core/drivers.md).
 - **Deletes:** the kind `vm.fork-memory` and the use of its column `memory_fork_pending`,
@@ -358,8 +359,8 @@ upgrade, and moves stay off until every host runs this release, so no code reads
 - **Migrates:** the tickets that have ended gain their last phase, so that a
   [rollback](./features/host-upkeep.md#moving-a-host-to-another-release) can still find a hand-over.
 - **Deletes:** the kinds `move-start`, `move-receive`, `artifact-publish` and `artifact-fetch`, the
-  old header with its reader and its history, the replay of checkpoints, the read records and the
-  `moveSets` flag.
+  old header with its reader and its history, the replay of checkpoints, the artifact sets, the read
+  records and the `moveSets` flag.
 - **You notice:** a move to a full host is refused while the imp still runs.
 - **Proof:** each kill point on either host, once and twice, between two real hosts on this build.
   An imp goes there and back with its checkpoint.

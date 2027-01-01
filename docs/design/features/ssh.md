@@ -261,8 +261,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it closes SSH connections before shutdown sleeps their imps` in
       `features/ssh/handle-session.test.ts`
 - ~~"it closes every connection before an imp sleeps"~~ Struck, because a forced sleep ends the
-  programs and forwards but [keeps the connection](#what-can-arrive-in-the-middle). The next channel
-  wakes the imp.
+  programs and forwards but keeps the connection. A program started after it
+  [wakes the imp again](#opening-something-over-a-login).
 - [x] "it accepts no client of a listener from an earlier VM":
       `it refuses a listener client after a forced sleep and wake replaces its VM` in
       `impd/create-activity-loop.test.ts` and

@@ -64,8 +64,8 @@ await client.moves.status({ ticket, waitSeconds: 25 });
 - `left` names what stayed behind: leases, pins, private networks, and grants that the target didn't
   take. Each comes from the part that owns it, in the answer of the target's `createImp`. The target
   sends the list back with `done`.
-- Until the [API step of the route](../route.md#17-the-other-folders-and-the-api), `moves.send`
-  waits for the end of the move, as it does now.
+- Until [17.31](../plan.md#17-the-other-folders-and-the-api), `moves.send` waits for the end of the
+  move, as it does now.
 
 **Events.** The source appends `MoveStarted` and `MoveAborted` while the imp is shown. A client then
 sees the hand-over as the imp's removal at the source, and as a new imp at the target. No other

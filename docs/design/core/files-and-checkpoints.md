@@ -160,12 +160,12 @@ await to.receive(body, { maxBytes, diskBytes });
   ([`features/checkpoints`](../features/checkpoints.md)), and never by the imp. A pin is a second
   hold with a key of its own, so it stays when the imp and its checkpoints go.
 
-**A hold whose owner died.** A holder is a feature's name and a key. The key names the row that is
-the reason, such as a ticket or a pin. The commit that ends the owner also drops its hold. When a
-restart cuts the work in between, the feature drops its own leftovers at the next start, such as the
-holds of an imp whose removal was cut. The core does the same for its own holds, with open work and
-arrivals. It never drops a feature's hold by its key, because it can't see the feature's rows: it
-could drop one that a cut fetch still needs.
+**A hold whose owner died.** A holder is a feature's name and a key. The key names the reason: a
+row, such as a ticket or a pin, or a call that is under way, such as a fork. A feature drops the
+hold once the reason ends. When a restart cuts the work before that, the feature drops its own
+leftovers at the next start, such as the hold on the capture of a fork that was cut. The core does
+the same for its own holds, with open work and arrivals. It never drops a feature's hold by its key,
+because it can't see the feature's rows: it could drop one that a cut fetch still needs.
 
 ## What removes files
 
@@ -378,7 +378,7 @@ Look beside each tick for the check. Unticked items remain open. Each path start
       `it refuses memory notes of an unreadable version before calling the writer` in
       `impd/create-impd-files.test.ts`
 - ~~`it drops the holds of a dead owner at start, and keeps one whose row is there`~~ Struck,
-  because no sweep covers every feature. A hold is dropped [with its owner](#what-holds-files), and
+  because no sweep covers every feature. Each feature drops [its own holds](#what-holds-files), and
   a sweep by the core could drop one that a cut fetch still needs.
 - [x] If you import the disk driver or the store of saved files in a feature or service,
       `bun run lint` fails. See `daemon-drivers-sealed`, `daemon-part-dependencies` and each part's

@@ -22,8 +22,8 @@ Find what each step changes, migrates and deletes, and the way back, in [the rou
   included. Replace the adapter in the piece that builds the service.
 - **Own your files.** Change only the files that your piece owns, and the shared ones below. Never
   run two pieces whose files overlap at the same time: one waits for the other.
-- **Start when what you wait for is merged,** and the tracking issue has reached your piece. The
-  piece's **Waits for** column names what it builds on.
+- **Start when the tracking issue has reached your piece.** Its **Waits for** column names what it
+  builds on.
 - **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
 - **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
@@ -557,8 +557,8 @@ Build from [route](./route.md).
 
 ## Before you assign a piece
 
-Before assigning a piece, check every entry in its **Waits for** column and which files other agents
-own. Two pieces can share a starting point and still need different work to finish first.
+Before assigning a piece, check its place in
+[the tracking issue](https://github.com/zgeoff/impz/issues/1576) and which files other agents own.
 
 ## Fixes that arrive meanwhile
 
