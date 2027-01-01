@@ -363,7 +363,7 @@ test('it hides the imp until the source hands it over', async () => {
 
   const started = ctx.target.client.imps.start({ name: 'dev' });
 
-  await expect(started).rejects.toThrow(/is moving between hosts/u);
+  await expect(started).rejects.toMatchObject({ code: 'ARRIVING' });
 
   decided.resolve();
 
