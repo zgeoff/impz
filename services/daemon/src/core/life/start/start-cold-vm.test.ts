@@ -2191,7 +2191,8 @@ test.each([
     }
   }
 
-  const page = await ctx.client.events.list({ after: 0, limit: 1000 });
+  const logID = await ctx.db.log.readLogID();
+  const page = await ctx.client.events.list({ after: 0, logID, limit: 1000 });
 
   const booted = page.events.flatMap((event) =>
     event.ev === 'ImpChanged' && event.reason === 'booted' && event.imp.name === row.name

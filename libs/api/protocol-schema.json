@@ -13888,7 +13888,8 @@
           }
         },
         "required": [
-          "after"
+          "after",
+          "logID"
         ],
         "additionalProperties": false
       },
@@ -15987,7 +15988,8 @@
           }
         },
         "required": [
-          "after"
+          "after",
+          "logID"
         ],
         "additionalProperties": false
       },

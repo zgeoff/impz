@@ -487,7 +487,8 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   const outcome = await waitForOutcome(waking, 10_000);
   const imp = await readImpByName(ctx.db, 'dev');
   const invariants = await readBrokenInvariants(ctx, true);
-  const events = await ctx.client.events.list({ after: 0, limit: 1000 });
+  const logID = await ctx.db.log.readLogID();
+  const events = await ctx.client.events.list({ after: 0, logID, limit: 1000 });
 
   expect(outcome).toBe('failed');
 

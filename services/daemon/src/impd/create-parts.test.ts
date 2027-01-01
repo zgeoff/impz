@@ -269,8 +269,8 @@ test('it serves no event or operation procedure with an empty part list', async 
 
   const replies = await Promise.allSettled([
     ctx.client.events.snapshot(),
-    ctx.client.events.stream({ after: 0 }),
-    ctx.client.events.list({ after: 0 }),
+    ctx.client.events.stream({ after: 0, logID: 'log-a' }),
+    ctx.client.events.list({ after: 0, logID: 'log-a' }),
     ctx.client.operations.get({ id: 'missing' }),
     ctx.client.operations.list(),
     ctx.client.operations.wait({ id: 'missing' }),

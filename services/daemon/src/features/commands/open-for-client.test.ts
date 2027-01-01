@@ -79,7 +79,8 @@ async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {
       }));
     },
     listAgentExecs: async () => {
-      const page = await harness.client.events.list({ after: 0, limit: 1000 });
+      const logID = await harness.db.log.readLogID();
+      const page = await harness.client.events.list({ after: 0, logID, limit: 1000 });
 
       return page.events.filter((event) => event.ev === 'AgentExec');
     },

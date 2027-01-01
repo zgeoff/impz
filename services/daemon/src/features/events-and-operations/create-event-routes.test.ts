@@ -63,11 +63,13 @@ test('it sends a keepalive comment every 5 s through a stream with no event', as
     jest.useRealTimers();
   });
 
+  const logID = await ctx.readLogID();
+
   const response = await ctx.impd.api.app.handle(
     new Request('http://impd.test/rpc/events/stream', {
       method: 'POST',
       headers: { authorization: 'Bearer root-token', 'content-type': 'application/json' },
-      body: JSON.stringify({ json: { after: 0 } }),
+      body: JSON.stringify({ json: { after: 0, logID } }),
     }),
   );
 
@@ -1328,6 +1330,28 @@ test('it leaves out an old event of an image builder that had no claim yet', asy
 
   expect(page).toStrictEqual({ events: [], after: head, logID, hasMore: false });
 });
+
+test.each(['stream', 'list'])(
+  'it refuses a call of events.%s with a cursor that does not name its log',
+  async (call) => {
+    const ctx = await setupTest();
+
+    const response = await ctx.impd.api.app.handle(
+      new Request(`http://impd.test/rpc/events/${call}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer root-token', 'content-type': 'application/json' },
+        body: JSON.stringify({ json: { after: 0 } }),
+      }),
+    );
+
+    const refusal: unknown = await response.json();
+
+    expect({ status: response.status, refusal }).toMatchObject({
+      status: 400,
+      refusal: { json: { code: 'BAD_REQUEST', data: { issues: [{ path: ['logID'] }] } } },
+    });
+  },
+);
 
 test('it lists a reset alone for a cursor from another log', async () => {
   const ctx = await setupTest();

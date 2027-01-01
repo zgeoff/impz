@@ -71,9 +71,15 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
 
   await harness.createTestImage('ubuntu');
 
+  const listEvents = async () => {
+    const logID = await harness.db.log.readLogID();
+
+    return harness.client.events.list({ after: 0, logID, limit: 1000 });
+  };
+
   // the fallback of the last event that ended a boot
   const readEventFallback = async () => {
-    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+    const page = await listEvents();
 
     const fallbacks = page.events.flatMap((event) =>
       event.ev === 'ImpChanged' && event.reason === 'booted' ? [event.detail?.fallback] : [],
@@ -84,7 +90,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
 
   // the detail of every event that ended a wake that restored its memory
   const readWokeDetails = async () => {
-    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+    const page = await listEvents();
 
     return page.events.flatMap((event) =>
       event.ev === 'ImpChanged' && event.reason === 'woke' ? [event.detail] : [],
@@ -93,7 +99,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
 
   // the events that stopped the imp, as a wake that ran its guest leaves it
   const readStoppedEvents = async () => {
-    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+    const page = await listEvents();
 
     return page.events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'stopped');
   };

@@ -57,7 +57,8 @@ test('it waits until an event stream has started, so an event published after re
     controller.abort();
   });
 
-  const events = await ctx.client.events.stream({ after: 0 }, { signal: controller.signal });
+  const seen = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(seen.position, { signal: controller.signal });
 
   const stream = readInBackground(events);
 
@@ -75,7 +76,8 @@ test('it fails the open event streams at a drop', async () => {
 
   await ctx.dashboardImpd.logIn();
 
-  const events = await ctx.client.events.stream({ after: 0 });
+  const seen = await ctx.client.events.snapshot();
+  const events = await ctx.client.events.stream(seen.position);
 
   await ctx.dashboardImpd.waitForEventStream();
 
