@@ -25,6 +25,10 @@ import { resolveImpName } from './resolve-imp-name';
 const CREATE_TRIES = 3;
 const OPEN_POLICY: EgressPolicy = { mode: 'open', allow: [] };
 
+// Throws when the caller, as its credential's rows hold it now, may not make this imp from its
+// sources.
+export type CheckCreate = (queries: ImpQueries) => Promise<void>;
+
 interface NewImpInput {
   readonly claim?: Pick<Claim, 'token'>;
   readonly claimColumns?: ImpClaimColumns;
@@ -59,7 +63,7 @@ interface NewImpInput {
   readonly checkCopySource?: ((trx: ImpTransaction) => Promise<void>) | undefined;
 
   // runs next in that transaction, for an imp that a caller makes
-  readonly checkCreate?: ((queries: ImpQueries) => Promise<void>) | undefined;
+  readonly checkCreate?: CheckCreate | undefined;
 
   readonly onInserted?: ((trx: ImpTransaction, imp: ImpRecord) => Promise<void>) | undefined;
 }

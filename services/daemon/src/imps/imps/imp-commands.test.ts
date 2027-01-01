@@ -431,7 +431,8 @@ test('#updateImp refuses a caller whose rights end after the turn checked them, 
   const before = await readImpByName(ctx.db, 'dev');
 
   const refused = buildRefused('FORBIDDEN', 'this caller may not manage the imp');
-  const check = mock<Check>().mockResolvedValueOnce(null).mockResolvedValueOnce(refused);
+  const answers = [null, refused];
+  const check: Check = () => Promise.resolve(answers.shift() ?? refused);
 
   const updating = ctx.imps.updateImp(
     { kind: 'name', name: 'dev', by: check },
@@ -443,6 +444,38 @@ test('#updateImp refuses a caller whose rights end after the turn checked them, 
   const after = await readImpByName(ctx.db, 'dev');
 
   expect(after).toStrictEqual(before);
+});
+
+test('#updateImp runs its second check in the transaction that writes the settings', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pr-142--shop' });
+  await ctx.imps.createImp({ name: 'pr-142' });
+
+  const before = await readImpByName(ctx.db, 'pr-142');
+
+  const ports = [before?.httpPort, 9999];
+
+  // what the second check writes goes with the settings, which the other imp's host label refuses
+  const check: Check = async (trx, imp) => {
+    const queries = ctx.impd.tableCore.readLegacyQueries(trx);
+
+    await runSql(queries, 'UPDATE imps SET http_port = ? WHERE id = ?', [ports.shift(), imp.id]);
+
+    return null;
+  };
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'pr-142', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const after = await readImpByName(ctx.db, 'pr-142');
+
+  expect([after, ports]).toStrictEqual([before, []]);
 });
 
 test('#createImp keeps one name in two projects at two host labels', async () => {

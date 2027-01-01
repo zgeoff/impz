@@ -338,8 +338,8 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           throw buildNotFoundError('imp', formatImpTarget(target));
         }
 
-        // The call's one credential check: after the wait for the turn, and after the fresh read
-        // with its repair, which is impd's own and runs whole either way.
+        // The turn's credential check: after the wait for the turn, and after the fresh read with its
+        // repair, which is impd's own and runs whole either way.
         await requireTargetCaller(context, target, imp);
 
         try {

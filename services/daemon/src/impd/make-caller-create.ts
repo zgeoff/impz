@@ -7,6 +7,7 @@ import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
 import type { ImpCreation } from '../core/create/types';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
+import type { CheckCreate } from '../imps/imps/create-imp-record';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -29,7 +30,7 @@ interface CheckedInput extends Omit<Parameters<CreateImp>[0], 'retryKey' | 'imag
   readonly image: CallerImage;
   readonly isBackedUp: boolean | undefined;
   readonly owner: ReturnType<typeof toImpOwner>;
-  readonly checkCreate: (queries: ImpQueries) => Promise<void>;
+  readonly checkCreate: CheckCreate;
 }
 
 export interface CallerCreateDeps {

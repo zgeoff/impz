@@ -11,6 +11,7 @@ import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CheckCreate } from '../imps/imps/create-imp-record';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -33,7 +34,7 @@ import type { ForkDeps } from './create-parts';
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 
 interface ForkInput extends Omit<AskedFork, 'caller'> {
-  readonly checkCreate: (queries: ImpQueries) => Promise<void>;
+  readonly checkCreate: CheckCreate;
 }
 
 type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
@@ -41,7 +42,7 @@ type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
 type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
 interface ForkCreateInput extends Omit<FilledForkInput, 'caller'> {
-  readonly checkCreate: (queries: ImpQueries) => Promise<void>;
+  readonly checkCreate: CheckCreate;
   readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
   readonly onInserted: (trx: ImpTransaction, fork: ImpRecord) => Promise<void>;
 }
@@ -80,7 +81,6 @@ export function buildForkDeps(
   core: CheckpointCore,
   host: ForkHost,
 ): ForkDeps {
-  // the input with the caller's check in place of the caller
   const toCheckedInput = <Input extends AskedFork>(input: Input) => {
     const { caller, ...fork } = input;
 

@@ -11,7 +11,6 @@ import type { Claim } from '../../core/write-imp/claim';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
 import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
@@ -19,6 +18,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import type { AbsentImage } from '../../services/images/storage/image-record';
 import { createImpRecord } from './create-imp-record';
+import type { CheckCreate } from './create-imp-record';
 import type { ImpContext } from './imp-context';
 
 export interface CreateImpInput {
@@ -77,9 +77,9 @@ export interface CreateImpInput {
   // the ports of the services that a copied disk brings, each with an address of its own
   readonly servicePorts?: ServicePorts | undefined;
 
-  // Throws when the caller, as its credential's rows hold it now, may not make this imp from its
-  // sources. That transaction runs it too; left out for an imp that impd makes for itself.
-  readonly checkCreate?: (queries: ImpQueries) => Promise<void>;
+  // runs before the create starts and in the transaction that writes the imp's row; left out for an
+  // imp that impd makes for itself
+  readonly checkCreate?: CheckCreate;
 
   // runs last in the transaction that writes the imp's row, so what it writes commits with the row
   readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
