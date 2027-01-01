@@ -63,7 +63,7 @@ export interface BuildersDeps {
   readonly testRegistry?: BuilderTestRegistry | null;
 
   readonly startTimer?: StartTimer;
-  readonly stopping?: AbortSignal;
+  readonly stopping: AbortSignal;
   readonly openClaims: OpenClaims;
 
   readonly clock?: Pick<Clock, 'now' | 'sleep'>;
@@ -100,7 +100,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
         return 'stale';
       }
 
-      if (deps.stopping?.aborted !== true) {
+      if (!deps.stopping.aborted) {
         logger
           .with({ imp: name })
           .error(
@@ -126,7 +126,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
     retrying.add(key);
 
     const tryAgain = async () => {
-      if (deps.stopping?.aborted === true) {
+      if (deps.stopping.aborted) {
         retrying.delete(key);
 
         return;
@@ -151,7 +151,7 @@ export function createBuilders(deps: BuildersDeps): Builders {
     };
 
     const scheduleRetry = () => {
-      if (deps.stopping?.aborted === true) {
+      if (deps.stopping.aborted) {
         retrying.delete(key);
 
         return;
