@@ -182,7 +182,7 @@ function buildPullArm(index: number, ref: string, pull: StubDockerPull, state: s
     return `  ${formatShellWord(`pull --quiet ${ref}`)}) ${fail} ;;`;
   }
 
-  const count = formatShellWord(join(state, `pull-count-${String(index)}`));
+  const quotedCountFilePath = formatShellWord(join(state, `pull-count-${String(index)}`));
 
-  return `  ${formatShellWord(`pull --quiet ${ref}`)}) echo >>${count}; [ "$(wc -l <${count})" -gt ${String(pull.failures)} ] || { ${fail}; }; ${land} ;;`;
+  return `  ${formatShellWord(`pull --quiet ${ref}`)}) echo >>${quotedCountFilePath}; [ "$(wc -l <${quotedCountFilePath})" -gt ${String(pull.failures)} ] || { ${fail}; }; ${land} ;;`;
 }
