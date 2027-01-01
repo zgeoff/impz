@@ -586,7 +586,8 @@
           ],
           "daemon-program-type-sources": [
             "services/daemon/src/platform/db/**",
-            "services/daemon/src/vm/agent-client/**"
+            "services/daemon/src/vm/agent-client/**",
+            "services/daemon/src/vm/storage/**"
           ],
           "daemon-sessions": ["services/daemon/src/features/sessions/**"],
           "daemon-session-logs": ["services/daemon/src/drivers/session-logs/**"],
