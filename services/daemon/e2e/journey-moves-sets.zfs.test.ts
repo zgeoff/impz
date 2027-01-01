@@ -219,13 +219,10 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
     return next;
   });
 
-  const explained = await runImpWith(onB, 'explain', name, '--human');
-
   expect(out).toContain(`${name}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
   expect(moved.state).toBe('sleeping');
   expect(Number(second)).toBeGreaterThan(Number(first));
-  expect(explained).toContain('restored from memory');
 });
 
 test('it finishes a move when impd on the sender is killed once the imp is on offer, with the file intact', async () => {

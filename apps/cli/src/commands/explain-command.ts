@@ -7,12 +7,12 @@ import type { ImpClient } from '../config/create-imp-client';
 import { buildExplainedMove } from '../output/build-explained-move';
 import { buildExplanation } from '../output/build-explanation';
 import { formatExplain } from '../output/format-explain';
-import { readLastBoot } from './read-last-boot';
 import { readOpenMove } from './read-open-move';
 
 export const explainCommand = defineCommand({
   name: 'explain',
-  description: "Show how an imp's last boot went: restored from memory, or cold and why",
+  description:
+    'Show why an imp is awake, when it booted cold and why, and whether its next boot is cold',
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -36,11 +36,11 @@ export const explainCommand = defineCommand({
 
       const imp = result.value;
 
-      const lastBoot = await readLastBoot(client, imp.id);
+      const explained = await client.imps.explain({ name: imp.id });
       const checkpoints = await client.checkpoints.listDetails({ name: imp.id });
       const ticket = await readNewestMove(client, imp.id);
 
-      const explanation = buildExplanation(imp, lastBoot, checkpoints, ticket);
+      const explanation = buildExplanation(imp, explained, checkpoints, ticket);
 
       ctx.extensions.impz.print(explanation, () => formatExplain(explanation));
     }),

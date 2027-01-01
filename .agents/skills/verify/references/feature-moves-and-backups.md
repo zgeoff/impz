@@ -16,7 +16,7 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
   line.
 - trust between hosts: a move needs it. Drive it in [host-trust](feature-host-trust.md).
 - backup: `impz backups run`, `list`, `restore` and `check`. Can't be driven: neither launch target
-  sets `IMP_BACKUP_REPOSITORY`, so backups are off.
+  sets `IMP_BACKUP_REPOSITORY`, so backups are off. Drive the refusal of `impz backups list`.
 
 ## How a user reaches it
 
@@ -39,7 +39,7 @@ bun verify terminal screen
   `wv-move` still `running` in `imps list`, and `cp1` still listed by
   `impz checkpoints list wv-move`. End with `destroy-imp`.
 - Make `wv-explain` with `create-imp`, type `impz explain wv-explain --human` in `shell`, and see
-  its name, state and last boot with no `move` line. End with `destroy-imp`.
+  its name and state with no `move` line. End with `destroy-imp`.
 - Name the move between hosts, the `move` line of `impz explain` and the backup in `--not-reached`.
 
 ## Gotchas

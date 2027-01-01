@@ -48,6 +48,11 @@ interface GuestOptions {
   readonly token?: ClaimToken;
 }
 
+interface ParkedWork {
+  readonly operationID: string;
+  readonly why: string;
+}
+
 export interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'> {
   readonly openBuilderExec: (
     imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
@@ -94,6 +99,9 @@ export interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'> {
   readonly waitForLifecycle: () => Promise<void>;
 
   readonly isImpBusy: (id: string) => boolean;
+
+  // the parked work on the imp; null for an imp with none
+  readonly findParked: (id: string) => ParkedWork | null;
 
   // the refusal that parked work gives everyone who wants the imp
   readonly readParked: (id: string) => Refused | null;
@@ -142,6 +150,12 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const turns = parts.turns;
   const ops = parts.ops;
   const listeners = createGuestListeners();
+
+  const findParked = (id: string): ParkedWork | null => {
+    const parked = context.listParked().find((entry) => entry.impIds.includes(id));
+
+    return parked === undefined ? null : { operationID: parked.id, why: parked.why };
+  };
 
   const acquire = async (
     named: Readonly<CheckedTarget>,
@@ -385,14 +399,15 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       parts.isWaitingForRAM(id) ||
       turns.isTaken(id) ||
       context.listParked().some((entry) => entry.impIds.includes(id)),
+    findParked,
     readParked: (id) => {
-      const parked = context.listParked().find((entry) => entry.impIds.includes(id));
+      const parked = findParked(id);
 
-      return parked === undefined
+      return parked === null
         ? null
         : buildRefused(
             'PARKED',
-            `Operation ${parked.id} is parked: ${parked.why}. Only remove works on this imp.`,
+            `Operation ${parked.operationID} is parked: ${parked.why}. Only remove works on this imp.`,
           );
     },
     countTurnQueue: (id) => turns.countQueued(id),

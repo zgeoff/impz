@@ -1249,6 +1249,18 @@ test('#imps.get allows only a removal for an imp with parked work', async () => 
   expect(shown.allowedActions).toStrictEqual(['remove']);
 });
 
+test('#imps.explain names the parked work on an imp, and why it waits', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const operationID = await ctx.queueAndRestart(imp.id);
+  const explained = await ctx.client.imps.explain({ name: 'fern' });
+
+  expect(explained.parked).toStrictEqual({
+    operationID,
+    why: 'no operation of kind wood.join is defined',
+  });
+});
+
 test('#imps.wake ignores a parked save of files, which does not hold the imp', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'fern' });

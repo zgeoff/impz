@@ -1,6 +1,7 @@
 import type { ApiPart, Call, Handlers } from '../../api/types';
 import { isRefused } from '../../core/tables/refused';
 import { createImpViews } from './create-imp-views';
+import { readExplanation } from './read-explanation';
 import { readUrls } from './read-urls';
 import type { ImpAsk, ImpsAPIDeps, SeenImp } from './types';
 
@@ -49,6 +50,14 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
       },
 
       get: (input, call) => showAfter(call, input.name, commands.readImp),
+
+      explain: async (input, call) => {
+        const sight = { caller: call.caller, nowMs: deps.clock.now() };
+
+        const imp = await views.readVisibleImp(sight, call.imp.id, input.name);
+
+        return isRefused(imp) ? imp : readExplanation(deps, imp);
+      },
 
       remove: async (input, call) => {
         await commands.removeImp({ call, reference: input.name }, input.id);

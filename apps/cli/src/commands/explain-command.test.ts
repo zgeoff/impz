@@ -8,7 +8,6 @@ import {
   createHeldMove,
   createImage,
 } from '@impz/daemon/test-utils';
-import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -48,29 +47,6 @@ async function setupTest() {
 
   const readImp = (name: string) => box.client.imps.get({ name });
 
-  const startMemoryForkHost = async () => {
-    const forkBox = await startImpdHost(stack, {
-      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
-      cgroups: buildStubCpuCgroups().cgroups,
-    });
-
-    forkBox.fake.agent.version = '0.22.0';
-
-    await forkBox.createTestImage('ubuntu');
-
-    return forkBox;
-  };
-
-  const startTemplateHost = async () => {
-    const templateBox = await startImpdHost(stack, {
-      env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
-    });
-
-    await templateBox.createTestImage('ubuntu');
-
-    return templateBox;
-  };
-
   // the CLI of a test reads the host that a run names
   const explainOn = (host: Readonly<{ url: string }>, token = 'test-token') => {
     writeHostConfig(env, {
@@ -87,20 +63,14 @@ async function setupTest() {
     explainOn,
     useToken,
     readImp,
-    startMemoryForkHost,
-    startTemplateHost,
     createDevMove: () => createHeldMove(stack, 'dev'),
   };
 }
 
-test('it shows a new imp’s first boot as cold, not restored', async () => {
+test('it says why a running imp is awake, and when it booted cold', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.box.client, { name: 'web' });
-
-  const imp = await ctx.readImp('web');
-
-  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -108,37 +78,15 @@ test('it shows a new imp’s first boot as cold, not restored', async () => {
   });
 
   expect(shown).toStrictEqual({
-    stdout: `name        web\n${ownerLine}state       running\nlast boot   cold boot\n`,
+    stdout: expect.stringMatching(
+      /^name {8}web\nowner {7}token:root \(host:[0-9a-f]+\)\nstate {7}running\nawake {7}[^\n]+\ncold boots {2}[^\n,]+, a start\n$/u,
+    ),
     stderr: '',
     code: 0,
   });
 });
 
-test('it shows a woken imp’s last boot as restored from memory', async () => {
-  const ctx = await setupTest();
-
-  await createReadyImp(ctx.box.client, { name: 'web' });
-
-  await ctx.box.client.imps.sleep({ name: 'web' });
-  await ctx.box.client.imps.wake({ name: 'web' });
-
-  const imp = await ctx.readImp('web');
-
-  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
-
-  const shown = await runCLIInProcess({
-    args: ['explain', 'web', '--human'],
-    env: ctx.env,
-  });
-
-  expect(shown).toStrictEqual({
-    stdout: `name        web\n${ownerLine}state       running\nlast boot   restored from memory\n`,
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it shows the last boot of a sleeping imp', async () => {
+test('it counts no wake from memory among the cold boots of a sleeping imp', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.box.client, { name: 'web' });
@@ -147,23 +95,21 @@ test('it shows the last boot of a sleeping imp', async () => {
   await ctx.box.client.imps.wake({ name: 'web' });
   await ctx.box.client.imps.sleep({ name: 'web' });
 
-  const imp = await ctx.readImp('web');
-
-  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
-
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
   expect(shown).toStrictEqual({
-    stdout: `name        web\n${ownerLine}state       sleeping\nlast boot   restored from memory\n`,
+    stdout: expect.stringMatching(
+      /^name {8}web\nowner {7}token:root \(host:[0-9a-f]+\)\nstate {7}sleeping\ncold boots {2}[^\n,]+, a start\n$/u,
+    ),
     stderr: '',
     code: 0,
   });
 });
 
-test('it shows a failed memory load as a fallback, with its detail and time', async () => {
+test('it says why and when a wake booted cold', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.box.client, { name: 'web' });
@@ -181,14 +127,14 @@ test('it shows a failed memory load as a fallback, with its detail and time', as
 
   expect(shown).toStrictEqual({
     stdout: expect.stringMatching(
-      /^name {8}web\nowner {7}token:root \(host:[0-9a-f]+\)\nstate {7}running\nlast boot {3}cold boot: wake failed: load failed\nfallback {4}load-failed\ndetail {6}wake failed: load failed\noom kill {4}no\nat {10}\d{4}-\d\d-\d\dT[\d:.]+Z\nmemory kept no\n$/u,
+      /^name {8}web\nowner {7}token:root \(host:[0-9a-f]+\)\nstate {7}running\nawake {7}[^\n]+\nlast boot {3}cold boot: wake failed: load failed\ncold boots {2}[^\n,]+, a wake that couldn't use its memory\n {12}[^\n,]+, a start\n$/u,
     ),
     stderr: '',
     code: 0,
   });
 });
 
-test('it prints the fallback as JSON as the API sends it', async () => {
+test('it prints why a wake booted cold as JSON', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.box.client, { name: 'web' });
@@ -211,16 +157,15 @@ test('it prints the fallback as JSON as the API sends it', async () => {
       name: 'web',
       owner: { iss: expect.stringMatching(/^host:/v), sub: 'token:root' },
       state: 'running',
-      lastBoot: { cause: 'cold', reason: 'wake failed: load failed' },
-      fallback: {
-        reason: {
-          code: 'load-failed',
-          detail: 'wake failed: load failed',
-          isOomKill: false,
-        },
-        atMs: expect.any(Number),
-        isMemoryKept: false,
-      },
+      coldBootReason: 'wake failed: load failed',
+      awake: { because: expect.any(String), message: expect.any(String) },
+      claimed: null,
+      parked: null,
+      lastColdBoots: [
+        { bootId: expect.any(String), cause: 'wake_fallback', at: expect.any(String) },
+        { bootId: expect.any(String), cause: 'start', at: expect.any(String) },
+      ],
+      nextBootIsCold: [],
     },
     stderr: '',
     code: 0,
@@ -285,7 +230,7 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
   expect(shown).toStrictEqual({
     stdout: expect.stringMatching(
       new RegExp(
-        `^name {8}web\\nowner {7}token:root \\(host:[0-9a-f]+\\)\\nstate {7}running\\nlast boot {3}cold boot\\ncheckpoints ${dropped.id} \\(scratch\\), not pinned, [^\\n]+\\n {12}${kept.id} \\(good\\), pinned, [^\\n]+\\ndestroying {2}deletes the disk, ${dropped.id}; keeps ${kept.id}\\n$`,
+        `^name {8}web\\nowner {7}token:root \\(host:[0-9a-f]+\\)\\nstate {7}running\\nawake {7}[^\\n]+\\ncold boots {2}[^\\n]+, a start\\ncheckpoints ${dropped.id} \\(scratch\\), not pinned, [^\\n]+\\n {12}${kept.id} \\(good\\), pinned, [^\\n]+\\ndestroying {2}deletes the disk, ${dropped.id}; keeps ${kept.id}\\n$`,
         'u',
       ),
     ),
@@ -313,7 +258,9 @@ test('it shows the owner, project and labels of an imp in a project', async () =
   });
 
   expect(shown).toStrictEqual({
-    stdout: `name        pr-142\nproject     shop\n${ownerLine}labels      tier=web env=dev\nstate       running\nlast boot   cold boot\n`,
+    stdout: expect.toStartWith(
+      `name        pr-142\nproject     shop\n${ownerLine}labels      tier=web env=dev\nstate       running\n`,
+    ),
     stderr: '',
     code: 0,
   });
@@ -339,108 +286,7 @@ test('it explains the imp in the project, not the imp of that name with no proje
   expect(JSON.parse(shown.stdout)).toMatchObject({
     name: 'pr-142',
     project: 'shop',
-    lastBoot: { cause: 'cold' },
     checkpoints: [{ id: kept.id, label: 'in-shop' }],
-  });
-});
-
-test('it says a woken memory fork restored from a memory fork', async () => {
-  const ctx = await setupTest();
-  const forkBox = await ctx.startMemoryForkHost();
-
-  await createReadyImp(forkBox.client, { name: 'dev' });
-
-  await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
-  await forkBox.client.imps.wake({ name: 'dev-b' });
-
-  const shown = await runCLIInProcess({
-    args: ['explain', 'dev-b', '--human'],
-    env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
-  });
-
-  expect(shown).toStrictEqual({
-    stdout: expect.stringContaining(
-      'last boot   restored from a memory fork, with a new identity\n',
-    ),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it prints restoredFrom fork as JSON for a woken memory fork', async () => {
-  const ctx = await setupTest();
-  const forkBox = await ctx.startMemoryForkHost();
-
-  await createReadyImp(forkBox.client, { name: 'dev' });
-
-  await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
-  await forkBox.client.imps.wake({ name: 'dev-b' });
-
-  const shown = await runCLIInProcess({
-    args: ['explain', 'dev-b'],
-    env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
-  });
-
-  const stdout: unknown = JSON.parse(shown.stdout);
-
-  expect({ ...shown, stdout }).toStrictEqual({
-    stdout: expect.objectContaining({
-      name: 'dev-b',
-      lastBoot: { cause: 'restored', restoredFrom: 'fork' },
-    }),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it says an imp booted from a template restored from a boot template', async () => {
-  const ctx = await setupTest();
-  const templateBox = await ctx.startTemplateHost();
-
-  await createReadyImp(templateBox.client, { name: 'once', vcpus: 1, memoryMib: 256 });
-  await createReadyImp(templateBox.client, { name: 'first', vcpus: 1, memoryMib: 256 });
-
-  await templateBox.stopBootTemplates();
-
-  await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
-
-  const shown = await runCLIInProcess({
-    args: ['explain', 'second', '--human'],
-    env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
-  });
-
-  expect(shown).toStrictEqual({
-    stdout: expect.stringContaining('last boot   restored from a boot template\n'),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it prints restoredFrom template as JSON for an imp booted from a template', async () => {
-  const ctx = await setupTest();
-  const templateBox = await ctx.startTemplateHost();
-
-  await createReadyImp(templateBox.client, { name: 'once', vcpus: 1, memoryMib: 256 });
-  await createReadyImp(templateBox.client, { name: 'first', vcpus: 1, memoryMib: 256 });
-
-  await templateBox.stopBootTemplates();
-
-  await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
-
-  const shown = await runCLIInProcess({
-    args: ['explain', 'second'],
-    env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
-  });
-
-  const stdout: unknown = JSON.parse(shown.stdout);
-
-  expect({ ...shown, stdout }).toStrictEqual({
-    stdout: expect.objectContaining({
-      name: 'second',
-      lastBoot: { cause: 'cold', restoredFrom: 'template' },
-    }),
-    stderr: '',
-    code: 0,
   });
 });
 

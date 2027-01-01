@@ -183,6 +183,7 @@ export const procedureOwners = {
   'imps.create': 'imps-api',
   'imps.list': 'imps-api',
   'imps.get': 'imps-api',
+  'imps.explain': 'imps-api',
   'imps.remove': 'imps-api',
   'imps.start': 'imps-api',
   'imps.stop': 'imps-api',

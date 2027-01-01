@@ -189,7 +189,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   await runShellInImp(fork, 'echo fork-after-wake > /fork-disk && sync');
 
-  // a fork through the CLI, which explain names once it has woken
+  // a fork through the CLI, which wakes with the source's memory
   const cliFork = `${ctx.prefix}cli-fork`;
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, cliFork));
@@ -199,9 +199,9 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   await runImp('wake', cliFork, '--human');
   await waitForExec(cliFork);
 
-  const explained = await runImp('explain', cliFork, '--human');
+  const cliForkValue = await runShellInImp(cliFork, 'cat /dev/shm/value');
 
-  expect(explained).toContain('last boot   restored from a memory fork, with a new identity');
+  expect(cliForkValue).toBe('changed');
 
   // the source sleeps and wakes with the value that it had when the fork was made
   await runImp('sleep', source, '--human');

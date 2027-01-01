@@ -87,6 +87,7 @@ export {
   SessionLogSchema,
 } from '../schemas/session-log-schema';
 
+export { ColdBootsSchema } from '../schemas/session-output-schema';
 export { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
 export { OperationSchema } from '../schemas/operation-schema';
 export { PortSchema } from '../schemas/port-schema';

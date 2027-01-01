@@ -1,4 +1,3 @@
-import type { Fallback } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { ExplainedMove } from './build-explained-move';
 import type { ExplainedCheckpoint, Explanation } from './build-explanation';
@@ -10,7 +9,9 @@ export function formatExplain(explanation: Explanation | { readonly move: Explai
     return 'move'.padEnd(LABEL_WIDTH) + formatMove(explanation.move);
   }
 
-  const fallback = explanation.fallback;
+  const awake = explanation.awake;
+  const claimed = explanation.claimed;
+  const parked = explanation.parked;
 
   const lines = [
     ['name', explanation.name],
@@ -20,12 +21,23 @@ export function formatExplain(explanation: Explanation | { readonly move: Explai
       : [['owner', `${explanation.owner.sub} (${explanation.owner.iss})`]]),
     ...formatLabels(explanation.labels ?? {}),
     ['state', explanation.state],
-    ...(explanation.move === undefined ? [] : [['move', formatMove(explanation.move)]]),
-    ['last boot', formatCause(explanation.lastBoot)],
-    ...(fallback === undefined ? [] : formatFallback(fallback)),
-    ...(explanation.nextBootReason === undefined
+    ...(awake === null ? [] : [['awake', escapeText(awake.message)]]),
+    ...(claimed === null ? [] : [['claimed', escapeText(claimed.message)]]),
+    ...(parked === null
       ? []
-      : [['next boot', `cold boot: ${escapeText(explanation.nextBootReason)}`]]),
+      : [['parked', `${escapeText(parked.why)} (operation ${parked.operationID})`]]),
+    ...(explanation.move === undefined ? [] : [['move', formatMove(explanation.move)]]),
+    ...(explanation.coldBootReason === undefined
+      ? []
+      : [['last boot', `cold boot: ${escapeText(explanation.coldBootReason)}`]]),
+    ...formatRows(
+      'cold boots',
+      explanation.lastColdBoots.map((boot) => formatColdBoot(boot)),
+    ),
+    ...formatRows(
+      'next boot',
+      explanation.nextBootIsCold.map((reason) => `cold boot: ${escapeText(reason)}`),
+    ),
     ...formatCheckpoints(explanation.checkpoints ?? []),
   ];
 
@@ -62,59 +74,22 @@ function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
   return text === '' ? [] : [['labels', text]];
 }
 
-function formatCause(boot: Explanation['lastBoot']): string {
-  if (boot.restoredFrom !== undefined) {
-    return match(boot.restoredFrom)
-      .with('fork', () => 'restored from a memory fork, with a new identity')
-      .with('template', () =>
-        boot.reason === undefined
-          ? 'restored from a boot template'
-          : `restored from a boot template: ${escapeText(boot.reason)}`,
-      )
-      .exhaustive();
-  }
+// the label stands beside the first line only
+function formatRows(label: string, values: readonly string[]): string[][] {
+  return values.map((value, index) => [index === 0 ? label : '', value]);
+}
 
-  return match(boot.cause)
-    .with('unknown', () => "not in impd's event log")
-    .with('restored', () => 'restored from memory')
-    .with('cold', () =>
-      boot.reason === undefined ? 'cold boot' : `cold boot: ${escapeText(boot.reason)}`,
-    )
+function formatColdBoot(boot: Explanation['lastColdBoots'][number]): string {
+  const why = match(boot.cause)
+    .with('start', () => 'a start')
+    .with('wake_fallback', () => "a wake that couldn't use its memory")
+    .with('watchdog', () => 'the watchdog restarted it')
+    .with('restore', () => 'a start from a checkpoint')
+    .with('recovery', () => 'a start after it stopped by itself')
+    .with('unknown', () => 'cause not recorded')
     .exhaustive();
-}
 
-function formatFallback(fallback: Fallback): string[][] {
-  return [
-    ['fallback', fallback.reason.code],
-    ...formatReasonDetail(fallback.reason),
-    ['at', formatTime(fallback.atMs)],
-    ['memory kept', fallback.isMemoryKept ? 'yes' : 'no'],
-  ];
-}
-
-function formatReasonDetail(reason: Fallback['reason']): string[][] {
-  return match(reason)
-    .with({ code: 'none' }, () => [])
-    .with({ code: 'incompatible' }, (one) => [
-      ['part', one.part],
-      ['was', escapeText(one.was)],
-      ['now', escapeText(one.now)],
-    ])
-    .with({ code: 'load-failed' }, (one) => [
-      ['detail', escapeText(one.detail)],
-      ['oom kill', one.isOomKill ? 'yes' : 'no'],
-    ])
-    .with({ code: 'no-room' }, { code: 'wrong-guest' }, (one) => [
-      ['detail', escapeText(one.detail)],
-    ])
-    .exhaustive();
-}
-
-// a time past the Date range prints as the number the API sent
-function formatTime(atMs: number): string {
-  const date = new Date(atMs);
-
-  return Number.isNaN(date.getTime()) ? String(atMs) : date.toISOString();
+  return `${boot.at}, ${why}`;
 }
 
 function formatCheckpoints(checkpoints: readonly ExplainedCheckpoint[]): string[][] {
@@ -122,12 +97,13 @@ function formatCheckpoints(checkpoints: readonly ExplainedCheckpoint[]): string[
     return [];
   }
 
-  const rows = checkpoints.map((checkpoint, index) => [
-    index === 0 ? 'checkpoints' : '',
-    formatCheckpoint(checkpoint),
-  ]);
-
-  return [...rows, ['destroying', formatDestroy(checkpoints)]];
+  return [
+    ...formatRows(
+      'checkpoints',
+      checkpoints.map((checkpoint) => formatCheckpoint(checkpoint)),
+    ),
+    ['destroying', formatDestroy(checkpoints)],
+  ];
 }
 
 function formatCheckpoint(checkpoint: Readonly<ExplainedCheckpoint>): string {

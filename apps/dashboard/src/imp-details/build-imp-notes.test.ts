@@ -15,7 +15,7 @@ test('it explains an error, a hold, a cold next wake and outdated parts in that 
     name: 'web',
     state: 'sleeping',
     error: 'boot failed',
-    coldBootReason: 'firecracker changed',
+    nextBootReason: 'firecracker changed',
     outdated: ['kernel', 'agent'],
     holdUntil: new Date(now + 300_000),
   });

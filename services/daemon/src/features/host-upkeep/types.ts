@@ -13,7 +13,8 @@ interface HostSettings {
 }
 
 export interface BootStatus {
-  readonly coldBootReason?: string;
+  // why the next wake of a sleeping imp will be a cold boot
+  readonly nextBootReason?: string;
   readonly outdated?: readonly OutdatedPart[];
 }
 

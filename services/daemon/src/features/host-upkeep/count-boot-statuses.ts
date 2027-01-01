@@ -22,7 +22,7 @@ export async function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
     // a snapshot from an older Firecracker or with no identity.
     const bootsCold =
       imp.state === 'sleeping'
-        ? status.coldBootReason !== undefined
+        ? status.nextBootReason !== undefined
         : parts.includes('firecracker') || parts.includes('impd');
 
     if (bootsCold) {

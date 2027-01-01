@@ -98,10 +98,10 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     return page.events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'stopped');
   };
 
-  const readStatusFallback = async (name: string) => {
+  const readColdBootReason = async (name: string) => {
     const shown = await harness.client.imps.get({ name });
 
-    return shown.fallback;
+    return shown.coldBootReason;
   };
 
   return Object.assign(harness, {
@@ -109,7 +109,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     readEventFallback,
     readWokeDetails,
     readStoppedEvents,
-    readStatusFallback,
+    readColdBootReason,
   });
 }
 
@@ -133,16 +133,15 @@ test('it codes a wake with no snapshot as none, in the event and the status', as
   await ctx.client.imps.wake({ name: 'dev' });
 
   const logged = await ctx.readEventFallback();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
-  const expected = {
+  expect(logged).toStrictEqual({
     reason: { code: 'none' },
     atMs: expect.any(Number),
     isMemoryKept: false,
-  } as const;
+  });
 
-  expect(logged).toStrictEqual(expected);
-  expect(shown).toStrictEqual(expected);
+  expect(shown).toBe('no snapshot it can load');
 });
 
 test('it codes a wake on a host with another Firecracker as incompatible, with the part, was and now', async () => {
@@ -155,16 +154,15 @@ test('it codes a wake on a host with another Firecracker as incompatible, with t
   await ctx.client.imps.wake({ name: 'dev' });
 
   const logged = await ctx.readEventFallback();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
-  const expected = {
+  expect(logged).toStrictEqual({
     reason: { code: 'incompatible', part: 'vmmVersion', was: 'v1.17.0', now: 'v1.18.0' },
     atMs: expect.any(Number),
     isMemoryKept: false,
-  } as const;
+  });
 
-  expect(logged).toStrictEqual(expected);
-  expect(shown).toStrictEqual(expected);
+  expect(shown).toBe('firecrackerVersion changed (v1.17.0 → v1.18.0)');
 });
 
 test('it codes a wake that admission refused as no-room, with the refusal as its detail', async () => {
@@ -189,9 +187,9 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
   await ctx.client.imps.wake({ name: 'dev' });
 
   const logged = await ctx.readEventFallback();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
-  const expected = {
+  expect(logged).toStrictEqual({
     reason: {
       code: 'no-room',
       detail:
@@ -199,10 +197,11 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
     },
     atMs: expect.any(Number),
     isMemoryKept: false,
-  } as const;
+  });
 
-  expect(logged).toStrictEqual(expected);
-  expect(shown).toStrictEqual(expected);
+  expect(shown).toBe(
+    "the imp's memory, at its max (256 MiB), is larger than the RAM budget outside the huge page pool (128 MiB), so it boots on the huge page pool",
+  );
 });
 
 test('it codes a wake whose load failed as load-failed, with the failure and no OOM kill', async () => {
@@ -217,16 +216,15 @@ test('it codes a wake whose load failed as load-failed, with the failure and no 
   await ctx.client.imps.wake({ name: 'dev' });
 
   const logged = await ctx.readEventFallback();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
-  const expected = {
+  expect(logged).toStrictEqual({
     reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
     atMs: expect.any(Number),
     isMemoryKept: false,
-  } as const;
+  });
 
-  expect(logged).toStrictEqual(expected);
-  expect(shown).toStrictEqual(expected);
+  expect(shown).toBe('wake failed: no agent');
 });
 
 test('it returns the wake grant before asking for a cold boot when lease setup fails', async () => {
@@ -387,10 +385,10 @@ test('it returns the wake grant when the memory became unusable while the wake w
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const fallback = await ctx.readStatusFallback('dev');
+  const logged = await ctx.readEventFallback();
   const usage = await ctx.governor.readUsage();
 
-  expect({ reason: fallback?.reason, reservedMib: usage.reservedMib }).toMatchObject({
+  expect({ reason: logged?.reason, reservedMib: usage.reservedMib }).toMatchObject({
     reason: { code: 'incompatible', part: 'systemDrive' },
     reservedMib: 0,
   });
@@ -446,20 +444,20 @@ test('it codes a wake that lands on another agent as wrong-guest', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
   const logged = await ctx.readEventFallback();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
-  const expected = {
+  expect(imp?.state).toBe('running');
+
+  expect(logged).toStrictEqual({
     reason: {
       code: 'wrong-guest',
       detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.1`,
     },
     atMs: expect.any(Number),
     isMemoryKept: false,
-  } as const;
+  });
 
-  expect(imp?.state).toBe('running');
-  expect(logged).toStrictEqual(expected);
-  expect(shown).toStrictEqual(expected);
+  expect(shown).toBe(`the agent answered as ${STUB_AGENT_VERSION}, not 0.0.1`);
 });
 
 test('it leaves the fallback out of a wake that restored its memory', async () => {
@@ -471,13 +469,13 @@ test('it leaves the fallback out of a wake that restored its memory', async () =
   await ctx.client.imps.wake({ name: 'dev' });
 
   const woke = await ctx.readWokeDetails();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
   expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
   expect(shown).toBeUndefined();
 });
 
-test('it clears the fallback from the status once the imp sleeps and wakes again', async () => {
+test('it clears the cold boot reason from the status once the imp sleeps and wakes again', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.client, { name: 'dev' });
@@ -491,7 +489,7 @@ test('it clears the fallback from the status once the imp sleeps and wakes again
   await ctx.client.imps.wake({ name: 'dev' });
 
   const woke = await ctx.readWokeDetails();
-  const shown = await ctx.readStatusFallback('dev');
+  const shown = await ctx.readColdBootReason('dev');
 
   expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
   expect(shown).toBeUndefined();

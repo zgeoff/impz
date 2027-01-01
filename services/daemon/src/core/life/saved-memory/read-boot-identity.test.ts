@@ -14,7 +14,7 @@ async function setupTest() {
   return { paths: buildImpPaths(directory, 'imp-1') };
 }
 
-test('it reads every field of the file that an impd of v9.0.0-rc.16 wrote', async () => {
+test('it reads the identity in the file that an impd of v9.0.0-rc.16 wrote', async () => {
   const ctx = await setupTest();
 
   const stored = {
@@ -32,15 +32,17 @@ test('it reads every field of the file that an impd of v9.0.0-rc.16 wrote', asyn
     cpuModel: 'Test CPU',
     cpuFlags: 'test-flags',
     hugePages: '2M',
-    fallback: {
-      reason: { code: 'incompatible', part: 'cpu', was: 'A', now: 'B' },
-      atMs: 1000,
-      isMemoryKept: true,
-    },
+  };
+
+  // that impd also kept the refusal of the wake before the boot, which nothing reads
+  const fallback = {
+    reason: { code: 'incompatible', part: 'cpu', was: 'A', now: 'B' },
+    atMs: 1000,
+    isMemoryKept: true,
   };
 
   mkdirSync(dirname(ctx.paths.vmIdentity), { recursive: true });
-  writeFileSync(ctx.paths.vmIdentity, JSON.stringify(stored));
+  writeFileSync(ctx.paths.vmIdentity, JSON.stringify({ ...stored, fallback }));
 
   const identity: unknown = await readBootIdentity(ctx.paths);
 

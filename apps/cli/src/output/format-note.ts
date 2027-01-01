@@ -28,9 +28,11 @@ export function formatNote(imp: Imp): string {
   }
 
   if (imp.coldBootReason !== undefined) {
-    const when = imp.state === 'sleeping' ? 'boots cold' : 'booted cold';
+    notes.push(`booted cold: ${imp.coldBootReason}`);
+  }
 
-    notes.push(`${when}: ${imp.coldBootReason}`);
+  if (imp.nextBootReason !== undefined) {
+    notes.push(`boots cold: ${imp.nextBootReason}`);
   }
 
   const outdated = imp.outdated ?? [];

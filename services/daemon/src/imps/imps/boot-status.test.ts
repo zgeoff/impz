@@ -44,7 +44,7 @@ test('#readBootStatus says a sleeping imp with no snapshot boots cold', async ()
     null,
   );
 
-  expect(status).toStrictEqual({ coldBootReason: 'no snapshot it can load' });
+  expect(status).toStrictEqual({ nextBootReason: 'no snapshot it can load' });
 });
 
 test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and why', async () => {
@@ -80,7 +80,7 @@ test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and
   );
 
   expect(status).toStrictEqual({
-    coldBootReason: 'firecrackerVersion changed (v1.16.0 → v1.17.0)',
+    nextBootReason: 'firecrackerVersion changed (v1.16.0 → v1.17.0)',
   });
 });
 

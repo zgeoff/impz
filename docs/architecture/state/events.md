@@ -94,6 +94,5 @@ logged event or receiving `Position`. For paged reads, use the returned `after`,
 `hasMore`, even when the page contains zero visible events.
 
 After a gap, query current state for data outside the imp snapshot, such as checkpoints. The
-dashboard invalidates its queries whenever it takes another snapshot. After a reset, `impz explain`
-can report an unknown last boot because a snapshot cannot recover lost history. When `impz events`
-reconnects, it takes a new snapshot, so you can miss changes between connections.
+dashboard invalidates its queries whenever it takes another snapshot. When `impz events` reconnects,
+it takes a new snapshot, so you can miss changes between connections.

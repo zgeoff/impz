@@ -1,4 +1,5 @@
 import {
+  ColdBootsSchema,
   CpuLimitSchema,
   CpuWeightSchema,
   EmptySchema,
@@ -64,6 +65,23 @@ const ServiceUrlsSchema = z.object({
   https: z.url().nullable(),
 });
 
+const ExplainedSchema = z.object({
+  // why it doesn't sleep; null for an imp that isn't running
+  awake: z.object({ because: z.string(), message: z.string() }).nullable(),
+
+  // what anyone else who wants the imp is told; null while nobody claims it
+  claimed: z.object({ code: z.string(), message: z.string() }).nullable(),
+
+  // the work on the imp that failed halfway and waits for somebody; null without any
+  parked: z.object({ operationID: z.string(), why: z.string() }).nullable(),
+
+  // newest first; impd keeps them for as long as the imp lives
+  lastColdBoots: ColdBootsSchema,
+
+  // why a sleeping imp can't wake with its memory; empty when it can
+  nextBootIsCold: z.array(z.string()).readonly(),
+});
+
 export const PUBLIC = {
   procedures: {
     imps: {
@@ -87,6 +105,9 @@ export const PUBLIC = {
         .output(z.array(ImpSchema)),
 
       get: procedure(READ).input(ImpRefInputSchema).output('imp'),
+
+      // why an imp is awake, why it booted cold, and whether its next boot is cold
+      explain: procedure(READ).input(ImpRefInputSchema).output(ExplainedSchema),
 
       remove: procedure(MANAGE)
         .input(z.strictObject({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
