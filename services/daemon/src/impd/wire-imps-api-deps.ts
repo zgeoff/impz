@@ -1,7 +1,6 @@
 import { publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { LiveCredential } from '../api/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -26,7 +25,7 @@ interface TargetCommands {
   readonly stopImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
   readonly sleepImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
   readonly updateImp: (
-    target: CheckedTarget<LiveCredential>,
+    target: CheckedTarget,
     change: Parameters<Commands['updateImp']>[1],
   ) => Promise<{ readonly imp: ImpRecord; readonly warning?: string }>;
   readonly resizeDisk: (target: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
@@ -117,18 +116,8 @@ export function wireImpsAPIDeps(
       wakeImp: (ask, restartError) => readSeen(imps.wakeImp(toTarget(ask), restartError)),
       stopImp: (ask, isForced) => readSeen(imps.stopImp(toTarget(ask), isForced)),
       sleepImp: (ask, isForced) => readSeen(imps.sleepImp(toTarget(ask), isForced)),
-
-      // it decides on the old place of the imp and on the new one itself, from the caller alone
       updateImp: async (ask, change) => {
-        const updated = await imps.updateImp(
-          {
-            kind: 'resolved',
-            imp: ask.call.imp,
-            reference: ask.reference,
-            caller: buildTargetCaller(ask.call.caller.principal),
-          },
-          change,
-        );
+        const updated = await imps.updateImp(toTarget(ask), change);
 
         return { ...updated, imp: wiring.views.toSeenImp(updated.imp) };
       },

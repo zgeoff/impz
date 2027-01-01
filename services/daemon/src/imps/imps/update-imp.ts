@@ -1,21 +1,21 @@
 import { getErrorMessage } from '@impz/shared';
-import { toSettledResult } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { buildImpClashError } from '../../core/create/build-imp-clash-error';
 import { requireFreeName } from '../../core/create/require-free-name';
 import { requireProjectImpName } from '../../core/create/require-project-imp-name';
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
+import type { ImpID } from '../../core/tables/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { CheckedTarget } from '../../core/write-imp/ask';
 import { resolveImpBecomes } from '../../core/write-imp/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import type { ImpHost, ImpVms } from './imp-context';
 
 export interface ImpUpdate {
@@ -29,9 +29,6 @@ export interface ImpUpdate {
   readonly labels?: Readonly<Record<string, string>> | undefined;
 }
 
-// the imp, with a caller whose check answers what access decides the change on
-type UpdateTarget = ImpTarget<NonNullable<Parameters<typeof requireImpChange>[0]>>;
-
 export interface UpdatedImp {
   readonly imp: ImpRecord;
 
@@ -44,31 +41,20 @@ interface UpdateImpParts {
   readonly turns: Pick<ImpTurns, 'withImp'>;
 }
 
-// Changes an imp's settings, project and labels under its turns. The turns checks the caller's
-// credential once it is held; the change is then decided again on the principal that check read,
-// against the placement it holds. The transaction checks again before writing settings.
+// Changes an imp's settings, project and labels under its turn. The target's check decides on the
+// imp as it is and as the change leaves it: once the call has the turn, and again in the
+// transaction that writes the settings.
 export function updateImp(
   parts: UpdateImpParts,
-  name: UpdateTarget,
+  target: CheckedTarget,
   change: ImpUpdate,
 ): Promise<UpdatedImp> {
   const context = parts.context;
-  const reference = formatImpTarget(name);
 
   return parts.turns.withImp(
-    name,
-    async (imp, live) => {
-      const current = toImpAttributes(imp);
-      const becomes = resolveImpBecomes(current, change);
-      const isPlaced = change.project !== undefined || change.labels !== undefined;
-
-      requireImpChange(live, {
-        current,
-        becomes: isPlaced ? becomes : null,
-        reference,
-        scope: 'manage',
-      });
-
+    target,
+    async (imp) => {
+      const becomes = resolveImpBecomes(toImpAttributes(imp), change);
       const vcpus = change.vcpus ?? imp.vcpus;
 
       if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
@@ -82,7 +68,7 @@ export function updateImp(
         requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
       }
 
-      const caller = name.caller;
+      const by = target.by;
 
       const updated = await updateImpSettings(context.db, imp.id, {
         cpu,
@@ -90,19 +76,9 @@ export function updateImp(
         httpPort: change.httpPort ?? imp.httpPort,
         ...(change.project !== undefined && { project: becomes.project }),
         ...(change.labels !== undefined && { labels: becomes.labels }),
-        ...(caller !== undefined && {
-          check: async (trx, row, atMs) => {
-            const fresh = await caller.requireLive(trx, atMs);
-
-            const target = toImpAttributes(row);
-
-            requireImpChange(fresh, {
-              current: target,
-              becomes: isPlaced ? resolveImpBecomes(target, change) : null,
-              reference,
-              scope: 'manage',
-            });
-          },
+        ...(by !== undefined && {
+          check: (trx) =>
+            context.requireCheck(toTagged<ImpID>(imp.id), by, formatImpTarget(target), trx),
         }),
       }).catch((error: unknown) => {
         throw error instanceof ImpClashError

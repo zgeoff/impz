@@ -61,11 +61,9 @@ export interface ImpTurns {
   readonly readImpForView: (target: ImpTarget) => Promise<ImpRecord>;
   readonly findImp: (target: CheckedTarget) => Promise<ImpRecord>;
 
-  // `live` is the caller as the turn's credential check read it, for an action that decides again;
-  // undefined when the target names no caller, or carries the call's own check
-  readonly withImp: <T, Live>(
-    target: CheckedTarget<Live>,
-    action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
+  readonly withImp: <T>(
+    target: CheckedTarget,
+    action: (imp: HeldRecord) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
@@ -317,9 +315,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       return imp;
     },
     findImp: readAvailable,
-    withImp: async <T, Live>(
-      target: CheckedTarget<Live>,
-      action: (imp: HeldRecord, live: Live | undefined) => Promise<T>,
+    withImp: async <T>(
+      target: CheckedTarget,
+      action: (imp: HeldRecord) => Promise<T>,
       options: WithImpOptions = {},
     ) => {
       turns.requireOutsideTransaction();
@@ -342,10 +340,10 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
         // The call's one credential check: after the wait for the turn, and after the fresh read
         // with its repair, which is impd's own and runs whole either way.
-        const live = await requireTargetCaller(context, target, imp);
+        await requireTargetCaller(context, target, imp);
 
         try {
-          return await runAbout(imp, (locked) => action(locked, live), options.token);
+          return await runAbout(imp, action, options.token);
         } catch (error) {
           if (options.removal !== 'ordinary' && options.isSettings !== true) {
             requireAvailable(imp.id);

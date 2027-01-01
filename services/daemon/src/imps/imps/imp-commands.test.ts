@@ -9,6 +9,7 @@ import invariant from 'tiny-invariant';
 import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { buildRefused } from '../../core/tables/refused';
+import type { Check } from '../../core/write-imp/ask';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -420,6 +421,29 @@ test.each([
     });
   },
 );
+
+test('#updateImp refuses a caller whose rights end after the turn checked them, and changes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const before = await readImpByName(ctx.db, 'dev');
+
+  const refused = buildRefused('FORBIDDEN', 'this caller may not manage the imp');
+  const check = mock<Check>().mockResolvedValueOnce(null).mockResolvedValueOnce(refused);
+
+  const updating = ctx.imps.updateImp(
+    { kind: 'name', name: 'dev', by: check },
+    { project: 'shop' },
+  );
+
+  await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect(after).toStrictEqual(before);
+});
 
 test('#createImp keeps one name in two projects at two host labels', async () => {
   const ctx = await setupTest();

@@ -7,7 +7,6 @@ import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../../platform/process/single-flight';
-import { requireAllowed } from '../../access/principal/require-allowed';
 import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { deriveImageName } from '../derive-image-name';
 import { checkReferenceRegistry } from '../pull/check-reference-registry';
@@ -19,7 +18,7 @@ import { toEngineRun } from '../pull/to-engine-run';
 import type { ImageWriter } from '../rootfs/create-image-writer';
 import { listImages, readImageByName, updateImageUse } from '../storage/create-image';
 import type { ImageRecord } from '../storage/create-image';
-import type { Builders, Images } from '../types';
+import type { Builders, Images, RequireImageAdd } from '../types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
@@ -56,6 +55,7 @@ interface ImageAddsDeps {
   readonly db: ImpDatabase;
   readonly requireNewName: Images['requireNewName'];
   readonly probeImageFiles: Images['probeImageFiles'];
+  readonly requireAdd: RequireImageAdd;
 
   readonly readBuilders: () => Builders | null;
 
@@ -88,13 +88,9 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const check = async (queries?: ImpQueries): Promise<void> => {
       const live = await options.guard?.(queries);
 
-      requireAllowed(live, 'manage', {
-        on: 'image',
-        name: imageName,
-        ref,
-        sourceImp: null,
-        held: false,
-      });
+      if (live !== undefined) {
+        deps.requireAdd(live, { name: imageName, ref });
+      }
     };
 
     return builders.withBuilder({ signal, imageName }, async (exec) => {

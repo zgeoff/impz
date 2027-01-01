@@ -559,7 +559,6 @@
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
-            "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"
@@ -757,7 +756,7 @@
             "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,build-target-caller,check-access,create-caller-checks,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,tailscale-status,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
-            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
+            "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-add,require-image-pin,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
@@ -1488,7 +1487,6 @@
               "daemon-imp-change",
               "daemon-operation-starter-format",
               "daemon-imps-dependencies",
-              "daemon-access-entries",
               "daemon-disk-contract",
               "daemon-driver-types",
               "daemon-network-contract",
