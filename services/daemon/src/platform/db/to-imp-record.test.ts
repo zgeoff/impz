@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { removeImp } from '../../test-utils/platform/remove-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { seedPartialImpClaim } from '../../test-utils/platform/seed-partial-imp-claim';
-import { listImps, readImpById, removeImp } from './list-imps';
+import { listImps, readImpById } from './list-imps';
 
 test('it reads the public claim fields without the claim key', async () => {
   const ctx = await createTestDatabase();

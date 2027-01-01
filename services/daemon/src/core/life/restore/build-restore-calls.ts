@@ -1,8 +1,8 @@
 import { rm } from 'node:fs/promises';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { buildImpDiskHolder } from '../../../platform/db/build-imp-disk-holder';
 import type { DiskOperations } from '../../drivers/disk/types';
+import { buildImpDiskHolder } from '../../files/artifacts/build-imp-disk-holder';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';

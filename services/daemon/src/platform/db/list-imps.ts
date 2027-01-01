@@ -1,8 +1,6 @@
 import type { ImpKind, ImpState, PrincipalId } from '@impz/api';
-import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
-import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
@@ -152,11 +150,11 @@ export function createImp(db: ImpDatabase, imp: NewImp): Promise<ImpRecord> {
   return withImpTransaction(db, (trx, at) => writeImpRow(trx, imp, at));
 }
 
-async function writeImpRow(
+export async function writeImpRow(
   db: ImpTransaction,
   imp: NewImp,
   at: number,
-  onInserted?: FreeSlots['onInserted'],
+  onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>,
 ): Promise<ImpRecord> {
   const project = imp.project ?? null;
 
@@ -214,31 +212,6 @@ async function writeImpRow(
   await appendImpEvent(db, { ev: 'ImpAdded', imp: created }, at);
 
   return created;
-}
-
-interface FreeSlots {
-  readonly count: number;
-
-  // runs in the transaction that inserts the row, so the holds on the imp's artifacts commit with it
-  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
-  readonly findIp: (slot: number) => string;
-
-  // the check of the caller's credential, which the transaction runs before anything else
-  readonly check?: ((trx: ImpTransaction) => Promise<unknown>) | undefined;
-}
-
-export function createImpInFreeSlot(
-  db: ImpDatabase,
-  imp: Omit<NewImp, 'slot' | 'ip'>,
-  slots: FreeSlots,
-): Promise<ImpRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    await slots.check?.(trx);
-
-    const slot = await allocateSlot(trx, slots.count);
-
-    return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at, slots.onInserted);
-  });
 }
 
 // A bare name addresses an imp that is in no project; a project's imps, which may share that name,
@@ -299,41 +272,6 @@ export function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise
       .where('id', '=', id)
       .execute();
   });
-}
-
-export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
-  return withImpTransaction(db, async (trx, at) => {
-    const imp = await readImpById(trx, id);
-
-    if (imp?.claim !== undefined) {
-      throw new Error(`imp ${id} is claimed`);
-    }
-
-    return removeImpRow(trx, id, at);
-  });
-}
-
-export async function removeImpRow(trx: ImpTransaction, id: string, at: number): Promise<boolean> {
-  await captureImpBefore(trx, id);
-
-  const row = await trx.deleteFrom('imps').where('id', '=', id).returningAll().executeTakeFirst();
-
-  if (row === undefined) {
-    return false;
-  }
-
-  // the imp's labels and its holds go with its row, so retention takes each artifact that
-  // nothing else keeps
-  await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
-
-  await trx
-    .deleteFrom('artifact_holders')
-    .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
-    .execute();
-
-  await appendImpEvent(trx, { ev: 'ImpRemoved', imp: toImpRecord(row) }, at);
-
-  return true;
 }
 
 export function removeIdentityReset(

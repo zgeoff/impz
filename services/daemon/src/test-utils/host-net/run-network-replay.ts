@@ -16,9 +16,10 @@ import { createNetnsDevices } from '../../host-net/net/netns-devices';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import { createTapDevices } from '../../host-net/net/tap-devices';
 import type { TapDevices } from '../../host-net/net/tap-devices';
-import { createImp, removeImp } from '../../platform/db/list-imps';
+import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createTestBackground } from '../platform/create-test-background';
+import { removeImp } from '../platform/remove-imp';
 import { captureGuestFrames } from './capture-guest-frames';
 
 const root = z.string().parse(process.argv[2]);

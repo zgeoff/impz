@@ -22,7 +22,7 @@ const StoredFilterSchema = z.union([
 // The fields of a grant that carries a scope, in a list of its own, so an impd from before scopes
 // drops it instead of granting the whole installation. Other fields it doesn't know are read,
 // because a header and a manifest are stored data.
-export const ScopedGrantFieldsSchema = z.object({
+const ScopedGrantFieldsSchema = z.object({
   secret: z.string(),
   filter: StoredFilterSchema,
   scope: StoredScopeSchema,

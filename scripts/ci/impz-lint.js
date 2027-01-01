@@ -50,6 +50,12 @@ const PLATFORM_NAME = /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch\b
 // a word of a camelCase, snake_case or kebab-case name
 const WORD = /[A-Z]+s?(?![a-z])|[A-Z]?[a-z\d]+/gu;
 
+// the kind of a stored operation or an event, such as imp.restart
+const DOTTED_NAME = /^[a-z][\w-]*(?:\.[a-z][\w-]*)+$/u;
+
+// a hint of what to run, which only the part behind the command can give
+const CLI_COMMAND = /\bimpz [a-z]+/u;
+
 const TABLE_CALLS = new Set([
   'crossJoin',
   'deleteFrom',
@@ -84,6 +90,18 @@ const platformNames = {
     const checkName = (node, name) => {
       if (hasPartNoun(name)) {
         context.report({ node, messageId: 'name', data: { name } });
+      }
+    };
+
+    const checkText = (node, text) => {
+      if (DOTTED_NAME.test(text)) {
+        checkName(node, text);
+      }
+
+      const command = CLI_COMMAND.exec(text)?.[0];
+
+      if (command !== undefined) {
+        context.report({ node, messageId: 'name', data: { name: `the command ${command}` } });
       }
     };
 
@@ -144,8 +162,12 @@ const platformNames = {
         }
       },
       Literal(node) {
-        if (typeof node.value === 'string' && SQL_START.test(node.value)) {
-          checkSQL(node, node.value);
+        if (typeof node.value === 'string') {
+          checkText(node, node.value);
+
+          if (SQL_START.test(node.value)) {
+            checkSQL(node, node.value);
+          }
         }
       },
       Property(node) {
@@ -164,6 +186,10 @@ const platformNames = {
         }
       },
       TemplateLiteral(node) {
+        for (const quasi of node.quasis) {
+          checkText(quasi, quasi.value.cooked ?? '');
+        }
+
         const isTagged = node.parent.type === 'TaggedTemplateExpression';
 
         if (isTagged || SQL_START.test(node.quasis[0].value.cooked ?? '')) {

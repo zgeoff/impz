@@ -1,5 +1,5 @@
-import { buildImpDiskHolder } from '../../../platform/db/build-imp-disk-holder';
 import type { ImpQueries } from '../../../platform/db/open-database';
+import { buildImpDiskHolder } from '../../files/artifacts/build-imp-disk-holder';
 
 // The files that the imp's disk was cloned from, which it holds apart from any other hold it has
 export async function readDiskHeldArtifactIds(db: ImpQueries, impId: string): Promise<string[]> {

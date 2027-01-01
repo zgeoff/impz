@@ -10,11 +10,13 @@ import {
 import * as z from 'zod';
 import { CheckpointIdentitySchema } from '../../core/files/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
-import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
-import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
 import { FilteredGrantSchema } from '../../services/secrets-and-grants/grants/filtered-grant-schema';
+import { ScopedGrantSchema } from '../../services/secrets-and-grants/grants/scoped-grant-schema';
 import { SavedImpIDSchema } from './saved-imp-id-schema';
 import { TreePathSchema } from './tree-path-schema';
+
+// a manifest with no disk size comes from a release whose disks were all 32 GiB sparse files
+const LEGACY_DISK_BYTES = 32 * 1024 ** 3;
 
 const ManifestCheckpointSchema = z
   .object({

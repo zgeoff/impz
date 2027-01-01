@@ -25,7 +25,7 @@ import { writeArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import { createDiskBudget } from '../core/files/disk-budget';
 import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImp, removeImp } from '../platform/db/list-imps';
+import { createImp } from '../platform/db/list-imps';
 import type { LiveGuard } from '../platform/db/types';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -53,6 +53,7 @@ import { createTestImageBuilds } from '../test-utils/imps/create-test-image-buil
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { removeImp } from '../test-utils/platform/remove-imp';
 import { seedImageAlias } from '../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../test-utils/platform/seed-removed-image-aliases';

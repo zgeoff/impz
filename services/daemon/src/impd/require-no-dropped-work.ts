@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import droppedWork from '../platform/db/operations/dropped-work.json' with { type: 'json' };
+import droppedWork from './dropped-work.json' with { type: 'json' };
 
 const OpenWorkSchema = z.array(
   z.object({

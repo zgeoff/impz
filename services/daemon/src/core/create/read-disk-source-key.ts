@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
-import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { buildImpDiskHolder } from '../files/artifacts/build-imp-disk-holder';
 
 // The storage key of the files that a new imp's disk is copied from, which the imp holds until its
 // disk no longer needs them

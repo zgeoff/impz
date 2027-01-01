@@ -1,4 +1,4 @@
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 
 export async function listTakenSlots(db: ImpQueries): Promise<Set<number>> {
   const imps = await db.selectFrom('imps').select('slot').execute();

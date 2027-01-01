@@ -117,6 +117,21 @@ test.each([
     source: "export const read = (db) => db.selectFrom(['parcels']);",
     named: 'the table parcels',
   },
+  {
+    title: 'the kind of an operation on an imp',
+    source: "export const RESIZE_KIND = 'imp.resize';\n",
+    named: 'imp.resize',
+  },
+  {
+    title: 'a hint to run a command on an imp',
+    source: "export const HINT = 'run impz sleep first';\n",
+    named: 'the command impz sleep',
+  },
+  {
+    title: 'a hint in a template to run a command on an imp',
+    source: `export const hint = (name) => \`run impz sleep \${name} first\`;\n`,
+    named: 'the command impz sleep',
+  },
 ])('#platformNames refuses $title', (row) => {
   const ctx = setupTest();
 
