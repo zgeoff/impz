@@ -10,6 +10,7 @@ import {
   decodeMessageFrame,
 } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { pick } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { startTestImpd } from '../start-test-impd';
@@ -183,6 +184,44 @@ test('it drops the attached client with no exit when the handler drops, and keep
 
     expect(listed).toMatchObject([{ name: 'main', state: 'running', attached: false }]);
   });
+});
+
+test('it detaches a client that falls 2 MiB behind the output, and keeps the session', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = async (run) => {
+    run.stdout.write(new Uint8Array(2 * 1024 * 1024 + 1));
+
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+
+  await expect(exec.exit).rejects.toThrow('detached from the session (slow)');
+
+  const listed = await ctx.impd.client.sessions.list({ name: 'box' });
+
+  expect(listed.map((session) => pick(session, ['name', 'state', 'attached']))).toStrictEqual([
+    { name: 'main', state: 'running', attached: false },
+  ]);
+});
+
+test('it keeps a client that is just 2 MiB behind the output', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = (run) => {
+    run.stdout.write(new Uint8Array(1024 * 1024));
+    run.stdout.write(new Uint8Array(1024 * 1024));
+
+    return { code: 4 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+  const exit = await exec.exit;
+
+  expect(exit).toStrictEqual({ code: 4, signal: null, offset: 2 * 1024 * 1024 });
 });
 
 test('it keeps a new session of a name when the killed one before it exits late', async () => {

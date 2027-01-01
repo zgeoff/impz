@@ -1,18 +1,12 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { Duplex } from 'node:stream';
 import { faker } from '@faker-js/faker';
-import {
-  ErrorResponseSchema,
-  FRAME_TYPES,
-  OKSchema,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES } from '@impz/api';
 import { readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubDialHandler } from '@impz/testing/stand-in/vm/build-stub-dial-handler';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -103,13 +97,8 @@ test('it holds bytes past the window until impd acks them', async () => {
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  const agent = await startStubAgent(paths.vsockSocket, (socket) => {
-    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-    socket.pause();
-  });
-
-  onTestFinished(() => {
-    agent.close();
+  await startTestGuest(paths.vsockSocket, {
+    dial: () => new Duplex({ read: () => {}, write: () => {} }),
   });
 
   const accepted = Promise.withResolvers<boolean>();
@@ -158,16 +147,10 @@ test('it ends as failed with impd’s code when the dial in the imp fails', asyn
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  const agent = await startStubAgent(paths.vsockSocket, (socket) => {
-    socket.end(
-      encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-        error: { code: 'DIAL_FAILED', message: 'dial tcp 127.0.0.1:9: connection refused' },
-      }),
-    );
-  });
-
-  onTestFinished(() => {
-    agent.close();
+  await startTestGuest(paths.vsockSocket, {
+    dial: () => {
+      throw new Error('dial tcp 127.0.0.1:9: connection refused');
+    },
   });
 
   const ended = Promise.withResolvers<ForwardTunnelEnd>();

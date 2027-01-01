@@ -2,17 +2,9 @@ import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
-import type { Socket } from 'node:net';
-import { PassThrough } from 'node:stream';
+import { Duplex, PassThrough } from 'node:stream';
 import { faker } from '@faker-js/faker';
-import {
-  ErrorResponseSchema,
-  FRAME_TYPES,
-  OKSchema,
-  decodeJsonPayload,
-  encodeFrame,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
+import { decodeJsonPayload } from '@impz/agent-protocol';
 import {
   TUNNEL_CLOSE_LOST,
   TUNNEL_CLOSE_PROTOCOL,
@@ -25,7 +17,6 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubDialHandler } from '@impz/testing/stand-in/vm/build-stub-dial-handler';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -145,16 +136,9 @@ test('#startProxy stops reading an upload at the window while the guest takes no
 
   // the guest's server takes the dial, then reads nothing, so impd holds
   // its acks once the agent's socket is full
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-      socket.pause();
-    },
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: () => new Duplex({ read: () => {}, write: () => {} }),
+    stack: ctx.stack,
   });
 
   const onWindowFull = mock<(unackedBytes: number) => void>();
@@ -208,31 +192,18 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const size = 2 * TUNNEL_WINDOW_BYTES;
-  const guest = Promise.withResolvers<Socket>();
+  const taking = Promise.withResolvers<void>();
 
-  // the guest holds the dial unanswered and unread, so the whole upload
-  // reaches the client before any ack can; once whole, it answers its size
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket, _request, frames) => {
-      if (frames.length === 1) {
-        socket.pause();
-        guest.resolve(socket);
-      } else if (frames.at(-1)?.type === FRAME_TYPES.stdinEof) {
-        const bytes = frames
-          .filter((frame) => frame.type === FRAME_TYPES.stdin)
-          .reduce((total, frame) => total + frame.payload.byteLength, 0);
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: () =>
+      Duplex.from(async function* countUpload(upload: AsyncIterable<Uint8Array>) {
+        await taking.promise;
 
-        const answer = new TextEncoder().encode(`got ${String(bytes)}`);
+        const taken = await Array.fromAsync(upload);
 
-        socket.write(encodeFrame(FRAME_TYPES.stdout, answer));
-        socket.end(encodeFrame(FRAME_TYPES.stdoutEof));
-      }
-    },
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+        yield Buffer.from(`got ${String(Buffer.concat(taken).byteLength)}`);
+      }),
+    stack: ctx.stack,
   });
 
   const onWindowFull = mock<(unackedBytes: number) => void>();
@@ -255,15 +226,11 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
 
   const reply = sendLocalRequest('127.0.0.1', port, new Uint8Array(size));
 
-  const dialed = await guest.promise;
-
-  dialed.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-
   await waitFor(() => {
     expect(onWindowFull).toHaveBeenCalled();
   });
 
-  dialed.resume();
+  taking.resolve();
 
   const replied = await reply;
 
@@ -386,19 +353,11 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.end(
-        encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: { code: 'DIAL_FAILED', message: 'dial tcp 127.0.0.1:9: connection refused' },
-        }),
-      );
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: () => {
+      throw new Error('dial tcp 127.0.0.1:9: connection refused');
     },
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+    stack: ctx.stack,
   });
 
   const writeNotice = mock<(text: string) => void>();
@@ -528,18 +487,17 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   const imp = await createReadyImp(ctx.client, { name: 'box' });
 
-  const dialed = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
 
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-      dialed.resolve();
-    },
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    dial: () =>
+      new Duplex({
+        read: () => {},
+        write: () => {
+          asked.resolve();
+        },
+      }),
+    stack: ctx.stack,
   });
 
   const writeNotice = mock<(text: string) => void>();
@@ -561,15 +519,14 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   const reply = sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
 
-  await dialed.promise;
+  await asked.promise;
 
   ctx.impd.api.closeExecSessions();
 
-  await expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
+  const replied = await reply;
 
-  await waitFor(() => {
-    expect(writeNotice).toHaveBeenCalledExactlyOnceWith('box:80: impd restarted');
-  });
+  expect(replied).toBe('');
+  expect(writeNotice).toHaveBeenCalledExactlyOnceWith('box:80: impd restarted');
 });
 
 test('#startProxy prints one notice for a burst of connections that cannot reach impd', async () => {

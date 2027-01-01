@@ -3,6 +3,14 @@ import type { TestExecSize } from '../types';
 import type { OutputRing } from './create-output-ring';
 import type { GuestExit, GuestProcess } from './start-guest-process';
 
+// the client that holds a session
+export interface SessionViewer {
+  readonly socket: Socket;
+
+  // the output that its connection has yet to take
+  queuedBytes: number;
+}
+
 // a named session of the stand-in guest, with the program that the exec handler plays in it
 export interface Session {
   readonly name: string;
@@ -23,7 +31,7 @@ export interface Session {
   // the offset that a tap has read up to
   tapped: number;
   size: TestExecSize;
-  viewer: Socket | null;
+  viewer: SessionViewer | null;
   exit: GuestExit | null;
   killTimer: ReturnType<typeof setTimeout> | null;
 

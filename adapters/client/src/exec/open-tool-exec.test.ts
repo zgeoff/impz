@@ -3,21 +3,14 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
-import {
-  ExitSchema,
-  FRAME_TYPES,
-  StartedSchema,
-  decodeJsonPayload,
-  encodeFrame,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
+import { decodeJsonPayload } from '@impz/agent-protocol';
 import { EXEC_MAX_STDIN_FRAME_BYTES, EXEC_STDIN_WINDOW_BYTES } from '@impz/api';
-import { buildStubExecReplies, readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
+import { readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { listLocalEntries, writeLocalEntries } from '@impz/local-tar';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import tar from 'tar-stream';
 import invariant from 'tiny-invariant';
@@ -71,19 +64,17 @@ test('it sends an archive whole through impd to the imp’s tool and returns its
     }
   })();
 
-  const agent = await startStubAgent(
-    paths.vsockSocket,
-    buildStubExecReplies({
-      started: [encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 })],
-      exited: [encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 })],
-      onStdin: (payload) => {
-        archive.write(payload);
-      },
-      onStdinEnd: () => {
-        archive.end(null);
-      },
-    }),
-  );
+  const guest = await startTestGuest(paths.vsockSocket, {
+    exec: async (run) => {
+      for await (const chunk of run.stdin) {
+        archive.write(chunk);
+      }
+
+      archive.end(null);
+
+      return { code: 0 };
+    },
+  });
 
   const directory = await mkdtemp(join(tmpdir(), 'open-tool-exec-'));
 
@@ -118,7 +109,7 @@ test('it sends an archive whole through impd to the imp’s tool and returns its
 
   await reading;
 
-  const [request] = agent.received;
+  const [request] = guest.received;
 
   invariant(request);
 
@@ -285,14 +276,14 @@ test('it acks a tool’s stdout to impd so a download past the window completes'
 
   const frame = new Uint8Array(512 * 1024).fill(7);
 
-  await startStubAgent(paths.vsockSocket, (socket, _request, frames) => {
-    if (frames.length === 1) {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-      socket.write(encodeFrame(FRAME_TYPES.stdout, frame));
-      socket.write(encodeFrame(FRAME_TYPES.stdout, frame));
-      socket.write(encodeFrame(FRAME_TYPES.stdout, frame));
-      socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 }));
-    }
+  await startTestGuest(paths.vsockSocket, {
+    exec: (run) => {
+      run.stdout.write(frame);
+      run.stdout.write(frame);
+      run.stdout.write(frame);
+
+      return { code: 0 };
+    },
   });
 
   const chunks: Uint8Array[] = [];
@@ -381,12 +372,14 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  await startStubAgent(paths.vsockSocket, (socket, _request, frames) => {
-    if (frames.length === 1) {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-    } else if (frames.at(-1)?.type === FRAME_TYPES.stdinEof) {
-      socket.end();
-    }
+  await startTestGuest(paths.vsockSocket, {
+    exec: async (run) => {
+      await new Response(run.stdin).bytes();
+
+      run.drop();
+
+      return { code: 0 };
+    },
   });
 
   const exec = await openToolExec({

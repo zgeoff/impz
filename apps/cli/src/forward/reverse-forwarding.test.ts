@@ -5,18 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { faker } from '@faker-js/faker';
-import { FRAME_TYPES, decodeJsonPayload } from '@impz/agent-protocol';
+import { decodeJsonPayload } from '@impz/agent-protocol';
 import type { ImpState } from '@impz/api';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { RefusedError } from '../cli/refused-error';
 import { createImpClient } from '../config/create-imp-client';
 import { parseReverse } from '../parse/parse-reverse';
-import { buildStubListenAgent } from '../test-utils/build-stub-listen-agent';
 import { buildStubWait } from '../test-utils/build-stub-wait';
 import { startReverseForward } from './reverse-forwarding';
 
@@ -53,16 +52,9 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({
-    listening: { path: '/run/imp/fwd1.sock' },
-    clientSends: 'hello',
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
   });
-
-  const guest = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    agent.readFrame,
-    { stack: ctx.stack },
-  );
 
   const directory = await mkdtemp(join(tmpdir(), 'reverse-local-'));
 
@@ -95,27 +87,25 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
     forwarding.stop();
   });
 
-  await waitFor(() => {
-    expect(guest.received).toPartiallyContain({ type: FRAME_TYPES.stdinEof });
+  invariant(forwarding.listening.path !== null);
+
+  const stream = await guest.connect(forwarding.listening.path);
+
+  stream.write('hello');
+
+  const reply = await text(stream);
+
+  expect(forwarding.listening).toStrictEqual({
+    path: expect.stringMatching(/^\/run\/imp\/forward\/[0-9a-f]+\/sock$/u),
+    port: null,
   });
 
-  const requests = guest.received
-    .filter((frame) => frame.type === FRAME_TYPES.request)
-    .map((frame) => decodeJsonPayload(frame));
-
-  const sent = guest.received
-    .filter((frame) => frame.type === FRAME_TYPES.stdin)
-    .map((frame) => new TextDecoder().decode(frame.payload))
-    .join('');
-
-  expect(forwarding.listening).toStrictEqual({ path: '/run/imp/fwd1.sock', port: null });
-
-  expect(requests).toStrictEqual([
+  expect(guest.received.map((frame) => decodeJsonPayload(frame))).toStrictEqual([
     { op: 'listen', network: 'unix', address: '' },
-    { op: 'agent.accept', listener: 'fwd1', connection: 1 },
+    { op: 'agent.accept', listener: expect.stringMatching(/^[0-9a-f]+$/u), connection: 1 },
   ]);
 
-  expect(sent).toBe('HELLO');
+  expect(reply).toBe('HELLO');
 });
 
 test('it rejects a listen the agent refuses, with the agent’s code', async () => {
@@ -127,15 +117,13 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  agent.refuseListens({
-    code: 'BAD_REQUEST',
-    message: 'the directory /nope does not exist in the imp',
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
   });
 
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
-    stack: ctx.stack,
+  guest.failOp('listen', {
+    code: 'BAD_REQUEST',
+    message: 'the directory /nope does not exist in the imp',
   });
 
   const starting = startReverseForward(
@@ -174,9 +162,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -198,11 +184,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
-  listen.end();
+  guest.cutConnections();
 
   await waitFor(() => {
     expect(watched).toHaveBeenCalled();
@@ -264,14 +246,9 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
+
   const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
-
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
-    stack: ctx.stack,
-  });
 
   const stub = buildStubWait();
   const writeNotice = mock<(text: string) => void>();
@@ -319,9 +296,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -344,19 +319,15 @@ test('it waits for an imp that slept to wake before it listens again after a los
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
   await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
-  listen.end();
+  guest.cutConnections();
 
   await waitFor(() => {
     expect(watched).toHaveBeenCalledExactlyOnceWith('sleeping');
   });
 
-  const listensWhileAsleep = agent.listens.length;
+  const askedWhileAsleep = guest.requests.map((request) => request.op);
 
   await ctx.client.imps.start({ name: 'box', waitSeconds: 25 });
 
@@ -364,7 +335,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
     expect(writeNotice).toHaveBeenCalledTimes(2);
   });
 
-  expect(listensWhileAsleep).toBe(1);
+  expect(askedWhileAsleep.filter((op) => op === 'listen')).toHaveLength(1);
 
   expect(writeNotice.mock.calls).toStrictEqual([
     [
@@ -383,9 +354,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -407,11 +376,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
-  listen.end();
+  guest.cutConnections();
 
   await waitFor(() => {
     expect(watched).toHaveBeenCalled();
@@ -424,7 +389,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
   grace.release();
 
   await waitFor(() => {
-    expect(agent.listens).toHaveLength(2);
+    expect(guest.requests.filter((request) => request.op === 'listen')).toHaveLength(2);
   });
 
   expect(grace.durationMs).toBe(30_000);
@@ -439,9 +404,7 @@ test('it fails the forward for good when the agent refuses the listen after a lo
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -463,12 +426,8 @@ test('it fails the forward for good when the agent refuses the listen after a lo
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
-  agent.refuseListens({ code: 'LISTEN_FAILED', message: 'port 9000 is in use in the imp' });
-  listen.end();
+  guest.failOp('listen', { code: 'LISTEN_FAILED', message: 'port 9000 is in use in the imp' });
+  guest.cutConnections();
 
   await waitFor(() => {
     expect(watched).toHaveBeenCalled();
@@ -499,9 +458,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -523,13 +480,9 @@ test('it ends the wait for a wake when the forward stops', async () => {
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
   await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
-  listen.end();
+  guest.cutConnections();
 
   await waitFor(() => {
     expect(watched).toHaveBeenCalled();
@@ -570,7 +523,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
 
   expect(grace.signal.aborted).toBe(true);
   expect(watched).not.toHaveBeenCalledWith('running');
-  expect(agent.listens).toHaveLength(1);
+  expect(guest.requests.filter((request) => request.op === 'listen')).toHaveLength(1);
 });
 
 test('it fails the forward when the imp’s state watch ends while it waits', async () => {
@@ -582,9 +535,7 @@ test('it fails the forward when the imp’s state watch ends while it waits', as
 
   const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  const guest = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
   });
 
@@ -606,11 +557,7 @@ test('it fails the forward when the imp’s state watch ends while it waits', as
     forwarding.stop();
   });
 
-  const [listen] = agent.listens;
-
-  invariant(listen);
-
-  listen.end();
+  guest.cutConnections();
 
   const failure = await forwarding.failed;
 
@@ -624,13 +571,7 @@ test('it listens again after the retry time when impd closes the tunnel to resta
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
-  const agent = buildStubListenAgent({ listening: { port: 9000 } });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const stub = buildStubWait();
   const writeNotice = mock<(text: string) => void>();

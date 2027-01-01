@@ -16,12 +16,12 @@ import {
 } from '@impz/agent-protocol';
 import { BROKER_ENV_NAMES } from '@impz/api';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
 import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
-import { buildStubExecReplies } from '../../../test-utils/vm/build-stub-exec-replies';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import type { CertificateRows } from './create-certificate-rows';
 import {
@@ -353,18 +353,22 @@ test('it installs again for a VM that it was told to forget', async () => {
 test('it runs the install as root through the agent with the input on stdin', async () => {
   const ctx = await setupTest();
 
-  const agent = await startStubAgent(
-    join(ctx.directoryPath, 'v.sock'),
-    buildStubExecReplies({
-      started: [encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 })],
-      exited: [encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 })],
-    }),
-    { stack: ctx.stack },
-  );
+  const input = Promise.withResolvers<string>();
+
+  const guest = await startTestGuest(join(ctx.directoryPath, 'v.sock'), {
+    exec: async (run) => {
+      const text = await new Response(run.stdin).text();
+
+      input.resolve(text);
+
+      return { code: 0 };
+    },
+    stack: ctx.stack,
+  });
 
   await runBundleInstall(dialStubAgent(join(ctx.directoryPath, 'v.sock')), 'the bundle input');
 
-  const [request] = agent.received;
+  const [request] = guest.received;
 
   invariant(request);
 
@@ -386,31 +390,20 @@ test('it runs the install as root through the agent with the input on stdin', as
     user: '0',
   });
 
-  expect(
-    agent.received
-      .filter((frame) => frame.type === FRAME_TYPES.stdin)
-      .map((frame) => new TextDecoder().decode(frame.payload)),
-  ).toStrictEqual(['the bundle input']);
+  await expect(input.promise).resolves.toBe('the bundle input');
 });
 
 test('it throws the exit code of an install that fails, and none of the text that it wrote', async () => {
   const ctx = await setupTest();
 
-  await startStubAgent(
-    join(ctx.directoryPath, 'v.sock'),
-    (socket, _request, frames) => {
-      if (frames.length === 1) {
-        socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+  await startTestGuest(join(ctx.directoryPath, 'v.sock'), {
+    exec: (run) => {
+      run.stderr.write('text of the guest\n');
 
-        socket.write(
-          encodeFrame(FRAME_TYPES.stderr, new TextEncoder().encode('text of the guest\n')),
-        );
-
-        socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 2, signal: 0 }));
-      }
+      return { code: 2 };
     },
-    { stack: ctx.stack },
-  );
+    stack: ctx.stack,
+  });
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
@@ -462,15 +455,16 @@ test.each([
 test('it throws when the agent ends the install without an exit', async () => {
   const ctx = await setupTest();
 
-  await startStubAgent(
-    join(ctx.directoryPath, 'v.sock'),
-    (socket, _request, frames) => {
-      if (frames.length === 1) {
-        socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-      }
+  await startTestGuest(join(ctx.directoryPath, 'v.sock'), {
+    exec: async (run) => {
+      await new Response(run.stdin).text();
+
+      run.drop();
+
+      return { code: 0 };
     },
-    { stack: ctx.stack },
-  );
+    stack: ctx.stack,
+  });
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
@@ -483,15 +477,7 @@ test('it throws when the agent ends the install without an exit', async () => {
 test('it cuts off an install that outlasts its timeout', async () => {
   const ctx = await setupTest();
 
-  await startStubAgent(
-    join(ctx.directoryPath, 'v.sock'),
-    (socket, _request, frames) => {
-      if (frames.length === 1) {
-        socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-      }
-    },
-    { stack: ctx.stack },
-  );
+  await startTestGuest(join(ctx.directoryPath, 'v.sock'), { stack: ctx.stack });
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
@@ -534,19 +520,14 @@ test('it counts the wait for STARTED against the install deadline', async () => 
 test('it gives an install 10 seconds to finish', async () => {
   const ctx = await setupTest();
 
-  await startStubAgent(
-    join(ctx.directoryPath, 'v.sock'),
-    (socket, _request, frames) => {
-      if (frames.length === 1) {
-        socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-      }
+  await startTestGuest(join(ctx.directoryPath, 'v.sock'), {
+    exec: async (run) => {
+      await new Response(run.stdin).text();
 
-      if (frames.at(-1)?.type === FRAME_TYPES.stdinEof) {
-        socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 }));
-      }
+      return { code: 0 };
     },
-    { stack: ctx.stack },
-  );
+    stack: ctx.stack,
+  });
 
   const startTimer = mock<(cut: () => void, durationMs: number) => () => void>(() => () => {});
 

@@ -1,13 +1,18 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
-import { PassThrough } from 'node:stream';
+import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
+import { Socket } from 'node:net';
+import { Duplex, PassThrough } from 'node:stream';
+import { create } from '@bufbuild/protobuf';
+import { FRAME_TYPES, RequestSchema } from '@impz/agent-protocol';
 import { TUNNEL_CLOSE_LOST } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
 import type { TestDialHandler } from '../types';
+import { startGuestDial } from './start-guest-dial';
 
 // guest-forward-contract.test.ts holds what a client sees of a dial that a server answers
 async function setupTest() {
@@ -72,6 +77,64 @@ test('it refuses a dial with the error that the handler throws', async () => {
     kind: 'failed',
     code: 'DIAL_FAILED',
     message: expect.toInclude('dial tcp 127.0.0.1:5432: connection refused'),
+  });
+});
+
+test('it hands a server that takes nothing one write, and the rest in order once it takes that', async () => {
+  const socket = new Socket();
+
+  const answered = spyOn(socket, 'write').mockReturnValue(true);
+  const taken: string[] = [];
+  const blocked = Promise.withResolvers<void>();
+
+  const takeOnceFree = async (done: () => void): Promise<void> => {
+    await blocked.promise;
+
+    done();
+  };
+
+  const server = new Duplex({
+    highWaterMark: 1,
+    read: () => {},
+    write: (chunk: Uint8Array, _encoding, done) => {
+      taken.push(new TextDecoder().decode(chunk));
+
+      ignoreRejection(takeOnceFree(done), 'the promise never rejects');
+    },
+    final: (done) => {
+      taken.push('end');
+
+      done();
+    },
+  });
+
+  const relay = startGuestDial({
+    socket,
+    request: create(RequestSchema, { op: 'dial', address: '127.0.0.1:80' }),
+    imp: 'box',
+    handler: () => server,
+  });
+
+  await waitFor(() => {
+    expect(answered).toHaveBeenCalledTimes(1);
+  });
+
+  // one read of the socket can hold all three frames
+  relay.readFrame({ type: FRAME_TYPES.stdin, payload: new TextEncoder().encode('first') });
+  relay.readFrame({ type: FRAME_TYPES.stdin, payload: new TextEncoder().encode('second') });
+  relay.readFrame({ type: FRAME_TYPES.stdinEof, payload: new Uint8Array() });
+
+  const whileBlocked = { bytes: server.writableLength, isPaused: socket.isPaused() };
+
+  blocked.resolve();
+
+  await waitFor(() => {
+    expect(taken).toStrictEqual(['first', 'second', 'end']);
+  });
+
+  expect({ whileBlocked, isPaused: socket.isPaused() }).toStrictEqual({
+    whileBlocked: { bytes: 'first'.length, isPaused: true },
+    isPaused: false,
   });
 });
 
