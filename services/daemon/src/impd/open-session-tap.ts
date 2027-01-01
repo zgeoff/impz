@@ -1,12 +1,12 @@
 import type { ResumeFrom } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
+import type { AgentDial } from '../core/drivers/vm/types';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { openTapStream } from '../vm/agent-client/exec-stream';
 import type { ExecStream } from '../vm/agent-client/exec-stream';
 import { isAgentError } from '../vm/agent-client/is-agent-error';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
 
 export async function openSessionTap(
   dial: AgentDial,

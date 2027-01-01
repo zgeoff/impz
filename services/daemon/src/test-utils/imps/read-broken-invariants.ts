@@ -3,15 +3,15 @@ import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
-import { listImps } from '../../platform/db/list-imps';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   CLAIM_WAKE_KIND,
   TEMPLATE_RESTORE_KIND,
   WakeParamsSchema,
-} from '../../vm/runtime/wake-params';
+} from '../../core/life/load/wake-params';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
+import { listImps } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 interface InvariantParts {

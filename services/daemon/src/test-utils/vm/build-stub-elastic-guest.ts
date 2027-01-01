@@ -1,4 +1,4 @@
-import type { GuestMemory } from '../../vm/backends/firecracker/vm-runner';
+import type { GuestMemory } from '../../core/drivers/vm/types';
 
 interface StubElasticGuestOptions {
   readonly baseMib: number;

@@ -1,10 +1,10 @@
 import { toSettledResult } from '@zgeoff/std';
 import { createMarks } from '../../../platform/process/create-marks';
-import type { VmRuntime, VmSleeps } from '../../../vm/runtime/vm-runtime';
+import type { VmDriver, VmSleeps } from '../../drivers/vm/types';
 import type { LaunchCalls, SleepVMs } from './types';
 
 interface SleepVMsDependencies {
-  readonly findRuntime: () => Pick<VmRuntime, 'records' | 'sleeps'>;
+  readonly findRuntime: () => Pick<VmDriver, 'records' | 'sleeps'>;
   readonly findCalls: () => Pick<LaunchCalls, 'limitGuestMemory'>;
 }
 

@@ -1,4 +1,4 @@
-import type { AgentDialStage } from '../imps-contract/types';
+import type { AgentDialStage } from './types';
 
 export class AgentConnectTimeoutError extends Error {
   override readonly name = 'AgentConnectTimeoutError';

@@ -1,6 +1,6 @@
 import type { ImpAttributes } from '@impz/api';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { PriorityRam } from '../vm-config';
+import type { PriorityRam } from '../../vm/vm-config';
 
 export interface ProtectedImp {
   readonly name: string;

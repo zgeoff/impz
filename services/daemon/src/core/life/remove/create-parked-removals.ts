@@ -17,10 +17,10 @@ import type { RequireLiveCredential } from '../../../platform/db/types';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { BootChildSchema } from '../../../vm/runtime/boot-params';
 import type { WorkID } from '../../drivers/disk/types';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
+import { BootChildSchema } from '../start/boot-params';
 
 interface RemovalSteps {
   readonly now: () => number;

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { VmSleeps } from '../../../vm/runtime/vm-runtime';
 import { buildSnapshotPaths } from '../../../vm/storage/build-imp-paths';
+import type { VmSleeps } from '../../drivers/vm/types';
 import { createSleepVMs } from './create-sleep-vms';
 import type { SleepVMs } from './types';
 

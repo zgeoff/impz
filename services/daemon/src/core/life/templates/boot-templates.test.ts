@@ -12,8 +12,8 @@ import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retent
 import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
 import type { MemoryLockResult } from '../../../vm/host/create-memory-lock';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import { createRamGovernor } from '../../host-memory/ram-governor';
 import { createBootTemplates } from './boot-templates';

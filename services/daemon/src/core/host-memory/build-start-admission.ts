@@ -1,17 +1,17 @@
-import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
-import {
-  buildImpOverBudgetError,
-  buildOrdinaryBudgetError,
-  buildRamBudgetError,
-} from '../../vm/imps-contract/ram-budget-error';
-import type { ProtectedImp, RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { PriorityRam } from '../../vm/vm-config';
 import type { Budgets } from './build-budgets';
 import type { UsageTotals } from './build-usage-totals';
+import type { AdmissionRequest } from './memory-admission';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import type { EffectiveShortfall } from './pick-effective-shortfall';
 import { pickShortfall } from './pick-shortfall';
 import type { Shortfall } from './pick-shortfall';
+import {
+  buildImpOverBudgetError,
+  buildOrdinaryBudgetError,
+  buildRamBudgetError,
+} from './ram-budget-error';
+import type { ProtectedImp, RamBudgetError } from './ram-budget-error';
 
 export interface StartAdmission {
   // what the start misses of the whole budget, on a host that runs nothing else

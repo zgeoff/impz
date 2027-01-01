@@ -1,10 +1,10 @@
 import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import { BootResultSchema } from '../../../vm/runtime/boot-params';
-import type { BootParams } from '../../../vm/runtime/boot-params';
-import type { RunningVm } from '../../../vm/runtime/vm-runtime';
+import type { RunningVm } from '../../drivers/vm/types';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
+import { BootResultSchema } from './boot-params';
+import type { BootParams } from './boot-params';
 import type { BootOperation } from './types';
 
 interface BootOutcomeDeps {

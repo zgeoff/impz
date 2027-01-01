@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmPhase } from '../../../vm/runtime/vm-runtime';
+import type { VmPhase } from '../../drivers/vm/types';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { pickImpMatch } from './pick-imp-match';
 import type { OperationVMs } from './types';
 

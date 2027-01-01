@@ -1,5 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { PageHandlerStats, SnapshotType } from '@impz/daemon/host/core/vm-driver';
+import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
+import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/core/vm-handle';
+import { VmSurvivedError } from '@impz/daemon/host/core/vm-survived-error';
 import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import {
   buildAgentOutdatedError,
@@ -7,10 +11,7 @@ import {
 } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
 import type { TemplateBuildPlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
-import type {
-  InstanceState,
-  SnapshotType,
-} from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
+import type { InstanceState } from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
 import {
   readGroupRecord,
   writeGroupRecord,
@@ -19,11 +20,7 @@ import type { GroupRecord } from '@impz/daemon/host/vm/backends/firecracker/grou
 import { readSnapshotPlan } from '@impz/daemon/host/vm/backends/firecracker/read-snapshot-plan';
 import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
-import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
-import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
-import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -336,7 +333,7 @@ export function buildStubVmm() {
     identityReset: 'ok' | 'failed' | undefined;
     hasBootId: boolean;
     bootSteps: Readonly<Record<string, number>>;
-    pageHandler: UffdStats | undefined;
+    pageHandler: PageHandlerStats | undefined;
   } = {
     uptimeMs: 60_000,
     identityReset: 'ok',
@@ -1497,7 +1494,7 @@ export function buildStubVmm() {
       guest.bootSteps = steps;
     },
 
-    setPageHandlerStats: (stats: Readonly<UffdStats>) => {
+    setPageHandlerStats: (stats: Readonly<PageHandlerStats>) => {
       guest.pageHandler = stats;
     },
 

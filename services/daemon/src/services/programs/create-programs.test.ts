@@ -8,6 +8,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildVmId } from '../../core/drivers/vm/vm-handle';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { CheckedTarget } from '../../core/write-imp/ask';
@@ -22,7 +23,6 @@ import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import type { ConnectedExecStream } from '../../vm/agent-client/exec-stream';
 import type { ExecBackend } from '../../vm/guest-channels/types';
-import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { createPrograms } from './create-programs';
 
 async function setupTest(options: Pick<TestImpdOptions, 'installBundle'> = {}) {

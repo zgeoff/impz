@@ -1,8 +1,8 @@
 import { createConnection } from 'node:net';
+import type { AgentDial } from '../../../core/drivers/vm/types';
+import { AgentDialError } from '../../agent-client/agent-dial-error';
+import type { AgentDialStage } from '../../agent-client/types';
 import { requireSocket } from '../../files/write-regular-file';
-import type { AgentDial } from '../../imps-contract/agent-dial';
-import { AgentDialError } from '../../imps-contract/agent-dial-error';
-import type { AgentDialStage } from '../../imps-contract/types';
 import type { VmPaths } from '../../storage/vm-paths';
 
 // A caller bounds its own wait, so this only frees a handshake that nobody waits for.

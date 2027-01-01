@@ -11,6 +11,7 @@ import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { WAKE_KIND } from '../core/life/load/wake-params';
 import { listImps, readImpByName } from '../platform/db/list-imps';
 import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { buildKillPoints } from '../test-utils/platform/build-kill-points';
@@ -20,7 +21,6 @@ import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { wrapAsyncCalls } from '../test-utils/platform/wrap-async-calls';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
-import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import type { ImpdStartupStep } from './impd-startup-steps';
 

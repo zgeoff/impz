@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { buildGroupNamedFailure } from './build-group-named-failure';
 
 test('#buildGroupNamedFailure gives a survivor with no group the ID it is given', () => {

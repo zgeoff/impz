@@ -4,12 +4,12 @@ import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createMarks } from '../../../platform/process/create-marks';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import type { BootConfig } from '../../../vm/runtime';
-import { BOOT_KIND, BootParamsSchema } from '../../../vm/runtime/boot-params';
-import type { BootParams } from '../../../vm/runtime/boot-params';
+import type { BootConfig } from '../../drivers/vm/types';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readStepLease } from '../leases/read-step-lease';
 import type { BootVMs } from '../vms/types';
+import { BOOT_KIND, BootParamsSchema } from './boot-params';
+import type { BootParams } from './boot-params';
 import type { BootOperation, BootOperationDeps } from './types';
 
 // Launch is the only step that leaves a VM, so it alone has an undo, and a restart that cuts any

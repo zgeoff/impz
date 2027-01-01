@@ -1,7 +1,7 @@
+import type { WakePlan } from '../../core/drivers/vm/types';
 import type { ScratchFile } from '../backends/firecracker/create-jails';
 import type { ResumeOptions } from '../backends/firecracker/types';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import type { WakePlan } from './vm-runtime';
 
 interface ForkWakePlan {
   // for the launch: the empty file that the jail holds at the path of the source's disk, sized like

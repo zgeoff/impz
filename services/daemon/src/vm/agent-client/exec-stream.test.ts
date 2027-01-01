@@ -14,10 +14,10 @@ import {
 import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
-import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentWaitError } from './agent-wait-error';
 import {
   openAttachStream,

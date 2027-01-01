@@ -1,5 +1,5 @@
-import type { HugePages } from '../../../vm/runtime';
 import type { VmConfig } from '../../../vm/vm-config';
+import type { HugePages } from '../../drivers/vm/types';
 
 interface PageShape {
   readonly memoryMib: number;

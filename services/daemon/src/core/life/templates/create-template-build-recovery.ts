@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import invariant from 'tiny-invariant';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import { BUILD_JAIL_ID } from '../../../vm/storage/constants';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { BootTemplateDeps } from './boot-templates';
 import { BuildRefusedError } from './create-template-records';
 

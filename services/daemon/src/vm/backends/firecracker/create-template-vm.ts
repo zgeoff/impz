@@ -2,6 +2,8 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
+import type { HugePages } from '../../../core/drivers/vm/types';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { buildNetnsPath } from '../../../host-net/net/constants';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
@@ -10,7 +12,6 @@ import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { createOwnedFile } from '../../files/write-regular-file';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { waitForGuestAge } from '../../sleep/wait-for-guest-age';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
@@ -21,7 +22,7 @@ import { setupTemplateFile } from './create-jails';
 import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
 import { createVsockDial } from './create-vsock-dial';
-import type { CreateFirecrackerClient, HugePages } from './firecracker-client';
+import type { CreateFirecrackerClient } from './firecracker-client';
 import { setupVm } from './setup-vm';
 import {
   buildFirecrackerCommand,

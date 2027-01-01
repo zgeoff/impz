@@ -27,12 +27,12 @@ import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgrou
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import { BootParamsSchema, RESTORE_BOOT_KIND } from '../../../vm/runtime/boot-params';
-import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../../vm/runtime/wake-params';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
+import { BootParamsSchema, RESTORE_BOOT_KIND } from '../start/boot-params';
 import { createRestoreOperation } from './create-restore-operation';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

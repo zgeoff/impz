@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
+import type { AdoptedVm } from '../../drivers/vm/types';
 import type { HeldRecord } from '../../turns/types';
 import { getPoolChargeMib } from '../start/get-pool-charge-mib';
 import { readElasticPoolMib } from '../start/read-elastic-pool-mib';

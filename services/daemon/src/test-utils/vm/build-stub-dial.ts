@@ -1,5 +1,5 @@
 import { PassThrough } from 'node:stream';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 
 // A dial that needs no guest: it connects to a stream that nothing answers, or fails as a dial to
 // a VM that is gone does.

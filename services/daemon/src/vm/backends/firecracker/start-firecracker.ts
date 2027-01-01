@@ -4,6 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { isRecord, systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import {
   isMissingProcessError,
@@ -19,7 +20,6 @@ import {
   setupLogFile,
   writeRegularFile,
 } from '../../files/write-regular-file';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { VmPaths } from '../../storage/vm-paths';
 import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';

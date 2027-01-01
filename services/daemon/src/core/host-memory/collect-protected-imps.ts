@@ -1,5 +1,5 @@
 import type { ImpAttributes } from '@impz/api';
-import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
+import type { ProtectedImp } from './ram-budget-error';
 
 interface Candidate {
   readonly id: string;

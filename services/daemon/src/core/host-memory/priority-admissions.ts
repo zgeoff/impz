@@ -1,6 +1,6 @@
 import { isImpAllowed } from '@impz/api';
-import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import type { PriorityRam } from '../../vm/vm-config';
+import type { AdmissionRequest } from './memory-admission';
 
 interface NamedImp {
   readonly name: string;

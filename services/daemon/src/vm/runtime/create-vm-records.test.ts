@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { Group } from './create-group-finder';
 import { createVMRecords } from './create-vm-records';
 

@@ -1,9 +1,9 @@
 import type { HostResources } from '../../vm/host/host-resources';
-import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
 import type { PriorityRam } from '../../vm/vm-config';
 import type { StartAdmission } from './build-start-admission';
 import type { UsageTotals } from './build-usage-totals';
 import type { PoolClaims } from './create-pool-claims';
+import type { AdmissionRequest } from './memory-admission';
 import { pickMemoryFit } from './pick-memory-fit';
 import type { HostUsageInput } from './pick-memory-fit';
 import type { MemoryDeps } from './ram-governor';

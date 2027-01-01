@@ -1,5 +1,6 @@
 import type { GuestArch } from '@impz/api';
-import type { FirecrackerClient, HugePages } from './firecracker-client';
+import type { HugePages } from '../../../core/drivers/vm/types';
+import type { FirecrackerClient } from './firecracker-client';
 
 interface VmConfig {
   readonly kernelPath: string;

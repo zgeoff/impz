@@ -1,4 +1,4 @@
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { HeldRecord } from '../../turns/types';
 import type { SleepsDependencies } from './types';
 

@@ -1,5 +1,7 @@
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import type { GuestMemory, MemoryHotplug } from '../../core/drivers/vm/types';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import {
   buildAgentOutdatedError,
@@ -11,11 +13,6 @@ import {
   getRegionMib,
   getStructPageMib,
 } from '../backends/firecracker/resolve-max-memory-mib';
-import type { GuestMemory } from '../backends/firecracker/vm-runner';
-import type { GrowRequest } from '../imps-contract/grow-request';
-import type { PoolSettleRequest } from '../imps-contract/memory-admission';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import type { MemoryHotplug } from '../runtime/vm-runtime';
 import { lowerMemoryLimit } from './lower-memory-limit';
 import { makeReclaimIdle } from './make-reclaim-idle';
 import type { MemoryLimit } from './memory-limit';
@@ -24,7 +21,7 @@ import { sendMemoryPlug } from './send-memory-plug';
 import { getShrinkTargetMib } from './shrink-guest';
 import { findSwapIn } from './swap-activity';
 import type { SwapActivity } from './swap-activity';
-import type { GrowReason, SwapSource } from './types';
+import type { GrowReason, GrowRequest, PoolSettleRequest, SwapSource } from './types';
 
 const BACKOFF_MS = 60_000;
 const STALL_MS = 2000;

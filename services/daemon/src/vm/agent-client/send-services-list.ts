@@ -13,7 +13,7 @@ import type {
   ServiceStatus,
   ServicesList,
 } from '@impz/agent-protocol';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { handleUnknownOp } from './build-agent-outdated-error';

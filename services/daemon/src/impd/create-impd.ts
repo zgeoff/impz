@@ -13,6 +13,7 @@ import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
+import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -22,7 +23,7 @@ import { createSecretFiles } from '../services/secrets-and-grants/secrets/secret
 import { createForwardedPeers } from '../services/wake-proxy/forwarded-peers';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../vm/host/create-kernel-oops-watch';
-import { createDataDirs, removeStartupStaging } from '../vm/storage/build-imp-paths';
+import { createDataDirs, removeImageTars } from '../vm/storage/build-imp-paths';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createFitChecks } from './create-fit-checks';
@@ -141,7 +142,11 @@ async function startImpdParts(
 
   plan.db = boundaries.db === undefined ? db : null;
 
-  removeStartupStaging(config.dataDir);
+  // a start of impd runs no image write, so any tar here is one that a crash left
+  removeImageTars(config.dataDir);
+
+  // a copy that a crash left half scrubbed still holds the ticket secrets
+  removePartialDatabaseCopies(config.dataDir);
 
   await warnSharedLabels(db);
 

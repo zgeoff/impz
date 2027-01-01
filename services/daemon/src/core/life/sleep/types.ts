@@ -4,24 +4,19 @@ import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { SeenSession } from '../../../vm/agent-client/seen-session';
 import type { HostResources } from '../../../vm/host/host-resources';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
 import type { PluggedSizes } from '../../../vm/memory/plugged-sizes';
 import type { SwapActivity } from '../../../vm/memory/swap-activity';
 import type { MemoryWarm } from '../../../vm/runtime';
-import type {
-  ForcedSleepParamsSchema,
-  OptionalSleepHow,
-  SleepParams,
-} from '../../../vm/runtime/sleep-params';
-import type { VmPlacement, VmRuntime } from '../../../vm/runtime/vm-runtime';
 import type { SnapshotMetaJson } from '../../../vm/sleep/snapshot-meta';
-import type { SnapshotPaths } from '../../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { SnapshotPaths, VmDriver, VmPlacement } from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
+import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { ArtifactService } from '../../files/artifacts/types';
 import type { SleepMemory } from '../saved-memory/types';
 import type { StartDependencies } from '../start/types';
 import type { BootParent, SleepVMs, WakeDependencies } from '../vms/types';
+import type { ForcedSleepParamsSchema, OptionalSleepHow, SleepParams } from './sleep-params';
 
 export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
 
@@ -60,7 +55,7 @@ export interface SleepsDependencies extends Pick<
   };
 
   readonly vms: Pick<
-    VmRuntime,
+    VmDriver,
     'hotplug' | 'probeVm' | 'probeVmGone' | 'readGuestUptimeMs' | 'traits'
   >;
 
@@ -203,7 +198,7 @@ export interface SleepOperation {
 
 export interface MemorySavesDeps extends Omit<SleepOperationDeps, 'findCalls' | 'findVMs'> {
   // the VM runtime, which is built after the saves
-  readonly findRuntime: () => Pick<VmRuntime, 'records' | 'sleeps'>;
+  readonly findRuntime: () => Pick<VmDriver, 'records' | 'sleeps'>;
   readonly findCalls: () => SleepCalls & Pick<WakeDependencies, 'limitGuestMemory'>;
 
   // the operation runner, which is built after the saves

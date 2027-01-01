@@ -1,13 +1,26 @@
-import type { Operation, OperationDefinition } from '@impz/durable';
+import type { Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import type { SlotLease } from '../../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import type { Fallback, MemoryIdentity, UnusableMemory } from '../../../vm/imps-contract/types';
-import type { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import type { HugePages, UffdStats } from '../../../vm/runtime';
-import type { RunningVm, VmPlacement } from '../../../vm/runtime/vm-runtime';
-import type { GuestClaim, WakeParams } from '../../../vm/runtime/wake-params';
+import type {
+  HugePages,
+  MemoryIdentity,
+  PageHandlerStats,
+  RunningVm,
+  UnusableMemory,
+  VmPlacement,
+} from '../../drivers/vm/types';
+import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { ReadLease } from '../leases/read-step-lease';
-import type { BootParent, WakeDependencies, WakeVMs } from '../vms/types';
+import type { BootParent, LaunchCalls, WakeDependencies, WakeVMs } from '../vms/types';
+import type { GuestClaim, WakeParams } from './wake-params';
+
+export interface Fallback {
+  readonly reason: UnusableMemory;
+  readonly atMs: number;
+
+  // the sleep memory is still on disk after the fallback
+  readonly isMemoryKept: boolean;
+}
 
 export type WakeOutcome =
   | { readonly kind: 'restored'; readonly vm: RunningVm }
@@ -135,9 +148,23 @@ export interface WakeOperationDeps {
   readonly isDiskPending: (impId: string) => boolean;
 }
 
+// what the code that runs a wake is given
+export interface LoadContext extends Pick<WakeOperationDeps, 'now' | 'readOperation'> {
+  readonly findCalls: () => LoadCalls & LaunchCalls;
+
+  // the operation runner, which is built after the loads
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
+  readonly operation: WakeOperation;
+  readonly findVMs: () => WakeVMs;
+
+  // The size of each imp's disk, still being made, that a template restore's claim step waits for,
+  // by imp ID. None is pending after a restart, which fails a restore that it cut.
+  readonly pendingDisks: Map<string, Promise<number>>;
+}
+
 interface WakeRun {
   readonly timings: Readonly<Record<string, number>>;
-  readonly pageHandler: UffdStats | undefined;
+  readonly pageHandler: PageHandlerStats | undefined;
 }
 
 export interface WakeOperation {

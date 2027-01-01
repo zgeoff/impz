@@ -1,6 +1,6 @@
-import type { MemoryAdmission } from '../../../vm/imps-contract/memory-admission';
 import type { MemoryWarm } from '../../../vm/runtime';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { VmDriver } from '../../drivers/vm/types';
+import type { MemoryAdmission } from '../../host-memory/memory-admission';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { HeldRecord } from '../../turns/types';
 import type { MemoryLoads } from '../load/types';
@@ -37,7 +37,7 @@ export interface WakesDependencies
   readonly config: WakeConfig;
   readonly now: () => number;
   readonly loads: Pick<MemoryLoads, 'readRefusal' | 'wakeVM'>;
-  readonly vms: Pick<VmRuntime, 'setupCgroup'>;
+  readonly vms: Pick<VmDriver, 'setupCgroup'>;
   readonly admission: Pick<MemoryAdmission, 'admit' | 'endStart'>;
   readonly sleepMemory: Pick<SleepMemory, 'hold' | 'read' | 'release'>;
 

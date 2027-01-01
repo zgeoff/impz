@@ -2,6 +2,7 @@ import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import type { VmDriver } from '../core/drivers/vm/types';
 import { createArtifactOperation } from '../core/files/artifacts/create-artifact-operation';
 import { createArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
@@ -40,7 +41,6 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
@@ -101,7 +101,7 @@ export interface GovernedImps {
   // layers call them
   readonly boots: Boots;
   readonly loads: MemoryLoads;
-  readonly vms: VmRuntime;
+  readonly vms: VmDriver;
 
   // the runner of every operation
   readonly operations: OperationRunner<ImpTransaction>;
@@ -177,7 +177,7 @@ export function createImpdImps(
   });
 
   // the steps of a boot and a capture ask the VM runtime, which is built after them
-  const runtimeHolder: { vms?: VmRuntime } = {};
+  const runtimeHolder: { vms?: VmDriver } = {};
 
   const findRuntime = () => {
     invariant(runtimeHolder.vms, 'a VM operation ran before the VM runtime was built');

@@ -1,9 +1,9 @@
 import type { HostDriver, VmLimits } from '../../core/drivers/host/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { createLinuxHostResources } from '../../vm/host/create-linux-host-resources';
 import type { LinuxHostResourcesOptions } from '../../vm/host/create-linux-host-resources';
 import type { HostResources } from '../../vm/host/host-resources';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 
 type NetworkReader = () => { readonly rxBytes: number; readonly txBytes: number } | null;
 

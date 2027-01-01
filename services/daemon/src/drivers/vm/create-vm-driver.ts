@@ -1,8 +1,8 @@
 import type { VmTemplates } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import { createVsockDial } from '../../vm/backends/firecracker/create-vsock-dial';
 import { isPossibleImpVm } from '../../vm/backends/firecracker/start-firecracker';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { createGroupFinder } from '../../vm/runtime/create-group-finder';
 import { findSurvivor } from '../../vm/runtime/find-survivor';
 import type { RuntimeDriver, VmStepsDeps } from '../../vm/runtime/vm-steps';

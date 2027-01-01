@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { HugePages } from '../../../core/drivers/vm/types';
 import type { HostIdentity } from '../../sleep/vm-identity';
 import { buildTemplateBootArgs } from './build-template-boot-args';
-import type { HugePages } from './firecracker-client';
 import { VM_DEVICES } from './setup-vm';
 
 interface KeyedShape {

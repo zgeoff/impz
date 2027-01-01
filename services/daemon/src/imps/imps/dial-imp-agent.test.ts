@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { dialImpAgent } from './dial-imp-agent';
 
 function setupTest() {

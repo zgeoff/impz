@@ -1,4 +1,4 @@
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 
 // the survivor that a failure names, through any chain of causes
 export function findSurvivor(error: unknown): VmSurvivedError | null {

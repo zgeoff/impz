@@ -1,5 +1,5 @@
+import type { GuestMemory } from '../../core/drivers/vm/types';
 import { getLowMib } from '../backends/firecracker/resolve-max-memory-mib';
-import type { GuestMemory } from '../backends/firecracker/vm-runner';
 import type { GrowReason, SwapSource } from './types';
 
 export interface SwappingRate {

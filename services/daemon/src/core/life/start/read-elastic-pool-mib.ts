@@ -1,12 +1,11 @@
 import type { HostResources } from '../../../vm/host/host-resources';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import type { HugePages } from '../../../vm/runtime';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
+import type { HugePages, VmDriver } from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { HeldRecord } from '../../turns/types';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 
 interface PoolReaders {
-  readonly vms: Pick<VmRuntime, 'hotplug'>;
+  readonly vms: Pick<VmDriver, 'hotplug'>;
   readonly host: Pick<HostResources, 'hugePages' | 'poolCap'>;
 }
 

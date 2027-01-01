@@ -1,5 +1,5 @@
-import type { GuestMemory } from '../../vm/backends/firecracker/vm-runner';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import type { GuestMemory } from '../../core/drivers/vm/types';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 
 interface StubGuest {
   baseMib: number;

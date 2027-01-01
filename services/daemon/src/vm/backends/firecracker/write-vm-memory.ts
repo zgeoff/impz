@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
-import type { SnapshotPaths } from '../../storage/build-imp-paths';
+import type { SnapshotPaths, SnapshotType } from '../../../core/drivers/vm/types';
 import type { ImpVmPaths } from '../../storage/vm-paths';
-import type { CreateFirecrackerClient, SnapshotType } from './firecracker-client';
+import type { CreateFirecrackerClient } from './firecracker-client';
 
 interface VmMemoryPlan {
   readonly paths: ImpVmPaths;

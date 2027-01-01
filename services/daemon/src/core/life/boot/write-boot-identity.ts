@@ -1,13 +1,13 @@
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { Fallback } from '../../../vm/imps-contract/types';
-import type { RunningVm } from '../../../vm/runtime/vm-runtime';
 import { writeVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { HostIdentity, VmIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { RunningVm } from '../../drivers/vm/types';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
+import type { Fallback } from '../load/types';
 
 export interface ColdBootRecord {
   readonly cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>;

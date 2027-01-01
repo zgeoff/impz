@@ -14,9 +14,12 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
 import { writeTag } from '../../core/files/artifacts/write-tag';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
+import { SLEEP_KIND, SleepParamsSchema } from '../../core/life/sleep/sleep-params';
+import { BOOT_KIND } from '../../core/life/start/boot-params';
 import { isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
@@ -63,9 +66,6 @@ import {
 import { NO_KERNEL_OOPS } from '../../vm/host/create-kernel-oops-watch';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { PoolCap } from '../../vm/host/host-resources';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import { BOOT_KIND } from '../../vm/runtime/boot-params';
-import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 

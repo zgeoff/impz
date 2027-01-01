@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import type { HugePages, SnapshotType } from '../../../core/drivers/vm/types';
 import { requireSocket } from '../../files/write-regular-file';
 
 const InstanceInfoSchema = z.object({ state: z.enum(['Not started', 'Running', 'Paused']) });
@@ -33,11 +34,6 @@ interface BootSource {
   readonly kernelImagePath: string;
   readonly bootArgs: string;
 }
-
-// Firecracker's page sizes for guest memory: the host's own, 2 MiB hugetlb pages, which restore
-// only through a UFFD handler, or the host's transparent huge pages, which Firecracker asks for
-// with madvise and which a file-backed restore does not keep.
-export type HugePages = 'None' | '2M' | 'Transparent';
 
 interface MachineConfig {
   readonly vcpuCount: number;
@@ -92,10 +88,6 @@ export interface BalloonStats {
   readonly swapInMib?: number;
   readonly majorFaults?: number;
 }
-
-// a Diff writes only the pages dirtied since the load, so its mem file must
-// already hold the rest
-export type SnapshotType = 'Full' | 'Diff';
 
 interface SnapshotFiles {
   readonly snapshotPath: string;

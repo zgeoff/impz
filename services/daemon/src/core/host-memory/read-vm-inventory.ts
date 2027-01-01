@@ -1,8 +1,8 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { probeRecordedProcessGone } from '../../platform/process/probe-recorded-process-gone';
 import type { HostResources, VmRam } from '../../vm/host/host-resources';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import type { VmHandle } from '../drivers/vm/vm-handle';
 import { pickPoolCommitment } from './pick-pool-commitment';
 
 interface RecordedProcess {

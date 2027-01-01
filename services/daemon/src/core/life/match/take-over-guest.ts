@@ -3,9 +3,9 @@ import { toSettledResult } from '@zgeoff/std';
 import { writeUnknownBoot } from '../../../platform/db/list-cold-boots';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { sendPing } from '../../../vm/agent-client/send-agent-request';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
+import type { AdoptedVm } from '../../drivers/vm/types';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import type { HeldRecord } from '../../turns/types';
 import type { MatchDependencies } from './types';
 

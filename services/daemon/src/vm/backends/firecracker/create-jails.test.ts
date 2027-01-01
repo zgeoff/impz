@@ -16,12 +16,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubMounts } from '../../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import {
   buildJailerCommand,
   createJails,

@@ -1,4 +1,5 @@
 import type { Config } from '../config';
+import type { VmDriver } from '../core/drivers/vm/types';
 import { TEMPLATES_OFF_REASON } from '../core/life/start/templates-off-reason';
 import { createBootTemplates } from '../core/life/templates/boot-templates';
 import type { BootTemplateDeps, BootTemplates } from '../core/life/templates/boot-templates';
@@ -6,7 +7,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTemplateKey } from '../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import { createMemoryLock } from '../vm/host/create-memory-lock';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
 import type { ImpdDeps } from './impd-deps';
 
@@ -14,7 +14,7 @@ interface TemplateParts extends Pick<
   BootTemplateDeps,
   'admission' | 'artifacts' | 'cgroups' | 'diskBudget' | 'identity'
 > {
-  readonly vms: Pick<VmRuntime, 'probeBuildGone' | 'removeJail' | 'templates'>;
+  readonly vms: Pick<VmDriver, 'probeBuildGone' | 'removeJail' | 'templates'>;
 }
 
 export function wireBootTemplates(

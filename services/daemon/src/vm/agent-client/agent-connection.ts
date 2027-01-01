@@ -4,9 +4,9 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
 import { ignoreRejection } from '@zgeoff/std';
-import type { AgentDial } from '../imps-contract/agent-dial';
-import { AgentDialError } from '../imps-contract/agent-dial-error';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
+import { AgentDialError } from './agent-dial-error';
 
 const AGENT_PORT = 1024;
 

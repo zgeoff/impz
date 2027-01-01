@@ -1,4 +1,4 @@
-import type { GuestMemory } from '../backends/firecracker/vm-runner';
+import type { GuestMemory } from '../../core/drivers/vm/types';
 import type { SwapSource } from './types';
 
 const PAGE_MIB = 4 / 1024;

@@ -3,8 +3,8 @@ import { createTestDatabase } from '../../../test-utils/platform/create-test-dat
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
 import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
-import { BOOT_KIND } from '../../../vm/runtime/boot-params';
-import { TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../../../vm/runtime/wake-params';
+import { TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../load/wake-params';
+import { BOOT_KIND } from '../start/boot-params';
 import { readBootedVmIds } from './read-booted-vm-ids';
 
 test('it returns the VM of each boot and each boot template restore, open or ended, and no wake', async () => {

@@ -1,5 +1,5 @@
 import { FilesRemovedSchema, OKSchema, decodeAgentMessage } from '@impz/agent-protocol';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { handleUnknownOp } from './build-agent-outdated-error';
 import { sendAgentRequest } from './send-agent-request';
 

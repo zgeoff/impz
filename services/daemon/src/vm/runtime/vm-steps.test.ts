@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
@@ -22,7 +23,6 @@ import type { GroupRecord } from '../backends/firecracker/group-record';
 import type { LaunchPlan } from '../backends/firecracker/types';
 import type { VmRunnerOptions } from '../backends/firecracker/vm-runner';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-vm-steps-'));

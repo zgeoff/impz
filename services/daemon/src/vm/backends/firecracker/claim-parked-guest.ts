@@ -1,4 +1,5 @@
 import type { Clock } from '@zgeoff/std';
+import type { StepTimings } from '../../../core/drivers/vm/types';
 import { createMarks } from '../../../platform/process/create-marks';
 import { sendClaim } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
@@ -7,7 +8,7 @@ import { createVsockDial } from './create-vsock-dial';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import type { GroupRecord } from './group-record';
 import { VM_DEVICES } from './setup-vm';
-import type { ParkedClaim, StepTimings } from './types';
+import type { ParkedClaim } from './types';
 
 interface ParkedClaimDeps {
   readonly createClient: CreateFirecrackerClient;

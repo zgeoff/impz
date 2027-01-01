@@ -1,5 +1,6 @@
 import { callerContract } from '@impz/api';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
+import type { AgentDial } from '../core/drivers/vm/types';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { OpenGuest } from '../core/uses/types';
@@ -14,7 +15,6 @@ import { buildGuestFailure } from '../vm/guest-channels/build-guest-failure';
 import { createAckSender } from '../vm/guest-channels/create-ack-sender';
 import { createAckWindow } from '../vm/guest-channels/create-ack-window';
 import { findSignalNumber, getSignalName } from '../vm/guest-channels/get-signal-name';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { requireFeature } from '../vm/sleep/require-feature';
 import type { ClientCore } from './create-client-access';
 import type { CommandDeps } from './create-parts';

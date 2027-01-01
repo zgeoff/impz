@@ -7,6 +7,7 @@ import type { GuestArch, ImpContract } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
+import type { VmHandle } from '@impz/daemon/host/core/vm-handle';
 import { formatSubnet } from '@impz/daemon/host/host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '@impz/daemon/host/host-net/net/ipv6-plan';
 import type { Uplinks } from '@impz/daemon/host/host-net/net/read-uplinks';
@@ -38,7 +39,6 @@ import type {
   HugePageReaders,
   PoolCap,
 } from '@impz/daemon/host/vm/host/host-resources';
-import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import type { HostIdentity } from '@impz/daemon/host/vm/sleep/vm-identity';
 import {
   buildSystemDrivePath,

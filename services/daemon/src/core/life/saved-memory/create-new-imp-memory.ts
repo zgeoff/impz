@@ -1,9 +1,9 @@
 import { statSync } from 'node:fs';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { VmRuntime } from '../../../vm/runtime/vm-runtime';
 import { VmIdentitySchema, writeVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { VmDriver } from '../../drivers/vm/types';
 import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { SleepMemory, SleepMemoryRecord } from './types';
@@ -12,7 +12,7 @@ interface NewImpMemoryDeps {
   readonly artifacts: Pick<ArtifactService, 'readTagged'>;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly findPaths: (impId: string) => ImpPaths;
-  readonly setupMemoryFiles: VmRuntime['setupMemoryFiles'];
+  readonly setupMemoryFiles: VmDriver['setupMemoryFiles'];
 }
 
 const MIB = 1024 * 1024;

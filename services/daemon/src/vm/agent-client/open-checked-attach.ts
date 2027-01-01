@@ -1,5 +1,5 @@
 import { toSettledResult } from '@zgeoff/std';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { openAttachStream, openCheckedAttachStream, openTapStream } from './exec-stream';
 import type { ConnectedExecStream } from './exec-stream';
 import { isAgentError } from './is-agent-error';

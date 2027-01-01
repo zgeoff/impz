@@ -11,6 +11,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
@@ -25,7 +26,6 @@ import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firec
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
 import { startStubReidentifyAgent } from '../../../test-utils/vm/start-stub-reidentify-agent';
 import { sendPing } from '../../agent-client/send-agent-request';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { createGroupIndex } from './create-group-index';
 import { createFirecrackerClient } from './firecracker-client';
 import { readGroupRecord, writeGroupRecord } from './group-record';

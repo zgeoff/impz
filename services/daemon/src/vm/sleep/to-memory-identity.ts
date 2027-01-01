@@ -1,4 +1,4 @@
-import type { MemoryIdentity } from '../imps-contract/types';
+import type { MemoryIdentity } from '../../core/drivers/vm/types';
 import type { SnapshotIdentity } from './snapshot-meta';
 
 const PAGES: Readonly<Record<NonNullable<SnapshotIdentity['hugePages']>, MemoryIdentity['pages']>> =

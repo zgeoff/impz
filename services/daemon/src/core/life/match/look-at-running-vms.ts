@@ -1,8 +1,8 @@
 import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { KernelOopsWatch } from '../../../vm/host/create-kernel-oops-watch';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { VMSightings } from './create-vm-sightings';
 

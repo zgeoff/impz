@@ -1,6 +1,6 @@
 import type { Clock } from '@zgeoff/std';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';
 import { requireFreeDisk } from './require-free-disk';

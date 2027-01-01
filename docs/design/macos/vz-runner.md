@@ -45,7 +45,7 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   [APFS clone](apfs-storage.md) includes the writes the guest flushes when it freezes.
 - Use the lease's inside MAC on boot and preserve it on restore. See
   [guest networking](../../architecture/network/guest-networking.md#inside-link-and-outside-addresses).
-- Set `VmDriver.elastic` and `VmDriver.templates` to `null` in the first macOS driver.
+- Set `VmDriver.hotplug` and `VmDriver.templates` to `null` in the first macOS driver.
 - Refuse to resume memory that names the disk of another imp.
 
 ### Network handoff

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { buildStubHostResources } from './build-stub-host-resources';
 
 test('it builds a host that reads no VM and has no optional reading', async () => {

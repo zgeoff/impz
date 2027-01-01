@@ -1,5 +1,5 @@
 import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
-import type { AdmissionRequest } from '../../vm/imps-contract/memory-admission';
+import type { AdmissionRequest } from './memory-admission';
 
 interface Reservation {
   readonly mib: number;

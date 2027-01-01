@@ -6,15 +6,13 @@ import { readImpById } from '../../../platform/db/list-imps';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
-import { SleepOomKillError } from '../../../vm/imps-contract/sleep-oom-kill-error';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../../vm/runtime';
-import { FORCED_SLEEP_KIND } from '../../../vm/runtime/sleep-params';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { OOM_KILL_TRIGGER } from '../../state/constants';
 import { requireTransition } from '../../state/require-transition';
 import { toHeldRecord } from '../../turns/to-held-record';
@@ -26,6 +24,8 @@ import { readFailedVM } from './read-failed-vm';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 import { shrinkForSleep } from './shrink-for-sleep';
+import { SleepOomKillError } from './sleep-oom-kill-error';
+import { FORCED_SLEEP_KIND } from './sleep-params';
 import type { SleepRequest, SleepsDependencies, YoungGuestWait } from './types';
 
 // Each snapshot write puts the whole memory file through the page cache, so only a few run at once.

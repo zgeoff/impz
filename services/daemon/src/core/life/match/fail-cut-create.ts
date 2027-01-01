@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import type { HeldRecord } from '../../turns/types';
 import type { MatchDependencies } from './types';
 

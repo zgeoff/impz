@@ -6,6 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
 import { buildRefused } from '../../core/tables/refused';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -18,7 +19,6 @@ import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
-import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
 
 function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();

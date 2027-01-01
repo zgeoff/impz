@@ -1,15 +1,15 @@
 import { rmSync } from 'node:fs';
+import type { VmPlacement, VmSleeps } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
 import type { createGroupFinder } from './create-group-finder';
 import { readBaseLost } from './read-base-lost';
 import { removeDeadGroup } from './remove-dead-group';
 import { snapshotTypeFile } from './snapshot-type-file';
-import type { VmPlacement, VmSleeps } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VmSleepsDeps {

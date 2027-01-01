@@ -1,4 +1,4 @@
-import type { WakePlan } from './vm-runtime';
+import type { WakePlan } from '../../core/drivers/vm/types';
 
 // A fork's memory opens the source's disk unless a jail's placeholder hides it. The load passes the
 // jail uid of the VM's group record, never the setting, which a restart can change under a launched

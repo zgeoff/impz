@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { createVMSightings } from './create-vm-sightings';
 
 function setupTest() {

@@ -2,7 +2,7 @@ import type { Ping } from '@impz/agent-protocol';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { sendPing } from './send-agent-request';
 
 export interface WaitOptions {

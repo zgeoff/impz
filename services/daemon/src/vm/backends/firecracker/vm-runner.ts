@@ -1,15 +1,24 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
+import type {
+  BootConfig,
+  FinishedWake,
+  GuestMemory,
+  GuestReady,
+  ParkedGuest,
+  SnapshotPaths,
+  SnapshotPlan,
+  StepTimings,
+} from '../../../core/drivers/vm/types';
+import type { VmHandle } from '../../../core/drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { createMarks } from '../../../platform/process/create-marks';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import type { SpawnProcess } from '../../../platform/process/types';
 import { sendGrow, sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
-import type { VmHandle } from '../../imps-contract/vm-handle';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
@@ -27,13 +36,7 @@ import { createUffdWatch, startWatchInterval } from './create-uffd-watch';
 import { createVmStopper } from './create-vm-stopper';
 import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
-import type {
-  BalloonStats,
-  CreateFirecrackerClient,
-  HotplugState,
-  HugePages,
-  InstanceState,
-} from './firecracker-client';
+import type { CreateFirecrackerClient, InstanceState } from './firecracker-client';
 import { readGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
@@ -60,20 +63,14 @@ import {
   startUffdHandler,
   stopUffdHandler,
 } from './start-uffd-handler';
-import type { UffdStats } from './start-uffd-handler';
 import { startVmProcess } from './start-vm-process';
 import type {
-  BootConfig,
   GuestExpectation,
-  GuestReady,
   LaunchPlan,
   LoadPlan,
   ParkedClaim,
-  ParkedGuest,
   ProcessGroup,
   ResumeOptions,
-  SnapshotPlan,
-  StepTimings,
 } from './types';
 import { waitForGuest, waitForParkedGuest, waitForWokenGuest } from './wait-for-guest';
 import { writeVmMemory } from './write-vm-memory';
@@ -84,27 +81,6 @@ const GUEST_MEMORY_TIMEOUTS = { requestMs: 1000, snapshotMs: 1000 };
 
 // a sleep asks under the imp's lock: a wedged agent must not hold it long
 const UPTIME_PING_TIMEOUT_MS = 250;
-
-export interface GuestMemory extends HotplugState, BalloonStats {}
-
-export interface StartedVm {
-  readonly pid: number;
-  readonly handle: VmHandle;
-  readonly hugePages: HugePages;
-  readonly firecrackerVersion: string;
-  readonly agentVersion: string;
-  readonly timings: Readonly<Record<string, number>>;
-  readonly guestSteps?: Readonly<Record<string, number>> | undefined;
-  readonly identityReset?: string | undefined;
-  readonly bootId?: string | undefined;
-  readonly pageHandler?: UffdStats | undefined;
-}
-
-interface FinishedWake {
-  readonly agentVersion: string;
-  readonly firecrackerVersion: string;
-  readonly bootId?: string | undefined;
-}
 
 export interface VmRunner {
   // The steps of a VM's lifecycle. Each takes the group that launch returned and the VM's paths.

@@ -1,5 +1,5 @@
 import { toSettledResult } from '@zgeoff/std';
-import type { AgentDial } from '../imps-contract/agent-dial';
+import type { AgentDial } from '../../core/drivers/vm/types';
 import { toSeenSessions } from './seen-session';
 import type { SeenSession } from './seen-session';
 import { sendActivity } from './send-agent-request';

@@ -1,19 +1,18 @@
 import { resolve } from 'node:path';
 import invariant from 'tiny-invariant';
-import type { VmDriver } from '../../core/drivers/vm/types';
+import type { VmDriver, VmPlacement, VmWakes } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
 import { pickForkWakePlan } from './pick-fork-wake-plan';
 import { pickRestorePlan } from './pick-restore-plan';
 import { requireForkSandbox } from './require-fork-sandbox';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
-import type { VmPlacement, VmWakes } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VmWakesDeps {

@@ -1,8 +1,8 @@
+import type { AgentDial } from '../../core/drivers/vm/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentFeature } from '../agent-client/build-agent-outdated-error';
 import type { AgentAttachRequest, AgentExecRequest, ExecStream } from '../agent-client/exec-stream';
-import type { AgentDial } from '../imps-contract/agent-dial';
 import type { ImpPaths } from '../storage/build-imp-paths';
 
 export interface ProgramRuntime {

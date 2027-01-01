@@ -1,7 +1,7 @@
 import type { DurableQueries } from '@impz/durable';
 import { readOpenCaptures } from '../../../platform/db/read-open-captures';
-import { parseCapturedMemory } from '../../../vm/runtime/memory-capture-params';
-import type { MemoryCaptureParams } from '../../../vm/runtime/memory-capture-params';
+import { parseCapturedMemory } from '../../capture/memory-capture-params';
+import type { MemoryCaptureParams } from '../../capture/memory-capture-params';
 
 // The guests whose memory an open capture takes, an undoing one included: after recovery, each is a
 // capture whose undo could not finish, and its guest may still be paused.

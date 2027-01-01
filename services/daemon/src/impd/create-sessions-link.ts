@@ -1,10 +1,10 @@
 import type { Config } from '../config';
+import type { AgentDial } from '../core/drivers/vm/types';
 import type { Files } from '../core/files/types';
 import type { openGuest } from '../core/uses/open-guest';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import { createSessionLogStore } from '../drivers/session-logs/create-session-log-store';
 import type { ImpRecord } from '../platform/db/list-imps';
-import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import type { SessionsDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { toSessionImp } from './to-session-imp';

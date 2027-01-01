@@ -1,6 +1,7 @@
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import type { Config } from '../config';
+import type { VmDriver } from '../core/drivers/vm/types';
 import type { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
 import type { StartHookCalls } from '../core/life/hooks/types';
 import { admitRecoveredBoot } from '../core/life/start/admit-recovered-boot';
@@ -11,13 +12,12 @@ import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { SlotPlan } from '../host-net/net/derive-slot-address';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { ImpdDeps } from './impd-deps';
 import type { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 interface BootParts extends Pick<StartHookCalls, 'requireStart'> {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
-  readonly findRuntime: () => VmRuntime;
+  readonly findRuntime: () => VmDriver;
 
   // the imp service, which is built after the boots
   readonly findService: () => { readonly wakeDependencies: LaunchCalls };

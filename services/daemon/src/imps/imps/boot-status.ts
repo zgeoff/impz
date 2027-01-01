@@ -1,6 +1,6 @@
 import type { OutdatedPart } from '@impz/api';
+import type { Fallback } from '../../core/life/load/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { Fallback } from '../../vm/imps-contract/types';
 import { readColdBootReason } from '../../vm/runtime';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { collectOutdatedParts, readBootIdentity } from '../../vm/sleep/vm-identity';

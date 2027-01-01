@@ -1,9 +1,9 @@
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
 import type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';
 import type { VmRam } from '../backends/firecracker/read-vm-memory';
-import type { VmHandle } from '../imps-contract/vm-handle';
 import type { MemoryLimit } from '../memory/memory-limit';
 
 export type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';

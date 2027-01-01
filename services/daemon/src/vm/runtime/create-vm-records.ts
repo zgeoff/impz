@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
+import type { VMRecords } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { createGroupFinder } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
-import type { VMRecords } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface VMRecordsDeps {

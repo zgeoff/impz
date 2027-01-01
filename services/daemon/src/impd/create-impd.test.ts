@@ -36,6 +36,8 @@ import { loadConfig } from '../config';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
+import { WAKE_KIND, WakeParamsSchema } from '../core/life/load/wake-params';
+import { SLEEP_KIND } from '../core/life/sleep/sleep-params';
 import { signPeerAnswer } from '../features/moves/peers/sign-peer-answer';
 import {
   ARTIFACT_FETCH_KIND,
@@ -91,8 +93,6 @@ import { seedLegacyTemplateFolder } from '../test-utils/vm/seed-legacy-template-
 import { seedLegacyZfsImage } from '../test-utils/vm/seed-legacy-zfs-image';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
-import { SLEEP_KIND } from '../vm/runtime/sleep-params';
-import { WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import {
   BACKUP_TREE,
   buildArtifactsDir,

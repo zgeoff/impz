@@ -7,7 +7,7 @@ interface GuestNic {
 }
 
 // What a guest's NIC attaches to: the tap or the namespace of its slot's lease.
-export function pickGuestNic(lease: SlotLease): GuestNic {
+export function pickGuestNic(lease: Pick<SlotLease, 'attachment'>): GuestNic {
   return match(lease.attachment)
     .with({ kind: 'netns' }, (attachment) => ({ tap: attachment.tap, netns: attachment.netns }))
     .with({ kind: 'host-tap' }, (attachment) => ({ tap: attachment.tap, netns: null }))

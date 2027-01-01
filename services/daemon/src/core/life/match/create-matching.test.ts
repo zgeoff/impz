@@ -34,13 +34,13 @@ import { seedRestoredSleep } from '../../../test-utils/vm/seed-restored-sleep';
 import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
-import { SLEEP_KIND } from '../../../vm/runtime/sleep-params';
-import { WAKE_KIND } from '../../../vm/runtime/wake-params';
 import { usedMemoryFile } from '../../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../../vm/storage/build-sleep-stage-key';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { WAKE_KIND } from '../load/wake-params';
 import { createSleepMemory } from '../saved-memory/create-sleep-memory';
+import { SLEEP_KIND } from '../sleep/sleep-params';
 import { readLegacyVmPids } from './read-legacy-vm-pids';
 
 async function setupTest(options: TestImpdOptions = {}) {

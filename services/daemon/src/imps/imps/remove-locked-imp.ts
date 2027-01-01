@@ -1,11 +1,11 @@
 import { toSettledResult } from '@zgeoff/std';
 import { requireHeldClaim } from '../../core/claims/require-held-claim';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import type { HeldRecord } from '../../core/turns/types';
 import { removeImpRow } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { ImpContext } from './imp-context';
 import { removeImpFiles } from './remove-imp-files';
 

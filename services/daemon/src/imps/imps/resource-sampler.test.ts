@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
 import { UsageStartSchema } from '../../vm/backends/firecracker/group-record';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { createResourceSampler } from './resource-sampler';
 
 function setupTest() {

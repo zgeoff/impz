@@ -12,9 +12,9 @@ import {
   encodeAgentMessage,
 } from '@impz/agent-protocol';
 import type { AgentFrame, ErrorResponse, Ping } from '@impz/agent-protocol';
+import type { AgentDial, Reidentity } from '../../core/drivers/vm/types';
 import { requireWithin } from '../../platform/process/require-within';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentError, openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { AgentWaitError } from './agent-wait-error';
@@ -153,16 +153,6 @@ export async function sendClaim(dial: AgentDial, claim: Readonly<Claim>): Promis
   );
 
   decodeAgentMessage(OKSchema, response);
-}
-
-// What a restore gives a guest that takes a new identity. The agent answers a repeat of the claim
-// ID with its first answer.
-export interface Reidentity {
-  readonly claimId: string;
-  readonly hostname: string;
-  readonly machineId: string;
-  readonly isHostKeyReset: boolean;
-  readonly seed: Uint8Array;
 }
 
 // The agent allows ssh-keygen 30 s for new host keys, and ends every session before that.

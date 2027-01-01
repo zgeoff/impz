@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
+import { NoJailCgroupError } from '../../drivers/vm/no-jail-cgroup-error';
 import { pickChildBoot } from '../boot/pick-child-boot';
 import { LeaseLostError } from '../leases/lease-lost-error';
 

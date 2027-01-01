@@ -3,7 +3,7 @@ import { toTagged } from '@zgeoff/std';
 import { writeUnknownBoot } from '../../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { AdoptedVm } from '../../../vm/runtime/vm-runtime';
+import type { AdoptedVm } from '../../drivers/vm/types';
 import type { FilesID } from '../../tables/types';
 import type { HeldRecord } from '../../turns/types';
 import type { SleepMemoryRecord } from '../saved-memory/types';

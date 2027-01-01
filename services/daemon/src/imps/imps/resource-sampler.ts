@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { UsageStart, UsageStarts } from '../../vm/host/create-usage-starts';
 import type { HostResources, VmMemory } from '../../vm/host/host-resources';
 import type { ResourceDelta } from '../../vm/host/resource-delta';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 
 // /proc/<pid>/stat counts CPU time in USER_HZ ticks, hundredths of a second.
 const USEC_PER_TICK = 10_000;

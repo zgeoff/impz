@@ -1,8 +1,8 @@
+import type { AgentDial } from '../../core/drivers/vm/types';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { withConnectFailure } from '../../vm/agent-client/with-connect-failure';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 
 // a builder is ready about 2.5 s after its boot on a CI host, so 30 s leaves room for a slow first
 // start; an exec with no start is never resent, since it could run twice

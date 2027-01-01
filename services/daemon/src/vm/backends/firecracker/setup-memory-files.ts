@@ -1,5 +1,5 @@
+import type { SnapshotPaths } from '../../../core/drivers/vm/types';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
-import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import { setupSnapshotFile } from './create-jails';
 
 export type MemoryFiles = Pick<SnapshotPaths, 'vmstate' | 'memFile'>;

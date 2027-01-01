@@ -1,11 +1,11 @@
 import { dirname } from 'node:path';
 import type { Clock } from '@zgeoff/std';
+import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import { waitForVmIdentity } from '../../platform/process/wait-for-vm-identity';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import type { VmHandle } from '../imps-contract/vm-handle';
 import { BUILD_JAIL_ID } from '../storage/constants';
 import { buildVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';

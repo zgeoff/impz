@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
-import { createXfsBackend } from '../storage/create-xfs-backend';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { limitStagedMemory } from './limit-staged-memory';
 import type { MemoryCaptureParams } from './memory-capture-params';
 

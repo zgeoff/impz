@@ -23,13 +23,13 @@ import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../../test-utils/vm/seed-spent-sleep-memory';
-import { VmSurvivedError } from '../../../vm/imps-contract/vm-survived-error';
-import { WAKE_KIND } from '../../../vm/runtime/wake-params';
+import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import { buildRefused } from '../../tables/refused';
 import type { StartHooks } from '../hooks/types';
+import { WAKE_KIND } from '../load/wake-params';
 
 interface TestOptions {
   readonly taps?: TapDevices;

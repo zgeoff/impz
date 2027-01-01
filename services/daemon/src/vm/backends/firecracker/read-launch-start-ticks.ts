@@ -1,5 +1,5 @@
+import { VmSurvivedError } from '../../../core/drivers/vm/vm-survived-error';
 import { readStartTicks } from '../../../platform/process/read-stat-fields';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 
 export function readLaunchStartTicks(pid: number, procRoot: string, vmId: string): number | null {
   try {

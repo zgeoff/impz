@@ -1,5 +1,5 @@
 import type { Operation } from '@impz/durable';
-import type { VmPhase } from '../../../vm/runtime/vm-runtime';
+import type { VmPhase } from '../../drivers/vm/types';
 import type { HeldRecord } from '../../turns/types';
 
 interface BootEvidence {

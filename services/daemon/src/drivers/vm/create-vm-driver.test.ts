@@ -5,6 +5,7 @@ import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uff
 import { systemClock, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import type { ImpID } from '../../core/tables/types';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
 import { createVmFixture } from '../../test-utils/vm/create-vm-fixture';
@@ -17,7 +18,6 @@ import type { GroupProcess } from '../../vm/backends/firecracker/group-record';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { probeProcessAlive } from '../../vm/backends/firecracker/start-firecracker';
 import { startUffdHandler } from '../../vm/backends/firecracker/start-uffd-handler';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { buildTemplateWorkDirectory } from '../../vm/storage/build-imp-paths';
 import { buildVmPaths } from '../../vm/storage/vm-paths';
 import { createLinuxHostDriver } from '../host/create-linux-host-driver';

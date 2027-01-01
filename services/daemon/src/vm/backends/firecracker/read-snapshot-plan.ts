@@ -1,5 +1,5 @@
+import type { SnapshotPlan } from '../../../core/drivers/vm/types';
 import type { FirecrackerClient } from './firecracker-client';
-import type { SnapshotPlan } from './types';
 
 // Reads what a snapshot of the VM can be. A Full snapshot reads every guest page, and on a 2 MiB VM
 // that takes a pool page for each block the guest never touched. Firecracker writes a Diff of an

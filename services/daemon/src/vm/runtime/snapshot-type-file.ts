@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import type { SnapshotType } from '../backends/firecracker/firecracker-client';
-import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { SnapshotPaths, SnapshotType } from '../../core/drivers/vm/types';
 
 type TypeTarget = Pick<SnapshotPaths, 'snapshotDir'>;
 

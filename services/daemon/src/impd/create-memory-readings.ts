@@ -1,6 +1,9 @@
 import { dirname } from 'node:path';
 import type { OperationRunner } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
+import type { HugePages, VmDriver } from '../core/drivers/vm/types';
+import type { VmHandle } from '../core/drivers/vm/vm-handle';
+import type { AdmissionRequest } from '../core/host-memory/memory-admission';
 import { readVmInventory } from '../core/host-memory/read-vm-inventory';
 import { readRemovalVms, readVmHolds, readVmLaunch } from '../core/life/match/read-held-vm-ids';
 import type { ImpID } from '../core/tables/types';
@@ -12,13 +15,9 @@ import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { probeRecordedProcessGone } from '../platform/process/probe-recorded-process-gone';
 import type { GroupIndex } from '../vm/backends/firecracker/create-group-index';
-import type { HugePages } from '../vm/backends/firecracker/firecracker-client';
 import type { GroupProcess, GroupRecord } from '../vm/backends/firecracker/group-record';
 import { TEMPLATE_WORK } from '../vm/backends/firecracker/template-work';
 import type { HostResources } from '../vm/host/host-resources';
-import type { AdmissionRequest } from '../vm/imps-contract/memory-admission';
-import type { VmHandle } from '../vm/imps-contract/vm-handle';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { isTemplateSocket, readSocketImpId } from '../vm/storage/read-imp-ids';
@@ -29,7 +28,7 @@ interface ReadingSources {
   readonly groups: GroupIndex;
   readonly host: HostResources;
   readonly vms: Pick<
-    VmRuntime,
+    VmDriver,
     'listMemoryVMs' | 'probeDiskFree' | 'probeVmGone' | 'probeBuildGone' | 'hotplug'
   >;
   readonly readVmStartTicks: (pid: number) => number | null;

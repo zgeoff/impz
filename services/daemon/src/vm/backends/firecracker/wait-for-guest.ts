@@ -1,6 +1,7 @@
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import type { GuestReady, ParkedGuest } from '../../../core/drivers/vm/types';
 import { createMarks } from '../../../platform/process/create-marks';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendResumed } from '../../agent-client/send-agent-request';
@@ -9,7 +10,7 @@ import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import { readUffdStats } from './start-uffd-handler';
-import type { GuestExpectation, GuestReady, ParkedGuest } from './types';
+import type { GuestExpectation } from './types';
 
 interface GuestWaitDeps {
   readonly createClient: CreateFirecrackerClient;

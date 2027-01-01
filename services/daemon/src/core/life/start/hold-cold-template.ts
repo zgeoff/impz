@@ -1,4 +1,4 @@
-import type { HugePages } from '../../../vm/runtime';
+import type { HugePages } from '../../drivers/vm/types';
 import type { HeldRecord } from '../../turns/types';
 import type { TemplateFiles } from '../templates/boot-templates';
 import type { StartDependencies } from './types';

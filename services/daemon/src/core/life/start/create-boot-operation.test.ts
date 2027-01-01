@@ -16,11 +16,11 @@ import { createGroupIndex } from '../../../vm/backends/firecracker/create-group-
 import { createFirecrackerClient } from '../../../vm/backends/firecracker/firecracker-client';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
 import { createVmRunner } from '../../../vm/backends/firecracker/vm-runner';
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { BootConfig } from '../../../vm/runtime';
 import { createGroupFinder } from '../../../vm/runtime/create-group-finder';
 import { createVmBoots } from '../../../vm/runtime/create-vm-boots';
 import { createVMRecords } from '../../../vm/runtime/create-vm-records';
+import type { BootConfig } from '../../drivers/vm/types';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { createBootVMs } from '../vms/create-boot-vms';
 import type { BootVMs } from '../vms/types';
 import { buildBootParams } from './build-boot-params';

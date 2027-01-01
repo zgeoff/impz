@@ -1,8 +1,8 @@
 import { match } from 'ts-pattern';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
+import { VmSurvivedError } from '../../core/drivers/vm/vm-survived-error';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { createGroupFinder } from '../../vm/runtime/create-group-finder';
 import type { Group } from '../../vm/runtime/create-group-finder';
 import { pickPhase } from '../../vm/runtime/pick-phase';

@@ -1,6 +1,8 @@
 import { ignoreRejection } from '@zgeoff/std';
 import { checkStoredClaim } from '../../core/claims/check-stored-claim';
 import { ImpClaimError } from '../../core/claims/imp-claim-error';
+import type { AgentDial } from '../../core/drivers/vm/types';
+import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
 import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
 import type { BootTemplates } from '../../core/life/templates/boot-templates';
@@ -20,8 +22,6 @@ import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
 import { requireFeature } from '../../vm/sleep/require-feature';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';

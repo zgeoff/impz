@@ -1,17 +1,17 @@
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
+import type { VmDriver } from '../core/drivers/vm/types';
 import type { SlotLeases } from '../core/life/leases/create-slot-leases';
 import { createMemoryLoads } from '../core/life/load/create-memory-loads';
 import type { LoadCalls, MemoryLoads } from '../core/life/load/types';
 import type { LaunchCalls } from '../core/life/vms/types';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import type { ImpdDeps } from './impd-deps';
 
 interface LoadParts {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
-  readonly findRuntime: () => VmRuntime;
+  readonly findRuntime: () => VmDriver;
 
   // the imp service, which is built after the loads
   readonly findService: () => {

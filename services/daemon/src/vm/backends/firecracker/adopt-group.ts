@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
+import { buildFirecrackerHandle, buildVmId } from '../../../core/drivers/vm/vm-handle';
+import type { VmHandle } from '../../../core/drivers/vm/vm-handle';
 import { readStartTicks } from '../../../platform/process/read-stat-fields';
-import { buildFirecrackerHandle, buildVmId } from '../../imps-contract/vm-handle';
-import type { VmHandle } from '../../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { GroupIndex } from './create-group-index';
 import { readGroupRecord } from './group-record';
