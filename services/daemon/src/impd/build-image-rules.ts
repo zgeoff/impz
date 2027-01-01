@@ -4,6 +4,7 @@ import { parseImageReference } from '../services/images/pull/parse-image-referen
 import { pickRepoDigest, requireImagePlatform } from '../services/images/pull/pick-repo-digest';
 import { readEnginePlatform } from '../services/images/pull/read-engine-platform';
 import { readImageInspect } from '../services/images/pull/read-image-inspect';
+import { runGuestPull } from '../services/images/pull/run-guest-pull';
 import { toEngineRun } from '../services/images/pull/to-engine-run';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
@@ -30,5 +31,6 @@ export function buildImageRules(): ImageBuildDeps['rules'] {
     },
     pickRepoDigest,
     formatFailure: formatFailureTail,
+    runPull: (exec, argv, signal) => runGuestPull(toEngineRun(exec), argv, signal),
   };
 }

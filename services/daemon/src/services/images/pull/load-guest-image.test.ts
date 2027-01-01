@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
+import { toSettledResult } from '@zgeoff/std';
 import { loadGuestImage } from './load-guest-image';
 import { PIN_INSPECT_FORMAT } from './pick-repo-digest';
 
@@ -162,4 +163,93 @@ test('it fails when the tag in the builder exits non-zero', async () => {
       signal: new AbortController().signal,
     }),
   ).rejects.toThrowWithMessage(Error, 'docker tag in the builder: no space left on device');
+});
+
+test('it pulls again when the pull in the builder fails to copy a blob, and gives the digest', async () => {
+  const answers = [
+    {
+      code: 1,
+      stderr: `failed to copy: httpReadSeeker: failed open: could not fetch content descriptor sha256:${'c'.repeat(64)} (application/vnd.in-toto+json) from remote: not found\n`,
+    },
+    {},
+  ];
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => answers.shift() ?? {},
+  });
+
+  const digest = await loadGuestImage(builder.exec, {
+    ref: 'busybox:1.37',
+    platform: 'linux/amd64',
+    signal: new AbortController().signal,
+  });
+
+  expect({
+    digest,
+    pulls: builder.guest.runs.filter((run) => run.argv[1] === 'pull').length,
+  }).toStrictEqual({
+    digest: `busybox@sha256:${'b'.repeat(64)}`,
+    pulls: 2,
+  });
+});
+
+test('it refuses as BAD_REQUEST with the third failure a pull that fails to copy a blob three times', async () => {
+  const answers = [
+    { code: 1, stderr: 'failed to copy: first EOF\n' },
+    { code: 1, stderr: 'failed to copy: second EOF\n' },
+    { code: 1, stderr: 'failed to copy: third EOF\n' },
+  ];
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => answers.shift() ?? {},
+  });
+
+  const loaded = await toSettledResult(
+    loadGuestImage(builder.exec, {
+      ref: 'busybox:1.37',
+      platform: 'linux/amd64',
+      signal: new AbortController().signal,
+    }),
+  );
+
+  expect({
+    loaded,
+    pulls: builder.guest.runs.filter((run) => run.argv[1] === 'pull').length,
+  }).toMatchObject({
+    loaded: {
+      status: 'rejected',
+      reason: {
+        code: 'BAD_REQUEST',
+        message: 'the pull of busybox:1.37 in the builder failed: failed to copy: third EOF',
+      },
+    },
+    pulls: 3,
+  });
+});
+
+test('it refuses after one pull a pull that the registry denies in words that name a copy', async () => {
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => ({
+      code: 1,
+      stderr: 'Error response from daemon: denied: failed to copy: repository is unavailable\n',
+    }),
+  });
+
+  const failed = loadGuestImage(builder.exec, {
+    ref: 'busybox:1.37',
+    platform: 'linux/amd64',
+    signal: new AbortController().signal,
+  });
+
+  await expect(failed).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  expect(builder.guest.runs.map((run) => run.argv.join(' '))).toStrictEqual([
+    'docker pull --quiet --platform linux/amd64 busybox:1.37',
+  ]);
 });

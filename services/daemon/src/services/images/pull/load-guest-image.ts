@@ -4,6 +4,7 @@ import type { GuestExec } from '../types';
 import { formatFailureTail } from './format-failure-tail';
 import { pickRepoDigest, requireImagePlatform } from './pick-repo-digest';
 import { readImageInspect } from './read-image-inspect';
+import { runGuestPull } from './run-guest-pull';
 import { toEngineRun } from './to-engine-run';
 
 export interface GuestPullOptions {
@@ -20,9 +21,11 @@ export async function loadGuestImage(
   const ref = options.ref;
   const signal = options.signal;
 
-  const pulled = await exec(['docker', 'pull', '--quiet', '--platform', options.platform, ref], {
+  const pulled = await runGuestPull(
+    toEngineRun(exec),
+    ['docker', 'pull', '--quiet', '--platform', options.platform, ref],
     signal,
-  });
+  );
 
   if (pulled.exitCode !== 0) {
     throw new ImpdError('BAD_REQUEST', {

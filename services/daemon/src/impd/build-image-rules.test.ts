@@ -143,6 +143,40 @@ test('#loadImage pulls an image the engine lacks, then reads it', async () => {
   ]);
 });
 
+test('#loadImage pulls again when a pull fails to copy a blob, then reads the image', async () => {
+  const ctx = await setupTest();
+
+  const engine = ctx.createDockerEngine({
+    images: [
+      {
+        refs: ['busybox:1.37'],
+        inspects: [{ Id: 'sha256:1', RepoDigests: ['busybox@sha256:2'], Config: {} }],
+        isOnHost: false,
+        pull: { stderr: 'failed to copy: httpReadSeeker: failed open: not found', failures: 2 },
+      },
+    ],
+  });
+
+  const loaded = await engine.loadImage(
+    { ref: 'busybox:1.37', use: 'FROM' },
+    new AbortController().signal,
+  );
+
+  expect({
+    loaded,
+    calls: engine.readCalls().map((call) => call.split(' ').slice(0, 2).join(' ')),
+  }).toStrictEqual({
+    loaded: {
+      Id: 'sha256:1',
+      RepoDigests: ['busybox@sha256:2'],
+      Os: 'linux',
+      Architecture: 'amd64',
+      OnBuild: null,
+    },
+    calls: ['image inspect', 'pull --quiet', 'pull --quiet', 'pull --quiet', 'image inspect'],
+  });
+});
+
 test('#loadImage refuses an image whose pull fails with BAD_REQUEST', async () => {
   const ctx = await setupTest();
 
@@ -237,6 +271,35 @@ test('#loadFrontend pulls the frontend the engine lacks', async () => {
   expect(ctx.logged).toStrictEqual([
     ['pulled the Dockerfile frontend {frontend}', { frontend: DOCKERFILE_FRONTEND }],
   ]);
+});
+
+test('#loadFrontend refuses with BAD_GATEWAY once three pulls of the frontend fail to copy a blob', async () => {
+  const ctx = await setupTest();
+
+  const engine = ctx.createDockerEngine({
+    images: [
+      {
+        refs: [DOCKERFILE_FRONTEND],
+        inspects: [{ Id: 'sha256:f' }],
+        isOnHost: false,
+        pull: { stderr: 'failed to copy: unexpected EOF', failures: 3 },
+      },
+    ],
+  });
+
+  const refused = await engine.loadFrontend(new AbortController().signal);
+
+  expect({
+    refused,
+    pulls: engine.readCalls().filter((call) => call.startsWith('pull')).length,
+  }).toStrictEqual({
+    refused: {
+      kind: 'refused',
+      code: 'BAD_GATEWAY',
+      message: `the Dockerfile frontend ${DOCKERFILE_FRONTEND}: the pull failed: failed to copy: unexpected EOF`,
+    },
+    pulls: 3,
+  });
 });
 
 test('#loadFrontend refuses with BAD_GATEWAY when the frontend’s pull fails', async () => {

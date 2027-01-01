@@ -58,6 +58,11 @@ export interface ImageRules {
   ) => Refused | null;
   readonly pickRepoDigest: (ref: string, repoDigests: readonly string[]) => string | null;
   readonly formatFailure: (output: string) => string;
+  readonly runPull: (
+    exec: GuestExec,
+    argv: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<GuestRun>;
 }
 
 interface NewImage {

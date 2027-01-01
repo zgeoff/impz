@@ -19,7 +19,7 @@ export interface BuildEngine {
 }
 
 interface EngineDeps {
-  readonly rules: Pick<ImageRules, 'readPlatform' | 'readInspect' | 'formatFailure'>;
+  readonly rules: Pick<ImageRules, 'readPlatform' | 'readInspect' | 'formatFailure' | 'runPull'>;
   readonly log: Pick<Log, 'info'>;
 }
 
@@ -28,6 +28,14 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
 
   const run = async (argv: readonly string[], signal: AbortSignal) => {
     const result = await exec(argv, { signal });
+
+    signal.throwIfAborted();
+
+    return result;
+  };
+
+  const runImagePull = async (ref: string, signal: AbortSignal) => {
+    const result = await rules.runPull(exec, ['docker', 'pull', '--quiet', ref], signal);
 
     signal.throwIfAborted();
 
@@ -45,7 +53,7 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
         return local;
       }
 
-      const pulled = await run(['docker', 'pull', '--quiet', ref], signal);
+      const pulled = await runImagePull(ref, signal);
 
       if (pulled.exitCode !== 0) {
         return buildRefused(
@@ -72,7 +80,7 @@ export function createBuildEngine(exec: GuestExec, deps: Readonly<EngineDeps>): 
         return null;
       }
 
-      const pulled = await run(['docker', 'pull', '--quiet', DOCKERFILE_FRONTEND], signal);
+      const pulled = await runImagePull(DOCKERFILE_FRONTEND, signal);
 
       if (pulled.exitCode !== 0) {
         return buildRefused(
