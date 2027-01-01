@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
 import { HttpResponse, http } from 'msw';
-import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
+import { buildStubFetch } from '../../../test-utils/platform/build-stub-fetch';
 import { createChalltestsrvProvider } from './create-challtestsrv-provider';
 
 test('it sets a TXT value through the management API, with the name fully qualified', async () => {

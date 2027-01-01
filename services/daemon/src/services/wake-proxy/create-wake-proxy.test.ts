@@ -16,13 +16,8 @@ import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { readImpByName, updateImpActivity, updateImpAddress } from '../../core/rows/list-imps';
 import { updateImpSettings } from '../../core/rows/update-imp-settings';
 import type { ImpdBoundaries } from '../../impd/impd-deps';
+import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
-import { buildMockImpRoute } from '../../test-utils/network/build-mock-imp-route';
-import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
-import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
-import { startStubStalledSocketApp } from '../../test-utils/network/start-stub-stalled-socket-app';
-import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
-import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -31,6 +26,11 @@ import { removeImp } from '../../test-utils/platform/remove-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
+import { buildMockImpRoute } from '../../test-utils/services/build-mock-imp-route';
+import { startStubCutStream } from '../../test-utils/services/start-stub-cut-stream';
+import { startStubHeaderEcho } from '../../test-utils/services/start-stub-header-echo';
+import { startStubStalledSocketApp } from '../../test-utils/services/start-stub-stalled-socket-app';
+import { startTestWakeProxy } from '../../test-utils/services/start-test-wake-proxy';
 import { PEER_HEADER, createForwardedPeers, redeemPeerAddress } from './forwarded-peers';
 
 async function setupTest(
@@ -1570,7 +1570,10 @@ test('it stops the request to the imp when the client goes away', async () => {
 // the test reads
 test('it logs one impd.proxy line that names the imp, and nothing unhandled, when the imp’s server closes a stream', async () => {
   const child = Bun.spawn(
-    [process.execPath, join(import.meta.dir, '../../test-utils/network/run-cut-proxied-stream.ts')],
+    [
+      process.execPath,
+      join(import.meta.dir, '../../test-utils/services/run-cut-proxied-stream.ts'),
+    ],
     { stdout: 'pipe', stderr: 'pipe' },
   );
 

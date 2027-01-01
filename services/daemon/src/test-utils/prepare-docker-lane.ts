@@ -7,7 +7,7 @@ import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { PEBBLE_IMAGES } from './network/pebble-images';
+import { PEBBLE_IMAGES } from './features/pebble-images';
 
 const LANE_IMAGES = { pebble: PEBBLE_IMAGES, headscale: HEADSCALE_IMAGES } as const;
 

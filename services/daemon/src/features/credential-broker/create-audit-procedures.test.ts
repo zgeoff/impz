@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import type { AccessGrant } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { openTestBrokerTables } from '../../test-utils/network/open-test-broker-tables';
+import { openTestBrokerTables } from '../../test-utils/features/open-test-broker-tables';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedBrokerAuditRows } from '../../test-utils/platform/seed-broker-audit-rows';

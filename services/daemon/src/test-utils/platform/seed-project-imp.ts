@@ -6,7 +6,7 @@ import { createImage } from '../../impd/images/create-image';
 import type { ImageRecord } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
-import { seedNetworkPolicy } from '../network/seed-network-policy';
+import { seedNetworkPolicy } from '../services/seed-network-policy';
 import { createImp } from './create-imp';
 import type { SeedDeps } from './types';
 

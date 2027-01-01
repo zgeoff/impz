@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import { buildMockSlotLease } from '../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../test-utils/core/build-mock-slot-lease';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { seedRunningImp } from '../test-utils/platform/seed-running-imp';
 import { buildNetworkStartParts } from './build-network-start-parts';

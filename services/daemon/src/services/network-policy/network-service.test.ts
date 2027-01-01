@@ -6,7 +6,7 @@ import invariant from 'tiny-invariant';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
 import { listImps, readImpByName } from '../../core/rows/list-imps';
 import type { ImpID } from '../../core/tables/types';
-import { buildStubNft } from '../../test-utils/network/build-stub-nft';
+import { buildStubNft } from '../../test-utils/drivers/build-stub-nft';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';

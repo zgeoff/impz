@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildStubTailscale } from '../../../test-utils/network/build-stub-tailscale';
+import { buildStubTailscale } from '../../../test-utils/services/build-stub-tailscale';
 import {
   TailnetRulesSchema,
   createTailnetIdentities,

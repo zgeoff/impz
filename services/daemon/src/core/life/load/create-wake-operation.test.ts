@@ -10,7 +10,7 @@ import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
 import type { ImpTransaction } from '../../../platform/db/open-database';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
 import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';

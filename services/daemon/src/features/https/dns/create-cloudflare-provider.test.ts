@@ -3,7 +3,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import { buildHttpsTools } from '../../../impd/build-https-tools';
-import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
+import { createStubCloudflareApi } from '../../../test-utils/features/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createCloudflareProvider } from './create-cloudflare-provider';
 

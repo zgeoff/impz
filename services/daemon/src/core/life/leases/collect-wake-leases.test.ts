@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { collectWakeLeases } from './collect-wake-leases';
 
 test.each([

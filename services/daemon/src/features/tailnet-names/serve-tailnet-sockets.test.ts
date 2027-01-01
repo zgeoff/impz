@@ -5,12 +5,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { listCoreImps } from '../../core/write-imp/read-core-imp';
 import { buildImpdLog } from '../../impd/build-impd-log';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
+import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
-import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
-import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
-import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
+import { startStubHeaderEcho } from '../../test-utils/services/start-stub-header-echo';
+import { startTestWakeProxy } from '../../test-utils/services/start-test-wake-proxy';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { buildMockTemplateWakeParams } from '../../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';

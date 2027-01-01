@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
+import { startStubBrokerGuestSocket } from '../../../test-utils/features/start-stub-broker-guest-socket';
 import { MAX_HEAD_BYTES } from './connect-head';
 import { readConnectHead } from './read-connect-head';
 

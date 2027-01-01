@@ -6,10 +6,10 @@ import { writeSlotLease } from '../../../core/life/leases/write-slot-lease';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import { buildImpdLog } from '../../../impd/build-impd-log';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
-import { createTestPolicyCore } from '../../../test-utils/network/create-test-policy-core';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import { createTestPolicyCore } from '../../../test-utils/services/create-test-policy-core';
 import type { EgressEnforcement } from '../egress-enforcement';
 import { createOwedFlushes } from './create-owed-flushes';
 

@@ -9,13 +9,13 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
 import { buildImpdLog } from '../../impd/build-impd-log';
 import { startRealTimer } from '../../platform/process/start-real-timer';
-import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
-import { buildMockDnsReply } from '../../test-utils/network/build-mock-dns-reply';
-import { buildMockNetworkMember } from '../../test-utils/network/build-mock-network-member';
-import { createStubEgressService } from '../../test-utils/network/create-stub-egress-service';
-import { createStubGuestNetwork } from '../../test-utils/network/create-stub-guest-network';
-import { startStubDnsUpstream } from '../../test-utils/network/start-stub-dns-upstream';
+import { createStubGuestNetwork } from '../../test-utils/core/create-stub-guest-network';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildMockDnsQuery } from '../../test-utils/services/build-mock-dns-query';
+import { buildMockDnsReply } from '../../test-utils/services/build-mock-dns-reply';
+import { buildMockNetworkMember } from '../../test-utils/services/build-mock-network-member';
+import { createStubEgressService } from '../../test-utils/services/create-stub-egress-service';
+import { startStubDnsUpstream } from '../../test-utils/services/start-stub-dns-upstream';
 import { createDnsForward } from './create-dns-forward';
 import {
   DEFAULT_TCP_LIMITS,

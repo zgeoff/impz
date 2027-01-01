@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
+import { buildMockCredential } from '../../../test-utils/services/build-mock-credential';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 
 function setupTest() {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../../drivers/vm/create-vm-steps';
-import { buildMockSlotLease } from '../../../test-utils/network/build-mock-slot-lease';
+import { buildMockSlotLease } from '../../../test-utils/core/build-mock-slot-lease';
 import { buildMockGuestLink } from '../../../test-utils/vm/build-mock-guest-link';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { buildStubWakeDependencies } from '../../../test-utils/vm/build-stub-wake-dependencies';

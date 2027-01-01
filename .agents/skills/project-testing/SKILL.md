@@ -103,7 +103,7 @@ job, because it builds the host image that job boots.
   `IMP_TEST_ZFS_DIR` are set, and the small-filesystem tests to skip until `IMP_TEST_SMALL_FS` is.
   [`test-zfs.sh`](../../../scripts/test-zfs.sh) sets the two ZFS variables for its pool.
 - Skip a host networking test with `test.skipIf(!probeUnshare([...]))`, from
-  [`probe-unshare.ts`](../../../services/daemon/src/test-utils/network/probe-unshare.ts). The test
+  [`probe-unshare.ts`](../../../services/daemon/src/test-utils/drivers/probe-unshare.ts). The test
   then skips where it can't make a network namespace, such as without root.
   `IMP_HOST_TESTS=required`, which CI sets, turns that skip into a failure.
 - When you add a lane, declare it in `rig.config.ts` with its limit, its suffix when it differs from

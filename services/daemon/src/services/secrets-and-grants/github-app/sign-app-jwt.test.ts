@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
+import { buildMockGithubAppKey } from '../../../test-utils/services/build-mock-github-app-key';
 import { signAppJwt } from './sign-app-jwt';
 
 test('it signs a JWT that the App’s public key verifies, with RS256 and the client ID as issuer', () => {

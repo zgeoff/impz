@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildHttpsTools } from '../../../impd/build-https-tools';
-import { createMockCertificate } from '../../../test-utils/network/create-mock-certificate';
+import { createMockCertificate } from '../../../test-utils/features/create-mock-certificate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createDnsToken } from '../dns/dns-token';
 import { createCertManager } from './cert-manager';

@@ -22,8 +22,8 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
 import { seedLoopbackImp } from '../test-utils/imps/seed-loopback-imp';
-import { startStubHeaderEcho } from '../test-utils/network/start-stub-header-echo';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
+import { startStubHeaderEcho } from '../test-utils/services/start-stub-header-echo';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 
 // The agent of each guest answers as an idle one, and each server in an imp sends back what it

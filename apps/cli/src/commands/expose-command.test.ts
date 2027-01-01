@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubCloudflareApi } from '@impz/daemon/test-utils';
-import { createMockCertificate } from '@impz/daemon/test-utils/network/create-mock-certificate';
+import { createMockCertificate } from '@impz/daemon/test-utils/features/create-mock-certificate';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';

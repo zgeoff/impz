@@ -55,7 +55,7 @@ Choose the kind by the boundary that the code under test reaches:
   with real TLS checks or from a child process. Each is a `start-stub-*` file in a `src/test-utils/`
   folder; search there for the service's name before you write one. When a server returns the calls
   it doesn't model, such as the `unexpected` list of
-  [`startStubAcmeServer`](../../../../services/daemon/src/test-utils/network/start-stub-acme-server.ts),
+  [`startStubAcmeServer`](../../../../services/daemon/src/test-utils/features/start-stub-acme-server.ts),
   assert that list empty in each test that uses the server.
 - **MSW handler sets** replace a remote HTTP API that impd calls at its real origin, such as
   Tailscale, Cloudflare or an OAuth token endpoint. Build the set in the test and register it there;
@@ -162,7 +162,7 @@ these Bun behaviours:
   sending. Run a client in such a child to test its keepalive.
 - A Bun server on a unix socket closes a silent connection after its default idle timeout. A
   stand-in that keeps a connection silent on purpose, such as
-  [`startStubSilentOrigin`](../../../../services/daemon/src/test-utils/network/start-stub-silent-origin.ts),
+  [`startStubSilentOrigin`](../../../../services/daemon/src/test-utils/features/start-stub-silent-origin.ts),
   sets the idle timeout to 0 behind a type assertion: Bun's types leave the option off unix servers.
 - Over a unix socket, Bun's fetch replaces the Content-Length of a Blob's stream with the Blob's
   real size. To send a declared size, build the stream yourself.

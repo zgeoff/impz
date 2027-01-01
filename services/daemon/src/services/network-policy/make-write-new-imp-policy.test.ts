@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
-import { createTestPolicyCore } from '../../test-utils/network/create-test-policy-core';
-import { seedNetworkPolicy } from '../../test-utils/network/seed-network-policy';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImp } from '../../test-utils/platform/seed-imp';
+import { createTestPolicyCore } from '../../test-utils/services/create-test-policy-core';
+import { seedNetworkPolicy } from '../../test-utils/services/seed-network-policy';
 
 async function setupTest() {
   const database = await createTestDatabase(() => 1_700_000_000_000);

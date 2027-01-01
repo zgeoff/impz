@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
-import { buildMockImpRoute } from '../../test-utils/network/build-mock-imp-route';
+import { buildMockImpRoute } from '../../test-utils/services/build-mock-imp-route';
 import { createConnections } from './create-connections';
 import { createImpSender } from './create-imp-sender';
 import type { Forward, OpenedGuest } from './types';

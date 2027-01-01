@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import { parseIpv6Setting } from '../../core/drivers/network/parse-ipv6-setting';
-import { buildStubIpCommand } from '../../test-utils/network/build-stub-ip-command';
+import { buildStubIpCommand } from '../../test-utils/drivers/build-stub-ip-command';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from './resolve-ipv6-plan';
 

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import type { CommandOptions } from '../../platform/process/command-runner';
-import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
+import { buildStubTailscaleServe } from '../../test-utils/features/build-stub-tailscale-serve';
 import { parseServeStatus } from './read-serve-ports';
 import { createServiceServe, listServeEntries } from './service-serve';
 
