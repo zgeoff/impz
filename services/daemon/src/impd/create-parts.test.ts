@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { UnknownProcedureError } from '@impz/client';
 import { readOperation, waitForChange } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readArtifact } from '../core/files/artifacts/read-artifact';
@@ -15,7 +16,6 @@ import { dropEmptyLegacyTable } from '../test-utils/platform/drop-empty-legacy-t
 import { runSql } from '../test-utils/platform/run-sql';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { openHostDatabase } from './open-host-database';
 
@@ -194,7 +194,7 @@ test('it sends no guest probes with an empty part list', async () => {
   const ctx = await setupTest();
   const imp = await ctx.createReadyImp('pear');
 
-  const agent = await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     inner: { up: true, restarts: 1 },
   });
 

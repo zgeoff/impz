@@ -120,7 +120,6 @@
             "key": "ms",
             "files": [
               "services/daemon/src/core/life/start/create-boots.test.ts",
-              "services/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
               "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts"
             ]
           },

@@ -12,7 +12,6 @@ import {
   createImp,
   readImpByName,
   startStubImpdRelease,
-  startStubInnerAgent,
 } from '@impz/daemon/test-utils';
 import { seedServicePort } from '@impz/daemon/test-utils/platform/seed-service-port';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
@@ -22,6 +21,7 @@ import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -543,7 +543,7 @@ test('#list marks an awake imp whose inner container is down', async () => {
 
   const imp = await createReadyImp(box.client, { name: 'web' });
 
-  await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });

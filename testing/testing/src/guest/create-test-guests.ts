@@ -1,14 +1,22 @@
 import type { Socket } from 'node:net';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import {
   ActivitySchema,
   ErrorResponseSchema,
   FRAME_TYPES,
+  OKSchema,
   PingSchema,
   RequestSchema,
   decodeMessageFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
-import type { AgentErrorCode, AgentFrame, Request } from '@impz/agent-protocol';
+import type {
+  AgentErrorCode,
+  AgentFrame,
+  InnerStatusSchema,
+  Request,
+  SessionInfoSchema,
+} from '@impz/agent-protocol';
 import type { StubVmStart } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -31,7 +39,14 @@ import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
 
 export interface TestGuestsOptions {
-  readonly onRequest?: ((request: Request) => void) | undefined;
+  readonly onRequest?: ((request: Request, frame: AgentFrame) => void) | undefined;
+
+  // answers a request in place of the guest, such as with a fault; false leaves it to the guest
+  readonly answerFirst?: (socket: Socket, request: Request) => boolean;
+  readonly readInner?: () => MessageInitShape<typeof InnerStatusSchema>;
+
+  // the guest waits in a boot template, and serves once it is claimed
+  readonly isParked?: boolean;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
@@ -49,6 +64,7 @@ export interface TestGuests {
   // and any other loses its sessions
   readonly endOnVm: (impId: string, isPaused: boolean) => void;
   readonly findFile: (impId: string, path: string) => Uint8Array | undefined;
+  readonly listSessions: (impId: string) => MessageInitShape<typeof SessionInfoSchema>[];
   readonly readGuest: (impId: string) => TestGuest;
   readonly snapshotServices: (impId: string) => GuestServicesSnapshot | undefined;
   readonly restoreServices: (impId: string, snapshot: GuestServicesSnapshot | undefined) => void;
@@ -71,7 +87,7 @@ interface Guest {
 
   // what reads each frame after a connection's request
   readonly readers: Map<Socket, (frame: AgentFrame) => void>;
-  readonly vm: { readBootId: () => string | undefined; startedAtMs: number };
+  readonly vm: { readBootId: () => string | undefined; startedAtMs: number; isParked: boolean };
   server: { readonly close: () => void } | null;
 }
 
@@ -104,7 +120,11 @@ export function createTestGuests(
   };
 
   const createGuest = (imp: string): Guest => {
-    const vm: Guest['vm'] = { readBootId: () => {}, startedAtMs: options.clock.now() };
+    const vm: Guest['vm'] = {
+      readBootId: () => {},
+      startedAtMs: options.clock.now(),
+      isParked: options.isParked === true,
+    };
 
     const guest: Guest = {
       files: createGuestFiles(),
@@ -226,7 +246,17 @@ export function createTestGuests(
 
       const request = decodeMessageFrame(RequestSchema, first);
 
-      options.onRequest?.(request);
+      options.onRequest?.(request, first);
+
+      if (options.answerFirst?.(socket, request) === true) {
+        return;
+      }
+
+      if (guest.vm.isParked && request.op !== 'ping') {
+        claimGuest(guest, socket, request);
+
+        return;
+      }
 
       if (!isOneOf(request.op, GUEST_OPERATIONS)) {
         sendRefusal(socket, 'UNKNOWN_OP', `the test guest has no op ${request.op}`);
@@ -258,9 +288,10 @@ export function createTestGuests(
               ok: true,
               version: options.readAgentVersion(),
               uptimeMs,
-              inner: { up: true, restarts: 0 },
+              inner: options.readInner?.() ?? { up: true, restarts: 0 },
               bootId: guest.vm.readBootId(),
               bootSteps: [],
+              ...(guest.vm.isParked && { stage: 'template' }),
             }),
           );
         })
@@ -409,6 +440,7 @@ export function createTestGuests(
 
       pending.delete(impId);
     },
+    listSessions: (impId) => guests.get(impId)?.sessions.list() ?? [],
     findFile: (impId, path) => {
       const guest = guests.get(impId);
 
@@ -444,4 +476,23 @@ function sendRefusal(socket: Socket, code: AgentErrorCode, message: string): voi
   socket.end(
     encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, { error: { code, message } }),
   );
+}
+
+// agent/internal/feature/claim/claim.go's serveParked
+function claimGuest(guest: Guest, socket: Socket, request: Request): void {
+  if (request.op !== 'claim') {
+    sendRefusal(socket, 'UNKNOWN_OP', 'the guest is a boot template waiting for claim');
+
+    return;
+  }
+
+  if (request.claim === undefined || request.claim.hostname === '' || request.claim.ip === '') {
+    sendRefusal(socket, 'BAD_REQUEST', 'claim needs a hostname and an ip');
+
+    return;
+  }
+
+  guest.vm.isParked = false;
+
+  socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
 }

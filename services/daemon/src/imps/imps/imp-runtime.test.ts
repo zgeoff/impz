@@ -21,6 +21,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { createBackgroundWork, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -44,8 +45,6 @@ import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
-import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { createJails } from '../../vm/backends/firecracker/create-jails';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
@@ -1112,7 +1111,7 @@ test('it shows the inner container of an awake imp as its agent last reported it
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });
@@ -1139,7 +1138,7 @@ test('it shows no inner container once the agent stops answering', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3 },
     stack: ctx.stack,
   });
@@ -1166,7 +1165,7 @@ test('it shows no inner container from before a sleep once the imp wakes', async
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const agent = await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3 },
     stack: ctx.stack,
   });
@@ -1348,7 +1347,7 @@ test('it stamps the activity of an exec with the clock', async () => {
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     stack: ctx.stack,
   });
 

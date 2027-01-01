@@ -1,0 +1,265 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { decodeJsonPayload } from '@impz/agent-protocol';
+import { openExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
+import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
+import { waitFor } from '@zgeoff/testing';
+import { readGuestReply } from '../../test-utils/read-guest-reply';
+import { startTestGuest } from './start-test-guest';
+import type { TestGuestStartOptions } from './start-test-guest';
+
+function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const directory = mkdtempSync(join(tmpdir(), 'imp-test-guest-'));
+
+  stack.defer(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const vsockPath = join(directory, 'vsock.sock');
+
+  const openSession = async (session: string) => {
+    const stream = await openExecStream(dialStubAgent(vsockPath), {
+      argv: ['sh'],
+      tty: true,
+      session,
+    });
+
+    stack.defer(() => {
+      stream.close();
+    });
+
+    return stream;
+  };
+
+  return {
+    vsockPath,
+    openSession,
+    startGuest: (options: Readonly<TestGuestStartOptions> = {}) =>
+      startTestGuest(vsockPath, { ...options, stack }),
+    readReply: async (request: Parameters<typeof readGuestReply>[1]) => {
+      const reply = await readGuestReply(vsockPath, request);
+
+      return decodeJsonPayload(reply);
+    },
+    buildReidentify: (claimId: string) => ({
+      op: 'reidentify',
+      reidentify: {
+        claimId,
+        hostname: 'forked',
+        machineId: 'ab'.repeat(16),
+        seed: new Uint8Array(64),
+      },
+    }),
+  };
+}
+
+test('it answers a ping with the version, the boot and the inner container it was given', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({
+    agentVersion: '0.17.0',
+    bootId: 'boot-0',
+    inner: { up: false, restarts: 3 },
+  });
+
+  const reply = await ctx.readReply({ op: 'ping' });
+
+  expect(reply).toMatchObject({
+    version: '0.17.0',
+    boot_id: 'boot-0',
+    inner: { up: false, restarts: 3 },
+  });
+});
+
+test('it takes the place of a guest that listens on the socket already', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ bootId: 'boot-0' });
+  await ctx.startGuest({ bootId: 'boot-1' });
+
+  const reply = await ctx.readReply({ op: 'ping' });
+
+  expect(reply).toMatchObject({ boot_id: 'boot-1' });
+});
+
+test('it keeps the first frame of each connection, and the request it holds', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  await ctx.openSession('main');
+
+  const kept = [
+    guest.received.map((frame) => decodeJsonPayload(frame)),
+    guest.requests.map((request) => request.op),
+    guest.readExecs().map((request) => request.session),
+  ];
+
+  expect(kept).toStrictEqual([
+    [{ op: 'exec', argv: ['sh'], tty: true, session: 'main' }],
+    ['exec'],
+    ['main'],
+  ]);
+});
+
+test('it answers an op that its agent lacks with UNKNOWN_OP, and serves the others', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ lacks: ['session.kill'] });
+
+  const kill = await ctx.readReply({ op: 'session.kill', session: 'main' });
+  const ping = await ctx.readReply({ op: 'ping' });
+
+  expect([kill, ping]).toMatchObject([{ error: { code: 'UNKNOWN_OP' } }, { ok: true }]);
+});
+
+test('it answers every request of an op with the error it was told', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  guest.failOp('files.write', { code: 'NO_SPACE', message: 'the read-only files are full' });
+
+  const reply = await ctx.readReply({ op: 'files.write', path: 'a.txt' });
+
+  expect(reply).toStrictEqual({
+    error: { code: 'NO_SPACE', message: 'the read-only files are full' },
+  });
+});
+
+test('it leaves the output places out of its sessions as an agent from before them', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ lacksOffsets: true });
+  await ctx.openSession('main');
+
+  const reply = await ctx.readReply({ op: 'activity' });
+
+  expect(reply).toStrictEqual({
+    tcp_established: 0,
+    exec_sessions: 0,
+    load1: 0,
+    sessions: [
+      {
+        name: 'main',
+        pid: expect.toBePositive(),
+        argv: ['sh'],
+        state: 'running',
+        attached: true,
+        cols: 80,
+        rows: 24,
+        started_unix_ms: expect.toBePositive(),
+      },
+    ],
+  });
+});
+
+test('it runs a session until the test ends its program', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+  const stream = await ctx.openSession('main');
+
+  guest.writeOutput('main', 'hello');
+  guest.exitProgram('main', { code: 3 });
+
+  const events = await Array.fromAsync(stream.events());
+
+  expect(events).toStrictEqual([
+    { type: 'stdout', data: new TextEncoder().encode('hello') },
+    { type: 'exit', code: 3, signal: 0 },
+  ]);
+});
+
+test('it tells whether a client is attached to a session', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+  const stream = await ctx.openSession('main');
+
+  const before = guest.readSession('main');
+
+  stream.close();
+
+  await waitFor(() => {
+    expect(guest.readSession('main')?.isAttached).toBeFalse();
+  });
+
+  expect(before).toStrictEqual({
+    generation: expect.toBeString(),
+    state: 'running',
+    isAttached: true,
+  });
+});
+
+test('it loses its sessions and draws a new boot ID on a reboot', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  const bootId = guest.readBootId();
+
+  await ctx.openSession('main');
+  await guest.reboot();
+
+  expect(guest.readBootId()).not.toBe(bootId);
+  expect(guest.readSession('main')).toBeUndefined();
+});
+
+test('it takes a new boot ID with each identity, and answers a repeat with the first', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest({ bootId: 'boot-0' });
+  const first = await ctx.readReply(ctx.buildReidentify('claim-1'));
+
+  const bootId = guest.readBootId();
+
+  const repeat = await ctx.readReply(ctx.buildReidentify('claim-1'));
+
+  await ctx.readReply(ctx.buildReidentify('claim-2'));
+
+  expect(bootId).not.toBe('boot-0');
+  expect(guest.readBootId()).not.toBe(bootId);
+  expect([first, repeat]).toStrictEqual([{ boot_id: bootId }, { boot_id: bootId }]);
+  expect(guest.readClaims()).toStrictEqual(['claim-1', 'claim-2']);
+});
+
+test('it waits in its template until a claim, and serves from then on', async () => {
+  const ctx = setupTest();
+
+  await ctx.startGuest({ isParked: true });
+
+  const parked = await ctx.readReply({ op: 'ping' });
+  const refused = await ctx.readReply({ op: 'activity' });
+  const empty = await ctx.readReply({ op: 'claim' });
+
+  await ctx.readReply({ op: 'claim', claim: { hostname: 'alpha', ip: '10.100.0.2' } });
+
+  const claimed = await ctx.readReply({ op: 'ping' });
+  const served = await ctx.readReply({ op: 'activity' });
+
+  expect([parked, refused, empty, served]).toMatchObject([
+    { stage: 'template' },
+    { error: { code: 'UNKNOWN_OP' } },
+    { error: { code: 'BAD_REQUEST' } },
+    { sessions: [] },
+  ]);
+
+  expect(claimed).not.toHaveProperty('stage');
+});
+
+test('it answers no connection once it is closed', async () => {
+  const ctx = setupTest();
+
+  const guest = await ctx.startGuest();
+
+  guest.close();
+
+  await expect(ctx.readReply({ op: 'ping' })).toReject();
+});

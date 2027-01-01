@@ -18,6 +18,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTempDir } from '@zgeoff/testing/fs';
@@ -42,7 +43,6 @@ import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
@@ -411,8 +411,8 @@ test('it lists a running imp’s sessions from an agent from before output offse
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  const agent = await startStubSessionAgent(vsockPath, {
-    release: 'before-offsets',
+  const agent = await startTestGuest(vsockPath, {
+    lacksOffsets: true,
     stack: ctx.stack,
   });
 
@@ -439,17 +439,17 @@ test('it lists a running imp’s sessions from an agent from before output offse
   job.close();
 
   await waitFor(() => {
-    expect(agent.readRun('job')?.isAttached).toBeFalse();
+    expect(agent.readSession('job')?.isAttached).toBeFalse();
   });
 
-  agent.exitRun('job', { code: 137, signal: 9 });
+  agent.exitProgram('job', { code: 137, signal: 9 });
 
   const sessions = await ctx.client.sessions.list({ name: 'dev' });
 
   expect(sessions).toStrictEqual([
     {
       name: 'job',
-      pid: 9,
+      pid: expect.toBePositive(),
       argv: ['make'],
       state: 'exited',
       attached: false,
@@ -461,7 +461,7 @@ test('it lists a running imp’s sessions from an agent from before output offse
     },
     {
       name: 'main',
-      pid: 9,
+      pid: expect.toBePositive(),
       argv: ['sh'],
       state: 'running',
       attached: true,
@@ -785,7 +785,7 @@ test.each([
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
-  const firstAgent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+  const firstAgent = await startTestGuest(paths.vsockSocket, { stack: ctx.stack });
 
   const previous = await openExecStream(dialStubAgent(paths.vsockSocket), {
     argv: ['sh'],
@@ -1312,8 +1312,8 @@ test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', asy
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    release: 'before-sessions',
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    lacks: ['session.kill'],
     stack: ctx.stack,
   });
 

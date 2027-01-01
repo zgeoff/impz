@@ -13,11 +13,11 @@ import {
 } from '@impz/agent-protocol';
 import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
 import { AgentWaitError } from './agent-wait-error';
 import {
   openAttachStream,
@@ -57,10 +57,16 @@ test('#openExecStream asks the agent for an exec', async () => {
 test('#openExecStream streams stdin in, then output and the exit out', async () => {
   const ctx = setupTest();
 
-  await startStubEchoExecAgent(ctx.vsockPath, {
-    pid: 42,
-    stderr: new TextEncoder().encode('bye'),
-    exit: { code: 3, signal: 0 },
+  await startTestGuest(ctx.vsockPath, {
+    exec: async (run) => {
+      for await (const chunk of run.stdin) {
+        run.stdout.write(chunk);
+      }
+
+      run.stderr.write('bye');
+
+      return { code: 3 };
+    },
   });
 
   const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['cat'], tty: false });
@@ -70,7 +76,7 @@ test('#openExecStream streams stdin in, then output and the exit out', async () 
 
   const events = await Array.fromAsync(stream.events());
 
-  expect(stream.pid).toBe(42);
+  expect(stream.pid).toBePositive();
 
   expect(events).toStrictEqual([
     { type: 'stdout', data: new TextEncoder().encode('hi') },

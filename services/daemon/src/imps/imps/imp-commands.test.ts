@@ -4,6 +4,7 @@ import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildImpOverBudgetError } from '../../core/host-memory/ram-budget-error';
@@ -17,7 +18,6 @@ import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 
 function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();
@@ -355,7 +355,7 @@ test('it lets the egress rules and connections go when it releases a lease, and 
 
   onTestFinished(() => agentStack.disposeAsync());
 
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: agentStack,
   });
 
