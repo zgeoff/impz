@@ -5,6 +5,7 @@ import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { readShares } from '../platform/process/read-shares';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import type { ImpsAPIDeps } from './create-parts';
@@ -19,7 +20,6 @@ type Commands = ImpsAPIDeps['commands'];
 interface TargetCommands {
   readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
   readonly readImp: (target: CheckedTarget) => Promise<ImpRecord>;
-  readonly findImp: (target: CheckedTarget) => Promise<ImpRecord>;
   readonly startImp: (target: CheckedTarget) => Promise<ImpRecord>;
   readonly wakeImp: (target: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
   readonly stopImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
@@ -43,7 +43,7 @@ interface TargetCommands {
 export interface ImpsAPIWiring {
   readonly governed: Pick<CallerCreateDeps, 'creates' | 'operations'>;
   readonly imps: TargetCommands;
-  readonly views: Pick<WiredImpViews, 'toSeenImp' | 'readBaseViews' | 'urls'>;
+  readonly views: Pick<WiredImpViews, 'toSeenImp' | 'readBaseViews'>;
   readonly storedImages: CallerCreateDeps['images'];
   readonly networks: CallerCreateDeps['networks'];
 }
@@ -70,9 +70,22 @@ export function wireImpsAPIDeps(
   return {
     clock,
     readBaseViews: wiring.views.readBaseViews,
-    urls: wiring.views.urls,
     readViewImps: core.readViewImps,
     findParked: imps.findParked,
+    readAddresses: async (imp) => {
+      const shares = await readShares(
+        clock,
+        others.flatMap((part) => {
+          const listAddresses = part.listAddresses;
+
+          return listAddresses === undefined
+            ? []
+            : [{ name: part.name, read: () => listAddresses(imp) }];
+        }),
+      );
+
+      return { addresses: shares.values.flat(), missing: shares.missing };
+    },
     explainAwake: async (imp) => {
       for (const part of others) {
         const answer = await part.explainAwake?.(imp);
@@ -104,7 +117,6 @@ export function wireImpsAPIDeps(
       },
       readImp: (ask) =>
         readSeen(imps.readImp({ kind: 'resolved', imp: ask.call.imp, reference: ask.reference })),
-      readStoredImp: (ask) => readSeen(imps.findImp(toTarget(ask))),
       createImp: makeCallerCreate({
         ...wiring.governed,
         db: core.db,

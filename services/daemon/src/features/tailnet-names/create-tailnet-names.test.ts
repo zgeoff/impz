@@ -1167,15 +1167,15 @@ test('it shows an imp’s service URL once its name is live', async () => {
 
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const service = await waitFor(async () => {
+  await waitFor(async () => {
     const urls = await ctx.client.imps.url({ name: 'box' });
 
-    invariant(urls.service !== null);
-
-    return urls.service;
+    expect(urls.addresses).toContainEqual({
+      kind: 'tailnet-name',
+      url: 'https://box.tail1234.ts.net',
+      service: null,
+    });
   });
-
-  expect(service).toBe('https://box.tail1234.ts.net');
 });
 
 test('it takes the name of an imp away before the host that takes the imp hears that it may', async () => {
@@ -1231,7 +1231,7 @@ test('it takes the name of an imp away before the host that takes the imp hears 
   await waitFor(async () => {
     const urls = await hosts.source.client.imps.url({ name: 'box' });
 
-    expect(urls.service).toBe('https://box.tail1234.ts.net');
+    expect(urls.addresses.map((each) => each.url)).toContain('https://box.tail1234.ts.net');
   });
 
   await hosts.runMove('box', true);
@@ -1270,7 +1270,7 @@ test('it shows no service URL before the name is live', async () => {
   const urls = await ctx.client.imps.url({ name: 'box' });
 
   expect(failure).toStartWith('WARNING impd.tailnet imp=box tailnet names: ENOENT');
-  expect(urls.service).toBeNull();
+  expect(urls.addresses.map((each) => each.kind)).toStrictEqual(['local', 'tailnet']);
 });
 
 test('it names the service of an imp in a project by its host label', async () => {

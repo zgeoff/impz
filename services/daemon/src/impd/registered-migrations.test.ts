@@ -88,7 +88,6 @@ async function setupTest() {
       'SELECT id, state, service_ports, image_artifact_id, disk_changed_at_ms FROM imps ORDER BY id',
     ),
     artifacts: await runSql(connection, 'SELECT * FROM artifacts ORDER BY id'),
-    tags: await runSql(connection, 'SELECT * FROM artifact_tags ORDER BY scope, name'),
     holds: await runSql(connection, 'SELECT * FROM file_holds ORDER BY artifact_id, holder, label'),
     images: await runSql(connection, 'SELECT * FROM image_file_metadata ORDER BY files_id'),
     sessions: await runSql(connection, 'SELECT * FROM saved_sessions ORDER BY imp_id'),
@@ -169,7 +168,7 @@ test.each([
 
   const expected = await ctx.readState(direct);
 
-  expect(expected.history.slice(-15)).toStrictEqual([
+  expect(expected.history.slice(-16)).toStrictEqual([
     { name: '087_add_session_storage' },
     { name: '088_add_backup_and_watchdog_files' },
     { name: '089_add_guest_services' },
@@ -185,6 +184,7 @@ test.each([
     { name: '100_move_prepared_sessions' },
     { name: '101_add_move_tickets' },
     { name: '102_add_broker_trust' },
+    { name: '103_drop_artifact_views' },
   ]);
 
   const retried = await ctx.readState(reopened);
@@ -270,6 +270,7 @@ test('it keeps recorded feature rows on reopen and refuses the same database wit
       { name: '100_move_prepared_sessions' },
       { name: '101_add_move_tickets' },
       { name: '102_add_broker_trust' },
+      { name: '103_drop_artifact_views' },
     ],
     schema: before.schema,
     violations: [],

@@ -51,9 +51,6 @@ export interface ImpCommands {
 
   // repairs the state of the imp first, from its VM
   readonly readImp: ImpTurns['readImpForView'];
-
-  // the imp as its row is, for a caller who may use it
-  readonly findImp: ImpTurns['findImp'];
   readonly listImpRecords: () => Promise<ImpRecord[]>;
 
   // the imp that an ID, a name or project/name names; undefined for text that is none of those
@@ -113,7 +110,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     repairImp: turns.repairImp,
     readImp: turns.readImpForView,
-    findImp: turns.findImp,
 
     listImpRecords: () => listImps(context.db),
     readImpRecord: (reference) => {

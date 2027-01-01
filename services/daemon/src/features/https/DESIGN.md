@@ -13,10 +13,11 @@ override must be one label under the domain so that the wildcard certificate cov
 reserves that label so an imp cannot take the API's address. The shared config loader checks the
 public listener ports against the daemon's other ports.
 
-`imps.url` derives the HTTPS URL from the configured domain and port before a certificate arrives.
-The HTTPS section of `system.info` reports the domain and the API host. With
-`IMP_DNS_API_TOKEN_FILE`, `dnsToken` reports whether impd can read the file and whether its contents
-have a valid token format. With `IMP_DNS_API_TOKEN`, `dnsToken` is `null`.
+`imps.url` lists the HTTPS URL of an imp and of each of its services once impd serves a certificate,
+and none before, because nothing answers at them yet. The HTTPS section of `system.info` reports the
+domain and the API host. With `IMP_DNS_API_TOKEN_FILE`, `dnsToken` reports whether impd can read the
+file and whether its contents have a valid token format. With `IMP_DNS_API_TOKEN`, `dnsToken` is
+`null`.
 
 The same section reports when the certificate expires, why the last renewal failed, and when impd
 tries again. While an order runs, or when the next ten-minute pass will try, it gives no time. It

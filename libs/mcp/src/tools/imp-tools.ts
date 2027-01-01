@@ -6,6 +6,7 @@ import {
   NameSchema,
   ProjectNameSchema,
   formatImpRef,
+  pickServiceAddresses,
 } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import * as z from 'zod';
@@ -215,16 +216,18 @@ export const IMP_TOOLS: readonly Tool[] = [
         `${imp.vcpus} CPUs · ${imp.memoryMib} MiB memory · ${imp.diskMib} MiB disk · HTTP port ${imp.httpPort}`,
       );
 
-      const { services = [], ...impUrls } = urls;
-
-      for (const [kind, url] of Object.entries(impUrls)) {
-        if (url !== null) {
-          rows.push(`${kind} ${url}`);
+      for (const address of urls.addresses) {
+        if (address.service === null) {
+          rows.push(`${address.kind} ${address.url}`);
         }
       }
 
-      for (const service of services) {
-        rows.push(`service ${service.name} ${service.https ?? service.local}`);
+      for (const address of pickServiceAddresses(urls.addresses)) {
+        rows.push(`service ${address.service} ${address.url}`);
+      }
+
+      if (urls.missing !== undefined) {
+        rows.push(`addresses not read in time: ${urls.missing.join(', ')}`);
       }
 
       if (input.include?.includes('resources') === true) {

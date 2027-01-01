@@ -1,4 +1,5 @@
 import type {
+  ImpAddress,
   ImpAttributes,
   ImpKind,
   Imp as ImpView,
@@ -16,8 +17,6 @@ type Procedures = (typeof publicParts)['imps-api']['procedures']['imps'];
 type CreateInput = z.output<Procedures['create']['input']>;
 
 type UpdateInput = z.output<Procedures['update']['input']>;
-
-export type Urls = z.output<Procedures['url']['output']>;
 
 export type Explained = z.output<Procedures['explain']['output']>;
 
@@ -60,9 +59,6 @@ interface ImpCommands {
 
   // repairs the state of the imp first, from its VM
   readonly readImp: (ask: ReadAsk) => Promise<SeenImp>;
-
-  // the imp as impd last stored it
-  readonly readStoredImp: (ask: ImpAsk) => Promise<SeenImp>;
   readonly createImp: (
     input: CreateInput,
     call: Pick<HostCall, 'caller' | 'readCaller'>,
@@ -97,20 +93,6 @@ export interface BaseViewDeps {
   readonly readShares: (imps: readonly SeenImp[]) => Promise<MeasuredShares>;
 }
 
-export interface URLDeps extends Pick<BaseViewDeps, 'findPort' | 'formatLocalURL'> {
-  // null for a label that impd serves no certificate for
-  readonly formatHTTPSURL: (label: string) => string | null;
-
-  // null for an imp that is not on the internet
-  readonly readPublicURL: (imp: SeenImp) => Promise<string | null>;
-
-  // null for an imp with no name of its own on the tailnet
-  readonly readServiceURL: (imp: SeenImp) => string | null;
-
-  // the name that the tailnet has for this host; null on a host that is on none
-  readonly readTailnetHost: (() => Promise<string>) | null;
-}
-
 export interface ImpViewDeps {
   readonly readBaseViews: (imps: readonly SeenImp[]) => Promise<ImpView[]>;
   readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
@@ -135,6 +117,11 @@ export interface ExplainDeps extends Pick<ImpViewDeps, 'findParked'> {
 
 export interface ImpsAPIDeps extends ImpViewDeps, ExplainDeps {
   readonly commands: ImpCommands;
-  readonly urls: URLDeps;
+
+  // what each part gives, and the names of the parts that were late
+  readonly readAddresses: (imp: Imp) => Promise<{
+    readonly addresses: readonly ImpAddress[];
+    readonly missing: readonly string[];
+  }>;
   readonly clock: Pick<Clock, 'now'>;
 }

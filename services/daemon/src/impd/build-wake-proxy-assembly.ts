@@ -12,7 +12,8 @@ interface ProxyUse {
   readonly signal: AbortSignal;
 }
 
-export interface ProxyDrivers extends Pick<ImpdDeps, 'proxyPorts'> {
+export interface ProxyDrivers
+  extends Pick<ImpdDeps, 'proxyPorts'>, Pick<WakeProxyAssembly, 'readTailnetHost'> {
   readonly peers: ForwardedPeers;
   readonly openGuest: (
     target: CheckedTarget,
@@ -33,6 +34,7 @@ export function buildWakeProxyAssembly(
       apiPort: config.apiPort,
     },
     peers: drivers.peers,
+    readTailnetHost: drivers.readTailnetHost,
 
     // the ID picks the imp, and the label is only what an error calls it
     openGuest: (route, signal) =>

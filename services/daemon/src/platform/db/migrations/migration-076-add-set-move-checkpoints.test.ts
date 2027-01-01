@@ -52,14 +52,14 @@ test('it keeps each artifact and its tag from migration 075, and lets a checkpoi
   );
 
   const artifacts = await runSql(db, 'SELECT id, kind, part_digests FROM artifacts ORDER BY id');
-  const tags = await runSql(db, 'SELECT scope, name, artifact_id FROM artifact_tags');
+  const holds = await runSql(db, 'SELECT holder, label, artifact_id FROM file_holds');
 
-  expect({ artifacts, tags }).toStrictEqual({
+  expect({ artifacts, holds }).toStrictEqual({
     artifacts: [
       { id: 'ch-1', kind: 'checkpoint-history', part_digests: null },
       { id: 'img-1', kind: 'image', part_digests: '{"disk":{"digest":"d","sizeBytes":1}}' },
     ],
-    tags: [{ scope: 'images', name: 'base', artifact_id: 'img-1' }],
+    holds: [{ holder: 'images', label: 'base', artifact_id: 'img-1' }],
   });
 });
 

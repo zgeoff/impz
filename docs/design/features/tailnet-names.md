@@ -160,10 +160,10 @@ when the host ID is lost, this host leaves its old names alone, and the operator
 ## What an agent reads
 
 The feature declares `readHostInfo`, which answers with `TailnetNamesInfo`. It gives an imp its
-tailnet URL through `readUrl`, once that name is live. The [imps API](./imps-api.md) turns that call
-into `listAddresses`, when it builds the list of an imp's addresses. Each entry in `failed` names
-the imp, the service and what to do: give the imp another project, remove the other owner's service,
-or replace the credential. The next pass takes it up.
+tailnet URL through `readUrl`, once that name is live. impd's wiring turns that call into
+`listAddresses`, from which the [imps API](./imps-api.md) builds the list of an imp's addresses.
+Each entry in `failed` names the imp, the service and what to do: give the imp another project,
+remove the other owner's service, or replace the credential. The next pass takes it up.
 
 Turned off, the feature leaves its services on the tailnet as they are, serves no socket, and
 `releaseName` returns at once. It has no tables, hooks, stored operations or procedures.

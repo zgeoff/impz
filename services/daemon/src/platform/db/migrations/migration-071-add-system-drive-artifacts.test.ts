@@ -20,7 +20,7 @@ test('it keeps each artifact, its part digests and its tag from migration 070, a
     `INSERT INTO artifact_tags (scope, name, artifact_id) VALUES ('images', 'base', 'img-1')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '071_add_system_drive_artifacts');
 
   await runSql(
     db,

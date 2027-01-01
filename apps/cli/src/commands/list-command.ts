@@ -1,3 +1,4 @@
+import { pickServiceAddresses } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
@@ -148,22 +149,28 @@ export const urlCommand = defineCommand({
       const urls = await client.imps.url({ name: ctx.values.name });
 
       ctx.extensions.impz.print(urls, formatUrls);
+
+      if (urls.missing !== undefined) {
+        ctx.extensions.impz.io.printError(
+          `impz: impd could not read the URLs of ${urls.missing.join(', ')}; run impz url again`,
+        );
+      }
     }),
 });
 
 type ImpUrls = Awaited<ReturnType<ImpClient['imps']['url']>>;
 
-function formatUrls(urls: ImpUrls): string {
-  const shown = [
-    urls.https,
-    urls.public === urls.https ? null : urls.public,
-    urls.service,
-    urls.local,
-    urls.tailnet,
-    ...(urls.services ?? []).map((service) => service.https ?? service.local),
-  ];
+const KIND_ORDER = ['https', 'public', 'tailnet-name', 'local', 'tailnet'] as const;
 
-  return shown.filter((url) => url !== null).join('\n');
+function formatUrls(urls: ImpUrls): string {
+  const own = KIND_ORDER.flatMap((kind) =>
+    urls.addresses.filter((each) => each.kind === kind && each.service === null),
+  );
+
+  const shown = [...own, ...pickServiceAddresses(urls.addresses)];
+
+  // an imp on the internet has one URL there and on the tailnet
+  return [...new Set(shown.map((each) => each.url))].join('\n');
 }
 
 export const policyCommand = defineCommand({

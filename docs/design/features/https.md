@@ -163,8 +163,8 @@ Error and log messages never show the token.
 ## What an agent reads
 
 The feature declares `readHostInfo`, with the answer below, and `listAddresses`, of kind `https`:
-the URL of the imp and of each of its services, and nothing while no certificate is served. No other
-part gives an HTTPS URL on this domain.
+the URL of the imp and of each of its services, and nothing while no certificate is served. Public
+exposure gives the URL of an imp on the internet, on the same domain, of kind `public`.
 
 ```ts
 export interface HttpsInfo {

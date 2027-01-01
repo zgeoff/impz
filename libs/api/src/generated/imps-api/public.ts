@@ -3,6 +3,7 @@ import {
   CpuLimitSchema,
   CpuWeightSchema,
   EmptySchema,
+  ImpAddressSchema,
   ImpCreateInputSchema,
   ImpIDSchema,
   ImpRefInputSchema,
@@ -58,11 +59,11 @@ const START = { ...USE, may: ['start'] } as const;
 const STOP = { ...USE, may: ['stop'] } as const;
 const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
-const ServiceUrlsSchema = z.object({
-  name: z.string(),
-  port: PortSchema,
-  local: z.url(),
-  https: z.url().nullable(),
+const AddressListSchema = z.object({
+  addresses: z.array(ImpAddressSchema).readonly(),
+
+  // the parts of impd whose addresses it could not read in time
+  missing: z.array(z.string()).readonly().optional(),
 });
 
 const ExplainedSchema = z.object({
@@ -126,23 +127,7 @@ export const PUBLIC = {
         .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
         .output('imp'),
 
-      url: procedure(READ)
-        .input(ImpRefInputSchema)
-        .output(
-          z.object({
-            local: z.url(),
-            https: z.url().nullable(),
-
-            public: z.url().nullable(),
-
-            service: z.url().nullable(),
-            tailnet: z.url().nullable(),
-
-            // the address of each service that has a port, by service name; absent from an impd
-            // that predates them
-            services: z.array(ServiceUrlsSchema).readonly().optional(),
-          }),
-        ),
+      url: procedure(READ).input(ImpRefInputSchema).output(AddressListSchema),
 
       // a CPU limit or weight takes from, or gives back to, the other imps, and
       // a new HTTP port moves the imp's URL to another service, and a new project moves it to the
