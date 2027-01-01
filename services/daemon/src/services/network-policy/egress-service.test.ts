@@ -27,7 +27,7 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {

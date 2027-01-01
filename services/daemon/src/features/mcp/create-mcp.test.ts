@@ -19,10 +19,10 @@ import { readRequestFacts } from '../../api/read-request-facts';
 import { readImpByName } from '../../core/rows/list-imps';
 import { wireMcpDeps } from '../../impd/wire-mcp-deps';
 import { runWhois } from '../../services/access/auth/create-tailnet-identities';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { startTestWakeProxy } from '../../test-utils/network/start-test-wake-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createMcp } from './create-mcp';
 

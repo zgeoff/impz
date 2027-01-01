@@ -619,7 +619,7 @@
             "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
             "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
-            "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
+            "services/daemon/src/test-utils/drivers/seed-disk-retention.test.ts",
             "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts"
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
@@ -1644,9 +1644,9 @@
               "services/daemon/src/core/capture/create-synced-disk-capture.test.ts",
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
               "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
-              "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
+              "services/daemon/src/test-utils/drivers/seed-disk-retention.test.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
-              "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
+              "services/daemon/src/test-utils/services/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/vm/create-test-prepared-sessions.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
@@ -1661,7 +1661,7 @@
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
-              "services/daemon/src/test-utils/identity/create-test-access.ts",
+              "services/daemon/src/test-utils/services/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
               "services/daemon/src/features/backups/create-backup-service.test.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
@@ -1688,7 +1688,7 @@
               "services/daemon/src/services/secrets-and-grants/grants/create-grants.test.ts",
               "services/daemon/src/core/definition/define-copy-part.test.ts",
               "services/daemon/src/test-utils/platform/{seed-secret,seed-secret.test,seed-secret-env.test,seed-file-removal.test,seed-unparsable-secret-rules.test}.ts",
-              "services/daemon/src/test-utils/secrets/**"
+              "services/daemon/src/test-utils/services/{create-test-secret-core,create-test-secrets,read-stored-secret,seed-unchecked-grant,seed-unchecked-grant.test}.ts"
             ],
             "reason": "Only create-parts.ts joins features and services at runtime. The generated migration list can import migration modules."
           },

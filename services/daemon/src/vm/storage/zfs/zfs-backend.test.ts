@@ -24,7 +24,7 @@ import type { WorkID } from '../../../core/drivers/disk/types';
 import type { FilesID, ImpID } from '../../../core/tables/types';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
-import { diskContract } from '../../../test-utils/disk/disk-contract';
+import { diskContract } from '../../../test-utils/drivers/disk-contract';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { StubZfsCrashError, buildStubZfs } from '../../../test-utils/vm/build-stub-zfs';

@@ -8,7 +8,7 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { seedGrant } from '../../../test-utils/secrets/seed-grant';
+import { seedGrant } from '../../../test-utils/services/seed-grant';
 import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
 import { removeSecret, upsertSecret } from './upsert-secret';

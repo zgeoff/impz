@@ -29,7 +29,9 @@ import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
 import { createImage } from '../impd/images/create-image';
 import type { ImpdDeps } from '../impd/impd-deps';
 import { ImpdError } from '../platform/errors/impd-error';
-import { listApiCalls } from '../test-utils/identity/list-api-calls';
+import { claimPeerListener } from '../test-utils/api/claim-peer-listener';
+import type { PeerListener } from '../test-utils/api/claim-peer-listener';
+import { tryImpdSocket } from '../test-utils/api/try-impd-socket';
 import {
   buildTrustedRecord,
   createStubPeerHost,
@@ -41,9 +43,7 @@ import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { claimPeerListener } from '../test-utils/surface/claim-peer-listener';
-import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
-import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
+import { listApiCalls } from '../test-utils/services/list-api-calls';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';

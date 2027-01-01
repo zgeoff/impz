@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { callerContract, collectProcedureAccess } from '@impz/api';
-import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
+import { buildMockImpAttributes } from '../../test-utils/services/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { buildCallerAccess } from './build-caller-access';
 import { readCallAccess } from './read-call-access';
 import type { CheckedImp } from './types';

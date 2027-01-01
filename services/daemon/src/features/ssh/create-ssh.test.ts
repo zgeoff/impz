@@ -11,9 +11,9 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../../core/rows/list-imps';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
+import { openSshClient } from '../../test-utils/features/open-ssh-client';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
 
 interface SetupOptions {
   readonly env: Readonly<Record<string, string>>;

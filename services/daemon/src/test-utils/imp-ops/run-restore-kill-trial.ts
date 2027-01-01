@@ -11,7 +11,7 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { TrialImpd } from '../platform/run-kill-trial';
 import { runWithStack } from '../platform/run-with-stack';
-import { listGrants } from '../secrets/list-grants';
+import { listGrants } from '../services/list-grants';
 import { buildStubRestic } from './build-stub-restic';
 import { createSampleRepository } from './create-sample-repository';
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createTestDatabase } from '../platform/create-test-database';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedUncleanOAuthClient } from './seed-unclean-oauth-client';
 
 test('it stores the client under the name as given, with one redirect URI', async () => {

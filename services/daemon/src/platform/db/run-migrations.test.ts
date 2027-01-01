@@ -14,7 +14,7 @@ import { listGrantedRules } from '../../services/secrets-and-grants/storage/list
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { openSecretFiles } from '../../test-utils/secrets/open-secret-files';
+import { openSecretFiles } from '../../test-utils/services/open-secret-files';
 import { readNames } from './read-names';
 import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
 

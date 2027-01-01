@@ -3,9 +3,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toSettledResult } from '@zgeoff/std';
 import { createDiskDriver } from '../../../drivers/disk/create-disk-driver';
-import { CAPTURE_ID, DISK_ID, FILES_ID, WORK_ID } from '../../../test-utils/disk/constants';
-import { createDiskFixture } from '../../../test-utils/disk/create-disk-fixture';
-import { createFixtureStorage } from '../../../test-utils/disk/create-fixture-storage';
+import { CAPTURE_ID, DISK_ID, FILES_ID, WORK_ID } from '../../../test-utils/drivers/constants';
+import { createDiskFixture } from '../../../test-utils/drivers/create-disk-fixture';
+import { createFixtureStorage } from '../../../test-utils/drivers/create-fixture-storage';
 import { toStageKey } from '../to-stage-key';
 
 async function setupTest() {

@@ -22,7 +22,7 @@ import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/creat
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
-import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
+import { openSecretFiles } from '../../../test-utils/services/open-secret-files';
 import { createOAuthRefresher } from '../oauth/oauth-refresher';
 import { readSecret } from '../storage/read-secret';
 import type { SecretRecord } from '../storage/types';

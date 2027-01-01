@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { Scope } from '@impz/api';
 import type { GrantID, OAuthClientID } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { buildOAuthCaller } from './build-oauth-caller';
 import type { ImpLimits } from './imp-limits-schema';
 

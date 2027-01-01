@@ -15,7 +15,7 @@ import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';

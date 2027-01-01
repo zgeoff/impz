@@ -11,7 +11,7 @@ import { readImpByName } from '../../core/rows/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { WrapCall } from '../platform/run-kill-trial';
-import { listGrants } from '../secrets/list-grants';
+import { listGrants } from '../services/list-grants';
 import { buildStubCpuCgroups } from '../vm/build-stub-cpu-cgroups';
 import { readSleepFiles } from '../vm/read-sleep-files';
 

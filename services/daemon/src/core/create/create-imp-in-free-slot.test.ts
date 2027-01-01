@@ -2,15 +2,15 @@ import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { createImage } from '../../impd/images/create-image';
 import { requireLiveCredential } from '../../impd/require-live-credential';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
-import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/services/build-mock-token-record';
+import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { listImps } from '../rows/list-imps';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';
 

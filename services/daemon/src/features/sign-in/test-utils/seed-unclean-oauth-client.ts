@@ -1,6 +1,6 @@
 import type { OAuthClientID } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase } from '../../../platform/db/open-database';
 
 interface UncleanOAuthClientInput {
   readonly clientID: string;

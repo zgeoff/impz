@@ -18,13 +18,13 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
 import { readImpByName } from '../../core/rows/list-imps';
-import { listTokenRecords } from '../../test-utils/identity/list-token-records';
-import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
-import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { listTokenRecords } from '../../test-utils/services/list-token-records';
+import { removeTokenRecord } from '../../test-utils/services/remove-token-record';
+import { writeTokenRecord } from '../../test-utils/services/write-token-record';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
 async function setupTest(options: TestImpdOptions = {}) {

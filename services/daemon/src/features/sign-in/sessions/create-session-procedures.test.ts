@@ -2,7 +2,7 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readSessionCookies } from '../../../platform/http/session-cookie';
-import { tryExecSocket } from '../../../test-utils/surface/try-exec-socket';
+import { tryExecSocket } from '../../../test-utils/api/try-exec-socket';
 import { readSession } from './session-cookie';
 
 async function setupTest() {

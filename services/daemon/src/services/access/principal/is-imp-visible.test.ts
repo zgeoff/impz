@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { AccessGrant, Scope } from '@impz/api';
-import { buildMockImpAttributes } from '../../../test-utils/identity/build-mock-imp-attributes';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockImpAttributes } from '../../../test-utils/services/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { isImpVisible } from './is-imp-visible';
 
 test.each<{ title: string; grants: AccessGrant[]; name: string; scope: Scope; expected: boolean }>([

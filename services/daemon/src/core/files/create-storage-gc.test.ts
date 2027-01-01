@@ -12,7 +12,7 @@ import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { openSecretFiles } from '../../test-utils/secrets/open-secret-files';
+import { openSecretFiles } from '../../test-utils/services/open-secret-files';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';

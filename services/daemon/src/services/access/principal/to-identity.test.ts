@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { toIdentity } from './to-identity';
 
 test('#toIdentity reports a scoped token as the old scope and patterns', () => {

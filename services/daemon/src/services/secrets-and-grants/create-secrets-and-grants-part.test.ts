@@ -6,13 +6,13 @@ import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
-import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { seedUnparsableGrantFilters } from '../../test-utils/platform/seed-unparsable-grant-filters';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
+import { removeTokenRecord } from '../../test-utils/services/remove-token-record';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { formatKeyFingerprint, parseAuthorizedKeys } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
 import { createLoginKeys } from './login-keys';
 
 test('it logs a file key in as its own principal, by fingerprint, shown by its comment', () => {

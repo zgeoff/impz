@@ -10,16 +10,16 @@ import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret
 import { requireAnswer } from '../../../impd/require-answer';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
-import { buildMockTokenSshKeyRecord } from '../../../test-utils/identity/build-mock-token-ssh-key-record';
-import { createToken } from '../../../test-utils/identity/create-token';
-import { makeTokenCheck } from '../../../test-utils/identity/make-token-check';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { readStoredSecret } from '../../../test-utils/secrets/read-stored-secret';
+import { buildMockPrincipal } from '../../../test-utils/services/build-mock-principal';
+import { buildMockTokenRecord } from '../../../test-utils/services/build-mock-token-record';
+import { buildMockTokenSshKeyRecord } from '../../../test-utils/services/build-mock-token-ssh-key-record';
+import { createToken } from '../../../test-utils/services/create-token';
+import { makeTokenCheck } from '../../../test-utils/services/make-token-check';
+import { readStoredSecret } from '../../../test-utils/services/read-stored-secret';
 import { upsertSecret } from '../../secrets-and-grants/storage/upsert-secret';
 import {
   listTokenRecords,

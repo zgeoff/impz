@@ -10,8 +10,8 @@ import { AgentProtocol, utils } from 'ssh2';
 import type { ParsedKey } from 'ssh2';
 import invariant from 'tiny-invariant';
 import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
+import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
+import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { startStubKeyAgent } from '../../test-utils/vm/start-stub-key-agent';
 
 async function setupTest() {

@@ -18,7 +18,7 @@ import type { Imp } from '../../core/write-imp/imp';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedGrant } from '../../test-utils/secrets/seed-grant';
+import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';

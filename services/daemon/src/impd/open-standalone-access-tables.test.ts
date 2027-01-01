@@ -6,14 +6,14 @@ import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-
 import { readImpByName } from '../core/rows/list-imps';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
-import { writeTokenRecord } from '../test-utils/identity/write-token-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createImp } from '../test-utils/platform/create-imp';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../test-utils/platform/seed-secret';
-import { listGrants } from '../test-utils/secrets/list-grants';
-import { seedGrant } from '../test-utils/secrets/seed-grant';
+import { buildMockTokenRecord } from '../test-utils/services/build-mock-token-record';
+import { listGrants } from '../test-utils/services/list-grants';
+import { seedGrant } from '../test-utils/services/seed-grant';
+import { writeTokenRecord } from '../test-utils/services/write-token-record';
 import { CREDENTIAL_TOOLS } from './credential-tools';
 import { openStandaloneAccessTables } from './open-standalone-access-tables';
 

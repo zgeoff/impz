@@ -4,8 +4,8 @@ import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createImp } from '../../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { seedGrant } from '../../../test-utils/secrets/seed-grant';
-import { seedUncheckedGrant } from '../../../test-utils/secrets/seed-unchecked-grant';
+import { seedGrant } from '../../../test-utils/services/seed-grant';
+import { seedUncheckedGrant } from '../../../test-utils/services/seed-unchecked-grant';
 import { upsertSecret } from '../storage/upsert-secret';
 import { readCopiedGrants } from './read-copied-grants';
 

@@ -7,8 +7,8 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
+import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createSshDeps } from './create-ssh-deps';
 

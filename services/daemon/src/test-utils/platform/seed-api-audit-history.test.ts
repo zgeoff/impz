@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listApiCalls } from '../identity/list-api-calls';
+import { listApiCalls } from '../services/list-api-calls';
 import { createTestDatabase } from './create-test-database';
 import { seedApiAuditHistory } from './seed-api-audit-history';
 

@@ -24,13 +24,13 @@ import { readImpByName } from '../../core/rows/list-imps';
 import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedImpName } from '../../test-utils/platform/seed-imp-name';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { listApiCalls } from '../../test-utils/services/list-api-calls';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 
 async function setupTest(options: Pick<TestImpdOptions, 'env'> = {}) {

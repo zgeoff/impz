@@ -9,12 +9,12 @@ import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../core/state/list-cold-boots';
 import { openStandaloneAccessTables } from '../../impd/open-standalone-access-tables';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/imp-ops/read-move-leftovers';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildRemovedAfterAccessPrincipal } from '../../test-utils/services/build-removed-after-access-principal';
 
 // two hosts, with the running imp `dev` on the source
 async function setupTest(options: MoveHostsOptions = {}) {

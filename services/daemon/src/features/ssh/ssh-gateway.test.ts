@@ -26,21 +26,21 @@ import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
 import { createRevocations } from '../../services/access/auth/revocations';
 import { loadTokenStore } from '../../services/access/auth/token-store';
 import { createCallerChecks } from '../../services/access/create-caller-checks';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { createToken } from '../../test-utils/identity/create-token';
+import { openSshChannel } from '../../test-utils/features/open-ssh-channel';
+import { openSshClient } from '../../test-utils/features/open-ssh-client';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
-import { openSshClient } from '../../test-utils/surface/open-ssh-client';
-import { sendSshRequest } from '../../test-utils/surface/send-ssh-request';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { createToken } from '../../test-utils/services/create-token';
 import { startStubSshAgent } from '../../test-utils/vm/start-stub-ssh-agent';
 import { MAX_AGENT_CHANNELS } from './agent-forwarding';
 import { DEFAULT_LIMITS, startSshGateway } from './ssh-gateway';
 import type { SshGatewayDeps } from './ssh-gateway';
 import { buildStubSshBackend } from './test-utils/build-stub-ssh-backend';
+import { sendSshRequest } from './test-utils/send-ssh-request';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'imp-ssh-'));

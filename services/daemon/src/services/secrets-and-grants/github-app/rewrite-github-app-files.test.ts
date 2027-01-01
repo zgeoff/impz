@@ -9,7 +9,7 @@ import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
+import { openSecretFiles } from '../../../test-utils/services/open-secret-files';
 import { formatOAuthState } from '../oauth/parse-oauth-state';
 import { buildValueFile } from '../secrets/secret-files';
 import { parseGithubAppFile } from './github-app-file';

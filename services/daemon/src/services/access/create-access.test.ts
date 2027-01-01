@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { toRefusalError } from '../../api/to-refusal-error';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildStubHostCall } from '../../test-utils/identity/build-stub-host-call';
-import { createTestAccess } from '../../test-utils/identity/create-test-access';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
+import { buildStubHostCall } from '../../test-utils/services/build-stub-host-call';
+import { createTestAccess } from '../../test-utils/services/create-test-access';
 import { createRevocations } from './auth/revocations';
 
 test('#buildCall refuses a caller whose credential was removed while the read of it failed', async () => {
