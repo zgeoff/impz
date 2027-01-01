@@ -393,9 +393,12 @@ stop_for_receipt() {
     echo "upgrade: cannot record the upgrade copy for rollback; $(format_host_state)" >&2
     exit 1
   fi
-  # restore-db.sh reads the storage from the env file, so it gets the one this run read
-  restore_command=$(printf '%sbash %q %q' "${IMP_HOST_ENV_FILE:+$(printf 'IMP_HOST_ENV_FILE=%q ' "$IMP_HOST_ENV_FILE")}" \
-    "$(cd "$here" && pwd)/restore-db.sh" "$copy")
+  # restore-db.sh reads the storage from the env file, so it gets the one this
+  # run read, by a path that works from any folder
+  restore_command=$(printf 'bash %q %q' "$(cd "$here" && pwd)/restore-db.sh" "$copy")
+  if [ -n "${IMP_HOST_ENV_FILE:-}" ]; then
+    restore_command="$(printf 'IMP_HOST_ENV_FILE=%q' "$(realpath -ms "$env_file")") $restore_command"
+  fi
   echo "upgrade: copied the database to $copy"
   echo "upgrade: an older impd refuses a database that a newer one migrated, so a rollback puts this copy back. That loses every change to imps and access since. What was removed since stays removed, even where the copy still lists it"
   echo "upgrade: the copy is no way back once an imp in it has moved to another host, and may be none after 7 days"
