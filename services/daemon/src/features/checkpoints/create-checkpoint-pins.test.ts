@@ -3,6 +3,7 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { createTestCheckpointPins } from '../../test-utils/imp-ops/create-test-checkpoint-pins';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { buildImpHolder } from './build-imp-holder';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -108,4 +109,47 @@ test('it leaves the pins of another checkpoint', async () => {
   const pinned = await ctx.pins.listPinnedIDs();
 
   expect(pinned).toStrictEqual(new Set(['cp-2']));
+});
+
+test('it reports the pin of a checkpoint that two imps hold for a move of either', async () => {
+  const ctx = await setupTest();
+
+  const checkpoint = await seedAdoptedCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-1', impId: 'ash' }),
+  );
+
+  await ctx.pins.transact((trx) =>
+    ctx.pins.files.holdFiles(trx, 'cp-1', { holder: buildImpHolder('elm') }),
+  );
+
+  await ctx.pin(checkpoint, 'token:ci');
+  await ctx.pin({ id: 'cp-1', impId: 'elm' }, 'token:ci');
+
+  const omitted = {
+    ash: await ctx.pins.readMoveOmission('ash'),
+    elm: await ctx.pins.readMoveOmission('elm'),
+    oak: await ctx.pins.readMoveOmission('oak'),
+  };
+
+  expect(omitted).toStrictEqual({
+    ash: { count: 1, what: 'checkpoint pin(s)' },
+    elm: { count: 1, what: 'checkpoint pin(s)' },
+    oak: null,
+  });
+});
+
+test('it reports the pin of a checkpoint that its imp no longer holds', async () => {
+  const ctx = await setupTest();
+  const checkpoint = await seedAdoptedCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: 'ash' }));
+
+  await ctx.pin(checkpoint, 'token:ci');
+
+  await ctx.pins.transact((trx) =>
+    ctx.pins.files.dropFiles(trx, { holder: buildImpHolder('ash') }),
+  );
+
+  const omitted = await ctx.pins.readMoveOmission('ash');
+
+  expect(omitted).toStrictEqual({ count: 1, what: 'checkpoint pin(s)' });
 });

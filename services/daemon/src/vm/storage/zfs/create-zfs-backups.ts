@@ -134,9 +134,10 @@ export function createZfsBackups(ctx: ZfsBackupContext): Pick<StorageBackend, 'o
               BACKUP_TREE.buildCheckpointDisk(imp.impId, checkpoint.id),
             );
 
+            // two imps can hold one checkpoint, and each folder of the tree mounts a clone of its own
             await createTreeClone(
               snapshot.name,
-              `${ctx.datasets.staging}/bkc-${checkpoint.id}`,
+              `${ctx.datasets.staging}/bkc-${imp.impId}-${checkpoint.id}`,
               checkpointDir,
             );
 

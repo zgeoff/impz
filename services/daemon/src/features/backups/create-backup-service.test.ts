@@ -1570,7 +1570,10 @@ test('#restoreBackup gives a copy beside its imp the original’s checkpoints, d
 
   const imp = await ctx.imps.createImp({ name: 'maple', start: false });
 
-  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: imp.id }));
+  const checkpoint = await seedLegacyCheckpoint(
+    ctx,
+    buildMockNewCheckpoint({ id: 'cp-one', impId: imp.id }),
+  );
 
   await backups.runBackup();
 
@@ -1587,9 +1590,13 @@ test('#restoreBackup gives a copy beside its imp the original’s checkpoints, d
 
   expect({
     downloads: ctx.restic.restores.slice(downloadsBefore),
-    own: own.map((each) => each.id),
-    copied: copied.map((each) => each.id),
-  }).toStrictEqual({ downloads: [], own: ['cp-one'], copied: ['cp-one'] });
+    own,
+    copied,
+  }).toStrictEqual({
+    downloads: [],
+    own: [checkpoint],
+    copied: [{ ...checkpoint, impId: copy.id }],
+  });
 });
 
 test('#restoreBackup keeps the checkpoints of a copy beside its imp once the original is removed', async () => {
@@ -1617,8 +1624,12 @@ test('#restoreBackup keeps the checkpoints of a copy beside its imp once the ori
   await runArtifactRetention(ctx);
 
   const checkpoints = await listCheckpoints(ctx.db, copy.id);
+  const disk = await ctx.storage.readPartState(checkpoints[0]?.storageKey ?? '', 'disk');
 
-  expect(checkpoints.map((each) => each.id)).toStrictEqual(['cp-one']);
+  expect({ ids: checkpoints.map((each) => each.id), disk }).toStrictEqual({
+    ids: ['cp-one'],
+    disk: 'present',
+  });
 });
 
 test('#restoreBackup keeps the imp’s ID and guest identity when the original is gone', async () => {
@@ -4590,7 +4601,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
 
-  const checkpointsBefore = await ctx.db.selectFrom('checkpoints').selectAll().execute();
+  const holdsBefore = await ctx.db.selectFrom('file_holds').selectAll().execute();
 
   const impsBefore = await ctx.db
     .selectFrom('imps')
@@ -4613,13 +4624,13 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
 
   const secretsAfter = await ctx.db.selectFrom('secrets').selectAll().execute();
   const grantsAfter = await ctx.db.selectFrom('grants').selectAll().execute();
-  const checkpointsAfter = await ctx.db.selectFrom('checkpoints').selectAll().execute();
+  const holdsAfter = await ctx.db.selectFrom('file_holds').selectAll().execute();
 
   expect(ctx.restic.restores).toStrictEqual([`imps/${dev.id}/disk`]);
   expect(impsAfter).toStrictEqual(impsBefore);
   expect(secretsAfter).toStrictEqual(secretsBefore);
   expect(grantsAfter).toStrictEqual(grantsBefore);
-  expect(checkpointsAfter).toStrictEqual(checkpointsBefore);
+  expect(holdsAfter).toStrictEqual(holdsBefore);
 });
 
 test('#runBackup puts no file of an imp created with backup off in the snapshot', async () => {

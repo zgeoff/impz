@@ -21,6 +21,10 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
 
       const byName = new Map(space.map((entry) => [entry.name, entry]));
 
+      const heldIDs = imps.flatMap((imp) => [...new Set(imp.checkpointIds)]);
+
+      const sharedIDs = new Set(heldIDs.filter((id, index) => heldIDs.indexOf(id) !== index));
+
       const report = new Map(
         imps.map((imp) => {
           const disk = ctx.buildDiskName(imp.impId);
@@ -57,8 +61,13 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
                 .reduce((sum, key) => sum + (byName.get(ctx.buildArtifactName(key))?.used ?? 0), 0),
             sharedBytes: Math.max(0, (found?.referenced ?? 0) - (found?.usedByDataset ?? 0)),
 
-            // A fork's ZFS clone holds blocks that a destroy would otherwise free.
-            isUpperBound: snapshots.some((entry) => entry.clones.some((clone) => clone !== disk)),
+            // A fork's ZFS clone, or another imp that holds the same checkpoint, keeps blocks that
+            // a destroy would otherwise free.
+            isUpperBound: snapshots.some(
+              (entry) =>
+                sharedIDs.has(getSnapshotId(entry.name)) ||
+                entry.clones.some((clone) => clone !== disk),
+            ),
           };
 
           return [imp.impId, usage];

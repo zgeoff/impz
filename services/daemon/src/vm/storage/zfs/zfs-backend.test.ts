@@ -3231,7 +3231,7 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
 
   expect(
     ctx.fake.readMountedAt(join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'checkpoints', 'cp-1')),
-  ).toBe('tank/imp/staging/bkc-cp-1');
+  ).toBe('tank/imp/staging/bkc-a-cp-1');
 
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'backup', 'tree', 'images', '9f2c'))).toBe(
     'tank/imp/staging/bki-9f2c',
@@ -3310,6 +3310,54 @@ test('#openBackupTree takes a checkpoint made as a new artifact, which has no ba
   ctx.stack.defer(() => tree.close());
 
   expect([...tree.checkpointIds]).toStrictEqual(['cp-new']);
+});
+
+test('#openBackupTree mounts a checkpoint that two imps hold in the folder of each', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
+  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'first disk');
+  writeFileSync(ctx.backend.resolveImpPaths('b').disk, 'second disk');
+
+  await ctx.backend.captureArtifactDisk('bk-r1-a', 'a');
+  await ctx.backend.captureArtifactDisk('bk-r1-b', 'b');
+
+  const tree = await ctx.backend.openBackupTree({
+    imps: [
+      { impId: 'a', key: 'bk-r1-a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] },
+      { impId: 'b', key: 'bk-r1-b', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] },
+    ],
+    images: [],
+  });
+
+  ctx.stack.defer(() => tree.close());
+
+  const imps = join(ctx.dataDir, 'backup', 'tree', 'imps');
+
+  expect({
+    impIds: [...tree.impIds],
+    first: ctx.fake.readMountedAt(join(imps, 'a', 'checkpoints', 'cp-1')),
+    second: ctx.fake.readMountedAt(join(imps, 'b', 'checkpoints', 'cp-1')),
+  }).toStrictEqual({
+    impIds: ['a', 'b'],
+    first: 'tank/imp/staging/bkc-a-cp-1',
+    second: 'tank/imp/staging/bkc-b-cp-1',
+  });
 });
 
 test('#openBackupTree takes one clone of an image that two names share', async () => {
@@ -3876,6 +3924,48 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
 
   expect(usage.imps.get('a')?.isUpperBound).toBeTrue();
   expect(usage.imps.get('c')?.isUpperBound).toBeFalse();
+});
+
+test('#measureUsage gives an upper bound for two imps that hold one checkpoint', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  const usage = await ctx.backend.measureUsage([
+    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'], sleepKeys: [] },
+    { impId: 'b', checkpointIds: ['cp-new'], sleepKeys: [] },
+    { impId: 'c', checkpointIds: [], sleepKeys: [] },
+  ]);
+
+  const bounds = [...usage.imps].map(([impID, each]) => [impID, each.isUpperBound]);
+
+  expect(bounds).toStrictEqual([
+    ['a', true],
+    ['b', true],
+    ['c', false],
+  ]);
 });
 
 test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves while the move holds them', async () => {
