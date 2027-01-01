@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
-import { formatCidr6 } from '../../core/drivers/network/derive-guest-ip6';
-import { formatCidr4 } from '../../core/drivers/network/derive-slot-address';
-import type { CommandRunner } from '../../platform/process/command-runner';
+import { formatCidr4 } from '@impz/shared/addresses/parse-ipv4';
+import { formatCidr6 } from '@impz/shared/addresses/parse-ipv6';
 
 const NON_UNICAST = new Set([
   'local',
@@ -99,7 +98,14 @@ export async function readUplinks(
   return { ipv4: parseUplinks(ipv4), ipv6: parseUplinks(ipv6) };
 }
 
-export async function readIpv6DefaultRoute(run: CommandRunner): Promise<string | null> {
+interface RunResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+}
+
+export async function readIpv6DefaultRoute(
+  run: (argv: readonly string[]) => Promise<RunResult>,
+): Promise<string | null> {
   const result = await run(['ip', '-6', 'route', 'show', 'default']);
 
   return result.exitCode === 0 ? (parseUplinks(result.stdout)[0] ?? null) : null;

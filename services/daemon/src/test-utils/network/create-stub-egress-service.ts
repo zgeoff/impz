@@ -1,5 +1,6 @@
 import * as dnsPacket from 'dns-packet';
 import { parseSubnet } from '../../core/drivers/network/derive-slot-address';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import type {
   QueryVerdict,
   ResolverDeps,
@@ -41,6 +42,7 @@ export function createStubEgressService(options: Readonly<StubEgressServiceOptio
 
   const deps: ResolverDeps = {
     findLease: guests.network.findLease,
+    log: buildImpdLog('egress'),
     resolveLocal: (slot, query) => resolveNetworkName(view, subnet, { slot, ...query }),
     checkName: (slot, name) => {
       const slotVerdicts = verdicts[slot];

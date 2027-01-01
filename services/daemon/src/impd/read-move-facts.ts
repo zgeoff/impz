@@ -1,5 +1,5 @@
+import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import type { Config } from '../config';
-import { formatSubnet } from '../core/drivers/network/derive-slot-address';
 import type { HostFacts } from '../core/tables/types';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 

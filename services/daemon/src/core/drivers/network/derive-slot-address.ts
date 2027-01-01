@@ -1,17 +1,17 @@
-import { toPlainOctets } from '@impz/shared';
-import { parseAddress } from '@impz/shared/addresses/parse-address';
 import { parseCidr } from '@impz/shared/addresses/parse-cidr';
+import {
+  formatIpv4,
+  parseIpv4,
+  splitOctets,
+  toIpv4Number,
+} from '@impz/shared/addresses/parse-ipv4';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import { IPv4 } from 'ipaddr.js';
 import { deriveGuestIp6 } from './derive-guest-ip6';
 import type { Prefix64 } from './derive-guest-ip6';
 
 const SLOT_SIZE = 4;
 const SLOT_PREFIX_LENGTH = 30;
-
-export interface Subnet {
-  readonly network: number;
-  readonly prefixLength: number;
-}
 
 export interface SlotAddress {
   readonly slot: number;
@@ -46,7 +46,7 @@ export function parseSubnet(cidr: string): Subnet {
     throw new Error(`subnet prefix must be between /8 and /30: ${cidr}`);
   }
 
-  const network = toNumber(parsed.address);
+  const network = toIpv4Number(parsed.address);
 
   if (network % 2 ** (32 - parsed.bits) !== 0) {
     throw new Error(`subnet has host bits set: ${cidr}`);
@@ -99,19 +99,6 @@ export function deriveSlotAddress(slot: number, plan: SlotPlan): SlotAddress {
   };
 }
 
-export function parseIpv4(text: string, allowMapped = false): number | null {
-  const address = parseAddress(text);
-
-  if (address instanceof IPv4) {
-    return toNumber(address);
-  }
-
-  // Node writes an IPv4 peer of a dual-stack socket as ::ffff:a.b.c.d
-  return allowMapped && address?.isIPv4MappedAddress() === true
-    ? toNumber(address.toIPv4Address())
-    : null;
-}
-
 export function findGuestSlot(address: string, subnet: Subnet): number | null {
   const ip = parseIpv4(address, true);
   const offset = ip === null ? -1 : ip - subnet.network;
@@ -121,41 +108,6 @@ export function findGuestSlot(address: string, subnet: Subnet): number | null {
   }
 
   return (offset - 2) / SLOT_SIZE;
-}
-
-export function formatSubnet(subnet: Subnet): string {
-  return `${formatIpv4(subnet.network)}/${String(subnet.prefixLength)}`;
-}
-
-// an operator's setting can hold an octet with a leading zero, such as 010,
-// which impd reads as decimal and the strict parser refuses
-export function formatCidr4(text: string): string | null {
-  const parsed = parseCidr(toPlainOctets(text));
-
-  if (parsed === null || !(parsed.address instanceof IPv4)) {
-    return null;
-  }
-
-  const ip = toNumber(parsed.address);
-
-  return formatSubnet({ network: ip - (ip % 2 ** (32 - parsed.bits)), prefixLength: parsed.bits });
-}
-
-function toNumber(address: IPv4): number {
-  return address.octets.reduce((acc, octet) => acc * 256 + octet, 0);
-}
-
-function formatIpv4(address: number): string {
-  return splitOctets(address).join('.');
-}
-
-function splitOctets(address: number): readonly number[] {
-  return [
-    Math.floor(address / 2 ** 24) % 256,
-    Math.floor(address / 2 ** 16) % 256,
-    Math.floor(address / 2 ** 8) % 256,
-    address % 256,
-  ];
 }
 
 function toHexByte(octet: number): string {

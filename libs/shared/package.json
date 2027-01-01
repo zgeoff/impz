@@ -10,6 +10,8 @@
     "./addresses/build-range-matcher": "./src/addresses/build-range-matcher.ts",
     "./addresses/parse-address": "./src/addresses/parse-address.ts",
     "./addresses/parse-cidr": "./src/addresses/parse-cidr.ts",
+    "./addresses/parse-ipv4": "./src/addresses/parse-ipv4.ts",
+    "./addresses/parse-ipv6": "./src/addresses/parse-ipv6.ts",
     "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
     "./limits/*": "./src/limits/*.ts",
     "./test-utils/*": "./src/test-utils/*.ts"

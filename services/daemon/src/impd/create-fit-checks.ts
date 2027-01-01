@@ -29,9 +29,9 @@ interface FitCheckParts {
     };
     readonly diskBudget: { readonly checkRoom: (bytes: number) => Promise<void> };
   };
-  readonly egress: { readonly requirePolicy: (policy: EgressPolicy) => void };
+  readonly egress: { readonly checkPolicy: (policy: EgressPolicy) => Refused | null };
   readonly networks: {
-    readonly requireNetworks: (names: readonly string[]) => Promise<void>;
+    readonly checkNetworks: (names: readonly string[]) => Promise<Refused | null>;
   };
 }
 
@@ -73,18 +73,18 @@ export function createFitChecks(
       return isRefused(image) ? image : null;
     },
     others: [
-      makeCheckFit((ask) => parts.networks.requireNetworks(ask.networks)),
+      (ask) => parts.networks.checkNetworks(ask.networks),
       makeCheckFit((ask) => {
         requireValidName(config.https, ask);
       }),
       makeImageCheck(readImage, (image) => {
         requireGuestArch(`image ${image.name}`, image.arch, config.guestArch);
       }),
-      makeCheckFit((ask) => {
-        if (ask.policy !== null) {
-          parts.egress.requirePolicy(ask.policy);
-        }
-      }),
+      (ask) => {
+        const refused = ask.policy === null ? null : parts.egress.checkPolicy(ask.policy);
+
+        return Promise.resolve(refused);
+      },
       makeImageCheck(readImageWithFiles, async (image, ask) => {
         await resolveDiskBytes(
           { defaultDiskBytes: config.defaultDiskBytes, readImageDiskBytes },

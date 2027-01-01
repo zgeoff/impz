@@ -1,8 +1,7 @@
 import { buildRangeMatcher } from '@impz/shared/addresses/build-range-matcher';
 import { parseAddress } from '@impz/shared/addresses/parse-address';
-import { formatSubnet } from '../../core/drivers/network/derive-slot-address';
-import type { Subnet } from '../../core/drivers/network/derive-slot-address';
-import type { Ipv6Plan } from '../../core/drivers/network/types';
+import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { Uplinks } from './read-uplinks';
 import {
   BLOCKED_RANGES6,
@@ -19,10 +18,16 @@ export interface ReachBoundaries {
   readonly readUplinks: () => Promise<Uplinks>;
 }
 
+interface GuestRange6 {
+  readonly prefix: { readonly text: string };
+}
+
 export interface ReachPolicyOptions extends ReachBoundaries {
   readonly subnet: Subnet;
   readonly deny: readonly string[];
-  readonly ipv6: Ipv6Plan | null;
+
+  // the range that guests take their IPv6 addresses from, or null when they have none
+  readonly ipv6: GuestRange6 | null;
   readonly now: () => number;
 }
 

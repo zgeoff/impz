@@ -1,7 +1,9 @@
 import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseIpv4 } from '@impz/shared/addresses/parse-ipv4';
 import type { Config } from '../config';
+import { deriveGuestIp6 } from '../core/drivers/network/derive-guest-ip6';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import type { GuestNetwork } from '../core/life/leases/types';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
@@ -24,6 +26,8 @@ import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve
 import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
+import { startInterval } from '../platform/process/start-interval';
+import { startRealTimer } from '../platform/process/start-real-timer';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { BuilderTestRegistry } from '../services/images/types';
 import type { NetworkPolicyCalls } from '../services/network-policy/create-network-policy-part';
@@ -44,6 +48,7 @@ import type { PolicyTables } from '../services/network-policy/storage/open-polic
 import type { PolicyImps, PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
+import { buildImpdLog } from './build-impd-log';
 import { buildSecretTools } from './build-secret-tools';
 import { createNewPolicyWriter } from './create-new-policy-writer';
 import type { NewPolicyCore } from './create-new-policy-writer';
@@ -152,7 +157,14 @@ export async function createImpdFirewall(
 
   const guests = createPolicyGuests(deps.db);
   const policies = createPolicyStore(core.policyTables, guests);
-  const policyDeps = { storage: core.policyTables, store: policies, guests, imps: core.imps };
+
+  const policyDeps = {
+    storage: core.policyTables,
+    store: policies,
+    guests,
+    imps: core.imps,
+    log: buildImpdLog('egress'),
+  };
 
   const broker = await createBroker({
     config,
@@ -187,11 +199,16 @@ export async function createImpdFirewall(
 
   const egress = createEgressService({
     config,
-    db: deps.db,
     ...policyDeps,
     leases: createPolicyLeases(deps.db, core),
-    ipv6,
+    findGuestAddress6: (address) => {
+      const ip = parseIpv4(address);
+
+      return ipv6 === null || ip === null ? null : deriveGuestIp6(ipv6.prefix, ip);
+    },
     reach,
+    startTimer: startRealTimer,
+    repeat: startInterval,
     testRegistry,
     isGranted: secrets.isGranted,
     closeTunnels: broker.closeTunnels,

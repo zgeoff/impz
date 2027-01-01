@@ -7,6 +7,8 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
+import { buildImpdLog } from '../../impd/build-impd-log';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildMockDnsReply } from '../../test-utils/network/build-mock-dns-reply';
@@ -733,14 +735,14 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
 
   const handle = createQueryHandler({
     ...egress.deps,
-    forward: createDnsForward(['127.0.0.1'], upstream.port),
+    forward: createDnsForward(['127.0.0.1'], startRealTimer, upstream.port),
   });
 
   const server = await startResolverServer(
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     handle,
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -789,7 +791,7 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -846,7 +848,7 @@ test('#startResolverServer finishes pending replies after a TCP client ends its 
 
       return reply;
     },
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -887,7 +889,7 @@ test('#startResolverServer answers each of several TCP queries that share one wr
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -939,7 +941,12 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 2 } },
+    {
+      now: Date.now,
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
+      limits: { maxOpenS: 60, maxPerSlot: 2 },
+    },
   );
 
   onTestFinished(() => {
@@ -992,7 +999,12 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
     claimFreePorts(1).take(),
     egress.deps.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 1 } },
+    {
+      now: Date.now,
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
+      limits: { maxOpenS: 60, maxPerSlot: 1 },
+    },
   );
 
   onTestFinished(() => {
@@ -1056,7 +1068,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -1113,7 +1125,12 @@ test('#startResolverServer closes a TCP client 10 s after it connects, even one 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: clock.now, limits: { maxOpenS: 10, maxPerSlot: 2 }, startTimer: clock.schedule },
+    {
+      now: clock.now,
+      limits: { maxOpenS: 10, maxPerSlot: 2 },
+      startTimer: clock.schedule,
+      log: buildImpdLog('egress'),
+    },
   );
 
   onTestFinished(() => {
@@ -1191,7 +1208,7 @@ test('#startResolverServer cancels the pending close of a TCP client that leaves
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: clock.now, startTimer: clock.schedule },
+    { now: clock.now, startTimer: clock.schedule, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -1221,7 +1238,7 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
   const errors: unknown[] = [];
   const reached = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
-  const report = createSocketErrorReport(() => 0);
+  const report = createSocketErrorReport(() => 0, buildImpdLog('egress'));
 
   const server = await startResolverServer(
     ports.take(),
@@ -1235,6 +1252,8 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
     },
     {
       now: Date.now,
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
       reportError: (...args) => {
         errors.push(args.at(-1));
 
@@ -1314,6 +1333,8 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
     },
     {
       now: () => 0,
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
     },
   );
 
@@ -1405,6 +1426,8 @@ test('#startResolverServer holds a refused reply until the clock it was given ha
 
         return nowMs;
       },
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
     },
   );
 
@@ -1482,6 +1505,8 @@ test('#startResolverServer reports a TCP query whose handler fails, and answers 
     },
     {
       now: Date.now,
+      startTimer: startRealTimer,
+      log: buildImpdLog('egress'),
       reportError: (...args) => {
         errors.push(args.at(-1));
       },
@@ -1533,7 +1558,7 @@ test.each([
   '#createSocketErrorReport logs %p in the same minute as another socket error',
   (message, code, errqueue) => {
     const logs = captureImpdLogs();
-    const report = createSocketErrorReport(() => 0);
+    const report = createSocketErrorReport(() => 0, buildImpdLog('egress'));
 
     report(Object.assign(new Error(message), { code, errqueue }));
 
@@ -1551,7 +1576,7 @@ test.each([
 test('#createSocketErrorReport logs a refused reply once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
   const clock = createFakeClock();
-  const report = createSocketErrorReport(clock.now);
+  const report = createSocketErrorReport(clock.now, buildImpdLog('egress'));
 
   const refused = Object.assign(new Error('ECONNREFUSED: connection refused, send'), {
     code: 'ECONNREFUSED',
@@ -1574,7 +1599,7 @@ test('#createSocketErrorReport logs a refused reply once a minute at most, with 
 test('#createSocketErrorReport logs another socket error once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
   const clock = createFakeClock();
-  const report = createSocketErrorReport(clock.now);
+  const report = createSocketErrorReport(clock.now, buildImpdLog('egress'));
 
   const other = Object.assign(new Error('ENOBUFS: no buffer space available, send'), {
     code: 'ENOBUFS',
@@ -1599,7 +1624,7 @@ test('#createSocketErrorReport logs another socket error once a minute at most, 
 
 test('#createSocketErrorReport logs an error that carries no code', () => {
   const logs = captureImpdLogs();
-  const report = createSocketErrorReport(() => 0);
+  const report = createSocketErrorReport(() => 0, buildImpdLog('egress'));
 
   report('socket closed');
 
@@ -1625,7 +1650,7 @@ test('#startResolverServer drainSource drops the reply of a query that was in fl
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     answerQuery,
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -1694,7 +1719,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
     claimFreePorts(1).take(),
     guests.network.findLease,
     answerQuery,
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {
@@ -1745,6 +1770,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
     answerQuery,
     {
       now: Date.now,
+      log: buildImpdLog('egress'),
       startTimer: (fire) => {
         ignoreRejection(
           entered.promise.then(fire),
@@ -1784,7 +1810,7 @@ test('#startResolverServer drainSource cuts the open TCP connection of the addre
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).network.findLease,
     createQueryHandler(egress.deps),
-    { now: Date.now },
+    { now: Date.now, startTimer: startRealTimer, log: buildImpdLog('egress') },
   );
 
   onTestFinished(() => {

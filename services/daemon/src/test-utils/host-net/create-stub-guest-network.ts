@@ -1,7 +1,8 @@
+import { parseIpv6 } from '@impz/shared/addresses/parse-ipv6';
 import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import { parseIpv6, parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
+import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import {
   countSlots,
   deriveSlotAddress,

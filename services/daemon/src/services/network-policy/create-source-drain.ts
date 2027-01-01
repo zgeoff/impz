@@ -1,5 +1,5 @@
 import { ignoreRejection } from '@zgeoff/std';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { StartTimer } from './types';
 
 // The first bytes of the datagram that a drain sends the resolver, then a token only that drain
 // knows.

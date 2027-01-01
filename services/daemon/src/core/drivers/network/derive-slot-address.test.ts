@@ -1,13 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parsePrefix64 } from './derive-guest-ip6';
-import {
-  countSlots,
-  deriveSlotAddress,
-  findGuestSlot,
-  formatCidr4,
-  parseIpv4,
-  parseSubnet,
-} from './derive-slot-address';
+import { countSlots, deriveSlotAddress, findGuestSlot, parseSubnet } from './derive-slot-address';
 
 test('#countSlots gives a /16 16384 slots', () => {
   expect(countSlots(parseSubnet('10.66.0.0/16'))).toBe(16_384);
@@ -129,25 +122,6 @@ test.each([
   expect(parseSubnet(cidr).prefixLength).toBe(prefixLength);
 });
 
-test('#parseIpv4 reads a dotted IPv4 address as a number', () => {
-  expect(parseIpv4('10.66.0.2')).toBe(0x0a_42_00_02);
-});
-
-test('#parseIpv4 refuses the v4-mapped form unless asked for it', () => {
-  expect(parseIpv4('::ffff:10.66.0.2')).toBeNull();
-});
-
-test('#parseIpv4 reads the v4-mapped form when asked for it', () => {
-  expect(parseIpv4('::ffff:10.66.0.2', true)).toBe(0x0a_42_00_02);
-});
-
-test.each(['10.66.0', '10.66.0.256', '::1', 'a.b.c.d', '10.66.0.2 '])(
-  '#parseIpv4 refuses %p as an IPv4 address',
-  (text) => {
-    expect(parseIpv4(text, true)).toBeNull();
-  },
-);
-
 test.each([
   ['10.66.0.2', 0],
   ['::ffff:10.66.1.6', 65],
@@ -163,19 +137,3 @@ test.each([
 ])('#findGuestSlot finds no slot for %s, %s', (address) => {
   expect(findGuestSlot(address, parseSubnet('10.66.0.0/16'))).toBeNull();
 });
-
-test.each([
-  ['172.17.0.2/16', '172.17.0.0/16'],
-  ['10.66.0.9', '10.66.0.9/32'],
-  ['0.0.0.0/0', '0.0.0.0/0'],
-  ['010.066.0.9/16', '10.66.0.0/16'],
-])('#formatCidr4 writes %s as the network %s', (text, network) => {
-  expect(formatCidr4(text)).toBe(network);
-});
-
-test.each(['10.66.0.0/33', '10.66.0.0/1/2', '10.66.0.0/x', 'fd00::/8', ''])(
-  '#formatCidr4 gives no network for %p',
-  (text) => {
-    expect(formatCidr4(text)).toBeNull();
-  },
-);

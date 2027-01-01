@@ -1,5 +1,6 @@
+import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import { NetworkEnvSchema } from '../config';
-import { formatSubnet, parseSubnet } from '../core/drivers/network/derive-slot-address';
+import { parseSubnet } from '../core/drivers/network/derive-slot-address';
 
 export function renderNetworkEnv(env: Readonly<Record<string, string | undefined>>): string {
   // an empty variable (`IMP_SUBNET=` in an env file) means unset

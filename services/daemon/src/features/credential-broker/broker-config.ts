@@ -1,4 +1,4 @@
-import type { Subnet } from '../../core/drivers/network/derive-slot-address';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 
 export interface BrokerConfig {
   readonly dataDir: string;

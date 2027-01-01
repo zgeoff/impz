@@ -1,7 +1,6 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { StartTimer } from './types';
 
 const UPSTREAM_TIMEOUT_MS = 2000;
 const TC = 0x02_00;
@@ -10,10 +9,9 @@ export type DnsForward = (query: Uint8Array) => Promise<Uint8Array>;
 
 export function createDnsForward(
   servers: readonly string[],
+  startTimer: StartTimer,
   port = 53,
   timeoutMs = UPSTREAM_TIMEOUT_MS,
-
-  startTimer: StartTimer = startRealTimer,
 ): DnsForward {
   return async (guestQuery) => {
     const failures: string[] = [];

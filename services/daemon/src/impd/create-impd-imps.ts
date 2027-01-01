@@ -1,7 +1,7 @@
 import type { OperationRunner } from '@impz/durable';
+import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
-import { formatSubnet } from '../core/drivers/network/derive-slot-address';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import type { VmDriver } from '../core/drivers/vm/types';
 import { createBeginner } from '../core/events/create-beginner';

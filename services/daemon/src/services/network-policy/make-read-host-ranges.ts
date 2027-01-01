@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import { NO_HOST_ROUTES } from './create-reach-policy';
 import type { HostRoutes, ReachPolicy, ReachRanges } from './create-reach-policy';
 
@@ -13,6 +13,7 @@ export interface HostRanges {
 
 export function makeReadHostRanges(
   reach: Pick<ReachPolicy, 'read' | 'buildRanges'>,
+  log: Log,
 ): (hasPublic: boolean) => Promise<HostRanges> {
   // each pass of the timer meets the same fault, so it is logged once until it changes
   const state: { logged: string | null } = { logged: null };
@@ -28,7 +29,7 @@ export function makeReadHostRanges(
       const message = getErrorMessage(error);
 
       if (message !== state.logged) {
-        getImpdLogger('egress').warning("reading the host container's routes: {message}", {
+        log.warn("reading the host container's routes: {message}", {
           message,
         });
       }

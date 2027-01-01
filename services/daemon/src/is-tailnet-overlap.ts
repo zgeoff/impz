@@ -1,4 +1,4 @@
-import type { Subnet } from './core/drivers/network/derive-slot-address';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 
 // Tailscale's 100.64.0.0/10: a guest with an address in it would look like
 // a tailnet peer to impd's tailnet identity

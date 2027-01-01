@@ -584,18 +584,11 @@
             "services/daemon/src/services/secrets-and-grants/storage/open-secret-tables.ts",
             "services/daemon/src/services/secrets-and-grants/tables.json"
           ],
-          "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
             "services/daemon/src/services/network-policy/{egress-service,network-service,resolve-imported-policy,types}.ts"
           ],
           "daemon-tunnel-rules": [
             "services/daemon/src/services/network-policy/{build-allow-rules,create-reach-policy,refused-ranges4,resolve-tunnel-target}.ts"
-          ],
-          "daemon-network-policy-inputs": [
-            "services/daemon/src/core/life/leases/types.ts",
-            "services/daemon/src/platform/db/open-database.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-interval,start-real-timer,start-timer}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -1552,7 +1545,7 @@
               "services/daemon/src/services/host-identity/*.test.ts",
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
-              "services/daemon/src/services/network-policy/**",
+              "services/daemon/src/services/network-policy/**/*.test.ts",
               "services/daemon/src/services/secrets-and-grants/**/*.test.ts",
               "services/daemon/src/services/wake-proxy/**"
             ],
@@ -1611,19 +1604,6 @@
               "daemon-file-hold-contract"
             ],
             "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
-          },
-          {
-            "name": "daemon-network-policy-dependencies",
-            "from": ["daemon-network-policy"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-network-policy",
-              "daemon-network-policy-inputs",
-              "daemon-network-contract",
-              "daemon-part-contracts",
-              "daemon-copy-part-contract"
-            ],
-            "reason": "Network policy keeps its rows in tables of its own, and reads the host's routes with the command runner it is given. The composition root passes the firewall commands, the grants and the open tunnels in."
           },
           {
             "name": "daemon-credential-broker-dependencies",

@@ -4,22 +4,20 @@ import { createTokenBuckets } from '@impz/shared/limits/create-token-buckets';
 import type { BucketSpec } from '@impz/shared/limits/create-token-buckets';
 import * as dnsPacket from 'dns-packet';
 import type { Answer } from 'dns-packet';
-import type { SlotLease } from '../../core/drivers/network/slot-lease';
-import type { GuestNetwork } from '../../core/life/leases/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { Log } from '../../core/tables/types';
 import { normalizeName } from './build-allow-rules';
 import type { DnsForward } from './create-dns-forward';
 import { createSourceDrain } from './create-source-drain';
 import type { AddressAnswer } from './egress-sets';
 import { EDE_PROHIBITED, RCODE, buildEmptyReply, buildLocalReply, readQuery } from './read-query';
 import type { LocalAnswer } from './resolve-network-name';
+import type { FindLease, OpenLease, StartTimer } from './types';
 
 export type QueryVerdict = 'admit' | 'answer' | 'screen' | 'refuse';
 
 export interface ResolverDeps {
-  readonly findLease: GuestNetwork['findLease'];
+  readonly findLease: FindLease;
+  readonly log: Log;
 
   readonly ipv6?: boolean;
 
@@ -63,7 +61,7 @@ export type LeaseQueryHandler = QueryHandler & {
 export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
   // a bucket belongs to a lease, so a slot's next lease starts with a full one
   const tryTakeToken = createTokenBuckets(
-    (lease: SlotLease) => deps.readRate(lease.slot),
+    (lease: OpenLease) => deps.readRate(lease.slot),
     deps.now,
     (lease) => lease.leaseId,
   );
@@ -128,7 +126,7 @@ export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
 
       return await writeAnswers(deps, { slot, name, type: query.type }, reply);
     } catch (error) {
-      getImpdLogger('egress').warning('{name} for slot {slot}: {error}', {
+      deps.log.warn('{name} for slot {slot}: {error}', {
         name,
         slot: String(slot),
         error: getErrorMessage(error),
@@ -228,11 +226,11 @@ export const DEFAULT_TCP_LIMITS: ResolverServerLimits = { maxOpenS: 10, maxPerSl
 
 export interface ResolverServerOptions {
   readonly now: () => number;
+  readonly startTimer: StartTimer;
+  readonly log: Log;
   readonly limits?: ResolverServerLimits;
 
   readonly reportError?: (...args: readonly unknown[]) => void;
-
-  readonly startTimer?: StartTimer;
 }
 
 const DRAIN_TIMEOUT_MS = 5000;
@@ -242,9 +240,12 @@ const DRAIN_TIMEOUT_MS = 5000;
 const ROUTINE_SOCKET_ERRORS = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
 
 /* @internal */
-export function createSocketErrorReport(now: () => number): (...args: readonly unknown[]) => void {
-  const logRoutine = makeLimitedLog(now);
-  const logOther = makeLimitedLog(now);
+export function createSocketErrorReport(
+  now: () => number,
+  log: Log,
+): (...args: readonly unknown[]) => void {
+  const logRoutine = makeLimitedLog(now, log);
+  const logOther = makeLimitedLog(now, log);
 
   return (...args) => {
     // Bun passes the error alone, not after the socket its types name
@@ -267,7 +268,7 @@ function isRoutineSocketError(error: unknown): boolean {
 
 const SOCKET_ERROR_LOG_MS = 60_000;
 
-function makeLimitedLog(now: () => number): (error: string) => void {
+function makeLimitedLog(now: () => number, log: Log): (error: string) => void {
   const state: { loggedAt: number | null; held: number } = { loggedAt: null, held: 0 };
 
   return (error) => {
@@ -281,7 +282,7 @@ function makeLimitedLog(now: () => number): (error: string) => void {
 
     const held = state.held === 0 ? '' : ` (${String(state.held)} more since the last)`;
 
-    getImpdLogger('egress').warning('resolver socket: {error}{held}', { error, held });
+    log.warn('resolver socket: {error}{held}', { error, held });
 
     state.loggedAt = at;
     state.held = 0;
@@ -299,17 +300,17 @@ export interface ResolverServer {
 
 export async function startResolverServer(
   port: number,
-  findLease: GuestNetwork['findLease'],
+  findLease: FindLease,
   handle: QueryHandler,
   options: Readonly<ResolverServerOptions>,
 ): Promise<ResolverServer> {
   const limits = options.limits ?? DEFAULT_TCP_LIMITS;
   const open = createCountedLimit(limits.maxPerSlot);
-  const startTimer = options.startTimer ?? startRealTimer;
+  const startTimer = options.startTimer;
 
   // an unhandled error would end impd, so every socket error and failed
   // reply is logged, rate-limited, and the resolver carries on
-  const reportError = options.reportError ?? createSocketErrorReport(options.now);
+  const reportError = options.reportError ?? createSocketErrorReport(options.now, options.log);
 
   // A source with no open lease, or whose drain runs, gets no query read. The host's own loopback
   // is no guest: a drain's marker comes from it.

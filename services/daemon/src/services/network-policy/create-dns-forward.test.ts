@@ -6,6 +6,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
 import invariant from 'tiny-invariant';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { startStubDnsUpstream } from '../../test-utils/network/start-stub-dns-upstream';
 import { createDnsForward } from './create-dns-forward';
@@ -16,7 +17,7 @@ test('it returns the upstream answer under the id the guest chose', async () => 
     answers: [{ type: 'A', name: 'example.com', ttl: 60, data: '192.0.2.1' }],
   });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port);
 
   const reply = await forward(buildMockDnsQuery({ name: 'example.com', type: 'A', id: 4242 }));
 
@@ -30,7 +31,7 @@ test('it returns the upstream answer under the id the guest chose', async () => 
 test('it asks each upstream under a fresh random id, not the guest one', async () => {
   const upstream = await startStubDnsUpstream({ port: claimFreePorts(1).take() });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port);
 
   for (let count = 0; count < 8; count += 1) {
     await forward(buildMockDnsQuery({ name: 'example.com', type: 'A', id: 4242 }));
@@ -51,7 +52,7 @@ test('it asks again over TCP when the UDP reply is truncated', async () => {
     udp: 'truncate',
   });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port);
 
   const reply = await forward(buildMockDnsQuery({ name: 'example.com', type: 'A', id: 4242 }));
 
@@ -70,7 +71,7 @@ test('it fails over to the next upstream when the first refuses with ICMP', asyn
     answers: [{ type: 'A', name: 'example.com', ttl: 60, data: '192.0.2.1' }],
   });
 
-  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], upstream.port);
+  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], startRealTimer, upstream.port);
 
   const reply = await forward(buildMockDnsQuery({ name: 'example.com', type: 'A', id: 4242 }));
 
@@ -90,7 +91,7 @@ test('it fails over to the next upstream when the first does not answer in time'
     answers: [{ type: 'A', name: 'example.com', ttl: 60, data: '192.0.2.1' }],
   });
 
-  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], port, 250);
+  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], startRealTimer, port, 250);
 
   const reply = await forward(buildMockDnsQuery({ name: 'example.com', type: 'A', id: 4242 }));
 
@@ -106,7 +107,7 @@ test('it fails over to the next upstream when the first does not answer in time'
 test('it rejects with every upstream failure when none answers', async () => {
   const upstream = await startStubDnsUpstream({ port: claimFreePorts(1).take(), udp: 'drop' });
 
-  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], upstream.port, 50);
+  const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], startRealTimer, upstream.port, 50);
 
   await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error(
@@ -119,7 +120,7 @@ test('it gives an upstream 2 s to answer by default', async () => {
   const upstream = await startStubDnsUpstream({ port: claimFreePorts(1).take(), udp: 'drop' });
 
   const clock = createFakeClock();
-  const forward = createDnsForward(['127.0.0.1'], upstream.port, undefined, clock.schedule);
+  const forward = createDnsForward(['127.0.0.1'], clock.schedule, upstream.port);
   const forwarded = forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }));
 
   const pendingMs = await waitFor(() => {
@@ -144,7 +145,7 @@ test('it gives an upstream 2 s to answer by default', async () => {
 test('it ignores a UDP reply for another id, and times out', async () => {
   const upstream = await startStubDnsUpstream({ port: claimFreePorts(1).take(), udp: 'wrong-id' });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port, 50);
 
   await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: timed out)'),
@@ -158,7 +159,7 @@ test('it refuses a TCP reply for another query', async () => {
     tcp: 'wrong-id',
   });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port, 50);
 
   await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: the reply is for another query)'),
@@ -172,7 +173,7 @@ test('it times out a TCP upstream that does not answer', async () => {
     tcp: 'drop',
   });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port, 50);
 
   await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: timed out)'),
@@ -186,7 +187,7 @@ test('it fails a TCP upstream that closes before a reply', async () => {
     tcp: 'hang-up',
   });
 
-  const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
+  const forward = createDnsForward(['127.0.0.1'], startRealTimer, upstream.port, 50);
 
   await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: closed before a reply)'),

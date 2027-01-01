@@ -1,18 +1,21 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
-import { deriveGuestIp6 } from '../../core/drivers/network/derive-guest-ip6';
-import { formatSubnet, parseIpv4 } from '../../core/drivers/network/derive-slot-address';
-import type { HostNetConfig, Ipv6Plan } from '../../core/drivers/network/types';
+import { formatSubnet } from '@impz/shared/addresses/parse-ipv4';
+import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import type { ForwarderPolicy, RegistryAddress } from './egress-enforcement';
 import { listPeerGroups } from './list-peer-groups';
 import type { HostRanges } from './make-read-host-ranges';
 import type { NetworkMember, SlotView } from './types';
 
 export interface ForwarderPolicyDeps {
-  readonly config: Pick<HostNetConfig, 'subnet' | 'dns'> & {
+  readonly config: {
+    readonly subnet: Subnet;
+    readonly dns: readonly string[];
     readonly egressDnsPort: number;
     readonly hostTcpPorts: readonly number[];
   };
-  readonly ipv6: Ipv6Plan | null;
+
+  // null on a host that gives its guests no IPv6 address
+  readonly findGuestAddress6: (address: string) => string | null;
   readonly testRegistry: RegistryAddress | null;
   readonly listAddresses: (slot: number) => readonly string[];
   readonly maxAddresses: number;
@@ -40,7 +43,7 @@ export function buildForwarderPolicy(deps: ForwarderPolicyDeps, rows: PolicyRows
       leaseID: view.leaseID,
       slot: view.entry.slot,
       address: view.entry.guestIp,
-      address6: findGuestIp6(deps.ipv6, view.entry.guestIp),
+      address6: deps.findGuestAddress6(view.entry.guestIp),
       mode: view.entry.policy.mode,
       cidrs: hasAllowList(view) ? view.rules.cidrs : [],
       testRegistry: view.entry.isBuilder ? deps.testRegistry : null,
@@ -54,12 +57,6 @@ export function buildForwarderPolicy(deps: ForwarderPolicyDeps, rows: PolicyRows
       })),
     maxAddresses: deps.maxAddresses,
   };
-}
-
-function findGuestIp6(ipv6: Ipv6Plan | null, guestIp: string): string | null {
-  const ip = parseIpv4(guestIp);
-
-  return ipv6 === null || ip === null ? null : deriveGuestIp6(ipv6.prefix, ip);
 }
 
 function hasAllowList(view: SlotView): boolean {

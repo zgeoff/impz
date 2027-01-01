@@ -19,6 +19,7 @@ import { requireCreateAccess } from '../services/access/require-create-access';
 import type { NetworkService } from '../services/network-policy/network-service';
 import type { ImageService } from './create-image-service';
 import type { ImpsAPIDeps } from './create-parts';
+import { requireAccepted } from './require-accepted';
 
 type CreateImp = ImpsAPIDeps['commands']['createImp'];
 
@@ -38,7 +39,7 @@ export interface CallerCreateDeps {
   readonly creates: Pick<ImpCreation<CheckedInput>, 'startCreate'>;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'readParked'>;
   readonly images: Pick<ImageService, 'resolveCallerImage' | 'requireImageFiles'>;
-  readonly networks: Pick<NetworkService, 'requireNetworks'>;
+  readonly networks: Pick<NetworkService, 'checkNetworks'>;
 }
 
 export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
@@ -68,7 +69,10 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
         await requireAccess(deps.db, asking, image);
 
         await deps.images.requireImageFiles(image);
-        await deps.networks.requireNetworks(networks ?? []);
+
+        const noNetwork = await deps.networks.checkNetworks(networks ?? []);
+
+        requireAccepted(noNetwork);
 
         return {
           ...input,
