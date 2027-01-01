@@ -38,6 +38,7 @@ import { buildMockPrincipal } from '../../test-utils/identity/build-mock-princip
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
+import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -62,7 +63,6 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { createTestExposureStore } from '../public-exposure/test-utils/create-test-exposure-store';
 import { seedImpExposure } from '../public-exposure/test-utils/seed-imp-exposure';
 import { BackupManifestSchema } from './backup-manifest';

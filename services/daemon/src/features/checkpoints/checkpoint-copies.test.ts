@@ -1,4 +1,8 @@
 import { expect, test } from 'bun:test';
+import {
+  buildCheckpointStore,
+  buildCopiedCheckpointStore,
+} from '../../impd/build-checkpoint-store';
 import { createImp } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -15,7 +19,7 @@ async function setupTest() {
   const database = await createTestDatabase();
   const imp = await createImp(database.db, buildMockNewImp());
 
-  return { ...database, imp };
+  return { ...database, imp, store: buildCheckpointStore(database.db) };
 }
 
 test.each([
@@ -44,7 +48,7 @@ test.each([
     }),
   );
 
-  const copied = await checkpointCopies.readCopied(row.path, ctx.db, ctx.imp.id);
+  const copied = await checkpointCopies.readCopied(row.path, ctx.store, ctx.imp.id);
 
   expect(copied.map((checkpoint) => checkpoint.id)).toStrictEqual([...row.ids]);
 });
@@ -63,7 +67,7 @@ test('#readCopied leaves out a deleted checkpoint that only a fork holds', async
     forkId: 'fork',
   });
 
-  const copied = await checkpointCopies.readCopied('kept', ctx.db, ctx.imp.id);
+  const copied = await checkpointCopies.readCopied('kept', ctx.store, ctx.imp.id);
 
   expect(copied).toStrictEqual([]);
 });
@@ -82,10 +86,15 @@ test.each(['clean', 'sleep', null])(
     const head = await ctx.db.log.readHead();
 
     await withImpTransaction(ctx.db, (trx, atMs) =>
-      checkpointCopies.writeCopied(trx, ctx.imp.id, { id: saved.id, label }, atMs),
+      checkpointCopies.writeCopied(
+        buildCopiedCheckpointStore(trx),
+        ctx.imp.id,
+        { id: saved.id, label },
+        atMs,
+      ),
     );
 
-    const listed = await listCheckpoints(ctx.db, ctx.imp.id);
+    const listed = await listCheckpoints(ctx.store, ctx.imp.id);
     const logged = await readLoggedEvents(ctx.db, head);
 
     const checkpoint = { ...saved, impId: ctx.imp.id, label };
@@ -121,7 +130,12 @@ test('#writeCopied refuses a label that another checkpoint of the imp has', asyn
 
   await expect(
     withImpTransaction(ctx.db, (trx, atMs) =>
-      checkpointCopies.writeCopied(trx, ctx.imp.id, { id: saved.id, label: 'clean' }, atMs),
+      checkpointCopies.writeCopied(
+        buildCopiedCheckpointStore(trx),
+        ctx.imp.id,
+        { id: saved.id, label: 'clean' },
+        atMs,
+      ),
     ),
   ).rejects.toThrowWithMessage(ImpdError, /clean/u);
 });

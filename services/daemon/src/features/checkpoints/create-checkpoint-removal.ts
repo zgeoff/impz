@@ -1,15 +1,14 @@
 import type { Files } from '../../core/files/types';
-import type { StopHooks } from '../../core/life/stop/types';
+import type { StopHooks, StopWrite } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
-import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import { buildImpHolder } from './build-imp-holder';
 
 interface CheckpointRemovalDeps {
   readonly files: Pick<Files, 'dropFiles'>;
   readonly transact: (
     work: (trx: Trx) => Promise<void>,
-    joined?: JoinedTransaction,
+    joined?: Parameters<StopWrite>[0],
   ) => Promise<void | Refused>;
 }
 

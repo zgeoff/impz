@@ -1,15 +1,12 @@
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { toApiCheckpoint } from '../../api/to-api-checkpoint';
 import type { Handlers, PartCaller } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Trx } from '../../core/tables/types';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { buildImpHolder } from './build-imp-holder';
 import {
-  appendCheckpointEvent,
   listCheckpoints,
   listKeptCheckpoints,
   readCheckpoint,
@@ -47,7 +44,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
     work: (checkpoint: CheckpointRecord, held: HeldImp) => Promise<T | Refused>,
   ): Promise<T | Refused> =>
     deps.withImp(call, async (held) => {
-      const checkpoint = await readCheckpoint(deps.db, call.impID, ref);
+      const checkpoint = await readCheckpoint(deps.store, call.impID, ref);
 
       return checkpoint === undefined ? buildMissing(ref) : work(checkpoint, held);
     });
@@ -73,7 +70,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
       const imp = held.imp;
 
       // in the turn, so two creates never both pass at the limit
-      const existing = await listCheckpoints(deps.db, call.impID);
+      const existing = await listCheckpoints(deps.store, call.impID);
 
       const refusal = pickCheckpointRefusal(imp, label, existing, deps.limits);
 
@@ -96,7 +93,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
         return cancelled;
       }
 
-      const checkpoint = await readCheckpointById(deps.db, id);
+      const checkpoint = await readCheckpointById(deps.store, id);
 
       invariant(checkpoint, `Capture ${id} succeeded without a checkpoint.`);
 
@@ -105,7 +102,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
         durationMs: Math.round(performance.now() - started),
       });
 
-      return toApiCheckpoint(checkpoint);
+      return deps.toCheckpoint(checkpoint);
     });
 
   const createCheckpoint: Procedures['create'] = async (input, call) => {
@@ -124,19 +121,13 @@ export function createCheckpoints(deps: CheckpointDeps) {
         return refusal;
       }
 
-      const state = await deps.readDiskState(checkpoint.storageKey);
+      const hasDisk = await deps.probeDisk(checkpoint);
 
-      if (state === 'missing') {
+      if (!hasDisk) {
         return buildRefused(
           'FILES_MISSING',
           `Checkpoint ${checkpoint.id} has no disk to restore. Remove it, or restore another one.`,
         );
-      }
-
-      if (state === 'unreadable') {
-        throw new ImpdError('INTERNAL_SERVER_ERROR', {
-          message: `Could not read the disk of checkpoint ${checkpoint.id}.`,
-        });
       }
 
       await deps.requireRoom();
@@ -157,10 +148,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
         const hold = { holder: buildImpHolder(call.impID) };
 
         await deps.files.dropFiles(trx, hold, toTagged<FilesID>(checkpoint.id));
-
-        await deps.writeLegacy(trx, (db, atMs) =>
-          appendCheckpointEvent(db, atMs, 'CheckpointRemoved', checkpoint),
-        );
+        await deps.appendRemoved(trx, checkpoint);
 
         return null;
       }),
@@ -211,7 +199,7 @@ export function createCheckpoints(deps: CheckpointDeps) {
         return denied;
       }
 
-      const kept = await listKeptCheckpoints(deps.readQueries(trx), [id]);
+      const kept = await listKeptCheckpoints(deps.openStore(trx), [id]);
 
       const dropped = kept.length === 0 ? 0 : await deps.pins.dropPins(trx, id, null);
 
@@ -234,22 +222,22 @@ export function createCheckpoints(deps: CheckpointDeps) {
       unpin: unpinCheckpoint,
       unpinKept,
       list: async (_input, call) => {
-        const checkpoints = await listCheckpoints(deps.db, call.impID);
+        const checkpoints = await listCheckpoints(deps.store, call.impID);
 
-        return checkpoints.map((checkpoint) => toApiCheckpoint(checkpoint));
+        return checkpoints.map((checkpoint) => deps.toCheckpoint(checkpoint));
       },
       listDetails: async (_input, call) => {
-        const checkpoints = await listCheckpoints(deps.db, call.impID);
+        const checkpoints = await listCheckpoints(deps.store, call.impID);
         const pinned = await deps.pins.listPinnedIDs();
-        const details = await readCheckpointDetails(deps.db, checkpoints, pinned);
+        const details = await readCheckpointDetails(deps.store, checkpoints, pinned);
 
-        return details.map((detail) => toApiCheckpointDetail(detail));
+        return details.map((detail) => toApiCheckpointDetail(detail, deps.toCheckpoint));
       },
       listKept: async () => {
         const pinned = await deps.pins.listPinnedIDs();
-        const kept = await listKeptCheckpoints(deps.db, [...pinned]);
+        const kept = await listKeptCheckpoints(deps.store, [...pinned]);
 
-        return kept.map((detail) => toApiKeptCheckpoint(detail));
+        return kept.map((detail) => toApiKeptCheckpoint(detail, deps.toCheckpoint));
       },
     },
   };

@@ -4,7 +4,7 @@ import type { CheckpointDeps } from './types';
 
 type UpkeepDeps = Pick<
   CheckpointDeps,
-  'db' | 'readQueries' | 'transact' | 'files' | 'readDiskState' | 'logWarning'
+  'store' | 'openStore' | 'transact' | 'files' | 'readDiskState' | 'logWarning'
 >;
 
 export function createCheckpointUpkeep(deps: UpkeepDeps) {
@@ -13,7 +13,7 @@ export function createCheckpointUpkeep(deps: UpkeepDeps) {
   // A removal that a restart cut, or one that undoes a create, leaves the holds of its imp.
   const dropGoneImps = async (): Promise<void> => {
     await deps.transact(async (trx) => {
-      const gone = await listGoneImpIDs(deps.readQueries(trx));
+      const gone = await listGoneImpIDs(deps.openStore(trx));
 
       for (const id of gone) {
         await deps.files.dropFiles(trx, { holder: buildImpHolder(id) });
@@ -22,7 +22,7 @@ export function createCheckpointUpkeep(deps: UpkeepDeps) {
   };
 
   const listMissing = async (): Promise<ReadonlySet<string>> => {
-    const listed = await listCheckpointFiles(deps.db);
+    const listed = await listCheckpointFiles(deps.store);
 
     const probes = await Promise.all(
       listed.map(async (files) => ({
@@ -35,7 +35,7 @@ export function createCheckpointUpkeep(deps: UpkeepDeps) {
 
     // A checkpoint that is removed loses its holds before its files, so a second read tells one
     // that went during the probes from one whose files are gone.
-    const current = suspects.length === 0 ? [] : await listCheckpointFiles(deps.db);
+    const current = suspects.length === 0 ? [] : await listCheckpointFiles(deps.store);
 
     const currentIDs = new Set(current.map((files) => files.id));
 

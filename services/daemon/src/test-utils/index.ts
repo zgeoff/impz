@@ -37,7 +37,7 @@ export { buildQueryGate } from './platform/build-query-gate';
 export { readInBackground } from '@impz/shared/test-utils/read-in-background';
 export { wireGuestServiceDeps } from '../impd/wire-guest-service-deps';
 export { runEventPrune } from './platform/run-event-prune';
-export { readCheckpointById } from '../features/checkpoints/checkpoint-record';
+export { readCheckpointById } from './imp-ops/read-checkpoint-by-id';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';

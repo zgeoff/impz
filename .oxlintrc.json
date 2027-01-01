@@ -317,7 +317,7 @@
           ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**",
-            "services/daemon/src/core/files/{checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
+            "services/daemon/src/core/files/{build-checkpoint-reader,checkpoint-identity-schema,create-file-arrivals,create-files,create-open-holds,create-saved-file-proofs,create-saved-files,read-file-metadata,read-ready-file,read-saved-file-memory-notes,read-saved-files,saved-memory-notes-schema,types}.{test.,}ts"
           ],
           // the saved-file store and what reads its rows
           "daemon-core-files": [
@@ -645,13 +645,7 @@
             "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
             "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
             "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
-            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts"
-          ],
-          "daemon-checkpoint-inputs": [
-            "services/daemon/src/api/to-api-checkpoint.ts",
-            "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/platform/db/{append-imp-event,list-imps,open-database,with-imp-transaction}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts"
+            "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts"
           ],
           "daemon-sign-in": ["services/daemon/src/features/sign-in/**"],
           "daemon-sign-in-entries": [
@@ -1564,12 +1558,11 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,events-and-operations,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
+              "services/daemon/src/features/{checkpoints,commands,events-and-operations,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
-              "services/daemon/src/features/checkpoints/**",
               "services/daemon/src/features/forks/*.test.ts",
               "services/daemon/src/features/sign-in/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/public-exposure/{*.test,test-utils/*}.ts",
@@ -1696,6 +1689,14 @@
               "daemon-part-contracts"
             ],
             "reason": "Checkpoints reads the platform tables of imps and files. The composition root supplies turns, captures and restores."
+            "name": "daemon-public-exposure-dependencies",
+            "from": ["daemon-public-exposure"],
+            "ignore": ["**/*.test.ts", "**/test-utils/**"],
+              "daemon-public-exposure",
+              "daemon-part-contracts",
+              "daemon-public-exposure-inputs",
+              "daemon-wake-proxy-contract"
+            "reason": "Public exposure is a registered part. It uses the process and secret helpers of the platform, and the composition root passes in the wake proxy, the listeners and the DNS provider."
           },
           {
             "name": "daemon-checkpoints-test-parts",
@@ -1802,7 +1803,7 @@
               "services/daemon/src/core/life/remove/create-parked-removals.test.ts",
               "services/daemon/src/core/life/restore/create-restore-operation.test.ts",
               "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
-              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
+              "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
               "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/vm/create-test-prepared-sessions.ts",

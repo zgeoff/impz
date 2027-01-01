@@ -1,13 +1,11 @@
 import invariant from 'tiny-invariant';
 import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import { buildImpHolder } from '../../features/checkpoints/build-imp-holder';
-import {
-  appendCheckpointEvent,
-  readCheckpointById,
-} from '../../features/checkpoints/checkpoint-record';
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
+import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { readCheckpointById } from './read-checkpoint-by-id';
 
 export interface NewCheckpoint {
   readonly id: string;
@@ -61,7 +59,7 @@ export function seedAdoptedCheckpoint(
 
     invariant(created, `checkpoint ${checkpoint.id} was written and is gone`);
 
-    await appendCheckpointEvent(trx, at, 'CheckpointAdded', created);
+    await buildCheckpointStore(trx).appendEvent(at, 'CheckpointAdded', created);
 
     return created;
   });
