@@ -1,8 +1,8 @@
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { match } from 'ts-pattern';
 import type { VmHandle } from '../../core/drivers/vm/vm-handle';
 import type { MemoryDeps, RamGovernor } from '../../core/host-memory/ram-governor';
 import { buildRefused } from '../../core/tables/refused';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { createTestBackground } from '../platform/create-test-background';

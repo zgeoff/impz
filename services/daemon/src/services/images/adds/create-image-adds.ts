@@ -1,12 +1,12 @@
 import { ImageRefSchema } from '@impz/api';
 import type { ImageBuildPhase } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import type { Clock } from '@zgeoff/std';
 import type { LiveGuard } from '../../../api/types';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { createSingleFlight } from '../../../platform/process/single-flight';
 import { requireAllowed } from '../../access/principal/require-allowed';
 import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { deriveImageName } from '../derive-image-name';

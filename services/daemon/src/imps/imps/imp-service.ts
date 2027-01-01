@@ -1,5 +1,6 @@
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { ServicesList } from '@impz/agent-protocol';
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
 import type { AgentDial } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
@@ -26,7 +27,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { TryResult } from '../../platform/process/keyed-mutex';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';

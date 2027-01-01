@@ -1,3 +1,4 @@
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { Clock } from '@zgeoff/std';
 import type { ApiPart } from '../api/types';
 import type { Config } from '../config';
@@ -12,7 +13,6 @@ import type { HeldRecord } from '../core/turns/types';
 import type { UseRequest } from '../core/uses/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { CommandRunner } from '../platform/process/command-runner';
-import type { TryResult } from '../platform/process/keyed-mutex';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';

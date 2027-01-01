@@ -1,4 +1,4 @@
-import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
+import { createPrioritySemaphore } from '@impz/shared/limits/priority-semaphore';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { VmHandle } from '../drivers/vm/vm-handle';
 import { createPoolCommitments } from './create-pool-commitments';

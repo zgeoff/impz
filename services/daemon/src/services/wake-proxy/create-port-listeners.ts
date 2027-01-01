@@ -1,9 +1,9 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { FailedPort } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import type { Logger } from '@logtape/logtape';
 import type { Imp } from '../../core/write-imp/imp';
-import { createSemaphore } from '../../platform/process/semaphore';
 import type { ProxyServer } from './types';
 
 interface OwnPort {

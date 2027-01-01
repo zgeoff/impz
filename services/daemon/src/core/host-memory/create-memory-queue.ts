@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createPrioritySemaphore } from '@impz/shared/limits/priority-semaphore';
+import type { PrioritySemaphore } from '@impz/shared/limits/priority-semaphore';
 import invariant from 'tiny-invariant';
-import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
-import type { PrioritySemaphore } from '../../platform/process/priority-semaphore';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 
 // A boot may ask from its own turn. Work on a victim belongs to the host, outside that

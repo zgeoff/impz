@@ -1,5 +1,6 @@
 import { readOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import { withContext } from '@logtape/logtape';
 import { toSettledResult } from '@zgeoff/std';
 import { readImpById } from '../../platform/db/list-imps';
@@ -13,7 +14,6 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { TryResult } from '../../platform/process/keyed-mutex';
 import { checkStoredClaim } from '../claims/check-stored-claim';
 import { ImpClaimError } from '../claims/imp-claim-error';
 import { REMOVE_KIND } from '../life/remove/read-open-removals';

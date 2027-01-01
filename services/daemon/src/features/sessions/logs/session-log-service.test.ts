@@ -12,6 +12,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -24,7 +25,6 @@ import {
 } from '../../../drivers/session-logs/create-generation-log';
 import { createSessionLogStore } from '../../../drivers/session-logs/create-session-log-store';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildStubTapOpener } from '../../../test-utils/host-net/build-stub-tap-opener';
 import { buildMockAgentSession } from '../../../test-utils/imps/build-mock-agent-session';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';

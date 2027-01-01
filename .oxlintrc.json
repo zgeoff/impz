@@ -362,10 +362,7 @@
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
-          "daemon-turn-input": [
-            "services/daemon/src/platform/db/list-imps.ts",
-            "services/daemon/src/platform/process/keyed-mutex.ts"
-          ],
+          "daemon-turn-input": ["services/daemon/src/platform/db/list-imps.ts"],
           "daemon-held-record": [
             "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
@@ -378,7 +375,7 @@
           "daemon-turn-reads": [
             "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex}.ts"
+            "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           // who started a stored operation, and the key they may retry it with, as its row keeps them
           "daemon-operation-starter-format": [
@@ -558,7 +555,7 @@
             "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
+            "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,start-real-timer,start-timer,types}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
@@ -583,7 +580,7 @@
           "daemon-secret-inputs": [
             "services/daemon/src/platform/db/{open-database,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{build-backoff-ms,get-impd-logger,keyed-mutex,single-flight,ticker,write-file-durably}.ts"
+            "services/daemon/src/platform/process/{get-impd-logger,ticker,write-file-durably}.ts"
           ],
           "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
@@ -596,7 +593,7 @@
             "services/daemon/src/core/life/leases/types.ts",
             "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{command-runner,counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
+            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-interval,start-real-timer,start-timer}.ts"
           ],
           "daemon-program-adapters": [
             "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
@@ -698,14 +695,14 @@
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{open-upstream-socket,send-or-close,send-upstream-or-close,session-cookie,to-sendable-close-code,types}.ts",
             "services/daemon/src/platform/http/proxy/build-error-page.ts",
-            "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,semaphore,start-real-timer,start-timer,tap-stream}.ts"
+            "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,start-real-timer,start-timer,tap-stream}.ts"
           ],
           "daemon-tailnet-names": ["services/daemon/src/features/tailnet-names/**"],
           "daemon-tailnet-names-config": [
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
           ],
           "daemon-tailnet-names-inputs": [
-            "services/daemon/src/platform/process/{command-runner,get-impd-logger,semaphore,start-timer,wait-within}.ts"
+            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-timer,wait-within}.ts"
           ],
           "daemon-public-exposure": ["services/daemon/src/features/public-exposure/**"],
           "daemon-public-exposure-copy-part": [
@@ -716,7 +713,7 @@
           ],
           "daemon-public-exposure-inputs": [
             "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,semaphore}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts",
             "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-secret}.ts"
           ],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
@@ -848,7 +845,7 @@
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/process/{counted-limit,get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
             "services/daemon/src/vm/agent-client/exec-stream.ts",
             "services/daemon/src/core/drivers/vm/types.ts"
           ],

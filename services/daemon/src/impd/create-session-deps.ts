@@ -1,4 +1,5 @@
 import { callerContract } from '@impz/api';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { toSettledResult } from '@zgeoff/std';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
@@ -9,7 +10,6 @@ import { createSessionLogStore } from '../drivers/session-logs/create-session-lo
 import type { ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { getSignalName } from '../platform/process/get-signal-name';
-import { buildKeyedMutex } from '../platform/process/keyed-mutex';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { toCallerError } from '../services/access/to-caller-error';
 import type { ProgramRuntime } from '../services/programs/types';

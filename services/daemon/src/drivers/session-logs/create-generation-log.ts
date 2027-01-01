@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { mkdir, open, stat, truncate, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
 import { isRefused } from '../../core/tables/refused';
@@ -16,7 +17,6 @@ import type {
   LogSegment,
 } from '../../features/sessions/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { writeFileDurablyAsync } from '../../platform/process/write-file-durably';
 import {
   AgentBootIdSchema,

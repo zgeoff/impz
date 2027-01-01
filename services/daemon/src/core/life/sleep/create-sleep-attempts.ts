@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { TryResult } from '../../../platform/process/keyed-mutex';
 import { isDiskFullError } from '../../../vm/storage/disk-full-error';
 import { buildRefused, isRefused } from '../../tables/refused';
 import type { Refused } from '../../tables/refused';

@@ -1,4 +1,5 @@
 import type { BackupRestore, GuestArch, Imp } from '@impz/api';
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { RunCreateRequest } from '../../core/create/types';
 import type { ImpCopy } from '../../core/definition/export-imp';
 import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/host-part';
@@ -12,7 +13,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries, OpenImpDatabase } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { AbsentImage, ImageRecord } from '../../services/images/storage/image-record';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { BackupManifest, SavedDisk } from './backup-manifest';

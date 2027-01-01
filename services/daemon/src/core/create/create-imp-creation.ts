@@ -1,6 +1,7 @@
 import { queueOperation, readOperation, readRetryOutcome } from '@impz/durable';
 import type { Operation, OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -12,7 +13,6 @@ import { buildStoppingError } from '../../platform/errors/build-not-found-error'
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { formatOperationPrincipal } from '../events/format-operation-principal';
 import { formatRetryKey } from '../events/format-retry-key';
 import type { ImpTurns } from '../turns/create-imp-turns';

@@ -1,13 +1,13 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
 import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
 import type { BackgroundWork } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { AttachmentDriver, ImpID, SavedLease, TapDevices } from '../../drivers/network/types';

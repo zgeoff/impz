@@ -1,10 +1,10 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { Imp } from '../../core/write-imp/imp';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { waitWithin } from '../../platform/process/wait-within';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';

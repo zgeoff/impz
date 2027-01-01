@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
+import { buildBackoffMs } from '@impz/shared/limits/build-backoff-ms';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 
 const MAX_BUILD_FAILURES = 3;
