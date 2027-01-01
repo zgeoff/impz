@@ -24,8 +24,6 @@ interface ImagePublishingDeps {
   readonly log: Pick<Log, 'warn'>;
 }
 
-export type ImagePublisher = ReturnType<typeof createImagePublishing>;
-
 const TREE_REFUSED = new Error('the tar was refused');
 
 // Gives saved files their name as an image, and removes at once the files that get none
