@@ -37,10 +37,12 @@ const sendToImp = async (
   let endConnection: (() => void) | undefined;
   let forwarded = false;
 
-  // called more than once, and runs once
   const release = runOnce(() => {
-    guest?.end();
-    route.release?.();
+    try {
+      guest?.end();
+    } finally {
+      route.release?.();
+    }
   });
 
   const finish = () => {
@@ -48,12 +50,13 @@ const sendToImp = async (
     release();
   };
 
-  // ends the use at once; the connection ends when the transport has closed it
   signal.addEventListener('abort', release, { once: true });
 
   try {
     // counts the use before any wait, so the imp can't fall asleep between here and the send
-    const opened = await deps.imps.openGuest(route, signal).catch((error: unknown) => error);
+    const opened = signal.aborted
+      ? signal.reason
+      : await deps.imps.openGuest(route, signal).catch((error: unknown) => error);
 
     if (!isOpenedGuest(opened)) {
       return hasEnded(route) ? buildNotFoundPage(route) : buildWakeErrorPage(route, opened);
@@ -69,7 +72,6 @@ const sendToImp = async (
 
     const imp = guest.imp;
 
-    // for afterSlotFreed
     endConnection = deps.addConnection({
       impID: imp.id,
       slot: imp.slot,
@@ -78,12 +80,18 @@ const sendToImp = async (
 
     const port = route.service === null ? imp.httpPort : findServicePort(imp, route.service);
 
-    if (port === undefined || !route.isStill(imp)) {
+    if (imp.id !== route.id || port === undefined || !route.isStill(imp)) {
       return buildNotFoundPage(route);
     }
 
     if (route.service !== null) {
-      const refusal = await waitForService({ route, imp, service: route.service, port, signal });
+      const refusal = await waitForService({
+        route,
+        imp,
+        service: route.service,
+        port,
+        signal,
+      }).catch(() => buildServicePage('unchecked', route));
 
       if (refusal !== null) {
         return hasEnded(route) ? buildNotFoundPage(route) : refusal;
@@ -95,9 +103,9 @@ const sendToImp = async (
     }
 
     const response = await forward(`${imp.ip}:${port}`, {
-      release: finish, // when the connection to the imp has ended
+      release: finish,
       signal,
-      until, // cuts a WebSocket, which the client's own signal can't once it is open
+      until, // the client's own signal can't cut a WebSocket that is open
       wokeMs: guest.wokeMs,
       formatFailure: (reason) => `nothing answered on port ${port} (${reason})`,
       route,
@@ -105,10 +113,10 @@ const sendToImp = async (
 
     forwarded = true;
 
-    return response; // undefined once the request has become a WebSocket
+    return response;
   } finally {
     if (!forwarded) {
-      finish(); // a page of the proxy's own, or a step that threw
+      finish();
     }
   }
 };
@@ -116,8 +124,14 @@ const sendToImp = async (
 const waitForService = async (wait: ServiceWait): Promise<Response | null> => {
   const { route, imp, service, port, signal } = wait;
 
-  if (!(await deps.waitForPort(imp.ip, port, signal))) {
-    return signal.aborted ? null : buildServicePage('not-listening', route);
+  const isListening = await deps.waitForPort(imp.ip, port, signal);
+
+  if (signal.aborted) {
+    return null;
+  }
+
+  if (!isListening) {
+    return buildServicePage('not-listening', route);
   }
 
   // the address may have gone to another program during the wait
@@ -133,7 +147,9 @@ const hasEnded = (route: ImpRoute) => route.until?.aborted === true;
 
 - The core writes the time of the request, since the use is opened with `isRequest`.
 - `forward` reads the client's address from the socket. For an `api` route the proxy calls `forward`
-  with impd's own address and a new peer handle.
+  with impd's own address, and a request on a path that checks its caller gets a new peer handle.
+- An abort ends the use at once. The connection ends later, when the transport has closed it, and
+  `afterSlotFreed` waits for that.
 - The proxy dials the guest's address itself. The guest's agent takes no part.
 - A client that leaves ends its request to the imp, and never the wake.
 - `release` is called once, however the request ends, also when a step throws.

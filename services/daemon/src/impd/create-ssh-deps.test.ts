@@ -10,7 +10,6 @@ import { readImpByName } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 import { createSshDeps } from './create-ssh-deps';
 
 async function setupTest() {
@@ -74,17 +73,16 @@ test('#openAccept refuses a client of a sleeping imp, and leaves the imp asleep'
 
 test('#openAccept refuses a client of a listener from before a sleep and a wake, and asks nothing of the new VM', async () => {
   const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.9.0';
+
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   const caller = { principal: buildMockPrincipal(), ended: new AbortController().signal };
   const ask = { id: toTagged<ImpID>(imp.id), by: 'impd' } as const;
-  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
-  const identity = readVmIdentity(paths);
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  invariant(identity);
-  writeVmIdentity(paths, { ...identity, agentVersion: '0.9.0' });
-
-  await startStubAgent(paths.vsockSocket, (socket) => {
+  await startStubAgent(vsockPath, (socket) => {
     socket.write(
       encodeMessageFrame(FRAME_TYPES.response, ListeningSchema, { ok: true, listener: 'ab' }),
     );
@@ -93,11 +91,12 @@ test('#openAccept refuses a client of a listener from before a sleep and a wake,
   const listener = await ctx.deps.openListener(caller, ask, { network: 'ssh-agent' });
 
   invariant(!isRefused(listener));
+  onTestFinished(listener.close);
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
-  const agent = await startStubAgent(paths.vsockSocket, (socket) => {
+  const agent = await startStubAgent(vsockPath, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
   });
 
