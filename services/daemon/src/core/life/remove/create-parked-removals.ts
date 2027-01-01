@@ -5,12 +5,13 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { TargetCaller } from '../../../platform/db/read-imp-by-target';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { WorkID } from '../../drivers/disk/types';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
+import type { WorkCaller } from '../../write-imp/ask';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import { BootChildSchema } from '../start/boot-params';
@@ -163,7 +164,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
   const remove = async <TLocked extends ImpRecord>(
     context: LockedRemovalSteps<TLocked>,
     imp: TLocked,
-    caller?: TargetCaller,
+    caller?: WorkCaller,
   ) => {
     invariant(context.isHeldRecord(imp), 'removal requires a live imp lock');
 
@@ -211,7 +212,9 @@ export function createParkedRemovals(deps: RemovalDeps) {
     if (pending !== undefined) {
       const rows = await deps.prepareRemoval(imp);
 
-      await caller?.requireLive(context.db, context.now());
+      if (caller !== undefined) {
+        await withImpTransaction(context.db, (trx) => caller.requireAllowed(trx));
+      }
 
       await run(pending.id, imp, rows);
 
@@ -234,7 +237,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
     await runner.failParked(
       parked.map((entry) => entry.id),
       async (trx, at) => {
-        await caller?.requireLive(trx, at);
+        await caller?.requireAllowed(trx);
         await context.requireClaim(trx, imp);
 
         const vmIds = new Set<string>();
@@ -314,7 +317,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
       holder.context = context;
 
       return {
-        remove: (imp: TLocked, caller?: TargetCaller) => remove(context, imp, caller),
+        remove: (imp: TLocked, caller?: WorkCaller) => remove(context, imp, caller),
         resume: async (imp: TLocked, id: string) => {
           invariant(context.isHeldRecord(imp));
 

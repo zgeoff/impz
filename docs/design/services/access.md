@@ -43,8 +43,10 @@ async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpID | ImpNa
 }
 ```
 
-The first look gives a fast answer and picks the imp by ID. The second one counts. The
-[holds page](../core/holding-an-imp.md) says when the core runs a `Check`.
+The first look gives a fast answer and picks the imp by ID. The second one counts. A stop, a forced
+sleep, a removal, a grow and a restore wait again once they have the imp, so the transaction that
+stores their work runs the check once more. The [holds page](../core/holding-an-imp.md) says when
+the core runs a `Check`.
 
 ## The contract
 
@@ -52,7 +54,8 @@ The first look gives a fast answer and picks the imp by ID. The second one count
 does now. The `Access` type that the other pages build on is in
 [`contract/services/access.ts`](../contract/services/access.ts). impd builds an
 [`Access` object](../../../services/daemon/src/services/access/types.ts) for the API server and for
-events and operations. Its calls still take a principal, and these functions do the work of the
+events and operations. Every other feature gets the functions it calls, one by one, from the
+composition root, so its deps show what it asks of this service. These functions do the work of the
 contract:
 
 | Call                                              | For                                                                                                         | Now                                                                                                                                                                                                                                                                                        |
@@ -179,13 +182,13 @@ that a new row needs. The other host drops what it already received when the mov
 
 ## What can arrive in the middle
 
-| Event                                  | Before the write commits                  | After it                                                                              |
-| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| the credential is removed or narrowed  | the check refuses, and nothing is written | the write stands, and `ended` aborts what is open                                     |
-| the credential expires                 | refused, on the clock of the write        | the write stands; an event stream ends at the expiry                                  |
-| the imp is relabelled or moves project | judged as it is now                       | nothing                                                                               |
-| impd is killed                         | nothing is written                        | the maps are read again from the tables; an audit row that wasn't written yet is lost |
-| the same request twice                 | each is checked by itself                 | a repeated create is checked on the imp that it answers with                          |
+| Event                                  | Before the write commits                                          | After it                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| the credential is removed or narrowed  | the check refuses, and nothing that the call asked for is written | the write stands, and `ended` aborts what is open                                     |
+| the credential expires                 | refused, on the clock of the write                                | the write stands; an event stream ends at the expiry                                  |
+| the imp is relabelled or moves project | judged as it is now                                               | nothing                                                                               |
+| impd is killed                         | nothing is written                                                | the maps are read again from the tables; an audit row that wasn't written yet is lost |
+| the same request twice                 | each is checked by itself                                         | a repeated create is checked on the imp that it answers with                          |
 
 Stored work isn't checked again when it goes on after a restart: its caller was checked in the
 commit that stored it.
@@ -228,16 +231,6 @@ commit that stored it.
 - A service serves its own procedures, `tokens.*` and `audit.calls` here. Turned down: a feature
   that only forwards them.
 
-## Remaining work
-
-- Give a stop, a removal, a grow and a restore a `Check` for the transaction that starts them. There
-  they check only that the caller's credential still holds.
-- Give the `Access` object the calls of the contract, as each feature moves from a principal to a
-  `Caller` and a `Check`. Tunnels and guest services still get single functions of this service from
-  the composition root. The peer routes of a move call
-  [`checkAccess`](../../../services/daemon/src/services/access/check-access.ts), until moves own
-  their ticket's rules.
-
 ## Integration dependencies
 
 - Step 15.1 owns the request's `Check` or `HostCheck`, the decision on current placement and the
@@ -266,6 +259,10 @@ Look beside each tick for the check. See unticked items for what is missing. Eac
       `features/guest-services/create-service-api.test.ts`, and
       `it answers $code to a kill and ends nothing when its $loss during the wake` in
       `features/sessions/create-sessions.test.ts`
+- [x] A stop, a forced sleep, a removal, a grow and a restore judge the imp again in the transaction
+      that starts their work:
+      `it refuses a $call when the imp leaves the caller’s project after the turn, and starts no work`
+      in `core/write-imp/build-work-caller.test.ts`
 - [x] An imp is judged by the project it has after the wait:
       `#imps.update hides the state of a running imp that leaves the caller’s project while waiting`
       and

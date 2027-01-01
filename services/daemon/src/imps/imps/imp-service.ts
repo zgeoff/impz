@@ -20,6 +20,7 @@ import type { WakeDependencies } from '../../core/life/vms/types';
 import { isRefused } from '../../core/tables/refused';
 import type { HeldRecord } from '../../core/turns/types';
 import type { VMUsageReader } from '../../core/usage/create-vm-usage';
+import type { WorkCaller } from '../../core/write-imp/ask';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -143,7 +144,7 @@ export type Imps = ImpService &
 export function createImpService(
   deps: ImpServiceDeps,
   connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
-    readonly remove: (imp: HeldRecord, caller?: ImpTarget['caller']) => Promise<void>;
+    readonly remove: (imp: HeldRecord, caller?: WorkCaller) => Promise<void>;
     readonly resume: (imp: HeldRecord, id: string) => Promise<void>;
   },
 ): Imps {
