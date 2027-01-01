@@ -213,8 +213,6 @@ Build from [the five restore steps](./core/life.md#a-restore-killed-anywhere),
 [the disk driver](./core/drivers.md#the-disk-driver) and
 [the identity on a disk](./core/files-and-checkpoints.md#whose-identity-a-disk-holds).
 
-Keep public requests on the existing path until 8.2c.
-
 Until 17.27, a restore returns an imp. In 8.2c, authorized callers find the `imp.restore` entry for
 their imp in `operations.list` and use its ID to follow or cancel it.
 
@@ -301,9 +299,6 @@ Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and f
 | 9.2 Growth, and disks that match     | Store [disk growth](./core/life.md#disk-growth). At startup, compare each settled imp's disk with its row.                                                 | `core/life/grow`, `core/state`, `imps/imps` (resize, wake and recovery), `impd` (recovery), `vm/storage`                                     | 9.1b      | medium | Pass the growth kill test. Correct stale sizes in both directions. Preserve sleeping memory, defer unsafe fits and skip imps with open work or staged moves.                                                     |
 | 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM.                                                                                 |
 
-Give overlapping files in `core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the host
-driver to one agent at a time. Rebase at each handoff.
-
 Give each migration its [own change](./route.md#stored-state). Test each piece from the preceding
 build. Interrupt each migration and compare the result with a direct upgrade from the preceding
 release. For steps 11 and 12, prove that the older daemon refuses the new database before writing.
@@ -388,12 +383,12 @@ In 12.1b, guard both the fast path for a running guest and the queued path.
 [Recover each claim](./core/start-and-stop.md#start) after matching, before `afterImps`. Defer
 claims with open work until it ends.
 
-In 12.3, prepare images to read and recover builder claims. In 12.4, put policy, exposure and grants
-behind the write proof.
+In 12.3, make the images service read and recover builder claims. In 12.4, put policy, exposure and
+grants behind the write proof.
 
-In 12.2, give each new move a claim from its first step, and convert builder kinds in one migration.
-No move is [open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a
-move mark, an open ticket, an open move start or a staged imp, stop the start and name the row.
+In 12.2, give each new move a claim, and convert builder kinds in one migration. No move is
+[open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a move mark,
+an open ticket, an open move start or a staged imp, make it stop impd's start and name the row.
 Check counts by owner. Match each builder to the imp ID, owner, token and recovery state of its
 claim. Stop using the old columns. Keep them until step 18.
 
@@ -407,7 +402,7 @@ Give 12.2 all remaining mark readers and writers. Include the receiving commit i
 | 12.1b Claims in the core             | Store a claim, hide or refuse its imp and recover the claim at startup.                                                   | `core/claims`, `core/write-imp`, `core/tables`, `core/turns`, `core/state` (followers), `core/events`, `imps/imps` (uses and recovery), `surface` (visibility and call access), `impd/impd-startup-steps.ts` | 12.1a            | medium | Kill at each claim write. A claim without `recover` fails to compile.                                                                                             |
 | 12.3 Builders on claims              | Register the owner of builder claims and its recovery                                                                     | `imps/images/builders`                                                                                                                                                                                       | 12.1b, 11.3      | small  | Test recovery on a builder claim. A restart still finds and removes an old builder.                                                                               |
 | 12.4 Rights and rules with the proof | Policy, exposure and grants write with the proof, still to their old columns                                              | `network/egress`, `network/broker/broker-service.ts`, `network/https/exposure-service.ts` or its successor, `platform/db` (grants, exposure)                                                                 | 12.1b            | medium | Each write and the start of a move, in both orders                                                                                                                |
-| 12.2 Moves on claims                 | Moves take claims from their first step, and the migration converts builders and refuses an open move                     | `imp-ops/moves`, `platform/db` (move and builder migration), `imps/images/builders` (cutover), `network/tailnet-names` (check of the mark)                                                                   | 12.4, 12.3       | medium | Recover a converted builder. The upgrade stops on each planted row of an open move and names it. The kill test of a move on either host ends with one usable imp. |
+| 12.2 Moves on claims                 | Moves take claims, and the migration converts builders and refuses an open move                                           | `imp-ops/moves`, `platform/db` (move and builder migration), `imps/images/builders` (cutover), `network/tailnet-names` (check of the mark)                                                                   | 12.4, 12.3       | medium | Recover a converted builder. The upgrade stops on each planted row of an open move and names it. The kill test of a move on either host ends with one usable imp. |
 | 12.5 Parts over today's columns      | Policy, exposure, grants, checkpoints and leases each declare what a copy of an imp carries, and still use today's tables | `network/egress`, `network/broker/broker-service.ts`, `platform/db` (grants, exposure), `imp-ops/checkpoints`, `features/leases`                                                                             | 12.4, 11.2       | medium | Each part goes through each kind of copy; one without a rule for a copy fails to compile                                                                          |
 | 12.6 Holds of moves                  | Moves and artifact sets keep their files with holds                                                                       | `imp-ops/moves`, `imp-ops/artifact-sets`                                                                                                                                                                     | 11.2, 12.2       | small  | A cut move leaves no file that nobody holds                                                                                                                       |
 | 12.7 Clean-up by holds               | Clean-up removes what nobody holds, and the storage gate goes                                                             | `core/files`                                                                                                                                                                                                 | 11.3, 11.4, 12.6 | small  | The list of what it would remove is right on a disposable host that `v9.0.0-rc.16` has filled                                                                     |

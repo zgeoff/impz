@@ -176,7 +176,8 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `trust_pending`                                                                                       | a column of [`features/credential-broker`](../features/credential-broker.md)                                                              |
 | `image_artifact_id`, `image_id`, `memory_fork_pending`                                                | dropped: a hold on [saved files](./files-and-checkpoints.md) keeps the image, and a memory fork is a create from files that already exist |
 
-An older imp whose row has no image name gets its image's digest as the name.
+When an older imp's row has no image name, its definition takes the image's digest as the name. The
+API shows the image of that imp as `unknown`.
 
 ## Change an imp
 
