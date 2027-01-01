@@ -1,20 +1,17 @@
 import { join } from 'node:path';
-import type { ReconcilerRunner } from '@impz/durable';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
+import { createImpActivity } from '../core/create-imp-activity';
+import { findHttpsLabel } from '../core/create/find-https-label';
 import { warnSharedLabels } from '../core/create/warn-shared-labels';
-import { createArtifactRetention } from '../core/files/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../core/files/artifacts/remove-stale-operation-holders';
 import { writeDiskOriginHolds } from '../core/files/artifacts/write-disk-origin-holds';
 import { readLiveStorage } from '../core/files/read-live-storage';
 import { removeUnusedDrives } from '../core/files/remove-unused-drives';
-import type { Imps } from '../core/life/create-life';
 import { importSleepSnapshots } from '../core/life/saved-memory/import-sleep-snapshots';
 import { importBootTemplates } from '../core/life/templates/import-boot-templates';
-import type { FollowImpRows } from '../core/state/types';
 import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeFileDurably } from '../platform/process/write-file-durably';
 import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
 import { token } from '../services/access/auth/token';
@@ -25,49 +22,34 @@ import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../vm/host/create-kernel-oops-watch';
 import { createDataDirs, removeImageTars } from '../vm/storage/build-imp-paths';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
+import { buildNetworkStartParts } from './build-network-start-parts';
 import { createActivityLoop } from './create-activity-loop';
-import { createFitChecks } from './create-fit-checks';
-import { createGrantCopies } from './create-grant-copies';
-import { createHostUpkeepLink } from './create-host-upkeep-link';
-import { createImageBuildDeps } from './create-image-build-deps';
-import { createImageCalls } from './create-image-calls';
-import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
 import { createImpdFiles } from './create-impd-files';
 import { createImpdFirewall } from './create-impd-firewall';
-import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
+import { createImpdImages } from './create-impd-images';
 import { createImpdLifecycle } from './create-impd-lifecycle';
-import {
-  appendCapturedCheckpoint,
-  createImpdAudit,
-  createImpdServices,
-} from './create-impd-services';
-import { createImpdStartHooks } from './create-impd-start-hooks';
 import { createImpdStorage } from './create-impd-storage';
-import { createMcpLink } from './create-mcp-link';
-import { startOtlpExport } from './create-parts';
-import { createTailnetAccess } from './create-tailnet-access';
+import { createParts, startOtlpExport } from './create-parts';
 import { createImpdBackground, createWriteWork } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
-import { writeImageUse } from './images/write-image-use';
+import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
 import { matchImpdImps } from './match-impd-imps';
 import { requireCompatibleHostDatabase } from './open-host-database';
-import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
+import { openImpdTables } from './open-impd-tables';
 import { removeStaleBootTemplates } from './remove-stale-boot-templates';
 import { requireAccepted } from './require-accepted';
+import { resolveImpdIpv6 } from './resolve-impd-ipv6';
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
-import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
+import { TABLES_ONLY_OWNERS } from './tables-only-owners';
 import { wireCore } from './wire-core';
 import { wireImageBuilders } from './wire-image-builders';
-import { wireImpViews } from './wire-imp-views';
-import { wireImpdRuntime } from './wire-impd-runtime';
-import { wireTicketHost } from './wire-ticket-host';
 
 export function createImpd(
   config: Config,
@@ -175,33 +157,23 @@ async function startImpdParts(
   const readTailscale =
     deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
 
-  const impRows: { follow?: FollowImpRows } = {};
-  const readImps = (): Imps => imps;
+  const activity = createImpActivity();
 
-  const parts = await wireImpdRuntime(config, deps, {
-    self: { issuer: self.key.kid, key: self.key },
-    readImps,
-    readFiles: () => savedFiles.files,
-    readRamUsage: () => governed.governor.readUsage(),
-    readDiagnosisCapture: () => services.captureDiagnosis,
-    createAudit: (tables) => createImpdAudit(deps, tables),
-    stopping: lifecycle.stopping,
-    boundaries,
-    checkList: begin.bind(null, 'check-list'),
-    flushSpans: otlpExport?.flushSpans ?? null,
-    followImpRows: (before, after) => impRows.follow?.(before, after),
-    https: { ...deps, config, readTailscale },
-    tailnetNames: { ...deps, config, readTailscale, hostID: self.id },
-    peers,
-    readTailscale,
+  const tables = await openImpdTables(db, {
+    activity: activity.activity,
+    reservedLabel: findHttpsLabel(config.https),
+    parts: boundaries.parts,
+    extraTablePart: boundaries.extraTablePart,
+    claimOwners: boundaries.claimOwners,
   });
 
-  Object.assign(plan, { https: parts.https, stopSessionLogs: parts.sessions?.close });
+  begin('check-list');
+
+  tables.requireDeclaredTables();
 
   const access = await loadImpdAccess(config, deps, {
     hostId: self.id,
-    accessTables: parts.access,
-    revocations: parts.revocations,
+    accessTables: tables.accessTables,
   });
 
   plan.oauth = access.oauth.admin;
@@ -219,7 +191,7 @@ async function startImpdParts(
 
   await writeDiskOriginHolds(db, storage);
 
-  const stored = createImpdStorage(config, deps, parts.tableCore, appendCapturedCheckpoint);
+  const stored = createImpdStorage(config, deps);
 
   plan.diskUsage = stored.diskUsage;
 
@@ -227,69 +199,98 @@ async function startImpdParts(
 
   const secretFiles = createSecretFiles(config.dataDir, writeFileDurably);
 
-  // the guest network exists once the imps do, and the firewall's services read leases from it
-  const leaseView: LeaseView = { network: null };
-  const core = parts.tableCore;
+  const ipv6 = await resolveImpdIpv6(config, deps);
 
-  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
+  const core = wireCore(config, deps, {
+    tables,
+    activity,
+    storage: stored,
+    host: hostParts,
+    ipv6,
+    secretFiles,
+    stopping: lifecycle.stopping,
+  });
+
+  const imps = core.imps;
+
+  tables.followRows(core.governor.follow);
+
+  const savedFiles = await createImpdFiles(config, deps, {
+    stored,
+    core: tables,
+    seal: core.artifacts.waitForSeals,
+    runRetention: core.runRetention,
+  });
+
+  const images = createImpdImages(config, deps, {
+    tables,
+    saved: savedFiles,
+    diskBudget: stored.diskBudget,
+    writeImageTree: core.writeImageTree,
+  });
+
+  const firewall = await createImpdFirewall(
+    config,
+    deps,
+    { secretFiles, ipv6, plan, findLease: imps.guestNetwork.findLease },
+    tables,
+  );
 
   const egress = firewall.egress;
   const secrets = firewall.secrets;
   const broker = firewall.broker;
-  const grantCopies = createGrantCopies(core, secrets);
-  const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
+  const state = { ready: false };
 
-  parts.setupPrograms(broker.prepareGuest, deps.clock.schedule);
-
-  const governed = wireCore(config, deps, {
-    ...parts.forImps,
-    startHooks: createImpdStartHooks(deps, parts.startParts, firewall, readImps),
+  const made = createParts(config, deps, {
+    selection: boundaries.parts,
+    self,
+    host,
+    tables,
+    core,
     storage: stored,
-    host: hostParts,
+    saved: savedFiles,
+    images,
+    firewall,
+    access,
+    peers,
+    readTailscale,
+    flushSpans: otlpExport?.flushSpans ?? null,
+    stopping: lifecycle.stopping,
+    isReady: () => lifecycle.isReady(state.ready),
+  });
+
+  const owners = boundaries.parts === 'none' ? TABLES_ONLY_OWNERS : new Set(Object.keys(folders));
+
+  tables.requireOwners(owners);
+
+  const sessions = made.sessions;
+
+  Object.assign(plan, { https: made.https, stopSessionLogs: sessions?.close });
+
+  // the network comes first, so each part after it is asked about a guest whose traffic is ruled
+  core.join({
+    startParts: [
+      ...buildNetworkStartParts({ db, egress, broker, dialImp: imps.dialImp }),
+      ...made.parts,
+      ...(boundaries.startParts ?? []),
+    ],
+    stopParts: [...made.parts, ...(boundaries.stopParts ?? [])],
     egress: {
       requirePolicy: (policy) => {
         requireAccepted(egress.checkPolicy(policy));
       },
       writeNewPolicy: firewall.writeNewPolicy,
     },
-    writeImageUse,
-    ipv6: firewall.ipv6,
-    triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
-    stopping: lifecycle.stopping,
-  });
-
-  impRows.follow = governed.governor.follow;
-
-  const imps = governed.imps;
-
-  const views = wireImpViews(config, deps.clock, {
-    imps,
-    fieldPresenters: parts.fieldPresenters,
-    readDiskUsage: stored.diskUsage.read,
-  });
-
-  const retention = createArtifactRetention({ db, storage });
-
-  stored.setImageTreeWriter(governed.writeImageTree);
-
-  stored.setRetention(async () => {
-    await retention.reconcile({
-      signal: new AbortController().signal,
-      log: getImpdLogger('events'),
-      startOperation: governed.operations.start,
-    });
-  });
-
-  const savedFiles = await createImpdFiles(config, deps, {
-    stored,
-    core,
-    seal: governed.artifacts.waitForSeals,
+    countSessions: (imp) =>
+      sessions?.countSessions({ ...imp, vmID: imp.vmId, sleepVMID: imp.sleepVMID }) ??
+      Promise.resolve(undefined),
+    readLegacySessions: sessions?.readLegacySessions ?? (() => []),
+    forget: made.activity?.forget ?? (() => {}),
   });
 
   plan.imps = imps;
-  plan.operations = governed.operations;
+  plan.operations = core.operations;
   plan.background = background;
-  leaseView.network = imps.guestNetwork;
 
   const writeWork = createWriteWork();
 
@@ -311,7 +312,7 @@ async function startImpdParts(
 
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
-  await lifecycle.runPhase('beforeImps', parts.earlyParts);
+  await lifecycle.runPhase('beforeImps', made.parts);
 
   begin('networks');
 
@@ -322,49 +323,29 @@ async function startImpdParts(
   // before recovery and the reconcile read any imp's memory, which now lives in artifacts
   await importSleepSnapshots({ db, storage });
 
-  const memoryInventory = await governed.readVmInventory();
+  const memoryInventory = await core.readVmInventory();
 
-  governed.governor.rebuild(memoryInventory);
+  core.governor.rebuild(memoryInventory);
 
   begin('cut-work');
 
-  // A recovered operation can wait for a seal, and the full runner starts after this step, so a
-  // runner of the seal reconciler alone serves the recovery.
-  const recoverySeals = registerSealReconciler({
-    db,
-    now,
-    operations: governed.operations,
-    artifactSealer: governed.artifactSealer,
-    startTimer: deps.reconcilerTimer ?? startRealTimer,
-  });
-
-  try {
-    await recoverySeals.start();
-
-    reconcilerHolder.runner = recoverySeals;
-
-    await savedFiles.recoverCaptures(governed.operations.recover);
-  } finally {
-    reconcilerHolder.runner = null;
-
-    await recoverySeals.stop();
-  }
+  await core.reconcilers.withSeals(() => savedFiles.recoverCaptures(core.operations.recover));
 
   const builders = wireImageBuilders(config, deps, {
-    governed,
-    images: stored.images,
+    governed: core,
+    images: images.images,
     testRegistry: firewall.testRegistry,
     stopping: lifecycle.stopping,
-    openClaims: core.openClaims,
+    openClaims: tables.openClaims,
   });
 
-  await matchImpdImps(lifecycle, governed);
+  await matchImpdImps(lifecycle, core);
 
-  stored.setBuilders(builders);
+  images.setBuilders(builders);
 
   // stale templates go first, so the drive sweep can remove their drives
 
-  await removeStaleBootTemplates(config.dataDir, governed, hostParts.cgroups);
+  await removeStaleBootTemplates(config.dataDir, core, hostParts.cgroups);
 
   background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
 
@@ -381,156 +362,46 @@ async function startImpdParts(
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
 
-  await startLongWork(deps, lifecycle, governed, core);
+  await startLongWork(deps, lifecycle, core, tables);
 
   begin('afterImps');
 
-  const capture = { ...governed, saved: savedFiles, core };
-
-  const services = createImpdServices(config, deps, capture, {
-    storage: stored,
-    imps,
-    policies: firewall.policies,
-    secretFiles,
-    grantCopies,
-    audit: parts.audit,
-    holdServicePorts: parts.holdServicePorts,
-    secretTables: core.secretTables,
-    accessTables: parts.access,
-    tokens: access.tokens,
-    exposures: parts.exposures,
-  });
-
-  const state = { ready: false };
-
-  const moves = parts.openMoveTickets?.(
-    wireTicketHost(config, deps, {
-      core,
-      self,
-      imps,
-      checkpoints: services.copyWork.checkpoints,
-      captureDisk: services.copyWork.captureDisk,
-      governed,
-      files: savedFiles.files,
-      grants: secrets,
-      grantCopies,
-      policies: firewall.policies,
-      storage: stored,
-      movePorts: parts.forImps,
-      mayMove: parts.exposures.mayMove,
-      releaseName: parts.tailnetNames?.releaseName ?? (() => Promise.resolve()),
-      audit: services.audit,
-      readTailscale,
-    }),
-  );
-
-  const networks = firewall.networks;
-  const fitChecks = createFitChecks(config, deps, { host, stored, egress, networks });
-  const network = { egress, readTailscale };
-  const sources = { host, storage: stored, services, imps, governed, fitChecks, network };
-  const buildUpkeepDeps = createHostUpkeepLink(config, deps, sources);
-  const mcp = createMcpLink(deps.clock, access.oauth.server?.issuer ?? null);
-
-  const wiring = {
-    imps,
-    views,
-    mcp: mcp.deps,
-    access,
-    hostId: self.id,
-    audit: services.audit,
-    fitChecks,
-    networks,
-    images: stored.imagesPart,
-    storedImages: stored.images,
-    imageCalls: createImageCalls(deps, { images: stored.images, audit: services.audit }),
-    templates: services.templates,
-    checkpoints: services.checkpointDeps,
-    forks: services.forkDeps,
-    imageBuilds: createImageBuildDeps(config, deps, { ...stored, db, audit: services.audit }),
-    backups: {
-      ...services.backupCalls,
-      service:
-        config.backup === null
-          ? null
-          : {
-              ...services.backupWork,
-              backup: config.backup,
-              runCommand: deps.runCommand,
-            },
-    },
-    governed,
-    buildUpkeepDeps,
-  };
-
-  const runtime = parts.createRuntimeParts(config, deps, wiring, firewall);
-
-  await lifecycle.runPhase('afterImps', runtime.parts);
-  await governed.operations.runDeferred();
+  await lifecycle.runPhase('afterImps', made.parts);
+  await core.operations.runDeferred();
 
   begin('open');
 
-  const api = createImpdApp(deps, {
-    apiParts: runtime.apiParts,
-    storage: stored,
-    access,
-    services,
-    imps,
-    secretTables: core.secretTables,
-    peers,
-    tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
-    isReady: () => lifecycle.isReady(state.ready),
-  });
-
-  mcp.connect(api.routes);
+  const api = made.api;
 
   plan.closeExecSessions = api.closeExecSessions.bind(null, 'shutdown');
 
   const listeners = await startImpdListeners(config, deps, { api, access, broker }, plan);
 
-  await lifecycle.runPhase('open', runtime.parts);
+  await lifecycle.runPhase('open', made.parts);
 
-  const idle = createActivityLoop({ imps, now }, parts);
+  const idle = createActivityLoop({ imps, now }, { ...made, tableCore: tables });
 
   secrets.startRefreshes();
-  parts.https?.start();
+  made.https?.start();
 
-  startImpdTickers(
-    config,
-    {
-      idle,
-      governor: governed.governor,
-      imps,
-      memory: governed.memory,
-      services,
-      storage: stored,
-    },
-    {
-      onStart: lifecycle.onStartTicker,
-      ...(deps.tickerTimer !== undefined && { timer: deps.tickerTimer }),
-    },
-  );
+  lifecycle.startTickers([
+    { name: 'idle', everyMs: 2000, run: idle.runCheck },
+    ...core.loops,
 
-  lifecycle.startLoops(runtime.parts);
+    // a pass runs FIEMAP over every file on XFS, so it runs rarely
+    { name: 'disk-usage', everyMs: 300_000, run: stored.diskUsage.runPass },
+    ...images.imageLoops,
+  ]);
 
-  const runner = registerReconcilers({
-    retryParked: imps.retryParked,
-    db,
-    now,
-    operations: governed.operations,
-    retention,
-    artifactSealer: governed.artifactSealer,
-    network: imps.guestNetwork,
-    startTimer: deps.reconcilerTimer ?? startRealTimer,
-  });
+  stored.diskUsage.requestRefresh();
+  lifecycle.startLoops(made.parts);
 
-  plan.reconcilers = runner;
+  plan.reconcilers = core.reconcilers;
 
-  await runner.start();
-
-  reconcilerHolder.runner = runner;
+  await core.reconcilers.start();
 
   const ready = (async () => {
-    await setupDefaultImage(config, stored.images);
+    await setupDefaultImage(config, images.images);
 
     state.ready = true;
   })();
@@ -539,36 +410,33 @@ async function startImpdParts(
 
   return {
     ...stored,
+    ...images,
     ...savedFiles,
     ...access,
-    self,
-    ...services,
+    ...made,
     ...listeners,
+    self,
     db,
     rootToken: deps.rootToken,
-    ...parts,
-    ...runtime,
-    proxy: { ...parts.wakeProxy, port: parts.wakeProxy.readPort() },
+    tableCore: tables,
+    gc: core.gc,
+    proxy: { ...made.wakeProxy, port: made.wakeProxy.readPort() },
     disk,
     storage,
     systemFiles,
-    governed,
+    governed: core,
     imps,
-    views,
-    governor: governed.governor,
+    governor: core.governor,
     secrets,
     broker,
     egress,
-    networks,
+    networks: firewall.networks,
     policies: firewall.policies,
     builders,
-    authorizedKeys: access.authorizedKeys,
     peers,
-    moves: moves ?? null,
-    api,
     idle,
     readTailscale,
-    identity: governed.identity,
+    identity: core.identity,
     state,
     startup: lifecycle.startup,
     ready,

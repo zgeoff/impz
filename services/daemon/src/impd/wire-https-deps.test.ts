@@ -13,10 +13,9 @@ test.each([
   const deps = wireHttpsDeps(
     { domain: 'imp.test', apiHost: 'imp.test' },
     {
-      config: { https: null, dataDir: '/nonexistent', tailscaleEnabled: true },
+      config: { dataDir: '/nonexistent', tailscaleEnabled: true },
       clock: createFakeClock(),
       fetch,
-      runCommand: tailscale.run,
       readTailscale: tailscale.readTailscale,
     },
   );
@@ -32,10 +31,9 @@ test('it gives no reader of the tailnet on a host without Tailscale', () => {
   const deps = wireHttpsDeps(
     { domain: 'imp.test', apiHost: 'imp.test' },
     {
-      config: { https: null, dataDir: '/nonexistent', tailscaleEnabled: false },
+      config: { dataDir: '/nonexistent', tailscaleEnabled: false },
       clock: createFakeClock(),
       fetch,
-      runCommand: tailscale.run,
       readTailscale: tailscale.readTailscale,
     },
   );

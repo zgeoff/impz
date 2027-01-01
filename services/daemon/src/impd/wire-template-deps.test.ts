@@ -802,11 +802,7 @@ test('it leaves no files after a cancel', async () => {
 test('it answers that it was cancelled when a cancel comes before the copy refuses', async () => {
   const ctx = await setupTest();
 
-  const operation = createTemplateOperation({
-    findRunner: () => runner,
-    newID: () => crypto.randomUUID(),
-    noteStored: () => {},
-  });
+  const operation = createTemplateOperation(() => crypto.randomUUID());
 
   const runner = createOperationRunner<ImpTransaction>({
     pause: () => Promise.resolve(),
@@ -819,6 +815,7 @@ test('it answers that it was cancelled when a cancel comes before the copy refus
   });
 
   const made = await operation.run(
+    { ...runner, noteStored: () => {} },
     { impID: 'i_birch', startedBy: 'owner' },
     {
       copy: async () => {

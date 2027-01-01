@@ -41,12 +41,11 @@
         "identity/",
         "surface/",
         "impd/create-impd-imps.ts",
-        "imps/"
+        "imps/",
+        "impd/create-impd-services.ts",
+        "impd/start-impd-tickers.ts"
       ],
-      "oldPaths": {
-        "impd/create-impd-services.ts": 17,
-        "impd/start-impd-tickers.ts": 17
-      }
+      "oldPaths": {}
     }
   },
   "env": {
@@ -1658,14 +1657,14 @@
               "services/daemon/src/test-utils/disk/seed-disk-retention.test.ts",
               "services/daemon/src/test-utils/imp-ops/{build-mock-checkpoint-record,create-test-checkpoint-pins,list-checkpoints,read-checkpoint-by-id,seed-adopted-checkpoint,seed-legacy-checkpoint,seed-legacy-checkpoint.test}.ts",
               "services/daemon/src/test-utils/identity/build-mock-oauth-state-file.ts",
-              "services/daemon/src/test-utils/network/{build-stub-policy-calls,create-stub-egress-service,create-test-policy-core}.ts",
+              "services/daemon/src/test-utils/network/{create-stub-egress-service,create-test-policy-core}.ts",
               "services/daemon/src/test-utils/vm/create-test-prepared-sessions.ts",
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               // may import only the broker, by daemon-broker-test-imports
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-guest-parts,create-impd-images,create-parts,open-impd-tables,open-standalone-secret-tables,resolve-impd-ipv6,wire-imp-views}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/impd/wire-core.ts",
@@ -1674,12 +1673,10 @@
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
-              "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/features/backups/create-backup-service.test.ts",
               "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
-              "services/daemon/src/impd/create-impd-services.ts",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/api/{create-router,create-app.test}.ts",
               "services/daemon/src/platform/db/run-migrations.test.ts",
@@ -1689,7 +1686,7 @@
               "services/daemon/src/test-utils/imp-ops/{build-stub-host-parts,build-stub-restic,build-stub-restic-lock-runner.test,run-restore-kill-trial,write-legacy-snapshot,write-legacy-snapshot.test}.ts",
               "services/daemon/src/test-utils/imps/build-mock-saved-imp.{test.,}ts",
               "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts",
-              "services/daemon/src/impd/create-impd-{app,broker,firewall}.ts",
+              "services/daemon/src/impd/create-impd-{broker,firewall}.ts",
               "services/daemon/src/impd/{load-impd-access,start-impd-listeners.test}.ts",
               "services/daemon/src/api/public-listener.test.ts",
               "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",

@@ -17,7 +17,7 @@ import { isAgentError } from '../vm/agent-client/is-agent-error';
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { requireFeature } from '../vm/sleep/require-feature';
 import type { ClientCore } from './create-client-access';
-import type { CommandDeps } from './create-parts';
+import type { CommandDeps } from './create-guest-parts';
 import type { ProgramAccess } from './create-program-access';
 import { makeDeclaredRefusal } from './make-declared-refusal';
 import { makeGuestOpener } from './make-guest-opener';

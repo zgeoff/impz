@@ -2,35 +2,22 @@ import { Visitor, parseSync } from 'oxc-parser';
 import type { Span } from 'oxc-parser';
 import invariant from 'tiny-invariant';
 
-const FEATURE = 'events-and-operations';
-const FEATURE_PATH = `../features/${FEATURE}/`;
+const FEATURE_PATH = '../features/events-and-operations/';
 const WIRING_PATH = './wire-event-and-operation-deps';
 const FACTORY = 'createEventsAndOperations';
-const FOLDER = 'eventFolder';
 const DEPS = 'EventAndOperationDeps';
-const WIRING = 'EventAndOperationWiring';
-const WIRING_FIELD = 'governed';
 
-const BINDINGS = new Set([FACTORY, FOLDER, DEPS, WIRING, 'wireEventAndOperationDeps']);
+const BINDINGS = new Set([FACTORY, DEPS, 'wireEventAndOperationDeps']);
 
-// Takes the feature's imports, its types, its place in the part list and its folder check out of
-// the source of create-parts.ts.
+// Takes the feature's imports, its type and its place in the part list out of the source of
+// create-parts.ts.
 export function omitEventsRegistration(source: string): string {
   const parsed = parseSync('create-parts.ts', source);
 
   invariant(parsed.errors.length === 0, 'Cannot read the daemon assembly.');
 
   const spans: Span[] = [];
-
-  const found = {
-    imports: 0,
-    types: 0,
-    fields: 0,
-    imps: 0,
-    registrations: 0,
-    folders: 0,
-    checks: 0,
-  };
+  const found = { imports: 0, types: 0, registrations: 0 };
 
   new Visitor({
     ImportDeclaration(node) {
@@ -50,41 +37,9 @@ export function omitEventsRegistration(source: string): string {
         spans.push(node);
       }
     },
-    TSPropertySignature(node) {
-      if (node.key.type === 'Identifier' && node.key.name === WIRING_FIELD) {
-        found.fields += 1;
-
-        spans.push(node);
-      }
-    },
-    TSIntersectionType(node) {
-      for (const [index, type] of node.types.entries()) {
-        const next = node.types[index + 1];
-
-        if (source.slice(type.start, type.end) === `${WIRING}['imps']` && next !== undefined) {
-          found.imps += 1;
-
-          spans.push({ start: type.start, end: next.start });
-        }
-      }
-    },
     CallExpression(node) {
       if (node.callee.type === 'Identifier' && node.callee.name === FACTORY) {
         found.registrations += 1;
-
-        spans.push(node);
-      }
-    },
-    Property(node) {
-      if (node.key.type === 'Literal' && node.key.value === FEATURE) {
-        found.folders += 1;
-
-        spans.push(node);
-      }
-    },
-    ExpressionStatement(node) {
-      if (source.slice(node.start, node.end).startsWith(`invariant(${FOLDER} `)) {
-        found.checks += 1;
 
         spans.push(node);
       }

@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { createImpdTables } from '../../impd/create-impd-tables';
+import { openImpdTables } from '../../impd/open-impd-tables';
 import {
   removeIdentityReset,
   updateImpActivity,
@@ -32,22 +32,19 @@ async function setupTest() {
 
   const activity = { count: 0 };
 
-  const assembly = await createImpdTables(
-    deps.db,
-    {
-      withImp: () => {
-        throw new Error('Unexpected turn.');
-      },
-      requireRunningImp: () => {
-        throw new Error('Unexpected start.');
-      },
-      countTurnQueue: () => activity.count,
-      tracker: { count: () => activity.count },
+  const core = await openImpdTables(deps.db, {
+    activity: {
+      isBusy: () => activity.count > 0,
+      uses: () => ({
+        exec: activity.count,
+        proxy: activity.count,
+        ssh: activity.count,
+        tunnel: activity.count,
+      }),
     },
-    null,
-  );
+    reservedLabel: null,
+  });
 
-  const core = assembly.tableCore;
   const warnings: string[] = [];
 
   const turns = createTurns((held, requested) => {

@@ -73,9 +73,49 @@ test('it refuses an existing owner before registering a feature', async () => {
 test('it requires every table to have a known owner', async () => {
   const ctx = await setupTest();
 
+  expect(ctx.catalog.requireDeclaredTables).toThrowWithMessage(
+    Error,
+    /^the database has tables that this impd does not know: /v,
+  );
+});
+
+test('it refuses a declared table with another column before its part opens it', async () => {
+  const ctx = await setupTest();
+  const layout = await readTableLayout(ctx.db, 'imps');
+
+  const existing = [...layout.keys()].filter((name) => name !== 'unsettled_addresses');
+  const { attempt: _, ...rest } = ctx.columns.unsettled_addresses;
+
+  const catalog = await openTableCatalog(ctx.db, { unsettled_addresses: rest }, existing);
+
+  expect(catalog.requireDeclaredTables).toThrow('Invalid columns: unsettled_addresses');
+});
+
+test('it refuses a declared table whose rows stay behind an imp before its part opens it', async () => {
+  const ctx = await setupTest();
+
+  ctx.db.sqlite.run('CREATE TABLE notes (id text PRIMARY KEY, imp_id text NOT NULL)');
+
+  const layout = await readTableLayout(ctx.db, 'imps');
+
+  const existing = [...layout.keys()].filter((name) => name !== 'notes');
+
+  const catalog = await openTableCatalog(
+    ctx.db,
+    { notes: { id: 'id', impID: 'imp_id' } },
+    existing,
+    { declaredOwners: { notes: { feature: 'notes', rule: 'part' } } },
+  );
+
+  expect(catalog.requireDeclaredTables).toThrow('Expected an impID with cascading deletion: notes');
+});
+
+test('it refuses a declared table that no part opened', async () => {
+  const ctx = await setupTest();
+
   expect(() => {
     ctx.catalog.requireOwners(new Set());
-  }).toThrowWithMessage(Error, /^the database has tables that this impd does not know: /v);
+  }).toThrow('Unopened table: unsettled_addresses');
 });
 
 test('it rejects multiple fields mapped to one column', async () => {
@@ -187,9 +227,7 @@ test('it opens with no parts when the physical tables of omitted parts are absen
     parts: 'none',
   });
 
-  expect(() => {
-    catalog.requireOwners(new Set());
-  }).not.toThrow();
+  expect(catalog.requireDeclaredTables).not.toThrow();
 });
 
 test('it refuses an unowned physical table even when running with no parts', async () => {
@@ -200,7 +238,8 @@ test('it refuses an unowned physical table even when running with no parts', asy
 
   const catalog = await openTableCatalog(ctx.db, ctx.columns, existing, { parts: 'none' });
 
-  expect(() => {
-    catalog.requireOwners(new Set());
-  }).toThrowWithMessage(Error, /: unsettled_addresses\. .*drop it/v);
+  expect(catalog.requireDeclaredTables).toThrowWithMessage(
+    Error,
+    /: unsettled_addresses\. .*drop it/v,
+  );
 });

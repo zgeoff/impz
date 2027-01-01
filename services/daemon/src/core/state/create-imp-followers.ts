@@ -24,14 +24,11 @@ interface Follower {
 
 type Snapshot = Awaited<ReturnType<typeof readImpSnapshot>>;
 
-export function createImpFollowers(
-  db: ImpDatabase,
-  activity: Activity,
-  followRows?: FollowImpRows,
-) {
+export function createImpFollowers(db: ImpDatabase, activity: Activity) {
   // A listener may queue another turn. It must never inherit the writer's authority.
   const outside = AsyncLocalStorage.snapshot();
 
+  const rowFollowers = new Set<FollowImpRows>();
   const followers = new Set<Follower>();
 
   const deliver = (current: readonly Follower[], before: Snapshot, after: Snapshot) => {
@@ -73,7 +70,10 @@ export function createImpFollowers(
       const after = await readImpSnapshot(trx, id, activity);
 
       return () => {
-        followRows?.(before?.row ?? null, after?.row ?? null);
+        for (const follow of rowFollowers) {
+          follow(before?.row ?? null, after?.row ?? null);
+        }
+
         const current = [...followers];
 
         return () => {
@@ -85,14 +85,21 @@ export function createImpFollowers(
     };
   });
 
-  return (which: Which, listener: Follower['listener']) => {
-    const follower = { which, listener };
+  return {
+    followImps: (which: Which, listener: Follower['listener']) => {
+      const follower = { which, listener };
 
-    followers.add(follower);
+      followers.add(follower);
 
-    return () => {
-      followers.delete(follower);
-    };
+      return () => {
+        followers.delete(follower);
+      };
+    },
+
+    // for the core's own count of each VM, which every other follower finds up to date
+    followRows: (follow: FollowImpRows): void => {
+      rowFollowers.add(follow);
+    },
   };
 }
 

@@ -2,6 +2,7 @@ import type { GuestArch } from '@impz/api';
 import type { Principal } from '../api/types';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { HeldRecord } from '../core/turns/types';
+import type { Captures } from '../core/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -10,19 +11,15 @@ import { buildTargetCaller } from '../services/access/build-target-caller';
 import { requireAllowed } from '../services/access/principal/require-allowed';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
-import type { createImpdCapture } from './create-impd-capture';
-import type { ImpdStorage } from './create-impd-storage';
-import { createTemplates } from './create-parts';
 import type { TemplateDeps } from './create-parts';
 import type { ImageRecord } from './images/image-record';
-
-type ImpCapture = ReturnType<ReturnType<ReturnType<typeof createImpdCapture>>['forImps']>;
+import type { ImpdImages } from './types';
 
 interface TurnOptions {
   readonly signal: AbortSignal;
 }
 
-interface ImpdTemplateDeps {
+interface TemplateSources {
   readonly config: { readonly guestArch: GuestArch };
   readonly db: ImpDatabase;
   readonly imps: {
@@ -32,28 +29,28 @@ interface ImpdTemplateDeps {
       options: TurnOptions,
     ) => Promise<T>;
   };
-  readonly captureDisk: ImpCapture['captureDisk'];
+  readonly captureDisk: Captures['captureDisk'];
   readonly begin: TemplateDeps<ImageRecord>['begin'];
   readonly runOperation: TemplateDeps<ImageRecord>['runOperation'];
-  readonly templateImages: ImpdStorage['templateImages'];
+  readonly templateImages: ImpdImages['templateImages'];
   readonly images: Pick<Images, 'requireNewName' | 'listImageAliases'>;
   readonly now: () => number;
 }
 
-export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>) {
-  const images = deps.templateImages;
+export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDeps<ImageRecord> {
+  const images = sources.templateImages;
 
   const requireHostManager = async (principal: Principal, queries: ImpQueries): Promise<void> => {
-    const live = await requireLiveCredential(queries, principal, deps.now());
+    const live = await requireLiveCredential(queries, principal, sources.now());
 
     requireAllowed(live, 'manage', { on: 'host' });
   };
 
-  return createTemplates<ImageRecord>({
-    begin: deps.begin,
-    runOperation: deps.runOperation,
-    requirePublisher: (principal) => requireHostManager(principal, deps.db),
-    requireNewName: (name) => deps.images.requireNewName(name, 'imp'),
+  return {
+    begin: sources.begin,
+    runOperation: sources.runOperation,
+    requirePublisher: (principal) => requireHostManager(principal, sources.db),
+    requireNewName: (name) => sources.images.requireNewName(name, 'imp'),
     withSource: (call, signal, work) => {
       const principal = call.caller.principal;
 
@@ -64,13 +61,13 @@ export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>) {
         by: call.by,
       };
 
-      return deps.imps.withImp(
+      return sources.imps.withImp(
         target,
         (imp) =>
           work({
             imp,
             capture: async (files) => {
-              await deps.captureDisk(imp, {
+              await sources.captureDisk(imp, {
                 id: files,
                 kind: 'template',
                 isHidden: true,
@@ -92,19 +89,19 @@ export function createImpdTemplates(deps: Readonly<ImpdTemplateDeps>) {
     },
     dropFiles: images.dropFiles,
     showImage: async (image) => {
-      const aliases = await deps.images.listImageAliases([image.name]);
+      const aliases = await sources.images.listImageAliases([image.name]);
 
       return toApiImage(image, aliases.get(image.name) ?? []);
     },
     formatStarter: formatOperationPrincipal,
-    arch: deps.config.guestArch,
+    arch: sources.config.guestArch,
     newID: () => Bun.randomUUIDv7(),
-    now: deps.now,
+    now: sources.now,
     logMade: (made) => {
       getImpdLogger('image').with({ imp: made.imp }).info('template {name} in {durationMs}ms', {
         name: made.name,
         durationMs: made.durationMs,
       });
     },
-  });
+  };
 }

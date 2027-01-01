@@ -1,5 +1,7 @@
 #!/bin/bash
-# A disposable GitHub runner mounts a separate XFS filesystem for each release host.
+# A disposable GitHub runner gives each release host storage of its own: an XFS filesystem, or with
+# IMP_STORAGE_BACKEND=zfs the datasets that IMP_ZFS_ROOT and IMP_ZFS_RECEIVER_ROOT name, each on its
+# own pool.
 set -Eeuo pipefail
 trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 
@@ -33,9 +35,8 @@ cleanup() {
 trap cleanup EXIT
 
 docker network create --subnet 10.100.0.0/24 "$network"
-for host in "$sender" "$receiver"; do
-  make_xfs "$host"
-done
+make_storage "$sender" "${IMP_ZFS_ROOT:-}"
+make_storage "$receiver" "${IMP_ZFS_RECEIVER_ROOT:-}"
 
 # Keep the boot step open until we cut power. The trigger lives in the old container alone.
 cat > "$root/jailer" << 'EOF'
@@ -146,12 +147,16 @@ check_records() {
     "$root/$sender" "$active" "$checkpoint" "$@"
 }
 
-# Lists every row and every imp file of the sender. Its database keeps the WAL that the cut left.
+# Lists every row and every imp file of the sender, and on ZFS each dataset and snapshot. The
+# database keeps the WAL that the cut left.
 list_data() {
   docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
     sqlite3 -batch -bail -init /dev/null -cmd '.output /dev/null' \
     -cmd '.dbconfig no_ckpt_on_close on' -cmd '.output stdout' /var/lib/imp/db/imp.sqlite .dump
   sudo find "$root/$sender/imps" -printf '%P %y %s %T@ %i\n' | sort
+  if [ "$storage" = zfs ]; then
+    sudo zfs list -H -r -t filesystem,snapshot -o name,guid "${datasets[$sender]}"
+  fi
 }
 
 wait_for() {
@@ -195,39 +200,62 @@ check_images() {
 }
 
 list_host() {
-  impz list | jq -c 'map({id,state}) | sort'
+  impz list | jq -c 'map({id,name,state}) | sort'
   docker exec "$sender" find /var/lib/imp/db-copies
 }
 
-# Runs the candidate's upgrade.sh on the sender while the release runs there. Docker stands in for
-# the Podman of a host, under the container name that the script expects.
+# Runs deploy/upgrade.sh on the sender, with its host files in <folder>. Docker stands in for the
+# Podman and the systemd of a host, under the container name that the script expects.
+run_script() (
+  files=$1
+  # the sourced script would take the folder as its own argument
+  shift
+  mkdir "$files"
+  printf 'IMP_HOST_IMAGE=%s\nIMP_STORAGE_BACKEND=%s\nIMP_ZFS_ROOT=%s\n' \
+    "$candidate" "$storage" "${datasets[$sender]:-}" > "$files/imp-host.env"
+  export IMP_HOST_ENV_FILE="$files/imp-host.env" IMP_HOST_UNIT_FILE="$files/imp-host.service"
+  export IMP_HOST_SECCOMP_FILE="$files/imp-host.seccomp.json"
+  export IMP_DOCKER_PROXY_UNIT_FILE="$files/imp-docker-proxy.service"
+  podman() {
+    local -a arguments=("${@/#imp-host/$sender}")
+    case "$1 $2" in
+      'container exists') docker container inspect "$sender" > /dev/null ;;
+      'pull -q') ;;
+      *) docker "${arguments[@]/#\/var\/lib\/imp:/$root/$sender:}" ;;
+    esac
+  }
+  systemctl() {
+    echo "$*" >> "$files/systemctl-calls"
+    case "$1" in
+      stop) stop_sender ;;
+      restart)
+        [ -s "$IMP_HOST_UNIT_FILE" ]
+        [ -s "$IMP_HOST_SECCOMP_FILE" ]
+        # the name that the later checks read the copy by
+        sudo cp -p "$root/$sender/db-copies/${copy##*/}" "$root/$sender/db-copies/rehearsal.sqlite"
+        check_records baseline
+        start_host "$sender" "$candidate"
+        ;;
+    esac
+  }
+  curl() { docker exec "$sender" curl "$@"; }
+  # shellcheck disable=SC2032,SC2033 # sudo runs the programs, never these functions
+  mount() { sudo mount "$@"; }
+  # shellcheck disable=SC2032,SC2033,SC2329
+  umount() { sudo umount "$@"; }
+  # shellcheck source=deploy/upgrade.sh
+  source deploy/upgrade.sh
+)
+
 check_script_refused() {
-  local line=$1 host=$root/host docker
-  docker=$(command -v docker)
-  mkdir "$host"
-  cat > "$host/docker" << STUB
-#!/bin/bash
-exec $docker "\${@/#imp-host/$sender}"
-STUB
-  cat > "$host/podman" << STUB
-#!/bin/bash
-case "\$1 \$2" in
-  'container exists') exit 1 ;;
-  'pull -q') ;;
-  *) exec $docker "\$@" ;;
-esac
-STUB
-  cat > "$host/systemctl" << STUB
-#!/bin/bash
-echo "\$*" >> "$host/systemctl-calls"
-STUB
-  chmod +x "$host/docker" "$host/podman" "$host/systemctl"
-  echo "IMP_HOST_IMAGE=$candidate" > "$host/imp-host.env"
+  local line=$1 files=$root/refused
   list_host > "$root/before"
-  if PATH="$host:$PATH" IMP_HOST_ENV_FILE="$host/imp-host.env" \
-    IMP_HOST_UNIT_FILE="$host/imp-host.service" IMP_HOST_SECCOMP_FILE="$host/imp-host.seccomp.json" \
-    IMP_DOCKER_PROXY_UNIT_FILE="$host/imp-docker-proxy.service" \
-    bash deploy/upgrade.sh > "$root/upgrade.log" 2>&1; then
+  # Inside an if, bash would ignore the set -e of the script, so it runs as a job.
+  (
+    trap - ERR
+    run_script "$files"
+  ) > "$root/upgrade.log" 2>&1 &
+  if wait "$!"; then
     echo "::error::upgrade.sh went on while a move was open"
     return 1
   fi
@@ -235,7 +263,7 @@ STUB
   grep -F "$line" "$root/upgrade.log" > /dev/null
   list_host > "$root/after"
   cmp "$root/before" "$root/after"
-  if [ -e "$host/systemctl-calls" ] || [ -e "$host/imp-host.service" ]; then
+  if [ "$(ls "$files")" != imp-host.env ]; then
     echo "::error::upgrade.sh changed the host before it refused"
     return 1
   fi
@@ -284,20 +312,8 @@ list_images | tee "$root/images"
 jq -e 'map([.source, .pinned, .aliases]) ==
   [["imp", false, []], ["oci", true, ["stable"]], ["oci", false, ["canary"]]]' "$root/images" > /dev/null
 
-echo "Sleep the last running guest and take the upgrade copy"
-impz sleep active > /dev/null
-began=$(date +%s)
-impz system copy-database rehearsal | jq -e \
-  '.integrity == "ok" and .path == "/var/lib/imp/db-copies/rehearsal.sqlite"' > /dev/null
-stop_sender
-# Record the legacy database with the candidate's SQLite before it migrates the host.
-docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
-  bash /usr/local/share/imp/deploy/lib/record-upgrade-copy.sh \
-  /var/lib/imp/db-copies/rehearsal.sqlite "$began" "${candidate#sha256:}"
-check_records baseline
-
-echo "Upgrade and exercise retained guests and checkpoint bytes"
-start_host "$sender" "$candidate"
+echo "Upgrade through upgrade.sh, and exercise retained guests and checkpoint bytes"
+run_script "$root/host"
 check_state resting "$resting" sleeping
 check_state active "$active" sleeping
 check_guests
@@ -337,9 +353,13 @@ impz exec resting -- sh -c 'echo retained > /var/lib/candidate-write && sync'
 echo "Restore the release image and database before allowing any move"
 stop_sender
 # Run the restore offline in a container with only the disposable data and no service manager.
-docker run --rm --network none -v "$root/$sender:/var/lib/imp" \
+# On ZFS the script mounts the dataset itself, which needs the privileges of a host.
+offline=(--rm --network none)
+if [ "$storage" = zfs ]; then offline+=(--privileged); fi
+docker run "${offline[@]}" -v "$root/$sender:/var/lib/imp" \
+  -e STORAGE="$storage" -e DATASET="${datasets[$sender]:-}" \
   "$candidate" bash -ec '
-    echo IMP_STORAGE_BACKEND=xfs > /tmp/host.env
+    printf "IMP_STORAGE_BACKEND=%s\nIMP_ZFS_ROOT=%s\n" "$STORAGE" "$DATASET" > /tmp/host.env
     export IMP_HOST_ENV_FILE=/tmp/host.env
     systemctl() { [ "$*" = "stop imp-host" ] || [ "$*" = "start imp-host" ]; }
     source /usr/local/share/imp/deploy/restore-db.sh /var/lib/imp/db-copies/rehearsal.sqlite

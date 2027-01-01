@@ -7,6 +7,11 @@ import { isRefused } from '../core/tables/refused';
 import type { Json } from '../core/tables/types';
 import { listImps } from '../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
+import {
+  readDatabaseBytes,
+  removePartialCopy,
+  writeScrubbedCopy,
+} from '../platform/db/write-database-copy';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createAccessHostPart } from '../services/access/create-access-host-part';
 import { resolveAccessTables } from '../services/access/storage/resolve-access-tables';
@@ -15,34 +20,49 @@ import { createImagesHostPart } from '../services/images/create-images-host-part
 import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import { buildDigestTag } from '../vm/storage/build-digest-tag';
+import { buildBackupStore } from './build-backup-store';
 import { buildImageStorage } from './build-image-storage';
 import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
-import type { ImpdStorage } from './create-impd-storage';
 import type { DatabaseCopy } from './create-parts';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
+import { readRestoredImage } from './read-restored-image';
 import { toBackupHostImp } from './to-backup-host-imp';
+import type { ImpdImages } from './types';
+
+type RestoredImage = Parameters<typeof readRestoredImage>[1];
 
 interface BackupPartsDeps {
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
   readonly now: () => number;
   readonly guestArch: GuestArch;
-  readonly transactions: Pick<Transactions, 'read'>;
+  readonly transactions: Pick<Transactions, 'read' | 'write'>;
   readonly files: Pick<Files, 'createFiles'>;
-  readonly images: ImpdStorage['imagePublishing'];
+  readonly images: ImpdImages['imagePublishing'];
   readonly secretTables: SecretTables;
   readonly accessTables: AccessTables;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
 }
 
-// What the services give a backup of the host. A restore brings the images back first, and then
-// `others` in order: a secret comes before the tokens that may name it.
+// What a backup reads and writes of the host, besides its imps
 export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
+  const db = deps.db;
+
   return {
+    store: buildBackupStore({ db, transactions: deps.transactions }),
+    database: {
+      readBytes: () => readDatabaseBytes(db),
+      writeCopy: (path: string) => writeScrubbedCopy(db, path, deps.now),
+      removePartialCopy,
+    },
+    readImage: (image: RestoredImage) => readRestoredImage(db, image, deps.now()),
+
+    // A restore brings the images back first, and then `others` in order: a secret comes before the
+    // tokens that may name it.
     hostParts: {
       images: createImagesHostPart({
-        store: buildImageStorage(deps.db),
+        store: buildImageStorage(db),
         openStore: (trx) => buildImageStore(deps.transactions.read(trx)),
         files: deps.files,
         images: deps.images,

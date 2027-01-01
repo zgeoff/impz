@@ -53,7 +53,7 @@ export function createMoves(deps: MoveDeps) {
   const run = async (): Promise<void> => {
     waiting = await deps.queries.countWaiting(deps.clock.now() - WAITS_AFTER_MS);
 
-    await deps.readTickets().run();
+    await deps.tickets.run();
   };
 
   const readFields = async (ids: readonly ImpID[]) => {
@@ -133,7 +133,7 @@ export function createMoves(deps: MoveDeps) {
       answersWithin: { hours: 24 },
       handle: answerPeer,
     })),
-    afterImps: (): Promise<void> => deps.readTickets().recover(),
+    afterImps: deps.tickets.recover,
 
     // a loop first runs one interval after the start
     open: async (): Promise<undefined> => {
