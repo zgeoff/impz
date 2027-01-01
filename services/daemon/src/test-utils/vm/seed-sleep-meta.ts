@@ -1,8 +1,8 @@
 import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
+import { encodeSnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
+import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 
 // Replaces the meta of the memory that the imp sleeps on, to make an old or foreign snapshot. The
 // service has no call that changes a committed artifact's meta, so the row is written directly.

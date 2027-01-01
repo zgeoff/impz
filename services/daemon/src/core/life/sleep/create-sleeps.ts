@@ -7,8 +7,6 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../../platform/process/semaphore';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../../vm/runtime';
-import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
-import { readVmIdentity } from '../../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
@@ -18,6 +16,8 @@ import { requireTransition } from '../../state/require-transition';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { writeIdentity } from '../boot/write-boot-identity';
+import { readBootIdentitySync } from '../saved-memory/read-boot-identity-sync';
+import { buildSnapshotIdentity, encodeSnapshotMeta } from '../saved-memory/snapshot-meta';
 import { buildPlacement } from '../start/build-placement';
 import { formatTimings } from '../start/format-timings';
 import { readFailedVM } from './read-failed-vm';
@@ -81,7 +81,7 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
 
     const base = await deps.sleepMemory.readBase(imp.id);
 
-    const booted = readVmIdentity(paths);
+    const booted = readBootIdentitySync(paths);
     const isOnHugePages = booted?.hugePages === '2M';
 
     const { createdAt: _createdAt, ...meta } = encodeSnapshotMeta(

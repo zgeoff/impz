@@ -2,7 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { BootIdentity } from '../../core/life/saved-memory/boot-identity-schema';
+import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { readBootStatus } from './boot-status';
@@ -183,7 +184,7 @@ test('#readBootStatus says a running imp booted without a recorded identity is o
 test('#readBootStatus keeps the reason a running imp last booted cold', async () => {
   const ctx = setupTest();
 
-  writeVmIdentity(ctx.paths, {
+  const booted: BootIdentity = {
     arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
@@ -193,7 +194,9 @@ test('#readBootStatus keeps the reason a running imp last booted cold', async ()
     systemDrivePath: ctx.systemDrivePath,
     agentVersion: '0.15.0',
     bootReason: 'no snapshot it can load',
-  });
+  };
+
+  writeVmIdentity(ctx.paths, booted);
 
   const status = await readBootStatus(
     { state: 'running' },
@@ -218,7 +221,7 @@ test('#readBootStatus keeps the reason a running imp last booted cold', async ()
 test('#readBootStatus lists the parts a running imp booted before the host had them', async () => {
   const ctx = setupTest();
 
-  writeVmIdentity(ctx.paths, {
+  const booted: BootIdentity = {
     arch: 'x86_64',
     firecrackerVersion: 'v1.16.0',
     snapshotVersion: 'v12.0.0',
@@ -228,7 +231,9 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
     systemDrivePath: ctx.systemDrivePath,
     agentVersion: '0.15.0',
     bootReason: null,
-  });
+  };
+
+  writeVmIdentity(ctx.paths, booted);
 
   const status = await readBootStatus(
     { state: 'running' },
@@ -253,7 +258,7 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
 test('#readBootStatus says a running imp booted without the host IPv6 prefix is outdated by ipv6', async () => {
   const ctx = setupTest();
 
-  writeVmIdentity(ctx.paths, {
+  const booted: BootIdentity = {
     arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
@@ -264,7 +269,9 @@ test('#readBootStatus says a running imp booted without the host IPv6 prefix is 
     agentVersion: '0.15.0',
     bootReason: null,
     ipv6Prefix: null,
-  });
+  };
+
+  writeVmIdentity(ctx.paths, booted);
 
   const status = await readBootStatus(
     { state: 'running' },

@@ -298,7 +298,7 @@
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-capture": ["services/daemon/src/core/capture/**"],
           "daemon-capture-dependencies": [
-            "services/daemon/src/vm/sleep/snapshot-meta.ts",
+            "services/daemon/src/core/life/saved-memory/snapshot-meta.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,build-staged-artifact-id,storage-backend}.ts"
           ],
           "daemon-core-create": ["services/daemon/src/core/create/**"],
@@ -321,8 +321,7 @@
           // what the saved files take: the files contract, the storage contract and its names
           "daemon-files-dependencies": [
             "services/daemon/src/core/files/types.ts",
-            "services/daemon/src/vm/files/write-regular-file.ts",
-            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,types,vm-paths}.ts"
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,parse-storage-key,print-sweep,storage-backend,to-stage-key,trim-vm-log,types}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
@@ -409,22 +408,23 @@
             "services/daemon/src/core/life/sleep/sleep-params.ts",
             "services/daemon/src/core/life/start/boot-params.ts",
             "services/daemon/src/platform/process/{disk-room,impd-user}.ts",
-            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,disk-full-error}.ts"
           ],
           // the memory that an imp sleeps on, or that its running guest woke from
           "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
           "daemon-saved-memory-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
-            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/vm/agent-client/{has-agent-name-forms,seen-session}.ts",
+            "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/{read-artifact,read-held-artifacts,types}.ts"
           ],
           "daemon-boot-dependencies": [
             "services/daemon/src/core/life/load/wake-params.ts",
             "services/daemon/src/core/life/start/boot-params.ts",
-            "services/daemon/src/core/life/load/types.ts",
-            "services/daemon/src/vm/{sleep/vm-identity,storage/build-imp-paths}.ts"
+            "services/daemon/src/core/life/load/{format-unusable-memory,types}.ts",
+            "services/daemon/src/vm/{runtime/index,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-artifact-row": ["services/daemon/src/core/files/artifacts/artifact-row.ts"],
@@ -446,7 +446,7 @@
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
+            "services/daemon/src/vm/runtime/find-survivor.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
@@ -455,11 +455,11 @@
           "daemon-sleep-dependencies": [
             "services/daemon/src/core/capture/memory-capture-params.ts",
             "services/daemon/src/host-net/leases/guest-link.ts",
-            "services/daemon/src/vm/agent-client/{is-agent-error,seen-session}.ts",
+            "services/daemon/src/vm/agent-client/{is-agent-error,seen-session,send-agent-request}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
-            "services/daemon/src/vm/sleep/{require-feature,snapshot-meta,vm-identity,wait-for-guest-age}.ts",
+            "services/daemon/src/vm/sleep/{require-feature,vm-identity,wait-for-guest-age}.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-sleep-stage-key,disk-full-error,storage-backend}.ts",
             "services/daemon/src/core/files/artifacts/types.ts"
           ],
@@ -500,8 +500,7 @@
           ],
           "daemon-core-wake": ["services/daemon/src/core/life/wake/**"],
           "daemon-wake-dependencies": [
-            "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts",
-            "services/daemon/src/vm/sleep/to-memory-identity.ts"
+            "services/daemon/src/host-net/leases/{pick-wake-link,should-replace-wake-lease,should-set-up-slot}.ts"
           ],
           "daemon-restore-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
@@ -1304,6 +1303,7 @@
           {
             "name": "daemon-layer-core-boot",
             "from": ["daemon-core-boot"],
+            "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-core-boot",
               "daemon-core-saved-memory",
@@ -2278,7 +2278,6 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
               "services/daemon/src/vm/**",
-              "services/daemon/src/core/files/trim-imp-logs.ts",
               "testing/testing/src/stand-in/vm/**"
             ],
             "to": ["daemon-vm-paths"],

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
-import { buildSnapshotIdentity } from '../../sleep/snapshot-meta';
+import { buildSnapshotIdentity } from '../saved-memory/snapshot-meta';
 import { readColdBootReason } from './read-cold-boot-reason';
 
 function setupTest() {

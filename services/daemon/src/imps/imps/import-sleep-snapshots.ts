@@ -1,12 +1,12 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
+import { SnapshotMetaSchema } from '../../core/life/saved-memory/snapshot-meta';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readRegularFile } from '../../vm/files/write-regular-file';
-import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildLegacySleepKey } from '../../vm/storage/build-legacy-sleep-key';
 import { LEGACY_SLEEP_FILES } from '../../vm/storage/constants';

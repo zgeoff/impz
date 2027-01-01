@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { release } from 'node:os';
-import { FallbackSchema, GuestArchSchema } from '@impz/api';
+import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 import type { SpawnProcessSync } from '../../platform/process/types';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
@@ -20,7 +19,6 @@ export const VmIdentitySchema = z.object({
   systemDrive: z.string(),
   systemDrivePath: z.string(),
   agentVersion: z.string(),
-  bootReason: z.string().nullable(),
   ipv6Prefix: z.string().nullable().optional(),
 
   // IMP_SUBNET, for a guest whose own address the subnet derives: one on a host tap
@@ -31,18 +29,11 @@ export const VmIdentitySchema = z.object({
   // a VM on 2 MiB pages restores only through a page handler, and holds pool pages; one on
   // transparent huge pages wakes on the host's own pages
   hugePages: z.enum(['None', '2M', 'Transparent']).optional(),
-
-  // why the wake that started this boot could not use its memory; a sleep clears it
-  fallback: FallbackSchema.nullable().optional(),
 });
 
 export type VmIdentity = z.infer<typeof VmIdentitySchema>;
 
-export type HostIdentity = Omit<
-  VmIdentity,
-  'agentVersion' | 'bootReason' | 'hugePages' | 'fallback'
-> &
-  CpuIdentity;
+export type HostIdentity = Omit<VmIdentity, 'agentVersion' | 'hugePages'> & CpuIdentity;
 
 interface VersionProbeOptions {
   readonly stdout: 'pipe';
@@ -87,16 +78,6 @@ export function readVmIdentity(paths: Readonly<ImpPaths>): VmIdentity | null {
 
   try {
     return VmIdentitySchema.parse(JSON.parse(readFileSync(paths.vmIdentity, 'utf8')));
-  } catch {
-    return null;
-  }
-}
-
-export async function readBootIdentity(paths: Readonly<ImpPaths>): Promise<VmIdentity | null> {
-  try {
-    const text = await readFile(paths.vmIdentity, 'utf8');
-
-    return VmIdentitySchema.parse(JSON.parse(text));
   } catch {
     return null;
   }

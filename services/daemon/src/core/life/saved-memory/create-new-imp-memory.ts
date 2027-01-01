@@ -1,11 +1,12 @@
 import { statSync } from 'node:fs';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import { VmIdentitySchema, writeVmIdentity } from '../../../vm/sleep/vm-identity';
+import { writeVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmDriver } from '../../drivers/vm/types';
 import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { BootIdentitySchema } from './boot-identity-schema';
 import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface NewImpMemoryDeps {
@@ -43,7 +44,7 @@ export function createNewImpMemory(deps: Readonly<NewImpMemoryDeps>) {
         await deps.setupMemoryFiles(record, imp.jailUid);
       }
 
-      const identity = VmIdentitySchema.safeParse({
+      const identity = BootIdentitySchema.safeParse({
         ...record.meta,
         bootReason: null,
         fallback: null,

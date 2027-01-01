@@ -4,6 +4,10 @@ import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../core/files/build-sleep-tag';
+import {
+  SnapshotMetaSchema,
+  encodeSnapshotServices,
+} from '../core/life/saved-memory/snapshot-meta';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -29,7 +33,6 @@ import {
 } from '../vm/agent-client/send-services-list';
 import type { ServiceLogRequest } from '../vm/agent-client/send-services-list';
 import { requireFeature } from '../vm/sleep/require-feature';
-import { SnapshotMetaSchema, encodeSnapshotServices } from '../vm/sleep/snapshot-meta';
 import type { GuestServiceDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { makeDeclaredRefusal } from './make-declared-refusal';

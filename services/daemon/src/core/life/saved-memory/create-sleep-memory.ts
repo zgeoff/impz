@@ -2,8 +2,6 @@ import { existsSync } from 'node:fs';
 import { toTagged } from '@zgeoff/std';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { SnapshotMetaSchema } from '../../../vm/sleep/snapshot-meta';
-import type { SnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { DiskOperations } from '../../drivers/disk/types';
 import { readArtifact } from '../../files/artifacts/read-artifact';
@@ -11,6 +9,8 @@ import { readHeldArtifacts } from '../../files/artifacts/read-held-artifacts';
 import type { Artifact, ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
 import type { FilesID } from '../../tables/types';
+import { SnapshotMetaSchema } from './snapshot-meta';
+import type { SnapshotMeta } from './snapshot-meta';
 import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface SleepMemoryDeps {

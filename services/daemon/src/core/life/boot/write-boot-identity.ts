@@ -2,12 +2,13 @@ import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { writeVmIdentity } from '../../../vm/sleep/vm-identity';
-import type { HostIdentity, VmIdentity } from '../../../vm/sleep/vm-identity';
+import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { RunningVm } from '../../drivers/vm/types';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { Fallback } from '../load/types';
+import type { BootIdentity } from '../saved-memory/boot-identity-schema';
 
 export interface ColdBootRecord {
   readonly cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>;
@@ -57,7 +58,7 @@ export function writeBootIdentity(
   };
 }
 
-export function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: VmIdentity): void {
+export function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: BootIdentity): void {
   try {
     writeVmIdentity(paths, identity);
   } catch (error) {
