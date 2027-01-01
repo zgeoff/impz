@@ -1,7 +1,7 @@
 # How today's impd becomes this design
 
 Change impd in place. Test each of the 18 steps as an upgrade on disposable hosts. Ship them to the
-hosts as [one release](#one-release). Find which pieces can run side by side in
+hosts as [one release](#one-release). Find each piece of the work, with its files and its test, in
 [the plan](./plan.md).
 
 ```mermaid
@@ -116,10 +116,12 @@ before the change of the core. Builds in between run on disposable hosts only. i
 for a host that runs such a build, and none for the old form of a move.
 
 Each step passes the release's test on [the target page](./target.md#claims-and-their-tests): an
-upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoints.
+upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoints. Find what must
+pass before the release, and who decides, in the tracking issue that [the plan](./plan.md) links.
 
 1. Rehearse the whole upgrade and the way back on disposable hosts that the last release has filled,
-   one with XFS and one with ZFS. Hold the release if the rehearsal fails.
+   one with XFS and one with ZFS. Hold the release if the rehearsal fails. Compare wakes once on
+   real Firecracker, with `v9.0.0-rc.16` and this build waking in turn.
 2. Make three imps on each rehearsal host before its upgrade: `keep-running`, `keep-sleeping` and
    `keep-stopped`. Give each a checkpoint and a file whose digest you write down. Compare state,
    files and checkpoints afterwards.
@@ -137,9 +139,6 @@ upgrade that keeps a running, a sleeping and a stopped imp, with their checkpoin
 
 - The upgrade test of step 1, from the last release, with stored work open that goes on after it.
 - A run of the way back that the step promises.
-- For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, with the two builds waking
-  in turn. Compare with the build before, and with the last release before step 1, so small losses
-  can't add up unseen.
 - The step's own proof, below, and the "Done when" lines of its page that it makes true. Tick a line
   that needs a move or a backup at the step that builds that.
 
@@ -221,8 +220,9 @@ piece of work may start earlier, as the plan says.
 - **Deletes:** the old lease service, its routes and the direct checks in stop, sleep and move. Keep
   the network slot drains. Test forced stop recovery in step 9 and copy rules when their paths move.
 - **You notice:** the imp view includes `canExec` for the caller.
-- **Proof:** the three features of the trial compile against the types with no cast. Three agents
-  each make a different change to leases and touch only its folder and generated files.
+- **Proof:** the three features of the trial compile against the types with no cast. ~~Three agents
+  each make a different change to leases and touch only its folder and generated files.~~ The owner
+  dropped this trial on 1 January 2027, to finish the rebuild and try it in use.
   [Build without leases](./core/features-and-wiring.md#done-when) and install the packed client
   outside the workspace. Test that client against the calls available at this step.
 
@@ -285,8 +285,9 @@ piece of work may start earlier, as the plan says.
 - **Deletes:** the releases of a reservation in the imp service, `RamAdmission` as a public type,
   the wake's callbacks into the imp service, and the sums in the clients.
 - **You notice:** a start that finds no room in 60 seconds says so, and you can ask again.
-- **Proof:** a test in which two boots make room by sleeping each other's imps. At the end of v9,
-  after a day on a host, the charges equal the VMs that run.
+- **Proof:** a test in which two boots make room by sleeping each other's imps. ~~At the end of v9,
+  after a day on a host, the charges equal the VMs that run.~~ The owner dropped this trial on 1
+  January 2027, to finish the rebuild and try it in use.
 
 ### 11. Saved files and holds
 
@@ -435,7 +436,8 @@ Ship nothing more, and take it to the owner, when:
 
 - a feature of the trial in step 4 needs a cast or raw SQL
 - a step fails its proof twice
-- the median wake is more than 10% slower, or the added commits cost more than 5 ms each
+- the median wake is more than 10% slower than on `v9.0.0-rc.16`, or the added commits cost more
+  than 5 ms each
 - the upgrade test, or a real host, shows an imp that no longer matches its record
 - a step needs an old path that an earlier step deleted
 - old and new ways to do one thing have lived together for three steps, but for what a step names

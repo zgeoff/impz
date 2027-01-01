@@ -263,8 +263,8 @@ info and telemetry, and `fit` is `null`.
 
 - The owner set the limit on making room at 60 s on 30 December 2026, without timing sleeps on a
   spinning disk.
-- Once, at the end of v9, compare the charges with the running VMs on a host that has run for a day.
-  No step here waits for this.
+- ~~Once, at the end of v9, compare the charges with the running VMs on a host that has run for a
+  day.~~ The owner dropped this trial on 1 January 2027, to finish the rebuild and try it in use.
 - The 25 s, the 5 s and the default shares are inherited. Victims are tried one after another,
   because nobody knows what a sleep frees until it is measured.
 

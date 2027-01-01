@@ -127,8 +127,9 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
   between them.
 - A join answers with a warning when a stricter imp gets a peer that could relay for it. It names
   the peers for which `canSee` says yes, and counts the others.
-- `networks.list`, `join` and `leave` answer with the members that the caller may see, and count the
-  others. `networks.warnings` gives the warnings of a join again, for one imp.
+- `networks.list`, `join` and `leave` answer with only the members that the caller may see. They
+  don't count the others, because nobody can act on the number, and it tells a limited caller when
+  others come and go. `networks.warnings` gives the warnings of a join again, for one imp.
 - Traffic between peers doesn't wake a peer.
 
 ## Guest DNS
