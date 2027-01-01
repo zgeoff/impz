@@ -1,5 +1,4 @@
 import * as z from 'zod';
-import type { CommandRunner } from '../../platform/process/command-runner';
 
 const HandlerSchema = z.object({ Proxy: z.string().optional() });
 
@@ -60,9 +59,13 @@ export function parseServeStatus(json: string): ServeStatus {
   }
 }
 
+type RunCommand = (
+  argv: readonly string[],
+) => Promise<{ readonly exitCode: number; readonly stdout: string }>;
+
 // tailscaled takes a serve port on the tailnet IP itself, so an impd listener
 // on it never sees the traffic.
-export async function readServePorts(run: CommandRunner): Promise<readonly number[]> {
+export async function readServePorts(run: RunCommand): Promise<readonly number[]> {
   try {
     const result = await run(['tailscale', 'serve', 'status', '--json']);
 

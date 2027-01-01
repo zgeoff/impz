@@ -9,7 +9,9 @@ import { serveTailnetSockets } from '../features/tailnet-names/serve-tailnet-soc
 import { createServiceServe } from '../features/tailnet-names/service-serve';
 import { createServicesApi } from '../features/tailnet-names/services-api';
 import { runChecked } from '../platform/process/run-checked';
+import { waitWithin } from '../platform/process/wait-within';
 import type { ProxyIngress } from '../services/wake-proxy/types';
+import { buildImpdLog } from './build-impd-log';
 import type { TailnetNamesAssembly } from './types';
 
 interface TailnetNamesCore extends Pick<TailnetNamesDeps, 'imps' | 'stopping'> {
@@ -51,12 +53,13 @@ export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIn
       stopping: core.stopping,
     }),
     serve: createServiceServe(
-      (argv, runOptions) => runChecked(argv, runOptions ?? {}, options.runCommand),
+      (argv, runOptions) => runChecked(argv, runOptions, options.runCommand),
       (json) => parseServeStatus(json).services,
     ),
     sockets: serveTailnetSockets({
       settings: { dataDir, prefix: names.prefix },
       listen: proxy.listen,
+      log: buildImpdLog('proxy'),
     }),
     isSlotTarget: (target) => isSlotTarget(target, slotPorts),
     readSuffix: async () => {
@@ -66,7 +69,8 @@ export function assembleTailnetNames(core: TailnetNamesCore, proxy: Pick<ProxyIn
 
       return suffix === '' ? null : suffix;
     },
-    startTimer: options.clock.schedule,
+    waitWithin: (work, durationMs) => waitWithin(work, durationMs, options.clock.schedule),
+    log: buildImpdLog('tailnet'),
     stopping: core.stopping,
   });
 

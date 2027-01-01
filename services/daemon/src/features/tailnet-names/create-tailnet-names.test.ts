@@ -14,7 +14,9 @@ import invariant from 'tiny-invariant';
 import { countSlots, deriveSlotAddress } from '../../core/drivers/network/derive-slot-address';
 import { createImpFollowers } from '../../core/state/create-imp-followers';
 import { listCoreImps } from '../../core/write-imp/read-core-imp';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { readImpByName } from '../../platform/db/list-imps';
+import { waitWithin } from '../../platform/process/wait-within';
 import type { TailscaleStatus } from '../../services/access/auth/tailscale-status';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
@@ -71,6 +73,7 @@ async function setupTest() {
   const sockets = serveTailnetSockets({
     settings: { dataDir: harness.dataDir, prefix: '' },
     listen: proxy.listen,
+    log: buildImpdLog('proxy'),
   });
 
   stack.defer(() => sockets.stopSockets());
@@ -99,7 +102,8 @@ async function setupTest() {
     sockets,
     isSlotTarget: (target) => isSlotTarget(target, slotPorts),
     readSuffix: () => Promise.resolve('tail1234.ts.net'),
-    startTimer: clock.schedule,
+    waitWithin: (work, durationMs) => waitWithin(work, durationMs, clock.schedule),
+    log: buildImpdLog('tailnet'),
     stopping: stopping.signal,
   };
 
@@ -1919,6 +1923,7 @@ test.each<{
   const sockets = serveTailnetSockets({
     settings: { dataDir: ctx.dataDir, prefix: '' },
     listen: ctx.proxy.listen,
+    log: buildImpdLog('proxy'),
   });
 
   ctx.stack.defer(() => sockets.stopSockets());

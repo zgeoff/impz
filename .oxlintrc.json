@@ -691,12 +691,8 @@
             "services/daemon/src/platform/http/proxy/build-error-page.ts",
             "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,start-real-timer,start-timer,tap-stream}.ts"
           ],
-          "daemon-tailnet-names": ["services/daemon/src/features/tailnet-names/**"],
           "daemon-tailnet-names-config": [
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
-          ],
-          "daemon-tailnet-names-inputs": [
-            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-timer,wait-within}.ts"
           ],
           "daemon-public-exposure": ["services/daemon/src/features/public-exposure/**"],
           "daemon-public-exposure-copy-part": [
@@ -1556,7 +1552,7 @@
             "ignore": [
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
-              "services/daemon/src/features/{commands,host-upkeep,imps-api,leases,mcp}/*.test.ts",
+              "services/daemon/src/features/{commands,host-upkeep,imps-api,leases,mcp,tailnet-names}/*.test.ts",
               "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
@@ -1567,7 +1563,6 @@
               "services/daemon/src/features/sign-in/**",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/credential-broker/**",
-              "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/host-identity/*.test.ts",
               "services/daemon/src/services/images/**",
@@ -1729,18 +1724,6 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-wake-proxy", "daemon-part-contracts", "daemon-wake-proxy-inputs"],
             "reason": "The wake proxy is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the calls to imps."
-          },
-          {
-            "name": "daemon-tailnet-names-dependencies",
-            "from": ["daemon-tailnet-names"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-tailnet-names",
-              "daemon-part-contracts",
-              "daemon-tailnet-names-inputs",
-              "daemon-wake-proxy-contract"
-            ],
-            "reason": "Tailnet names is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the wake proxy and tailscaled."
           },
           {
             "name": "daemon-public-exposure-dependencies",

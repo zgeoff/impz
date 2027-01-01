@@ -1,5 +1,3 @@
-import type { CommandOptions } from '../../platform/process/command-runner';
-
 // each service this host serves, with one `<scheme>:<port> <target>` entry per handler
 export type ServedServices = ReadonlyMap<string, readonly string[]>;
 
@@ -22,14 +20,21 @@ export function parseEntryTarget(entry: string): string {
 
 const COMMAND_LIMIT_MS = 10_000;
 
+interface ServeCommandOptions {
+  readonly signal: AbortSignal;
+
+  // written to the command's stdin; none leaves it closed
+  readonly stdin?: string;
+}
+
 export function createServiceServe(
-  run: (argv: readonly string[], options?: CommandOptions) => Promise<string>,
+  run: (argv: readonly string[], options: ServeCommandOptions) => Promise<string>,
   parseServed: (json: string) => ServedServices,
 ): ServiceServe {
   // a tailscaled that hangs would hold up every later pass, and impd's stop
   const runLimited = (
     argv: readonly string[],
-    options: Pick<CommandOptions, 'stdin'> = {},
+    options: Pick<ServeCommandOptions, 'stdin'> = {},
   ): Promise<string> => run(argv, { ...options, signal: AbortSignal.timeout(COMMAND_LIMIT_MS) });
 
   return {
