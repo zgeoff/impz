@@ -169,22 +169,27 @@ test.skipIf(readZfsTestPool() === null).each([
     await writeChangedBlocks(sourceDisk, path);
   });
 
-  invariant('id' in copied, JSON.stringify(copied));
-
   const savedKeys = await target.backend.readArtifactKeys('saved-');
   const storage = await readLiveStorage(target.host.db);
   const copiedPath = await target.readDisk(blocks);
 
   expect({
-    blocks: { id: copied.id, diskBytes: copied.diskBytes, holds: copied.holds },
+    copied,
     disk: await readFile(copiedPath),
     stages: await target.backend.readArtifactKeys('new-'),
     saved: savedKeys.length,
     liveKeys: storage.artifactKeys,
   }).toStrictEqual({
-    blocks: {
+    copied: {
       id: blocks,
+      kind: 'image',
+      origin: null,
+      wasPending: false,
       diskBytes: disk.length,
+      memory: null,
+      createdAtMs: expect.any(Number),
+      digest: null,
+      isMissing: false,
       holds: [{ feature: 'block-transfer', key: blocks }],
     },
     disk,

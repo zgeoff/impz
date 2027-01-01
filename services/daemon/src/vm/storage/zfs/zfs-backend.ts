@@ -156,16 +156,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
-  const removeMountsUnder = async (name: string): Promise<void> => {
-    for (const [directory, source] of parseZfsMounts(readMounts())) {
-      if (source.startsWith(`${name}/`)) {
-        await zfs.unmount(directory);
-
-        removeMountDir(directory);
-      }
-    }
-  };
-
   const removeDataset = async (name: string): Promise<void> => {
     const retired = `${datasets.retired}/${Bun.randomUUIDv7()}`;
 
@@ -307,7 +297,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     setupMount,
     removeMount,
     removeMountDir,
-    removeMountsUnder,
     removeDataset,
     startReclaim: reclaim.startReclaim,
     buildDiskName,

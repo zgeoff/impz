@@ -48,8 +48,8 @@ export const DISK_TIMEOUT_MS = 120_000;
 // its own.
 export const PART_NAMES = ['disk', 'vmstate', 'mem', 'zfs-stream'] as const;
 
-// A create stages its files under `new-` and its operation's ID, and a fetch stages each artifact
-// under `fetch-`, its operation's ID and the artifact's ID.
+// A create stages its files under `new-` and its operation's ID. The fetch of an older release staged
+// each artifact under `fetch-`, its operation's ID and the artifact's ID.
 export const CREATE_STAGE_PREFIX = 'new-';
 export const FETCH_STAGE_PREFIX = 'fetch-';
 

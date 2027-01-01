@@ -177,8 +177,19 @@ test('it strips inherited memory from a disk-only zfs clone', async () => {
 
   const disk = await ctx.readDiskPath(child);
 
-  expect({ cloned, entries: await readdir(dirname(disk)) }).toMatchObject({
-    cloned: { diskBytes: 5, memory: null },
+  expect({ cloned, entries: await readdir(dirname(disk)) }).toStrictEqual({
+    cloned: {
+      id: child,
+      kind: 'image',
+      origin: null,
+      wasPending: false,
+      diskBytes: 5,
+      memory: null,
+      createdAtMs: expect.any(Number),
+      digest: null,
+      isMissing: false,
+      holds: [{ feature: 'review-files', key: 'clone' }],
+    },
     entries: ['rootfs.ext4'],
   });
 });

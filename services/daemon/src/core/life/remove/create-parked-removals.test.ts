@@ -10,6 +10,7 @@ import {
 } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
@@ -529,7 +530,7 @@ test('it guards a queued removal against transaction failure and refuses cancell
   expect(ctx.fake.alive.size).toBe(0);
 });
 
-test('it retries a removal whose disk stays busy through a restart', async () => {
+test('it retries a claimed removal whose disk stays busy through a restart', async () => {
   const attempts: string[] = [];
   let blocked = true;
 
@@ -557,9 +558,12 @@ test('it retries a removal whose disk stays busy through a restart', async () =>
     },
   });
 
-  const imp = await ctx.imps.createImp({ name: 'pine', image: 'base', start: false });
+  const id = Bun.randomUUIDv7();
+  const claim = buildSeedClaim(id, 'pine', 'receiving', 'inbound');
 
-  await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'PARKED' });
+  await ctx.imps.createImp({ id, name: 'pine', image: 'base', start: false, claim });
+
+  await expect(ctx.imps.destroyImpId(id, claim.token)).rejects.toMatchObject({ code: 'PARKED' });
 
   const [work] = await ctx.readRemovals();
 
@@ -573,7 +577,7 @@ test('it retries a removal whose disk stays busy through a restart', async () =>
     expect(ctx.impd.governed.operations.readParked(work.id)).not.toBeNull();
   });
 
-  await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'PARKED' });
+  await expect(ctx.imps.destroyImpId(id, claim.token)).rejects.toMatchObject({ code: 'PARKED' });
 
   expect(attempts).toHaveLength(6);
 
@@ -585,7 +589,7 @@ test('it retries a removal whose disk stays busy through a restart', async () =>
 
   expect(attempts).toHaveLength(7);
 
-  const gone = await readImpById(ctx.db, imp.id);
+  const gone = await readImpById(ctx.db, id);
 
   expect(gone).toBeUndefined();
 });
