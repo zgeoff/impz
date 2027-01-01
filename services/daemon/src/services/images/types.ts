@@ -62,7 +62,6 @@ type GuardQueries = NonNullable<Parameters<LiveGuard>[0]>;
 
 // The images of the host, as one connection of the database reads them and records their use
 export interface ImageStore {
-  readonly queries: GuardQueries;
   readonly listImages: () => Promise<ImageRecord[]>;
 
   // the images that lost their last name, and that an imp with backup on was made from
@@ -104,6 +103,8 @@ export interface ImageStore {
 
 // the same in an open transaction, where the names, the aliases and the pins change too
 export interface ImageWrites extends ImageStore {
+  readonly queries: GuardQueries;
+
   // Points a name at files, and away from those that had it. A null ref keeps the name's own.
   readonly writeImageName: (
     filesID: string,

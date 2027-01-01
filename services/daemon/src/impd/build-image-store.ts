@@ -18,7 +18,6 @@ import type { ImageStore } from '../services/images/types';
 // The rows that the images service reads through one connection
 export function buildImageStore(db: ImpQueries): ImageStore {
   return {
-    queries: db,
     listImages: () => listImages(db),
     listNamelessImages: () => listNamelessImages(db),
     readImageByName: (name) => readImageByName(db, name),

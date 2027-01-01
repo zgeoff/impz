@@ -565,10 +565,6 @@
             "services/daemon/src/services/images/storage/write-image-name.ts"
           ],
           "daemon-images-entry": ["services/daemon/src/services/images/create-images.ts"],
-          "daemon-image-disks": [
-            "services/daemon/src/services/images/derive-image-name.ts",
-            "services/daemon/src/services/images/{adds,builders,pull,rootfs}/**"
-          ],
           "daemon-image-tar-writer": [
             "services/daemon/src/services/images/rootfs/write-tar-rootfs.ts"
           ],

@@ -8,6 +8,7 @@ import { buildImageStore } from './build-image-store';
 export function buildImageWrites(trx: ImpTransaction): ImageWrites {
   return {
     ...buildImageStore(trx),
+    queries: trx,
     writeImageName: (filesID, name, detail) => writeImageName(trx, filesID, name, detail),
     removeImageName: (filesID, name) => removeImageName(trx, filesID, name),
     listNameRefs: async (filesID) => {

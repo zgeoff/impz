@@ -6,7 +6,7 @@ import type { Clock } from '@zgeoff/std';
 import { buildImageConflict } from '../build-image-conflict';
 import { ImageError } from '../image-error';
 import { requireHostArch } from '../require-host-arch';
-import type { GuestExec, ImageRecord, ImageStore } from '../types';
+import type { GuestExec, ImageRecord, ImageStore, ImageWrites } from '../types';
 import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { readOciConfig } from './read-oci-config';
@@ -22,7 +22,7 @@ interface BuilderImageOptions {
 
 interface GuestImageSource {
   readonly ref: string;
-  readonly check: (queries: ImageStore['queries']) => Promise<void>;
+  readonly check: (queries: ImageWrites['queries']) => Promise<void>;
 
   // the platform manifest's digest of a pulled image; null for an image built in the builder
   readonly manifestDigest: string | null;

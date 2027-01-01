@@ -28,6 +28,7 @@ import type { FilesID } from '../core/tables/types';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImp } from '../platform/db/list-imps';
 import { writeConsistentCopy } from '../platform/db/write-database-copy';
+import { ImpdError } from '../platform/errors/impd-error';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import {
@@ -2874,6 +2875,39 @@ test.each([
     artifact: undefined,
     diskExists: false,
   });
+});
+
+// The API answers 500 for any error but impd's own.
+test.each<[string, (images: Awaited<ReturnType<typeof setupTest>>['images']) => Promise<unknown>]>([
+  ['addImage', (images) => images.addImage('--help', 'x')],
+  ['requireNewName', (images) => images.requireNewName(BUILDER_IMAGE, 'oci')],
+  ['removeImage', (images) => images.removeImage('gone')],
+  ['resolveImage', (images) => images.resolveImage('gone')],
+  ['resolveCallerImage', (images) => images.resolveCallerImage('gone')],
+  ['updateImageAlias', (images) => images.updateImageAlias('agent', 'gone')],
+  ['removeImageAlias', (images) => images.removeImageAlias('gone')],
+  [
+    'updateImagePin',
+    (images) => images.updateImagePin('gone', { isPinned: true, subject: 'tester' }, null),
+  ],
+])('it refuses %s with an error of impd', async (_name, call) => {
+  const ctx = await setupTest();
+
+  await expect(call(ctx.images)).rejects.toBeInstanceOf(ImpdError);
+});
+
+test('#addImage refuses an image over the file limit with an error of impd', async () => {
+  const ctx = await setupTest();
+  const saved = await ctx.startImageHost({ env: { IMP_BUILD_IMAGE_MAX_FILES: '1' } });
+
+  saved.host.impd.setBuilders(
+    buildStubImageBuilder({
+      exported: [createFilesTar(saved.host.dataDir, { one: '1\n', two: '2\n', three: '3\n' })],
+      repoDigest: `sha256:${'b'.repeat(64)}`,
+    }).builders,
+  );
+
+  await expect(saved.host.impd.images.addImage('busybox', 'web')).rejects.toBeInstanceOf(ImpdError);
 });
 
 test('#resolveImage returns an alias’s target and bumps its last use in the same statement', async () => {
