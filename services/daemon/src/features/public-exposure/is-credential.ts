@@ -53,7 +53,7 @@ function parsePresented(auth: 'token' | 'basic', authorization: string | null): 
 }
 
 function isSameHash(left: string, right: string): boolean {
-  const [leftBytes, rightBytes] = [Buffer.from(left), Buffer.from(right)];
+  const [leftBytes, rightBytes] = [Buffer.from(left, 'base64url'), Buffer.from(right, 'base64url')];
 
   return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes);
 }
