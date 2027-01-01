@@ -15,6 +15,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
+import { buildStubAfter } from '../test-utils/build-stub-after';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
@@ -896,7 +897,10 @@ test('it names beside the fork the grants a scoped token could not copy', async 
       id: 1,
       result: {
         content: [
-          { type: 'text', text: expect.stringContaining('Grants not copied: gh (not-grantable)') },
+          {
+            type: 'text',
+            text: expect.stringContaining('The fork did not get: secret gh (not yours to give)'),
+          },
         ],
         isError: false,
       },
@@ -955,7 +959,10 @@ test('it reports beside the fork each grant it did not get', async () => {
       id: 1,
       result: {
         content: [
-          { type: 'text', text: expect.stringContaining('Grants not copied: gh (not-grantable)') },
+          {
+            type: 'text',
+            text: expect.stringContaining('The fork did not get: secret gh (not yours to give)'),
+          },
         ],
         isError: false,
       },
@@ -1056,27 +1063,25 @@ test('it reports beside the fork why it got none of the grants', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.stringContaining('the fork has none') }],
+        content: [
+          { type: 'text', text: expect.stringContaining('The fork did not get: every grant (') },
+        ],
         isError: false,
       },
     },
   ]);
 });
 
-test('it reports uncertainty of a fork from an impd that sends none', async () => {
+test('it says that what the fork did not get is unknown when the fork takes over 25 seconds', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
-
-  ctx.stack.defer(() => mcp.close());
-
-  const sent: unknown[] = [];
-
   await createReadyImp(ctx.rootClient, { name: 'dev-a' });
 
-  await mcp.receive(
+  const held = ctx.fake.hold('boot');
+
+  const receiving = ctx.mcp.receive(
     JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -1084,30 +1089,93 @@ test('it reports uncertainty of a fork from an impd that sends none', async () =
       params: { name: 'imp_fork', arguments: { source: 'dev-a', name: 'dev-b' } },
     }),
     {
-      reply: (message) => {
-        sent.push(JSON.parse(message));
-      },
-      client: createImpClient({
-        url: 'http://impd.test',
-        token: 'root-token',
-
-        fetch: buildStubImpdReleaseFetch(ctx.sendToImpd, {
-          withoutFields: { 'imps/fork': ['grantsNotCopied', 'grantsError'] },
-        }).fetch,
-      }),
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
       guard: buildImpGuard({ all: true }),
       scope: 'manage',
     },
   );
 
-  await ctx.rootClient.imps.get({ name: 'dev-b' });
+  await held.reached;
 
-  expect(sent).toStrictEqual([
+  ctx.advance(25_000);
+  held.release();
+
+  await receiving;
+
+  expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.stringContaining('did not report') }],
+        content: [
+          {
+            type: 'text',
+            text: expect.toEndWith(
+              'The fork took too long for impd to say what it did not get, such as a grant.',
+            ),
+          },
+        ],
+        isError: false,
+      },
+    },
+  ]);
+});
+
+test('it says that a fork of over 50 seconds is pending, and the fork goes on', async () => {
+  const ctx = await setupTest();
+
+  const timers = buildStubAfter();
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock, after: timers.after });
+
+  ctx.stack.defer(() => mcp.close());
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
+
+  const held = ctx.fake.hold('boot');
+
+  const receiving = mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_fork', arguments: { source: 'dev-a', name: 'dev-b' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  await held.reached;
+
+  timers.fire(50_000);
+
+  await receiving;
+
+  held.release();
+
+  await waitFor(async () => {
+    const fork = await ctx.rootClient.imps.get({ name: 'dev-b' });
+
+    expect(fork.state).toBe('running');
+  });
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: 'pending: impd is still making dev-b. Call imp_inspect to see its state. The fork may not get every grant of dev-a.',
+          },
+        ],
         isError: false,
       },
     },

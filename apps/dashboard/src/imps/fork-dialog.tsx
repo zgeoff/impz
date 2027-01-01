@@ -1,11 +1,13 @@
 import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
+import { waitForImpChange } from '@impz/client/internal';
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import styles from '../forms/form.module.css';
 import { readText } from '../forms/read-text';
+import { WAITS } from '../impd/constants';
 import { useImpd } from '../impd/impd';
 import { useRefresh } from '../impd/use-refresh';
 import { Modal } from '../modal/modal';
@@ -25,12 +27,16 @@ export function ForkDialog(props: ForkDialogProps) {
   const navigate = useNavigate();
 
   const fork = useMutation({
-    mutationFn: (name: string) =>
-      impd.client.imps.fork({
+    mutationFn: async (name: string) => {
+      const forked = await impd.client.imps.fork({
         source: props.source.id,
         name,
         ...(props.checkpoint !== undefined && { checkpoint: props.checkpoint }),
-      }),
+        ...WAITS,
+      });
+
+      return waitForImpChange(impd.client, forked);
+    },
     onSuccess: async (imp) => {
       await refresh();
 

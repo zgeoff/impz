@@ -2,7 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { ORPCError } from '@orpc/client';
 import { OperationError } from './operation-error';
 import { waitForImpChange } from './wait-for-imp-change';
 
@@ -89,21 +88,24 @@ test('it throws the failure of a start though another start has brought the imp 
   await expect(waitForImpChange(ctx.client, changed)).rejects.toBeInstanceOf(OperationError);
 });
 
-test('it throws the code and message of an answer that says the change failed', async () => {
+test('it throws the failure of work that had ended when impd answered', async () => {
   const ctx = await setupTest();
 
-  const waiting = waitForImpChange(ctx.client, {
-    operationID: 'job',
-    state: 'failed',
-    result: null,
-    error: { code: 'DISK_FULL', message: 'The pool is full.' },
-  });
+  await ctx.settled.imps.stop({ name: 'dev' });
 
-  await expect(waiting).rejects.toBeInstanceOf(ORPCError);
+  ctx.fake.queue('boot', 'fail');
+
+  const changed = await ctx.client.imps.start({ name: 'dev', waitSeconds: 25 });
+
+  const waiting = waitForImpChange(ctx.client, changed);
+
+  await expect(waiting).rejects.toBeInstanceOf(OperationError);
+
+  expect(changed.state).toBe('failed');
 
   await expect(waiting).rejects.toMatchObject({
-    code: 'DISK_FULL',
-    message: 'The pool is full.',
+    code: changed.error?.code,
+    message: changed.error?.message,
   });
 });
 

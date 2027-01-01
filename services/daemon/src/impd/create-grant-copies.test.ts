@@ -36,15 +36,13 @@ async function setupTest() {
 test('it reports a fork whose grants cannot be copied, and logs the cause', async () => {
   const ctx = await setupTest();
 
-  const report = await withImpTransaction(ctx.db, (trx) =>
+  const left = await withImpTransaction(ctx.db, (trx) =>
     ctx.copies.copyForkGrants(trx, ctx.dev, { ...ctx.copy, id: 'gone', name: 'gone' }, () => true),
   );
 
-  expect(report).toStrictEqual({
-    notCopied: [],
-    error:
-      "the source's grants could not be copied, so the fork has none; impd's log has the cause",
-  });
+  expect(left).toStrictEqual([
+    { what: 'every grant', why: 'impd could not copy the grants, and its log has the cause' },
+  ]);
 
   expect(ctx.logs).toContainEqual(
     expect.toStartWith('WARNING impd.imps imp=gone forked without the grants of dev: '),
@@ -54,17 +52,14 @@ test('it reports a fork whose grants cannot be copied, and logs the cause', asyn
 test('it skips a grant the caller may not make on a fork, and logs why', async () => {
   const ctx = await setupTest();
 
-  const report = await withImpTransaction(ctx.db, (trx) =>
+  const left = await withImpTransaction(ctx.db, (trx) =>
     ctx.copies.copyForkGrants(trx, ctx.dev, ctx.copy, () => false),
   );
 
-  expect(report).toStrictEqual({
-    notCopied: [{ secret: 'gh', reason: 'not-grantable' }],
-    error: null,
-  });
+  expect(left).toStrictEqual([{ what: 'secret gh', why: 'not yours to give' }]);
 
   expect(ctx.logs).toContain(
-    'INFO impd.imps imp=copy forked without grant gh of dev: the caller may not grant it',
+    'INFO impd.imps imp=copy forked without secret gh of dev: not yours to give',
   );
 });
 
@@ -81,13 +76,13 @@ test('it gives a fork a github-app grant from before scopes as it is', async () 
 
   await seedUncheckedGrant(ctx, 'dev', 'app', { filter: null, scope: null });
 
-  const report = await withImpTransaction(ctx.db, (trx) =>
+  const left = await withImpTransaction(ctx.db, (trx) =>
     ctx.copies.copyForkGrants(trx, ctx.dev, ctx.copy, () => true),
   );
 
   const copied = await listGrants(ctx.impd, 'copy');
 
-  expect(report).toStrictEqual({ notCopied: [], error: null });
+  expect(left).toStrictEqual([]);
 
   expect(copied).toStrictEqual([
     { secret: 'app', filter: null, scope: null },
@@ -107,13 +102,15 @@ test('it skips a grant that clashes on a fork, and logs why', async () => {
 
   await ctx.client.grants.add({ name: 'copy', secret: 'gh-api' });
 
-  const report = await withImpTransaction(ctx.db, (trx) =>
+  const left = await withImpTransaction(ctx.db, (trx) =>
     ctx.copies.copyForkGrants(trx, ctx.dev, ctx.copy, () => true),
   );
 
-  expect(report).toStrictEqual({ notCopied: [{ secret: 'gh', reason: 'clash' }], error: null });
+  expect(left).toStrictEqual([
+    { what: 'secret gh', why: 'the fork has another credential for its host' },
+  ]);
 
   expect(ctx.logs).toContain(
-    'INFO impd.imps imp=copy forked without grant gh of dev: it has another credential for that host',
+    'INFO impd.imps imp=copy forked without secret gh of dev: the fork has another credential for its host',
   );
 });

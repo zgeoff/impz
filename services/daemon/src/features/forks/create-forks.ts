@@ -19,23 +19,24 @@ type ForkHandler = Handlers<'forks'>['imps']['fork'];
 type ForkRequest = Parameters<ForkHandler>[0];
 
 interface CopiedSource {
-  readonly definition: SourceCopy['copy']['definition'];
+  readonly copy: SourceCopy['copy'];
   readonly input: FilledForkInput;
 }
 
 // Copies the source's disk, and its memory when the call asks, into saved files, and then creates an
 // imp from them. Each step holds one imp, and the source is free again before the fork exists.
 export function createForks(deps: ForkDeps) {
-  const createFork = (
+  const createFork = async (
     request: ForkRequest,
     call: Caller,
     source: CopiedSource,
     checkFiles: (trx: Trx) => Promise<Refused | null>,
-  ): Promise<CreatedFork | Refused> =>
-    deps.createImp({
+  ): Promise<CreatedFork | Refused> => {
+    const made = await deps.createImp({
       input: source.input,
       asked: request,
       source: call.imp,
+      recordFork: call.recordImp,
       checkSource: async (trx) => {
         const current = await deps.readImp(call.impID, trx);
 
@@ -50,13 +51,16 @@ export function createForks(deps: ForkDeps) {
           return imp;
         }
 
-        const copied = source.definition;
+        const copied = source.copy.definition;
 
         return imp.project === copied.project && isDeepStrictEqual(imp.labels, copied.labels)
           ? checkFiles(trx)
           : buildSourceChanged(request.source);
       },
     });
+
+    return isRefused(made) ? made : { id: made.id, left: [...source.copy.left, ...made.left] };
+  };
 
   const buildInput = (source: SourceCopy, request: ForkRequest, call: Caller): ForkInput => {
     const caller = call.caller.principal;
@@ -94,7 +98,7 @@ export function createForks(deps: ForkDeps) {
 
       const files = await held.capture({ id, hold: deps.hold, hasMemory: request.memory });
 
-      return { definition: source.copy.definition, input: { ...input, ...files } };
+      return { copy: source.copy, input: { ...input, ...files } };
     });
 
   const forkSource = async (request: ForkRequest, call: Caller): Promise<CreatedFork | Refused> => {
@@ -102,7 +106,8 @@ export function createForks(deps: ForkDeps) {
     const saved = [id];
 
     try {
-      const source = await captureSource(request, call, id);
+      // the caller follows the fork, and sees no operation of the copy
+      const source = await deps.runApart(() => captureSource(request, call, id));
 
       if (isRefused(source)) {
         return source;
@@ -157,7 +162,7 @@ export function createForks(deps: ForkDeps) {
     await deps.requireCreatable(input);
 
     const diskFiles = { id: checkpoint.id, diskBytes: checkpoint.diskBytes };
-    const copied = { definition: source.copy.definition, input: { ...input, diskFiles } };
+    const copied = { copy: source.copy, input: { ...input, diskFiles } };
 
     return createFork(request, call, copied, async (trx) => {
       const current = await deps.readCheckpoint(call.impID, checkpoint.id, trx);
@@ -181,21 +186,13 @@ export function createForks(deps: ForkDeps) {
   };
 
   const fork: ForkHandler = async (request, call) => {
-    const made = await forkImp(request, call);
+    const begun = await deps.begin(call.caller.principal.id, () => forkImp(request, call));
 
-    if (isRefused(made)) {
-      return made;
-    }
+    return call.answer(begun, async (made) => {
+      const view = await call.showImp(made.id);
 
-    const view = await call.showImp(made.id);
-
-    const grants = made.grants;
-
-    return {
-      ...view,
-      grantsNotCopied: grants.notCopied,
-      ...(grants.error !== null && { grantsError: grants.error }),
-    };
+      return { ...view, left: made.left };
+    });
   };
 
   const procedures: Handlers<'forks'> = { imps: { fork } };

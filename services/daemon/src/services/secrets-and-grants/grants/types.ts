@@ -1,6 +1,7 @@
-import type { Grant, GrantFilter, GrantNotCopied, GrantScope } from '@impz/api';
+import type { Grant, GrantFilter, GrantScope } from '@impz/api';
 import type { SecretRef } from '../../../api/types';
 import type { CopyPath } from '../../../core/definition/define-copy-part';
+import type { Left } from '../../../core/definition/types';
 import type { Refused } from '../../../core/tables/refused';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
@@ -59,13 +60,6 @@ export interface CopiedGrants {
   readonly scopedGrants: readonly ScopedGrant[];
 }
 
-export interface ForkGrantsReport {
-  readonly notCopied: readonly GrantNotCopied[];
-
-  // why the fork has none of its source's grants; null when they were copied
-  readonly error: string | null;
-}
-
 export interface SkippedGrant {
   readonly secret: string;
   readonly reason: string;
@@ -106,13 +100,13 @@ export interface Grants {
   // the same grants by name alone, so a filter that can't be read hides none of them
   readonly listGrantNames: (id: ImpID) => Promise<readonly string[]>;
 
-  // for the transaction that creates a fork
+  // for the transaction that creates a fork; answers the grants that stay with the source
   readonly copyGrants: (
     trx: Trx,
     from: ImpID,
     to: WritableImp,
     mayGrant: (secret: SecretRef) => boolean,
-  ) => Promise<readonly GrantNotCopied[]>;
+  ) => Promise<readonly Left[]>;
 
   // with no proof, so also from a claimed imp; null takes every grant
   readonly dropGrants: (

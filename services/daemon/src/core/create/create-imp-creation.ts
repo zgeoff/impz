@@ -137,6 +137,7 @@ export function createImpCreation<TInput>(
             invariant(operationId !== null, 'the row commits with its operation');
 
             started.resolve(operationId);
+            request.onStored?.(operationId);
 
             return runHeld(imp, operationId, { startedAtMs, isResumed: false });
           },
@@ -273,11 +274,14 @@ function buildCreateError(
   operation: Readonly<Operation> | null,
   parked: { readonly why: string } | null,
 ): Error {
-  if (operation !== null && toVisibleCreate(operation).state === 'cancelled') {
-    return new ImpdError('PRECONDITION_FAILED', { message: 'the create was cancelled' });
+  // one whose clean-up is stuck has ended for its caller
+  const visible = operation === null ? null : toVisibleCreate(operation);
+
+  if (visible?.state === 'cancelled') {
+    return new ImpdError('CANCELLED', { message: 'the create was cancelled' });
   }
 
-  const error = operation?.error ?? null;
+  const error = visible?.error ?? null;
 
   if (error !== null) {
     return new ImpdError(error.code, { message: error.message });

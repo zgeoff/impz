@@ -89,7 +89,7 @@ test('it lets an imp move only while it is private', async () => {
 });
 
 test.each([
-  ['twin', 'A fork starts private.'],
+  ['twin', 'a fork starts private'],
   ['kept', 'A restored imp starts private.'],
 ] as const)('it says that a %s copy of a public imp starts private', async (path, why) => {
   const ctx = await setupTest();

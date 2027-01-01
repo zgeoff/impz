@@ -31,7 +31,7 @@ export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,
   work: Readonly<{
-    beginner: Pick<Beginner, 'begin'>;
+    beginner: Pick<Beginner, 'begin' | 'runApart' | 'noteStored'>;
     capture: ReturnType<ImpdStorage['createCapture']>;
     templateOperation: ReturnType<typeof createTemplateOperation>;
     creates: Pick<
@@ -72,6 +72,9 @@ export function createImpdServices(
   const forkDeps = buildForkDeps(config.memoryForks, work.core, {
     db,
     now: deps.clock.now,
+    begin: work.beginner.begin,
+    runApart: work.beginner.runApart,
+    noteStored: work.beginner.noteStored,
     policies: parts.policies,
     exposures: parts.exposures,
     files: saved.files,

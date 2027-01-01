@@ -4,6 +4,8 @@ import type { ForkDeps } from '../../impd/create-parts';
 // What the forks need, for an impd on which no test makes one.
 export function buildStubForkDeps(): ForkDeps {
   return {
+    begin: refuseCall,
+    runApart: refuseCall,
     withSource: refuseCall,
     readSource: refuseCall,
     readImp: refuseCall,

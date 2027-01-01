@@ -134,7 +134,7 @@ export { findOnlySchema } from './contract/find-only-schema';
 export type { ForbiddenReason } from './contract/imp-errors';
 export { isImpAllowed } from './rules/is-imp-allowed';
 export { ImpKindSchema, ImpSchema, ImpStateSchema } from './schemas/imp-schema';
-export type { ForkResult, GrantNotCopied } from './schemas/fork-result-schema';
+export type { ForkResult } from './schemas/fork-result-schema';
 
 export type {
   Imp,

@@ -16,7 +16,7 @@ field.
 ## The call
 
 ```ts
-const fork = await client.imps.fork({ from: 'web', name: 'web-2', waitSeconds: 25 });
+const fork = await client.imps.fork({ source: 'web', name: 'web-2', waitSeconds: 25 });
 // { operationID: 'op_88', state: 'succeeded', error: null, result: {
 //     id: 'imp-52', name: 'web-2', state: 'running', …
 //     left: [{ what: 'secret npm', why: 'not yours to give' }] } }
@@ -243,14 +243,15 @@ hold that this feature has on saved files, because no call is left that could us
 
 ## What stays and what changes
 
-| Behaviour                                                    |                                              | Held by the test                |
-| ------------------------------------------------------------ | -------------------------------------------- | ------------------------------- |
-| A source that changed project or labels refuses the fork     | kept                                         | `create-forks.test.ts`          |
-| The disk is copied while the source is paused for its memory | kept                                         | `create-paused-capture.test.ts` |
-| Exec streams of the source end when its memory is copied     | kept                                         | `create-paused-capture.test.ts` |
-| A fork reports the grants that it didn't get                 | kept, in `left`                              | `create-forks.test.ts`          |
-| Grants are copied after the fork has booted                  | changed: in the commit that makes it         | `create-forks.test.ts`          |
-| The answer is the whole view of the fork                     | kept, with `left` for all that stayed behind | `create-forks.test.ts`          |
+| Behaviour                                                    |                                                                         | Held by the test                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------- |
+| A source that changed project or labels refuses the fork     | kept                                                                    | `create-forks.test.ts`          |
+| The disk is copied while the source is paused for its memory | kept                                                                    | `create-paused-capture.test.ts` |
+| Exec streams of the source end when its memory is copied     | kept                                                                    | `create-paused-capture.test.ts` |
+| A fork reports the grants that it didn't get                 | kept, in `left`                                                         | `create-forks.test.ts`          |
+| Grants are copied after the fork has booted                  | changed: in the commit that makes it                                    | `create-forks.test.ts`          |
+| The answer is the whole view of the fork                     | kept, with `left` for all that stayed behind                            | `create-forks.test.ts`          |
+| The call answers once the fork runs                          | changed: with its operation, and with the fork when it ends in the wait | `create-forks.test.ts`          |
 
 ## Designer's calls and assumptions
 

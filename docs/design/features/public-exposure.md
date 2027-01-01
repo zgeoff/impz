@@ -306,8 +306,9 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends an open request when the imp is taken off` and
       `it ends an open WebSocket when the imp is taken off` in
       `features/public-exposure/create-public-exposure.test.ts`
-- [ ] The answer of a fork says that the copy is not public. Today the fork is private, and its
-      answer shows no exposure, but `left` doesn't name it
+- [x] The answer of a fork says that the copy is not public:
+      `it forks $from without the exposure, the rows of a feature, the hold or the checkpoints of its source, which keeps them`
+      in `features/forks/create-forks.test.ts`
 - [x] The answer of a restore says that the copy is not public:
       `#restoreBackup says which imps were public, and leaves them off the internet` in
       `features/backups/create-backup-service.test.ts`

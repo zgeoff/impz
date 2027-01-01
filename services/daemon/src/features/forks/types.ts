@@ -1,6 +1,7 @@
-import type { EgressPolicy, GrantNotCopied, GuestArch, ImpState, PrincipalId } from '@impz/api';
+import type { EgressPolicy, GuestArch, ImpState, PrincipalId } from '@impz/api';
 import type { Call, PartCaller } from '../../api/types';
-import type { ImpCopy } from '../../core/definition/types';
+import type { ImpCopy, Left } from '../../core/definition/types';
+import type { Begun } from '../../core/events/types';
 import type { Files, Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
@@ -68,7 +69,7 @@ interface HeldSource {
   readonly capture: (request: CaptureRequest) => Promise<ForkFiles>;
 }
 
-export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
+export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller' | 'recordImp'>;
 
 interface CreateRequest {
   readonly input: FilledForkInput;
@@ -79,16 +80,16 @@ interface CreateRequest {
 
   // decides first in the transaction that makes the fork; a refusal means that there is no fork
   readonly checkSource: (trx: Trx) => Promise<Refused | null>;
+
+  // takes the fork last in that transaction
+  readonly recordFork: Call['recordImp'];
 }
 
 export interface CreatedFork {
   readonly id: ImpID;
-  readonly grants: {
-    readonly notCopied: readonly GrantNotCopied[];
 
-    // why the fork has none of its source's grants; null when they were copied
-    readonly error: string | null;
-  };
+  // what stayed with the source
+  readonly left: readonly Left[];
 }
 
 interface FoundCheckpoint {
@@ -98,6 +99,14 @@ interface FoundCheckpoint {
 }
 
 export interface ForkDeps {
+  // Runs work that a caller asked for, and answers with the first operation that it stores: the
+  // create of the fork. Nothing that the work does apart counts.
+  readonly begin: <T>(
+    startedBy: PartCaller['principal']['id'],
+    work: () => Promise<T | Refused>,
+  ) => Promise<Begun<T> | Refused>;
+  readonly runApart: <T>(work: () => T) => T;
+
   // Waits for the source's turn, and then checks the caller again. It refuses a claimed imp. The
   // reference is how the caller names the source, for the words of a refusal.
   readonly withSource: <T>(

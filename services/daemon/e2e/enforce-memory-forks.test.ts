@@ -101,7 +101,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   const forkStarted = performance.now();
 
-  await ctx.client.imps.fork({ source, name: fork, memory: true });
+  await ctx.client.imps.fork({ source, name: fork, memory: true, waitSeconds: 25 });
 
   writeMetric('memoryForkMs', Math.round(performance.now() - forkStarted));
 
@@ -254,7 +254,7 @@ test('it gives a memory fork its own machine ID before its network opens', async
     `nohup sh -c 'while :; do echo | nc -w 1 ${gateway} ${String(listener.port)} >/dev/null 2>&1 && cat /etc/machine-id >> /dev/shm/reached; done' >/dev/null 2>&1 &`,
   );
 
-  await ctx.client.imps.fork({ source, name: fork, memory: true });
+  await ctx.client.imps.fork({ source, name: fork, memory: true, waitSeconds: 25 });
   await ctx.client.imps.setPolicy({ name: fork, policy: { mode: 'open' } });
   await ctx.client.imps.wake({ name: fork, waitSeconds: 25 });
 

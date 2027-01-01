@@ -63,7 +63,7 @@ test('it copies service logs and starts independent services in a disk fork', as
   const ctx = await setupTest();
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.imps.fork({ source: 'box', name: 'copy' });
+  await ctx.client.imps.fork({ source: 'box', name: 'copy', waitSeconds: 25 });
   await ctx.client.services.remove({ name: 'box', service: 'web' });
 
   const logs = await ctx.client.services.logs({ name: 'copy', service: 'web', lines: 10 });
@@ -79,7 +79,13 @@ test('it starts a checkpoint fork with the services removed since capture', asyn
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
   await ctx.client.checkpoints.create({ name: 'box', label: 'before', waitSeconds: 25 });
   await ctx.client.services.remove({ name: 'box', service: 'web' });
-  await ctx.client.imps.fork({ source: 'box', name: 'copy', checkpoint: 'before' });
+
+  await ctx.client.imps.fork({
+    source: 'box',
+    name: 'copy',
+    checkpoint: 'before',
+    waitSeconds: 25,
+  });
 
   expect(ctx.runs.map((run) => run.imp)).toStrictEqual(['box', 'copy']);
 });

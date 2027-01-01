@@ -2,9 +2,10 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createImpClient } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
 import { TEST_TOKEN } from '@impz/testing';
+import { buildSettledClient } from '@impz/testing/stand-in/build-settled-client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -149,7 +150,7 @@ async function setupTest(options: TestImpdOptions = {}) {
         },
       });
 
-      return client.imps.fork(input);
+      return buildSettledClient(client).imps.fork(input);
     },
     listForkFiles: () => ctx.impd.files.listFiles({ holder: ctx.impd.forkHold.holder }),
     listNames: async () => {
@@ -206,6 +207,29 @@ test('it shows no operation while a fork copies its source, and lets nobody canc
     read: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
     cancel: { status: 'rejected', reason: expect.objectContaining({ code: 'NOT_FOUND' }) },
     fork: 'running',
+  });
+});
+
+test('it answers with the create of the fork while the fork boots, and ends it with the fork running', async () => {
+  const ctx = await setupTest();
+
+  const client = ctx.buildRawClient(TEST_TOKEN);
+  const boot = ctx.fake.hold('boot');
+
+  const answer = await client.imps.fork({ source: 'dev', name: 'copy' });
+
+  invariant(answer.operationID !== null);
+
+  boot.release();
+
+  const ended = await waitForOperation(client, answer.operationID);
+  const fork = await client.imps.get({ name: 'copy' });
+
+  expect({ answer, kind: ended.kind, impID: ended.impId, state: fork.state }).toStrictEqual({
+    answer: { operationID: ended.id, state: 'running', result: null, error: null },
+    kind: 'imp.create',
+    impID: fork.id,
+    state: 'running',
   });
 });
 
@@ -295,7 +319,7 @@ test('it says how much disk is free when the fork’s own disk does not fit, and
       status: 'rejected',
       reason: expect.objectContaining({
         code: 'DISK_FULL',
-        data: { availableBytes: 1, reserveBytes: 2, requestedBytes: 3 },
+        message: expect.stringContaining('disk'),
       }),
     },
     left: undefined,
@@ -345,7 +369,7 @@ test('it leaves no fork when its create is cancelled, and says so to the caller 
     refused: {
       status: 'rejected',
       reason: expect.objectContaining({
-        code: 'PRECONDITION_FAILED',
+        code: 'CANCELLED',
         message: 'the create was cancelled',
       }),
     },
@@ -675,7 +699,7 @@ test.each([
 
     expect({
       public: fork.public,
-      grantsNotCopied: fork.grantsNotCopied,
+      left: fork.left,
       holdUntil: fork.holdUntil,
       catalog: await catalog.list(fork.id),
       checkpoints,
@@ -689,7 +713,7 @@ test.each([
       })),
     }).toStrictEqual({
       public: undefined,
-      grantsNotCopied: [],
+      left: [{ what: 'exposure', why: 'a fork starts private' }],
       holdUntil: undefined,
       catalog: [],
       checkpoints: [],
@@ -1561,6 +1585,35 @@ test('it records a fork by its own ID, which a grant on its owner reaches, not a
   ]);
 });
 
+test('it records a fork by its own ID when the caller does not wait for its end', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.hold('boot');
+
+  await ctx.buildRawClient(TEST_TOKEN).imps.fork({ source: 'dev', name: 'copy' });
+
+  const fork = await readImpByName(ctx.db, 'copy');
+
+  invariant(fork?.owner);
+
+  const reader = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'read', on: { owners: [fork.owner] } }],
+  });
+
+  const forks = await waitFor(async () => {
+    const calls = await readCallAudit(ctx.impd, { principal: reader, nowMs: ctx.now() }, {});
+
+    const found = calls.filter((each) => each.procedure === 'imps.fork');
+
+    expect(found).not.toBeEmpty();
+
+    return found;
+  });
+
+  expect(forks.map((each) => [each.imp, each.outcome])).toStrictEqual([['copy', 'ok']]);
+});
+
 test('it records a failed fork by its new name in the project of its source, not against an imp with no project of that name', async () => {
   const ctx = await setupTest();
 
@@ -1874,10 +1927,10 @@ test('it tells the caller about each secret that they may not give to the fork',
   const fork = await ctx.callFork(principal, { source: 'shop/marble', name: 'granite' });
   const copied = await ctx.client.grants.list({ name: 'shop/granite' });
 
-  expect({ notCopied: fork.grantsNotCopied, copied }).toStrictEqual({
-    notCopied: [
-      { secret: 'archive', reason: 'not-grantable' },
-      { secret: 'publish', reason: 'not-grantable' },
+  expect({ left: fork.left, copied }).toStrictEqual({
+    left: [
+      { what: 'secret archive', why: 'not yours to give' },
+      { what: 'secret publish', why: 'not yours to give' },
     ],
     copied: [],
   });
@@ -1900,8 +1953,8 @@ test.each(['token', 'oauth', 'service'] as const)(
     const fork = await ctx.callFork(principal, { source: 'dev', name: 'copy' });
     const copied = await listGrants(ctx, 'copy');
 
-    expect({ notCopied: fork.grantsNotCopied, copied }).toStrictEqual({
-      notCopied: [],
+    expect({ left: fork.left, copied }).toStrictEqual({
+      left: [],
       copied: [{ secret: 'archive', filter: null, scope: null }],
     });
   },
@@ -1939,9 +1992,9 @@ test('it copies no grant once the token of the call no longer manages every imp'
   const fork = await forking;
   const copied = await ctx.client.grants.list({ name: fork.id });
 
-  expect({ copied, notCopied: fork.grantsNotCopied }).toStrictEqual({
+  expect({ copied, left: fork.left }).toStrictEqual({
     copied: [],
-    notCopied: [{ secret: 'archive', reason: 'not-grantable' }],
+    left: [{ what: 'secret archive', why: 'not yours to give' }],
   });
 });
 

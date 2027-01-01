@@ -4,6 +4,8 @@ import {
   LabelsSchema,
   NameSchema,
   ProjectNameSchema,
+  WaitSecondsSchema,
+  buildChangedSchema,
   procedure,
 } from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
@@ -45,9 +47,12 @@ export const PUBLIC = {
             // also copies the memory of a running source, so the fork wakes with its processes
             // running
             memory: z.boolean().default(false),
+            waitSeconds: WaitSecondsSchema,
           }),
         )
-        .output(ForkResultSchema),
+
+        // once the source is copied, as the operation is the create of the fork
+        .output(buildChangedSchema(ForkResultSchema)),
     },
   },
 } as const satisfies PublicPart;

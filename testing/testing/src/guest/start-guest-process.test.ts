@@ -286,7 +286,7 @@ test('it runs an exec in a fork, which the handler sees by the fork’s name', a
 
   await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
-  await ctx.impd.client.imps.fork({ source: 'box', name: 'copy' });
+  await ctx.impd.client.imps.fork({ source: 'box', name: 'copy', waitSeconds: 25 });
 
   const result = await ctx.impd.client.run('copy', ['true']);
 

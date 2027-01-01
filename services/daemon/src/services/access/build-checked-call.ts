@@ -148,15 +148,13 @@ export function buildCheckedCall(
     };
 
   const by = checkImp();
+  const impCall: ImpCall = { ...common, impID, imp: identity, by, recordImp: options.recordImp };
 
   if (access.on === 'grant') {
     const expected = findField(input, access.secretField);
 
     return {
-      ...common,
-      impID,
-      imp: identity,
-      by,
+      ...impCall,
       byGrant: {
         imp: by,
         secret: (secret) =>
@@ -168,5 +166,5 @@ export function buildCheckedCall(
     };
   }
 
-  return { ...common, impID, imp: identity, by };
+  return impCall;
 }

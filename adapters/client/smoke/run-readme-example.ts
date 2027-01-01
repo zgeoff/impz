@@ -9,7 +9,7 @@ export async function runReadmeExample(): Promise<Imp> {
   await waitForOperation(imp, operation.id);
 
   await imp.checkpoints.create({ name: 'dev', label: 'clean', waitSeconds: 25 });
-  await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: 'clean' });
+  await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: 'clean', waitSeconds: 25 });
 
   const [startError, started] = await safe(imp.imps.start({ name: 'dev', waitSeconds: 25 }));
 

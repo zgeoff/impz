@@ -7,7 +7,7 @@ import { toCreateParams } from '../core/create/to-create-params';
 import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
-import { isRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
@@ -19,13 +19,13 @@ import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import type { ServicePorts } from '../platform/db/service-ports-schema';
 import { withImpSavepoint } from '../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
+import { isImpdError } from '../platform/errors/impd-error';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { canGiveSecret } from '../services/access/principal/can-give-secret';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
 import { requireCreateAccess } from '../services/access/require-create-access';
 import { readImageArtifact } from '../services/images/storage/create-image';
 import type { PolicyStore } from '../services/network-policy/types';
-import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildForkInput } from './build-fork-input';
@@ -50,6 +50,11 @@ interface ForkCreateInput extends ForkInput, Pick<FilledFork, 'diskFiles' | 'mem
 export interface ForkHost {
   readonly db: ImpDatabase;
   readonly now: () => number;
+  readonly begin: ForkDeps['begin'];
+  readonly runApart: ForkDeps['runApart'];
+
+  // tells the call that the create of its fork is stored
+  readonly noteStored: (operationID: string) => void;
   readonly policies: Pick<PolicyStore, 'readCopied'>;
   readonly exposures: {
     readonly readLeft: (path: 'twin', id: ImpID, trx?: Trx) => Promise<readonly Left[]>;
@@ -99,7 +104,7 @@ export function buildForkDeps(
   };
 
   const createImp: ForkDeps['createImp'] = async (request) => {
-    const answer: { refused?: Refused; grants?: ForkGrantsReport } = {};
+    const answer: { refused?: Refused; left?: readonly Left[] } = {};
     const asked = request.input;
     const principal = asked.caller;
     const source = request.source;
@@ -120,9 +125,11 @@ export function buildForkDeps(
         // the caller's rights may have shrunk since the call began
         const live = await requireLiveCredential(trx, principal, host.now());
 
-        answer.grants = await host.grants.copyForkGrants(trx, source, fork, (secret) =>
+        answer.left = await host.grants.copyForkGrants(trx, source, fork, (secret) =>
           canGiveSecret(live.principal, secret),
         );
+
+        request.recordFork({ id: fork.id, name: fork.name, project: fork.project });
       },
     };
 
@@ -131,14 +138,19 @@ export function buildForkDeps(
         params: toCreateParams(request.asked),
         principal: principal.id,
         readInput: () => Promise.resolve(input),
+        onStored: host.noteStored,
       });
 
-      invariant(answer.grants, 'the transaction that makes a fork copies its grants');
+      invariant(answer.left, 'the transaction that makes a fork copies its grants');
 
-      return { id: toTagged<ImpID>(fork.id), grants: answer.grants };
+      return { id: toTagged<ImpID>(fork.id), left: answer.left };
     } catch (error) {
       if (answer.refused !== undefined) {
         return answer.refused;
+      }
+
+      if (isImpdError(error, 'CANCELLED')) {
+        return buildRefused(error.code, error.message);
       }
 
       throw error;
@@ -146,6 +158,8 @@ export function buildForkDeps(
   };
 
   return {
+    begin: host.begin,
+    runApart: host.runApart,
     withSource: (call, work) => {
       const source = { kind: 'resolved' as const, imp: call.imp, reference: call.reference };
 

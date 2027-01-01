@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { ORPCError } from '@orpc/client';
+import { OperationError } from './operation-error';
 import { waitForChangeEnd } from './wait-for-change-end';
 
 async function setupTest() {
@@ -55,7 +55,7 @@ test('it throws the code and message of a removal that is parked', async () => {
 
   const waiting = waitForChangeEnd(ctx.client, removed);
 
-  await expect(waiting).rejects.toBeInstanceOf(ORPCError);
+  await expect(waiting).rejects.toBeInstanceOf(OperationError);
 
   await expect(waiting).rejects.toMatchObject({
     code: 'PARKED',
