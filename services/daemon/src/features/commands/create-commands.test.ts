@@ -15,6 +15,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { z } from 'zod';
 import { readRequestFacts } from '../../api/read-request-facts';
+import type { Principal } from '../../api/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
 import { readImpByName } from '../../platform/db/list-imps';
@@ -54,6 +55,36 @@ async function setupTest(
     guest,
     port: new URL(harness.url).port,
     execClient: createImpClient({ url: harness.url, token: 'root-token' }),
+
+    // asks for a ticket to `dev` as the principal, past the sign-in of a request
+    askTicketAs: async (principal: Principal): Promise<unknown> => {
+      const node = ['exec', 'ticket'].reduce<unknown>(
+        (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
+        harness.impd.api.router,
+      );
+
+      invariant(node instanceof Procedure, 'exec.ticket is no procedure');
+
+      const ticket: unknown = await callProcedure(
+        node,
+        { name: 'dev' },
+        { context: { principal, ends: null }, path: ['exec', 'ticket'] },
+      );
+
+      return ticket;
+    },
+
+    // the audit rows are written after the answer, so this waits for the first
+    readTicketOutcomes: () =>
+      waitFor(async () => {
+        const calls = await listApiCalls(harness.db, null, 100, null);
+
+        const tickets = calls.filter((call) => call.procedure === 'exec.ticket');
+
+        expect(tickets).not.toBeEmpty();
+
+        return tickets.map((call) => call.outcome);
+      }),
   });
 }
 
@@ -1202,32 +1233,36 @@ test('it audits an exec ticket that it refuses because the token went during the
     { afterReads: 1 },
   );
 
-  const node = ['exec', 'ticket'].reduce<unknown>(
-    (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
-    ctx.impd.api.router,
-  );
+  await expect(ctx.askTicketAs(removed)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  invariant(node instanceof Procedure, 'exec.ticket is no procedure');
-
-  const asking = callProcedure(
-    node,
-    { name: 'dev' },
-    { context: { principal: removed, ends: null }, path: ['exec', 'ticket'] },
-  );
-
-  await expect(asking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  const outcomes = await waitFor(async () => {
-    const calls = await listApiCalls(ctx.db, null, 100, null);
-
-    const tickets = calls.filter((call) => call.procedure === 'exec.ticket');
-
-    expect(tickets).not.toBeEmpty();
-
-    return tickets.map((call) => call.outcome);
-  });
+  const outcomes = await ctx.readTicketOutcomes();
 
   expect(outcomes).toStrictEqual(['UNAUTHORIZED']);
+});
+
+test('it audits an exec ticket that it refuses because the credential expired during the call', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  // the first read is the access check before the handler, which still lets the caller in
+  const expiring = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({ revokedBy: [], expiresAt: ctx.now() + 30_000 }),
+    () => {
+      ctx.advance(30_000);
+
+      return Promise.resolve();
+    },
+    { afterReads: 1 },
+  );
+
+  await expect(ctx.askTicketAs(expiring)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const outcomes = await ctx.readTicketOutcomes();
+
+  expect(outcomes).toStrictEqual(['FORBIDDEN']);
 });
 
 test('it refuses exec tickets and file calls on an image builder', async () => {

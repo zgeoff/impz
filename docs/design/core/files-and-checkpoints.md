@@ -338,8 +338,8 @@ Look beside each tick for the check. Unticked items remain open. Each path start
 - [x] `it requests a fresh identity when either capture value is missing or unreliable`:
       `it uses a migrated checkpoint’s physical key and treats its identity as unknown` in
       `features/checkpoints/create-checkpoints.test.ts`, and
-      `#parseCheckpointMeta leaves identity unknown for %p` in
-      `features/checkpoints/checkpoint-record.test.ts`
+      `it reads a checkpoint whose saved identity is %p without one` in
+      `core/files/build-checkpoint-reader.test.ts`
 - [x] `it takes a system drive that it lacks, and refuses one with other bytes`:
       `it takes the system drive that it lacks, and keeps it where this host keeps its drives` and
       `it refuses a system drive with other bytes, and keeps none of it` in
