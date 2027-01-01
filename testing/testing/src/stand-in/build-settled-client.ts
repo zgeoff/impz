@@ -103,7 +103,12 @@ export function buildSettledClient(client: Client): SettledClient {
   const readMade = async (name: string, ended: Operation): Promise<Checkpoint> => {
     const checkpoints = await client.checkpoints.list({ name });
 
-    const made = checkpoints.findLast((checkpoint) => checkpoint.createdAt >= ended.createdAt);
+    // the newest one from while the work ran; the list starts with the newest
+    const made = checkpoints.find(
+      (checkpoint) =>
+        checkpoint.createdAt >= ended.createdAt &&
+        (ended.endedAt === null || checkpoint.createdAt <= ended.endedAt),
+    );
 
     invariant(made, 'a checkpoint that was made is listed');
 

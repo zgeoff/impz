@@ -33,12 +33,28 @@ test('it returns the checkpoint that impd answered with', async () => {
   expect(changed.result).toStrictEqual(checkpoint);
 });
 
-test('it finds the checkpoint of its own operation among older and newer ones', async () => {
+test('it finds no checkpoint once its own is removed, although the imp has a newer one', async () => {
+  const ctx = await setupTest();
+  const changed = await ctx.client.checkpoints.create({ name: 'dev', label: 'mine' });
+
+  await waitForChangeEnd(ctx.client, changed);
+
+  await ctx.client.checkpoints.remove({ name: 'dev', checkpoint: 'mine' });
+
+  ctx.advance(1000);
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'newer', waitSeconds: 25 });
+
+  await expect(waitForCheckpoint(ctx.client, changed)).rejects.toThrowWithMessage(
+    Error,
+    'the checkpoint was made, but is gone again',
+  );
+});
+
+test('it finds the checkpoint of its own operation beside one from the same moment and a newer one', async () => {
   const ctx = await setupTest();
 
   await ctx.client.checkpoints.create({ name: 'dev', label: 'older', waitSeconds: 25 });
-
-  ctx.advance(1000);
 
   const changed = await ctx.client.checkpoints.create({ name: 'dev', label: 'mine' });
 

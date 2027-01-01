@@ -34,9 +34,13 @@ export async function waitForCheckpoint(
 
   const checkpoints = await client.checkpoints.list({ name: ended.impId }, callOptions);
 
-  // An imp makes one checkpoint at a time, so the first one since the work began is its own. The
+  // An imp makes one checkpoint at a time, so the newest one from while the work ran is its own. The
   // list starts with the newest.
-  const made = checkpoints.findLast((checkpoint) => checkpoint.createdAt >= ended.createdAt);
+  const made = checkpoints.find(
+    (checkpoint) =>
+      checkpoint.createdAt >= ended.createdAt &&
+      (ended.endedAt === null || checkpoint.createdAt <= ended.endedAt),
+  );
 
   if (made === undefined) {
     throw new Error('the checkpoint was made, but is gone again');
