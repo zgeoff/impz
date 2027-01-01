@@ -213,7 +213,7 @@ test('it shows an exposed imp as public (token) in impz list', async () => {
 
   expect(listed).toStrictEqual({
     stdout:
-      'NAME  STATE    IMAGE   VCPUS  MEMORY    RAM      DISK     USED  SHARED  CPU  SESSIONS  IP         URL                            NOTE\ndev   running  ubuntu  2      2048 MiB  300 MiB  1.0 MiB  -     -       -    -         10.66.0.2  http://dev.imp.localhost:7080  public (token)\n',
+      'NAME  STATE    IMAGE   VCPUS  MEMORY    RAM      DISK     USED  CPU  SESSIONS  IP         URL                            NOTE\ndev   running  ubuntu  2      2048 MiB  300 MiB  1.0 MiB  -     -    -         10.66.0.2  http://dev.imp.localhost:7080  public (token)\n',
     stderr: '',
     code: 0,
   });

@@ -85,38 +85,18 @@ test('#formatImps prints session counts and shows - for unavailable counts', () 
   expect(column).toStrictEqual(['SESSIONS', '2', '0', '-', '-']);
 });
 
-test('#formatImps shows what a destroy frees and what the imp shares', () => {
+test("#formatImps shows what an imp's disk takes", () => {
   const { diskUsage, ...imp } = buildMockImp();
 
-  const usage = {
-    exclusiveBytes: 300 * 1_048_576,
-    sharedBytes: 1200 * 1_048_576,
-    measuredAt: new Date(0),
-    isPartial: false,
-    isUpperBound: false,
-  };
-
   const rows = formatImps([
-    { ...imp, diskUsage: usage },
-    { ...imp, diskUsage: { ...usage, isUpperBound: true, isPartial: true } },
+    { ...imp, diskUsage: { bytes: 300 * 1_048_576, isUpperBound: false } },
+    { ...imp, diskUsage: { bytes: 300 * 1_048_576, isUpperBound: true } },
     imp,
   ]).split('\n');
 
-  const start = rows[0]?.indexOf('USED') ?? 0;
+  const column = rows.map((row) => row.slice(rows[0]?.indexOf('USED')).split(/\s{2,}/u)[0]);
 
-  const cells = rows.map((row) =>
-    row
-      .slice(start)
-      .split(/\s{2,}/u)
-      .slice(0, 2),
-  );
-
-  expect(cells).toStrictEqual([
-    ['USED', 'SHARED'],
-    ['300 MiB', '1.2 GiB'],
-    ['<=300 MiB?', '1.2 GiB?'],
-    ['-', '-'],
-  ]);
+  expect(column).toStrictEqual(['USED', '300 MiB', '<=300 MiB', '-']);
 });
 
 test.each([

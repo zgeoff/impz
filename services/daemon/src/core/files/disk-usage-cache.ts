@@ -5,20 +5,21 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { ImpDiskUsage, StorageBackend } from '../../vm/storage/storage-backend';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { listSleepKeys } from './artifacts/list-sleep-keys';
 
 const REFRESH_DELAY_MS = 10_000;
 
-interface CachedDiskUsage extends ImpDiskUsage {
-  readonly measuredAt: Date;
-  readonly isPartial: boolean;
+interface MeasuredDisk {
+  // what a destroy of the imp frees
+  readonly bytes: number;
+  readonly isUpperBound: boolean;
 }
 
 export interface DiskUsageCache {
   readonly runPass: () => Promise<void>;
   readonly requestRefresh: () => void;
-  readonly read: (impId: string) => CachedDiskUsage | undefined;
+  readonly read: (impId: string) => MeasuredDisk | undefined;
   readonly stop: () => void;
 }
 
@@ -38,7 +39,7 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
   const startTimer = deps.startTimer ?? startRealTimer;
 
   const state: {
-    usage: Map<string, CachedDiskUsage>;
+    usage: Map<string, MeasuredDisk>;
     running: Promise<void> | null;
     cancelRefresh: (() => void) | null;
     lateDueAtMs: number | null;
@@ -52,8 +53,6 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
   };
 
   const readUsagePass = async (): Promise<void> => {
-    const measuredAt = new Date(now());
-
     try {
       const imps = await listImps(deps.db);
 
@@ -71,8 +70,11 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
         const usage = report.imps.get(imp.impId);
         const last = state.usage.get(imp.impId);
 
+        // a file that the pass did not reach can hold some of the bytes too
         if (usage !== undefined) {
-          return [[imp.impId, { ...usage, measuredAt, isPartial: report.isPartial }] as const];
+          const isUpperBound = usage.isUpperBound || report.isPartial;
+
+          return [[imp.impId, { bytes: usage.exclusiveBytes, isUpperBound }] as const];
         }
 
         return last === undefined ? [] : [[imp.impId, last] as const];

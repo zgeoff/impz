@@ -64,13 +64,7 @@ test('#ImpSchema accepts an imp with every optional field', () => {
     kind: 'user',
     maxMemoryMib: 4096,
     pluggedMib: 0,
-    diskUsage: {
-      exclusiveBytes: 1024,
-      sharedBytes: 2048,
-      measuredAt: new Date('2026-01-02T04:05:06.000Z'),
-      isPartial: false,
-      isUpperBound: true,
-    },
+    diskUsage: { bytes: 1024, isUpperBound: true },
     public: { auth: 'token' },
     ramMib: 512,
     rssMib: 600,
@@ -622,17 +616,11 @@ test('#ImpSchema rejects a negative exclusive disk usage', () => {
     url: 'https://dev.example.com',
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    diskUsage: {
-      exclusiveBytes: -1,
-      sharedBytes: 2048,
-      measuredAt: new Date('2026-01-02T04:05:06.000Z'),
-      isPartial: false,
-      isUpperBound: false,
-    },
+    diskUsage: { bytes: -1, isUpperBound: false },
   });
 
   expect(result.error?.issues).toPartiallyContain({
-    path: ['diskUsage', 'exclusiveBytes'],
+    path: ['diskUsage', 'bytes'],
     code: 'too_small',
   });
 });

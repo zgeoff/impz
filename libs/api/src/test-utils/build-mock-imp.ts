@@ -12,10 +12,7 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   const lastActiveAt = faker.date.between({ from: createdAt, to: faker.defaultRefDate() });
 
   const diskUsage: NonNullable<Imp['diskUsage']> = {
-    exclusiveBytes: faker.number.int({ min: 0, max: 2 ** 40 }),
-    sharedBytes: faker.number.int({ min: 0, max: 2 ** 40 }),
-    measuredAt: lastActiveAt,
-    isPartial: false,
+    bytes: faker.number.int({ min: 0, max: 2 ** 40 }),
     isUpperBound: false,
   };
 

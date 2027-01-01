@@ -15,7 +15,6 @@ import { REPO_ROOT, instance, readToken, runCommand } from './instance';
 
 const IMP_SCRIPT = join(REPO_ROOT, 'scripts', 'impz');
 const ApiResourcesSchema = ImpSchema.shape.resources.unwrap();
-const ApiDiskUsageSchema = ImpSchema.shape.diskUsage.unwrap();
 
 // impz prints each Date as its ISO string, so the row takes the API's fields and gives
 // each date its JSON shape.
@@ -35,6 +34,7 @@ const ImpRowSchema = ImpSchema.pick({
   port: true,
   url: true,
   ramMib: true,
+  diskUsage: true,
   error: true,
   sessions: true,
   cpu: true,
@@ -42,7 +42,6 @@ const ImpRowSchema = ImpSchema.pick({
 }).extend({
   lastActiveAt: z.iso.datetime(),
   sleptAt: z.iso.datetime().optional(),
-  diskUsage: ApiDiskUsageSchema.extend({ measuredAt: z.coerce.date() }).optional(),
   resources: ApiResourcesSchema.extend({
     sample: ApiResourcesSchema.shape.sample.unwrap().pick({ cpuThrottledMs: true }).optional(),
   }).optional(),

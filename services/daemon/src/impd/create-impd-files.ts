@@ -105,17 +105,7 @@ export async function createImpdFiles(
         imps.flatMap((imp) => {
           const measured = stored.diskUsage.read(imp.id);
 
-          return measured === undefined
-            ? []
-            : [
-                [
-                  toTagged<ImpID>(imp.id),
-                  {
-                    bytes: measured.exclusiveBytes,
-                    isUpperBound: measured.isUpperBound,
-                  },
-                ] as const,
-              ];
+          return measured === undefined ? [] : [[toTagged<ImpID>(imp.id), measured] as const];
         }),
       );
 

@@ -7,7 +7,6 @@ export const IMP_HEADER = [
   'RAM',
   'DISK',
   'USED',
-  'SHARED',
   'CPU',
   'SESSIONS',
   'IP',

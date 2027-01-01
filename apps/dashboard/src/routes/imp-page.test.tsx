@@ -53,7 +53,7 @@ test('it shows the RAM and disk use of the imp', async () => {
   await rendered.findByRole('heading', { name: 'web' });
 
   expect(rendered.getByText('300 MiB owned, 340 MiB resident')).toBeInTheDocument();
-  expect(rendered.getByText('4.0 KiB / 32.0 GiB, 0 B shared')).toBeInTheDocument();
+  expect(rendered.getByText('4.0 KiB / 32.0 GiB')).toBeInTheDocument();
 });
 
 test('it lists the checkpoints of the imp', async () => {

@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createImpClient, waitForOperation } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -638,6 +639,29 @@ test('#imps.get fails a reference to no imp for a caller whose grants reach ever
     code: 'NOT_FOUND',
     data: { name: 'shop/missing' },
   });
+});
+
+test("#imps.get shows what an imp's disk takes", async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  // the disk use comes from FIEMAP, which a tmpfs lacks
+  const dataDir = await mkdtemp('/var/tmp/imps-api-');
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const harness = await startTestImpd(stack, { dataDir });
+
+  await harness.createTestImage('base');
+
+  const imp = await createReadyImp(harness.client, { name: 'dev' });
+
+  await harness.tickers.fire('disk-usage');
+
+  const shown = await harness.client.imps.get({ name: imp.id });
+
+  expect(shown.diskUsage).toStrictEqual({ bytes: expect.toBePositive(), isUpperBound: false });
 });
 
 test('#imps.update takes one lock for the two references of one imp', async () => {

@@ -3,7 +3,5 @@ import { formatMib } from '@impz/shared';
 import { formatDiskUsage } from './format-disk-usage';
 
 export function formatDiskUse(imp: Imp): string {
-  const [used] = formatDiskUsage(imp.diskUsage);
-
-  return `${used} / ${formatMib(imp.diskMib)}`;
+  return `${formatDiskUsage(imp.diskUsage)} / ${formatMib(imp.diskMib)}`;
 }
