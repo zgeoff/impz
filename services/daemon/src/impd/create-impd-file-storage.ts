@@ -1,19 +1,16 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildArtifactManifest } from '../core/files/artifacts/build-artifact-manifest';
 import { buildPartDigests } from '../core/files/artifacts/build-part-digests';
 import { runPartHashes } from '../core/files/artifacts/run-part-hashes';
 import type { FileStorage, StageFileRequest, StagedFile, WriteStage } from '../core/files/types';
-import type { Bytes } from '../core/tables/types';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
-import { toStreamBound } from '../platform/to-stream-bound';
 import { buildSystemDrivePath } from '../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { parseStorageKey } from '../vm/storage/parse-storage-key';
-import type { ArtifactStreams, StorageBackend } from '../vm/storage/storage-backend';
+import type { StorageBackend } from '../vm/storage/storage-backend';
 import { deriveFileSha256 } from '../vm/storage/system-file-info';
 import { createStageRoomGrower } from './create-stage-room-grower';
 import { openSavedFilePaths } from './open-saved-file-paths';
@@ -26,8 +23,6 @@ interface FileStorageDeps {
 
 export function createImpdFileStorage(deps: Readonly<FileStorageDeps>): FileStorage {
   const storage = deps.storage;
-  const streams = storage.streams;
-  const estimate = streams?.estimateArtifact;
 
   const openDisk = async (key: string) => {
     if (parseStorageKey(key).kind === 'legacy-checkpoint') {
@@ -127,13 +122,6 @@ export function createImpdFileStorage(deps: Readonly<FileStorageDeps>): FileStor
         throw error;
       }
     },
-    streams:
-      streams === undefined || estimate === undefined
-        ? null
-        : {
-            form: 'zfs',
-            open: (key, close) => openStream(streams, estimate, key, close),
-          },
   };
 }
 
@@ -144,9 +132,6 @@ async function writeStage(
   growRoom: Parameters<FileStorage['stage']>[2],
 ): Promise<StagedFile> {
   const storage = deps.storage;
-  const state = { isReceived: false, sizeBytes: 0 };
-  const streams = storage.streams;
-  const openReceived = streams?.openReceived;
 
   const systemDrive =
     request.systemDriveDigest === null
@@ -160,18 +145,14 @@ async function writeStage(
   const stageDirectory = await storage.openArtifactTree(request.key, request.baseKey ?? undefined);
 
   const diskPath = join(stageDirectory, 'rootfs.ext4');
-  const stageParts = [...parts, ...(needsDrive ? ['system-drive'] : [])];
+  const drivePath = needsDrive ? join(stageDirectory, 'system-drive') : null;
 
   if (request.baseKey !== null) {
     await trimClonedTree(stageDirectory, request.hasMemory, needsDrive);
   }
 
-  const stagePaths = stageParts.map((part) => {
-    const name = part === 'disk' ? 'rootfs.ext4' : part;
-
-    return join(stageDirectory, name);
-  });
-
+  const paths = parts.map((part) => (part === 'disk' ? diskPath : join(stageDirectory, part)));
+  const stagePaths = [...paths, ...(drivePath === null ? [] : [drivePath])];
   const readCloneAllocation = storage.readCloneAllocation;
 
   const baselineCloneBytes =
@@ -204,109 +185,48 @@ async function writeStage(
     {
       disk: diskPath,
       memory: request.hasMemory ? stageDirectory : null,
-      systemDrive: needsDrive ? join(stageDirectory, 'system-drive') : null,
-      receive:
-        streams === undefined ||
-        openReceived === undefined ||
-        request.hasMemory ||
-        request.baseKey !== null
-          ? null
-          : async (bytes, limits) => {
-              invariant(!state.isReceived, 'A saved disk already has a stream.');
-
-              let closed = false;
-
-              const close = (): void => {
-                if (!closed) {
-                  closed = true;
-
-                  bytes.close();
-                }
-              };
-
-              try {
-                await grow(limits.maxBytes);
-
-                await streams.receive(
-                  {
-                    stageKey: request.key,
-                    artifactId: request.finalKey,
-                    quotaBytes: limits.maxBytes,
-                    diskBytes: limits.diskBytes,
-                    ...(limits.signal === undefined ? {} : { signal: limits.signal }),
-                  },
-                  openBody(bytes.output, close),
-                );
-
-                state.isReceived = true;
-              } finally {
-                close();
-              }
-            },
+      systemDrive: drivePath,
     },
     grow,
   );
 
-  const received = state.isReceived
-    ? await openReceived?.(request.key, request.finalKey)
-    : undefined;
+  const stats = await Promise.all(paths.map((path) => readRegularFile(path)));
 
-  const directory = received?.directory ?? stageDirectory;
+  const [disk] = stats;
 
-  const paths = parts.map((part) => {
-    const name = part === 'disk' ? 'rootfs.ext4' : part;
+  invariant(disk !== undefined, `No disk for ${request.id}`);
 
-    return join(directory, name);
-  });
+  let driveBytes = 0;
 
-  const storedDrive = needsDrive ? join(directory, 'system-drive') : null;
+  if (drivePath !== null) {
+    const drive = await readRegularFile(drivePath);
 
-  try {
-    const stats = await Promise.all(paths.map((path) => readRegularFile(path)));
-
-    const [disk] = stats;
-
-    invariant(disk !== undefined, `No disk for ${request.id}`);
-
-    if (storedDrive !== null) {
-      const drive = await readRegularFile(storedDrive);
-
-      if ((await deriveFileSha256(storedDrive)) !== request.systemDriveDigest) {
-        throw new Error(`The system drive of ${request.id} has a different digest.`);
-      }
-
-      state.sizeBytes += drive.blocks * 512;
+    if ((await deriveFileSha256(drivePath)) !== request.systemDriveDigest) {
+      throw new Error(`The system drive of ${request.id} has a different digest.`);
     }
 
-    await writeToDiskAsync([...paths, ...(storedDrive === null ? [] : [storedDrive]), directory]);
-
-    const sealed = request.seals
-      ? await sealStageParts(request, { parts, paths }, new AbortController().signal, deps.run)
-      : null;
-
-    const hasImageConfig =
-      request.kind === 'image' ? await Bun.file(join(directory, 'config.json')).exists() : false;
-
-    return {
-      diskBytes: disk.size,
-      sizeBytes: hasImageConfig
-        ? await countTreeBytes(directory)
-        : stats.reduce((bytes, info) => bytes + info.blocks * 512, state.sizeBytes),
-      parts,
-      digest: sealed?.digest ?? null,
-      partDigests: sealed?.partDigests ?? null,
-      commit: async () => {
-        if (received === undefined || streams === undefined) {
-          await storage.renameArtifact(request.key, request.finalKey);
-        } else {
-          await streams.commit(request.key, request.finalKey);
-          await storage.removeArtifact(request.key);
-        }
-      },
-    };
-  } finally {
-    await received?.close();
+    driveBytes = drive.blocks * 512;
   }
+
+  await writeToDiskAsync([...stagePaths, stageDirectory]);
+
+  const sealed = request.seals
+    ? await sealStageParts(request, { parts, paths }, new AbortController().signal, deps.run)
+    : null;
+
+  const hasImageConfig =
+    request.kind === 'image' ? await Bun.file(join(stageDirectory, 'config.json')).exists() : false;
+
+  return {
+    diskBytes: disk.size,
+    sizeBytes: hasImageConfig
+      ? await countTreeBytes(stageDirectory)
+      : stats.reduce((bytes, info) => bytes + info.blocks * 512, driveBytes),
+    parts,
+    digest: sealed?.digest ?? null,
+    partDigests: sealed?.partDigests ?? null,
+    commit: () => storage.renameArtifact(request.key, request.finalKey),
+  };
 }
 
 async function trimClonedTree(
@@ -345,32 +265,6 @@ async function readAllocatedBytes(paths: readonly string[]): Promise<number> {
   }
 
   return bytes;
-}
-
-function openBody(output: Bytes['output'], close: Bytes['close']): ReadableStream<Uint8Array> {
-  const iterator = output[Symbol.asyncIterator]();
-  let cancelled = false;
-
-  return new ReadableStream({
-    pull: async (controller) => {
-      const next = await iterator.next();
-
-      if (cancelled) {
-        return;
-      }
-
-      if (next.done === true) {
-        controller.close();
-      } else {
-        controller.enqueue(next.value);
-      }
-    },
-    cancel: () => {
-      cancelled = true;
-
-      close();
-    },
-  });
 }
 
 async function readRegularFile(path: string) {
@@ -425,61 +319,4 @@ async function readSystemDrive(dataDir: string, directory: string, digest: strin
   const exists = await Bun.file(local).exists();
 
   return exists ? local : join(directory, 'system-drive');
-}
-
-async function openStream(
-  streams: Pick<ArtifactStreams, 'openSend'>,
-  estimate: (key: string) => Promise<number>,
-  key: string,
-  close: () => Promise<void>,
-): Promise<{ readonly maxBytes: number; readonly body: Bytes }> {
-  const estimateBytes = await estimate(key);
-
-  const maxBytes = toStreamBound(estimateBytes);
-
-  const sent = await streams.openSend(key);
-
-  let closing: Promise<void> | undefined;
-
-  const closeStream = async (): Promise<void> => {
-    try {
-      await sent.stop();
-    } finally {
-      await close();
-    }
-  };
-
-  const stop = (): Promise<void> => (closing ??= closeStream());
-
-  ignoreRejection(sent.done, 'the stream reader reports the command failure');
-
-  return {
-    maxBytes,
-    body: {
-      output: {
-        async *[Symbol.asyncIterator]() {
-          let bytes = 0;
-
-          try {
-            for await (const chunk of sent.stdout) {
-              bytes += chunk.byteLength;
-
-              if (bytes > maxBytes) {
-                throw new Error(`The stream of ${key} exceeded its estimated length.`);
-              }
-
-              yield chunk;
-            }
-
-            await sent.done;
-          } finally {
-            await stop();
-          }
-        },
-      },
-      close: () => {
-        ignoreRejection(stop(), 'the stream consumer does not await close');
-      },
-    },
-  };
 }

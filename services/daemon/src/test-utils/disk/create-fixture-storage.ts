@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { runCommand } from '@impz/process-bun';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -46,7 +46,6 @@ export function createFixtureStorage(
 
         return Promise.resolve();
       },
-      streams: createStreamRunner(),
       isUiomoveBugAllowed: true,
     });
   }

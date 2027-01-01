@@ -16,9 +16,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
-import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
-import { waitFor } from '@zgeoff/testing';
+import { runCommand } from '@impz/process-bun';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { WorkID } from '../../../core/drivers/disk/types';
 import type { FilesID, ImpID } from '../../../core/tables/types';
@@ -28,7 +27,6 @@ import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async'
 import { diskContract } from '../../../test-utils/disk/disk-contract';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
-import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
 import { StubZfsCrashError, buildStubZfs } from '../../../test-utils/vm/build-stub-zfs';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
@@ -99,7 +97,6 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
 
         return run(argv, settings);
       },
-      streams: fake.streams,
       readMounts: fake.readMounts,
       readModuleVersion: () => '2.4.4',
       writeToDisk: flushToDisk,
@@ -143,7 +140,6 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     dataDir: peerDir,
     root: 'tank/imp',
     run: peerFake.run,
-    streams: peerFake.streams,
     readMounts: peerFake.readMounts,
     readModuleVersion: () => '2.4.4',
   });
@@ -160,7 +156,6 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     const startPoolBackend = (run: CommandRunner = runCommand) => {
       // The zfs_uiomove bug needs a VM killed during a disk read, and these tests run no VM.
       const backend = createZfsBackend({
-        streams: createStreamRunner(),
         dataDir: dataset.dataDir,
         root: dataset.root,
         run,
@@ -211,7 +206,6 @@ test('#start refuses a userland and kernel module of different major versions', 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -238,7 +232,6 @@ test('#start warns about a minor version skew and goes on', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -270,7 +263,6 @@ test.each(['2.2.2-0ubuntu9.5', '2.3.4-1ubuntu2', '2.4.1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
-      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -303,7 +295,6 @@ test.each(['2.2.2-0ubuntu9.5', '2.3.4-1ubuntu2', '2.4.1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
-      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -335,7 +326,6 @@ test.each(['2.3.7', '2.4.2', '2.4.4', '2.5.0-1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
-      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -363,7 +353,6 @@ test('#start logs the zfs_uiomove warning and still mounts the storage when the 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -394,7 +383,6 @@ test('#start mounts nothing on a kernel module with the zfs_uiomove bug', async 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -422,7 +410,6 @@ test('#start refuses a host whose zfs kernel module is not loaded', async () => 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -449,7 +436,6 @@ test('#start refuses a data dir that is not the root dataset', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/other',
     run: ctx.fake.run,
@@ -4037,7 +4023,6 @@ test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -5561,7 +5546,7 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
   ).toStrictEqual([`tank/imp/artifacts/new-${runningOperation}`]);
 });
 
-test('#dropUnnamed with orphans removes the stream staging of a fetch that ended and keeps a running one', async () => {
+test('#dropUnnamed with orphans removes the nested staging of a fetch that ended and keeps a running one', async () => {
   const ctx = setupTest();
   const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
   const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
@@ -5575,26 +5560,12 @@ test('#dropUnnamed with orphans removes the stream staging of a fetch that ended
     templateKeys: new Set(),
   });
 
-  const streams = ctx.backend.streams;
-
-  invariant(streams !== undefined, 'a zfs backend receives streams');
-
   for (const operationId of [deadOperation, runningOperation]) {
-    const document = JSON.stringify({
-      guid: `g-${operationId}`,
-      baseGuid: null,
-      files: { 'rootfs.ext4': 'ZGlzaw==' },
-    });
+    const staging = `tank/imp/artifacts/fetch-${operationId}-`;
 
-    await streams.receive(
-      {
-        stageKey: `fetch-${operationId}-`,
-        artifactId: 'md-1',
-        quotaBytes: 64 * 1024 * 1024,
-        diskBytes: 4,
-      },
-      new Blob([buildMockSendBegin(), document]).stream(),
-    );
+    await ctx.fake.run(['zfs', 'create', staging]);
+    await ctx.fake.run(['zfs', 'create', `${staging}/md-1`]);
+    await ctx.fake.run(['zfs', 'snapshot', `${staging}/md-1@base`]);
   }
 
   const swept = await ctx.backend.dropUnnamed(
@@ -5623,7 +5594,7 @@ test('#dropUnnamed with orphans removes the stream staging of a fetch that ended
   ]);
 });
 
-test('#streams receives the same disk bytes and length as a block copy at the wire limit', async () => {
+test('#writeArtifactTree takes the disk of an artifact on another pool block by block', async () => {
   const ctx = setupTest();
 
   const live = {
@@ -5655,531 +5626,9 @@ test('#streams receives the same disk bytes and length as a block copy at the wi
     writeDiskPart(source, directory),
   );
 
-  const sender = ctx.backend.streams;
-  const receiver = ctx.peer.backend.streams;
+  const copied = await ctx.peer.backend.openPart('blocks', 'disk');
 
-  invariant(sender && receiver);
-
-  const send = await sender.openSend('source');
-
-  const wire = await new Response(send.stdout).bytes();
-
-  await send.done;
-
-  const stageKey = `fetch-${ctx.work}-`;
-
-  const body = new Blob([wire]).stream();
-
-  await receiver.receive(
-    { stageKey, artifactId: 'native', quotaBytes: wire.byteLength, diskBytes: disk.byteLength },
-    body,
-  );
-
-  await receiver.commit(stageKey, 'native');
-
-  const blockPath = await ctx.peer.backend.openPart('blocks', 'disk');
-  const nativePath = await ctx.peer.backend.openPart('native', 'disk');
-
-  expect({
-    blocks: readFileSync(blockPath),
-    native: readFileSync(nativePath),
-    locked: body.locked,
-  }).toStrictEqual({ blocks: disk, native: disk, locked: false });
-});
-
-test.each([
-  { name: 'in its first chunk', splitAt: [], startsReceive: false },
-  { name: 'after its end record', splitAt: [100, 312, -1], startsReceive: true },
-])('#streams.receive drops an oversized stream $name without leaving a stage', async (row) => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = ctx.backend.streams;
-
-  invariant(streams);
-
-  const datasets = ctx.fake.listDatasets();
-  const begin = buildMockSendBegin();
-  const document = Buffer.from('{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}');
-  const wire = Buffer.concat([begin, document]);
-  const payload = Buffer.concat([wire, Uint8Array.of(0)]);
-
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      let offset = 0;
-
-      for (const end of [...row.splitAt, payload.length]) {
-        controller.enqueue(payload.subarray(offset, end));
-
-        offset = end;
-      }
-
-      controller.close();
-    },
-  });
-
-  await expect(
-    streams.receive(
-      {
-        stageKey: 'stage',
-        artifactId: 'disk',
-        quotaBytes: wire.byteLength,
-        diskBytes: 4,
-      },
-      body,
-    ),
-  ).rejects.toThrow(/over the .*byte limit/v);
-
-  await ctx.backend.waitForReclaim();
-
-  expect({
-    datasets: ctx.fake.listDatasets(),
-    snapshots: ctx.fake.listSnapshots(),
-    createdStage: ctx.fake.commands.some(
-      (command) => command.startsWith('zfs create ') && command.endsWith('/artifacts/stage'),
-    ),
-    startedReceive: ctx.fake.commands.some((command) => command.startsWith('zfs recv ')),
-    locked: body.locked,
-  }).toStrictEqual({
-    datasets,
-    snapshots: [],
-    createdStage: row.startsReceive,
-    startedReceive: row.startsReceive,
-    locked: false,
-  });
-});
-
-test.each([
-  { name: 'in one chunk', splitAt: [] },
-  { name: 'in separate chunks', splitAt: [312] },
-])(
-  '#streams.receive clears an earlier stage when a retry sends a header and extra byte $name',
-  async (row) => {
-    const ctx = setupTest();
-
-    await ctx.backend.start({
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    });
-
-    const streams = ctx.backend.streams;
-
-    invariant(streams);
-
-    const datasets = ctx.fake.listDatasets();
-    const snapshots = ctx.fake.listSnapshots();
-    const begin = buildMockSendBegin();
-    const document = '{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}';
-    const stage = { stageKey: 'stage', artifactId: 'disk', diskBytes: 4 };
-
-    await streams.receive({ ...stage, quotaBytes: 4096 }, new Blob([begin, document]).stream());
-
-    const payload = Buffer.concat([begin, Uint8Array.of(0)]);
-
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        let offset = 0;
-
-        for (const end of [...row.splitAt, payload.byteLength]) {
-          controller.enqueue(payload.subarray(offset, end));
-
-          offset = end;
-        }
-
-        controller.close();
-      },
-    });
-
-    await expect(streams.receive({ ...stage, quotaBytes: begin.byteLength }, body)).rejects.toThrow(
-      'over the 312-byte limit',
-    );
-
-    await ctx.backend.waitForReclaim();
-
-    expect({
-      datasets: ctx.fake.listDatasets(),
-      snapshots: ctx.fake.listSnapshots(),
-      locked: body.locked,
-    }).toStrictEqual({ datasets, snapshots, locked: false });
-  },
-);
-
-test('#streams.receive takes the whole disk again when impd restarts after the first receive', async () => {
-  const ctx = setupTest();
-
-  const live = {
-    impIds: new Set<string>(),
-    checkpointIds: new Set<string>(),
-    imageDigests: new Set<string>(),
-    artifactKeys: new Set<string>(),
-    openOperationIds: new Set<string>([ctx.work]),
-    templateKeys: new Set<string>(),
-  };
-
-  await ctx.backend.start(live);
-  await ctx.peer.backend.start(live);
-
-  await ctx.peer.backend.writeArtifactTree('before', (directory) => {
-    writeFileSync(join(directory, 'rootfs.ext4'), 'fern');
-
-    return Promise.resolve();
-  });
-
-  await ctx.peer.backend.writeArtifactTree('after', (directory) => {
-    writeFileSync(join(directory, 'rootfs.ext4'), 'moss');
-
-    return Promise.resolve();
-  });
-
-  const sender = ctx.peer.backend.streams;
-  const first = ctx.backend.streams;
-
-  invariant(sender && first);
-
-  const sendBefore = await sender.openSend('before');
-
-  const wireBefore = await new Response(sendBefore.stdout).bytes();
-
-  await sendBefore.done;
-
-  const sendAfter = await sender.openSend('after');
-
-  const wireAfter = await new Response(sendAfter.stdout).bytes();
-
-  await sendAfter.done;
-
-  const stageKey = `fetch-${ctx.work}-`;
-  const request = { stageKey, artifactId: 'disk', quotaBytes: 4096, diskBytes: 4 };
-
-  await first.receive(request, new Blob([wireBefore]).stream());
-
-  ctx.fake.restart(false);
-
-  const restarted = ctx.startBackend();
-
-  await restarted.start(live);
-
-  const second = restarted.streams;
-
-  invariant(second);
-
-  await second.receive(request, new Blob([wireAfter]).stream());
-  await second.commit(stageKey, 'disk');
-
-  const path = await restarted.openPart('disk', 'disk');
-
-  expect(readFileSync(path, 'utf8')).toBe('moss');
-});
-
-test('#streams.receive rejects an overrun and reclaims its stage while cancelling the input is pending', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = ctx.backend.streams;
-
-  invariant(streams);
-
-  const datasets = ctx.fake.listDatasets();
-  const snapshots = ctx.fake.listSnapshots();
-  const begin = buildMockSendBegin();
-  const document = Buffer.from('{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}');
-  const cancellation = Promise.withResolvers<void>();
-  const reasons: unknown[] = [];
-
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(begin);
-      controller.enqueue(document);
-      controller.enqueue(Uint8Array.of(0));
-    },
-    cancel: (reason: unknown) => {
-      reasons.push(reason);
-
-      return cancellation.promise;
-    },
-  });
-
-  const received = toSettledResult(
-    streams.receive(
-      {
-        stageKey: 'stage',
-        artifactId: 'disk',
-        quotaBytes: begin.byteLength + document.byteLength,
-        diskBytes: 4,
-      },
-      body,
-    ),
-  );
-
-  ctx.stack.defer(async () => {
-    cancellation.resolve();
-
-    await received;
-  });
-
-  const outcome = await waitFor(() => received, {
-    timeoutMs: 1000,
-    label: 'receive to reject before the input cancellation settles',
-  });
-
-  await ctx.backend.waitForReclaim();
-
-  expect({
-    outcome,
-    reasons,
-    datasets: ctx.fake.listDatasets(),
-    snapshots: ctx.fake.listSnapshots(),
-    locked: body.locked,
-  }).toStrictEqual({
-    outcome: {
-      status: 'rejected',
-      reason: expect.objectContaining({ message: expect.stringMatching(/over the .*byte limit/v) }),
-    },
-    reasons: [expect.any(Error)],
-    datasets,
-    snapshots,
-    locked: false,
-  });
-});
-
-test('#streams.receive removes the stage and inspection mount when the disk length differs', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = ctx.backend.streams;
-
-  invariant(streams);
-
-  const datasets = ctx.fake.listDatasets();
-
-  const body = new Blob([
-    buildMockSendBegin(),
-    '{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}',
-  ]).stream();
-
-  await expect(
-    streams.receive(
-      { stageKey: 'stage', artifactId: 'disk', quotaBytes: 4096, diskBytes: 5 },
-      body,
-    ),
-  ).rejects.toThrow('rootfs.ext4 is 4 bytes long');
-
-  await ctx.backend.waitForReclaim();
-
-  expect({
-    datasets: ctx.fake.listDatasets(),
-    snapshots: ctx.fake.listSnapshots(),
-    checkDir: existsSync(join(ctx.dataDir, 'staging', 'check-stage')),
-    locked: body.locked,
-  }).toStrictEqual({ datasets, snapshots: [], checkDir: false, locked: false });
-});
-
-test('#streams.receive cancels the stream it was given when its staging dataset cannot be made', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = ctx.backend.streams;
-
-  invariant(streams !== undefined, 'a zfs backend receives streams');
-
-  const cancelled: string[] = [];
-  const begin = buildMockSendBegin();
-
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(begin);
-    },
-    cancel: () => {
-      cancelled.push('cancelled');
-    },
-  });
-
-  ctx.fake.failOnce((command) => command.startsWith('zfs create'));
-
-  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
-
-  const received = streams.receive(
-    {
-      stageKey: `fetch-${operationId}-`,
-      artifactId: 'md-1',
-      quotaBytes: 64 * 1024 * 1024,
-      diskBytes: 4,
-    },
-    body,
-  );
-
-  await expect(received).rejects.toThrow(/zfs create/v);
-
-  expect(cancelled).toStrictEqual(['cancelled']);
-});
-
-test('#streams.receive cancels the stream it was given at once when zfs recv fails while a read of it is pending', async () => {
-  const ctx = setupTest();
-
-  const backend = createZfsBackend({
-    dataDir: ctx.dataDir,
-    root: 'tank/imp',
-    run: ctx.fake.run,
-    readMounts: ctx.fake.readMounts,
-    readModuleVersion: () => '2.4.4',
-    streams: {
-      ...ctx.fake.streams,
-      writeTo: async (_argv, input) => {
-        const reader = input.getReader();
-
-        await reader.read();
-
-        ignoreRejection(
-          reader.read(),
-          'the write fails on the next line, which is what the test asserts on',
-        );
-
-        throw new Error('cannot receive: out of space');
-      },
-    },
-  });
-
-  ctx.stack.defer(() => backend.waitForReclaim());
-
-  await backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = backend.streams;
-
-  invariant(streams !== undefined, 'a zfs backend receives streams');
-
-  const cancelled: string[] = [];
-  const begin = buildMockSendBegin();
-
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(begin);
-    },
-    pull: () => new Promise<void>(() => {}),
-    cancel: () => {
-      cancelled.push('cancelled');
-    },
-  });
-
-  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
-
-  const received = streams.receive(
-    {
-      stageKey: `fetch-${operationId}-`,
-      artifactId: 'md-1',
-      quotaBytes: 64 * 1024 * 1024,
-      diskBytes: 4,
-    },
-    body,
-  );
-
-  await expect(received).rejects.toThrow('cannot receive: out of space');
-
-  expect(cancelled).toStrictEqual(['cancelled']);
-});
-
-test('#streams.receive removes its staging when zfs recv fails and cancelling the stream it was given rejects', async () => {
-  const ctx = setupTest();
-
-  const backend = createZfsBackend({
-    dataDir: ctx.dataDir,
-    root: 'tank/imp',
-    run: ctx.fake.run,
-    readMounts: ctx.fake.readMounts,
-    readModuleVersion: () => '2.4.4',
-    streams: {
-      ...ctx.fake.streams,
-      writeTo: async (_argv, input) => {
-        await input.getReader().read();
-
-        throw new Error('cannot receive: out of space');
-      },
-    },
-  });
-
-  ctx.stack.defer(() => backend.waitForReclaim());
-
-  await backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = backend.streams;
-
-  invariant(streams !== undefined, 'a zfs backend receives streams');
-
-  const begin = buildMockSendBegin();
-
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(begin);
-    },
-    cancel: () => Promise.reject(new Error('the sender is gone')),
-  });
-
-  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
-
-  const received = streams.receive(
-    {
-      stageKey: `fetch-${operationId}-`,
-      artifactId: 'md-1',
-      quotaBytes: 64 * 1024 * 1024,
-      diskBytes: 4,
-    },
-    body,
-  );
-
-  await expect(received).rejects.toThrow('cannot receive: out of space');
-
-  await backend.waitForReclaim();
-
-  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([]);
+  expect(readFileSync(copied)).toStrictEqual(disk);
 });
 
 test('#dropUnnamed keeps an artifact dataset that no row names unless it takes orphans', async () => {

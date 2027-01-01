@@ -1,4 +1,4 @@
-import type { Bytes, FilesID, ImpID } from '../../tables/types';
+import type { FilesID, ImpID } from '../../tables/types';
 
 export interface SweepRequest {
   readonly removesUnknown: boolean;
@@ -67,21 +67,6 @@ export interface DriverRoom {
   readonly totalBytes: number;
 }
 
-export interface ReceiveLimits {
-  readonly maxBytes: number;
-  readonly diskBytes: number;
-  readonly signal?: AbortSignal;
-}
-
-// A form of the driver's own for sending whole files. "receive" checks the head before it writes and
-// the result after, and leaves a whole stage or none.
-export interface DiskStreams {
-  readonly form: string;
-  readonly estimateBytes: (files: FilesID) => Promise<number>;
-  readonly openSend: (files: FilesID) => Promise<Bytes>;
-  readonly receive: (work: WorkID, body: Bytes, limits: ReceiveLimits) => Promise<void>;
-}
-
 export interface DiskDriver {
   // Mounts, and clears what a cut left. It keeps every stage of open work, and neither renames nor
   // removes one.
@@ -132,7 +117,6 @@ export interface DiskDriver {
   readonly isMemoryUsed: (files: FilesID) => Promise<boolean>;
   readonly readRoom: () => Promise<DriverRoom>;
   readonly measureUse: (() => Promise<DiskUse>) | null;
-  readonly streams: DiskStreams | null;
 }
 
 export type DiskOperations = Pick<

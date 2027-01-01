@@ -23,24 +23,3 @@ export type StreamedRunner = (
   onStdout: (chunk: Uint8Array) => Promise<void>,
   signal: AbortSignal,
 ) => Promise<CommandResult>;
-
-export interface StreamedCommand {
-  readonly stdout: ReadableStream<Uint8Array>;
-  readonly done: Promise<void>;
-  readonly stop: () => Promise<void>;
-}
-
-export interface StreamRunner {
-  readonly readFrom: (argv: readonly string[]) => StreamedCommand;
-
-  readonly writeTo: (
-    argv: readonly string[],
-    input: ReadableStream<Uint8Array>,
-    options?: StreamWriteOptions,
-  ) => Promise<void>;
-}
-
-interface StreamWriteOptions {
-  readonly signal?: AbortSignal;
-  readonly idleMs?: number;
-}

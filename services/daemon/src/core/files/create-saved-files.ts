@@ -1,6 +1,5 @@
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
 import type { ArtifactRow } from './artifacts/artifact-row';
@@ -79,8 +78,6 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
       },
     };
   };
-
-  const streams = storage.streams;
 
   const files: Files = {
     createFiles: arrivals.create,
@@ -196,39 +193,6 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
         throw error;
       }
     },
-    streams:
-      streams === null
-        ? null
-        : {
-            form: streams.form,
-            open: async (id) => {
-              const opened = await acquire([id]);
-
-              const row = opened.rows.get(id);
-
-              try {
-                if (row === undefined) {
-                  throw new Error(`Files ${id} are missing.`);
-                }
-
-                const raw: unknown = JSON.parse(row.parts);
-                const parts = z.array(z.string()).parse(raw);
-
-                if (
-                  parts.length !== 1 ||
-                  (!parts.includes('disk') && !parts.includes('zfs-stream'))
-                ) {
-                  throw new Error(`Files ${id} do not have a native disk-only stream.`);
-                }
-
-                return await streams.open(row.storage_key, opened.close);
-              } catch (error) {
-                await opened.close();
-
-                throw error;
-              }
-            },
-          },
     sweep: (request) => deps.sweep(request, () => arrivals.reclaim(request.isDryRun)),
     readDiskUse: deps.readDiskUse,
   };

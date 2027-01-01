@@ -10,6 +10,7 @@ import {
 } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
@@ -290,42 +291,25 @@ test('it finishes a removal queued with only the slot and VM IDs stored by rc.16
   expect(done.work[0]?.params).toStrictEqual(params);
 });
 
-test('it checks the expected id and staged ticket before queuing removal', async () => {
+test('it queues no removal for an imp whose name has another id', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
-
-  const staged = await ctx.imps.createImp({
-    name: 'pine',
-    image: 'base',
-    start: false,
-    moveTicketId: 'inbound',
-  });
+  const other = await ctx.imps.createImp({ name: 'pine', image: 'base', start: false });
 
   await expect(
-    ctx.imps.destroyImp({ kind: 'name', name: 'birch' }, { id: staged.id }),
+    ctx.imps.destroyImp({ kind: 'name', name: 'birch' }, { id: other.id }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await ctx.imps.destroyStagedImp(imp.id, null);
-  await ctx.imps.destroyStagedImp(staged.id, 'other');
+  const queued = await ctx.readRemovals();
 
-  await expect(ctx.imps.destroyImpId(staged.id)).rejects.toThrow();
-
-  const before = await ctx.readRemovals();
-
-  expect(before).toBeEmpty();
-
-  await ctx.imps.destroyStagedImp(staged.id, 'inbound');
-
-  const [work] = await ctx.readRemovals();
-
-  expect(work).toMatchObject({ targetId: staged.id, state: 'succeeded' });
+  expect(queued).toBeEmpty();
 
   const kept = await readImpById(ctx.db, imp.id);
 
   expect(kept?.name).toBe('birch');
 });
 
-test('it refuses both internal cleanup paths when another operation is parked', async () => {
+test('it refuses to remove an imp by its id when another operation is parked', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
@@ -340,7 +324,6 @@ test('it refuses both internal cleanup paths when another operation is parked', 
   await ctx.restartImpd();
 
   await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'PARKED' });
-  await expect(ctx.imps.destroyStagedImp(imp.id, null)).rejects.toMatchObject({ code: 'PARKED' });
 
   const before = await ctx.readRemovals();
 
@@ -547,7 +530,7 @@ test('it guards a queued removal against transaction failure and refuses cancell
   expect(ctx.fake.alive.size).toBe(0);
 });
 
-test('it retries a staged removal under the move turn after a second restart', async () => {
+test('it retries a claimed removal whose disk stays busy through a restart', async () => {
   const attempts: string[] = [];
   let blocked = true;
 
@@ -575,16 +558,12 @@ test('it retries a staged removal under the move turn after a second restart', a
     },
   });
 
-  const staged = await ctx.imps.createImp({
-    name: 'pine',
-    image: 'base',
-    start: false,
-    moveTicketId: 'inbound',
-  });
+  const id = Bun.randomUUIDv7();
+  const claim = buildSeedClaim(id, 'pine', 'receiving', 'inbound');
 
-  await expect(ctx.imps.destroyStagedImp(staged.id, 'inbound')).rejects.toMatchObject({
-    code: 'PARKED',
-  });
+  await ctx.imps.createImp({ id, name: 'pine', image: 'base', start: false, claim });
+
+  await expect(ctx.imps.destroyImpId(id, claim.token)).rejects.toMatchObject({ code: 'PARKED' });
 
   const [work] = await ctx.readRemovals();
 
@@ -598,9 +577,7 @@ test('it retries a staged removal under the move turn after a second restart', a
     expect(ctx.impd.governed.operations.readParked(work.id)).not.toBeNull();
   });
 
-  await expect(ctx.imps.destroyStagedImp(staged.id, 'inbound')).rejects.toMatchObject({
-    code: 'PARKED',
-  });
+  await expect(ctx.imps.destroyImpId(id, claim.token)).rejects.toMatchObject({ code: 'PARKED' });
 
   expect(attempts).toHaveLength(6);
 
@@ -612,7 +589,7 @@ test('it retries a staged removal under the move turn after a second restart', a
 
   expect(attempts).toHaveLength(7);
 
-  const gone = await readImpById(ctx.db, staged.id);
+  const gone = await readImpById(ctx.db, id);
 
   expect(gone).toBeUndefined();
 });

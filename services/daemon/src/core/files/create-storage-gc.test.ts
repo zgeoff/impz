@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -217,7 +217,6 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   const logs = captureImpdLogs();
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: zfs.run,
@@ -410,7 +409,6 @@ test('it finishes a ZFS collection while a transaction that started after its li
   const hold = { isArmed: false };
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: async (argv) => {
@@ -630,7 +628,6 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
   const commands: string[] = [];
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: (argv) => {
@@ -696,7 +693,6 @@ test('it checks a ZFS collection whose only candidate is an orphan imp folder, a
   const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
 
   const backend = createZfsBackend({
-    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: zfs.run,

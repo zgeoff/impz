@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { match } from 'ts-pattern';
-import type { CommandRunner, StreamRunner } from '../../../platform/process/command-runner';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { readMounts as readHostMounts } from '../../../platform/process/read-mounts';
@@ -33,7 +33,6 @@ import { createZfsDiskStages } from './create-zfs-disk-stages';
 import { createZfsKeys } from './create-zfs-keys';
 import { createZfsMoves } from './create-zfs-moves';
 import { createZfsReclaim } from './create-zfs-reclaim';
-import { createZfsStreams } from './create-zfs-streams';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
 import { runDiskLane } from './run-disk-lane';
@@ -58,7 +57,6 @@ export interface ZfsBackendDeps {
   readonly dataDir: string;
   readonly root: string;
   readonly run: CommandRunner;
-  readonly streams: StreamRunner;
   readonly readMounts?: () => string;
   readonly readModuleVersion?: () => string | null;
   readonly isUiomoveBugAllowed?: boolean;
@@ -74,7 +72,6 @@ export interface ZfsBackend extends StorageBackend {
 
 export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   const zfs = createZfsCommands(createDiskCommand(deps.run));
-  const streams = deps.streams;
 
   const heldSnapshots = new Set<string>();
 
@@ -156,16 +153,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   const removeMount = async (directory: string): Promise<void> => {
     if (parseZfsMounts(readMounts()).has(directory)) {
       await zfs.unmount(directory);
-    }
-  };
-
-  const removeMountsUnder = async (name: string): Promise<void> => {
-    for (const [directory, source] of parseZfsMounts(readMounts())) {
-      if (source.startsWith(`${name}/`)) {
-        await zfs.unmount(directory);
-
-        removeMountDir(directory);
-      }
     }
   };
 
@@ -310,7 +297,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     setupMount,
     removeMount,
     removeMountDir,
-    removeMountsUnder,
     removeDataset,
     startReclaim: reclaim.startReclaim,
     buildDiskName,
@@ -531,19 +517,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }),
 
     ...artifacts,
-
-    streams: createZfsStreams({
-      zfs,
-      streams,
-      keys,
-      runSerial,
-      listAll,
-      setupMount,
-      removeMount,
-      removeMountDir,
-      removeArtifact: artifacts.removeArtifact,
-      buildCheckDir: (stageKey) => join(deps.dataDir, 'staging', `check-${stageKey}`),
-    }),
 
     ...createZfsBackups({
       zfs,

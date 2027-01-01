@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
+import { runCommand, runStreamed } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import type { Config } from './config';
 import { createImpd } from './impd/create-impd';
@@ -22,7 +22,6 @@ export function startImpd(config: Config, shutdown: ImpdShutdown): Promise<Impd>
     fetch,
     runCommand,
     runStreamed,
-    createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
   });

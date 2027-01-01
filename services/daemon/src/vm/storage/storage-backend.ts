@@ -1,5 +1,4 @@
 import type { DiskDriver } from '../../core/drivers/disk/types';
-import type { StreamedCommand } from '../../platform/process/command-runner';
 import type { StorageBackendKind } from '../vm-config';
 import type { ImpPaths } from './build-imp-paths';
 import type { FilePart } from './types';
@@ -122,42 +121,6 @@ export type StorageKey = string;
 
 export type PartState = 'present' | 'missing' | 'unreadable';
 
-// A full `zfs send` stream to receive as a new artifact: the staging key that the receive makes its
-// dataset under, the artifact it becomes, the bound on both the stream's bytes and the staging
-// dataset's space, and the length that the stream's disk image must have.
-export interface StreamReceive {
-  readonly stageKey: StorageKey;
-  readonly artifactId: string;
-  readonly quotaBytes: number;
-  readonly diskBytes: number;
-  readonly signal?: AbortSignal;
-}
-
-// The `zfs send` streams of new artifacts, which only a ZFS backend has.
-export interface ArtifactStreams {
-  // One full `zfs send` of the artifact's `@base`, with no flags, made first when it has none. The
-  // snapshot lives as long as the artifact, so each send reads the same bytes.
-  readonly openSend: (key: StorageKey) => Promise<StreamedCommand>;
-
-  readonly estimateArtifact?: (key: StorageKey) => Promise<number>;
-  readonly openReceived?: (
-    stageKey: StorageKey,
-    artifactId: string,
-  ) => Promise<{
-    readonly directory: string;
-    readonly close: () => Promise<void>;
-  }>;
-
-  // Refuses a begin record of anything but one full filesystem stream before `zfs recv` sees a byte,
-  // and a received dataset that is not one filesystem with one regular `rootfs.ext4` of the length
-  // asked. A refusal or a failure removes the staging dataset.
-  readonly receive: (request: StreamReceive, body: ReadableStream<Uint8Array>) => Promise<void>;
-
-  // Moves a received dataset to the artifact's key. A rerun finds it moved.
-  readonly commit: (stageKey: StorageKey, artifactId: string) => Promise<void>;
-  readonly probeStaged: (stageKey: StorageKey, artifactId: string) => Promise<boolean>;
-}
-
 export type DiskStages = Pick<DiskDriver, 'stageDisk' | 'swapDisk' | 'dropStage'>;
 
 export interface StorageBackend extends DiskStages {
@@ -233,9 +196,6 @@ export interface StorageBackend extends DiskStages {
   // the keys of the new artifacts' files that start with the prefix, so a caller that stages under
   // a prefix finds its staging with no list of its own
   readonly readArtifactKeys: (prefix: string) => Promise<string[]>;
-
-  // a ZFS backend's `zfs send` streams of artifacts; another backend has none
-  readonly streams?: ArtifactStreams;
 
   readonly readUsage: () => Promise<StorageUsage>;
   readonly readWarnings: () => readonly string[];

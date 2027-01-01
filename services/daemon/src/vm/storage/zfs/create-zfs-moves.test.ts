@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -45,7 +45,6 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
         root: set.root,
         isUiomoveBugAllowed: true,
         run: runCommand,
-        streams: createStreamRunner(),
       });
 
       backends.push(backend);

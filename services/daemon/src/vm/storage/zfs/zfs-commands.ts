@@ -36,7 +36,6 @@ export interface ZfsCommands {
   readonly destroy: (name: string) => Promise<void>;
   readonly destroyDeferred: (snapshot: string) => Promise<void>;
   readonly destroyRecursive: (name: string) => Promise<void>;
-  readonly estimateSend: (snapshot: string, base: string | null) => Promise<number>;
   readonly readGUID: (name: string) => Promise<string | null>;
   readonly readWritten: (snapshot: string) => Promise<number>;
   readonly readUsage: (name: string) => Promise<{ used: number; available: number }>;
@@ -108,11 +107,6 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
     destroy: (name) => runQuiet(['zfs', 'destroy', name]),
     destroyDeferred: (snapshot) => runQuiet(['zfs', 'destroy', '-d', snapshot]),
     destroyRecursive: (name) => runQuiet(['zfs', 'destroy', '-r', name]),
-    estimateSend: async (snapshot, base) => {
-      const stdout = await readStdout(['zfs', 'send', '-nP', ...buildSendArgs(snapshot, base)]);
-
-      return parseSendSize(stdout);
-    },
     readGUID: async (name) => {
       const argv = ['zfs', 'get', '-Hp', '-o', 'value', 'guid', name];
 
@@ -199,32 +193,6 @@ function buildListArgv(root: string): string[] {
     LIST_COLUMNS,
     root,
   ];
-}
-
-function buildSendArgs(snapshot: string, base: string | null): string[] {
-  return base === null ? [snapshot] : ['-i', base, snapshot];
-}
-
-export function buildSendArgv(snapshot: string, base: string | null): string[] {
-  return ['zfs', 'send', ...buildSendArgs(snapshot, base)];
-}
-
-export function buildReceiveArgv(target: string, origin: string | null): string[] {
-  // A clone stream names its origin, because the source's guid alone could match the source's own
-  // snapshot in the same pool.
-  return ['zfs', 'recv', '-u', ...(origin === null ? [] : ['-o', `origin=${origin}`]), target];
-}
-
-/* @internal */
-export function parseSendSize(stdout: string): number {
-  // `zfs send -nP` ends with `size\t<bytes>`
-  const line = stdout.split('\n').find((row) => row.startsWith('size\t'));
-
-  if (line === undefined) {
-    throw new Error(`zfs send -nP: no size in ${JSON.stringify(stdout.trim())}`);
-  }
-
-  return parseBytes(line.slice('size\t'.length).trim());
 }
 
 /* @internal */

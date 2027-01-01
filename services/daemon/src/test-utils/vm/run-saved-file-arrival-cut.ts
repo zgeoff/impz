@@ -15,10 +15,9 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import { createFixtureStorage } from '../disk/create-fixture-storage';
 
-const [dataDir, cut, root, form = 'stream'] = Bun.argv.slice(2);
+const [dataDir, cut, root] = Bun.argv.slice(2);
 
 invariant(dataDir !== undefined);
-invariant(form === 'stream' || form === 'write');
 
 invariant(
   cut === 'staged' ||
@@ -117,12 +116,15 @@ const saved = createSavedFiles({
 const holds = saved.openHolds('test-files');
 const id = toTagged<FilesID>('f-cut');
 const hold = { holder: holds.buildHolder('cut') };
-const sourceID = toTagged<FilesID>('f-source');
-const streams = saved.files.streams;
 
-if (streams !== null) {
+if (root !== undefined) {
   const source = await saved.files.createFiles(
-    { id: sourceID, kind: 'image', hold: { holder: holds.buildHolder('source') }, roomBytes: 4096 },
+    {
+      id: toTagged<FilesID>('f-source'),
+      kind: 'image',
+      hold: { holder: holds.buildHolder('source') },
+      roomBytes: 4096,
+    },
     (paths) => writeFile(paths.disk, 'disk'),
   );
 
@@ -139,15 +141,7 @@ const result = await saved.files.createFiles(
     roomBytes: 0,
   },
   async (paths) => {
-    if (streams === null || form === 'write') {
-      await writeFile(paths.disk, 'disk');
-    } else {
-      invariant(paths.receive);
-
-      const sent = await streams.open(sourceID);
-
-      await paths.receive(sent.body, { maxBytes: sent.maxBytes, diskBytes: 4 });
-    }
+    await writeFile(paths.disk, 'disk');
 
     if (cut === 'staged') {
       process.kill(process.pid, 'SIGKILL');

@@ -88,9 +88,6 @@ The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 - `to.systemDrive` is where to write the drive that the memory's notes name. It is `null` when the
   files bring no memory, and when this host has the drive. `openFiles` gives the path to read it
   from. The core proves its digest, so memory from a host of another release still wakes here.
-- `to.receive` takes a whole disk as a stream from another host: see
-  [sending files](#sending-files-to-another-host). It is `null` where the disk driver has no such
-  form.
 - The core stores a row in the state `arriving` before "write" runs. `listFiles` leaves such a row
   out.
 - The last transaction runs `also`, writes the hold, moves the files to their final name, and makes
@@ -116,27 +113,9 @@ A feature sends the disk's data blocks, read through `openFiles`. For a file set
 sends the blocks that differ, and writes them over the clone of that base at the other end.
 
 A move sends blocks between ZFS hosts too, because a cut read goes on at the byte it reached, and a
-`zfs send` has to start again. Use a native stream only when both drivers share its form. Otherwise
-send blocks. If the receiver cannot accept an agreed stream, refuse the transfer.
+`zfs send` has to start again. No other work uses a `zfs send`, so `Files` has no call for one.
 
-```ts
-const form = files.streams?.form === peer.form ? files.streams : null;
-const sent = form === null ? null : await form.open(filesID); // { maxBytes, body }
-
-// On the receiving host, for a native stream in the write of createFiles.
-if (to.receive === null) {
-  throw new Error('The disk driver cannot receive this stream');
-}
-
-await to.receive(body, { maxBytes, diskBytes });
-```
-
-- Reserve `maxBytes` for the stream. Refuse a longer stream.
-- Take `diskBytes` from the checked metadata, such as the move ticket. A sparse disk can be much
-  larger than its stream.
-- Check the stream's header before writing. Afterward, require the disk to be exactly `diskBytes`
-  long. Leave a whole stage or none.
-- The digest of the files is checked as for any other fetch.
+The digest of the files is checked as for any other fetch.
 
 ## What holds files
 

@@ -437,7 +437,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     ctx.removeMountDir(directory);
 
-    // a stream's staging holds its received dataset as a child, and goes whole
+    // an older release left the dataset of a `zfs recv` as a child of its staging, which goes whole
     if (tree.some((entry) => entry.name.startsWith(`${artifact.name}/`))) {
       for (const [under, source] of parseZfsMounts(ctx.readMounts())) {
         if (source.startsWith(`${artifact.name}/`)) {

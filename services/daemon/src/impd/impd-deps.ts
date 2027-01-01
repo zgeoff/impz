@@ -14,11 +14,7 @@ import type { LogStore } from '../features/sessions/types';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
-import type {
-  CommandRunner,
-  StreamRunner,
-  StreamedRunner,
-} from '../platform/process/command-runner';
+import type { CommandRunner, StreamedRunner } from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { SpawnProcess, SpawnProcessSync } from '../platform/process/types';
@@ -112,7 +108,6 @@ export interface ImpdDeps {
   // the subprocess powers, which start-impd takes from @impz/process-bun
   readonly runCommand: CommandRunner;
   readonly runStreamed: StreamedRunner;
-  readonly createStreamRunner: () => StreamRunner;
 
   // Bun's spawn functions, which start impd's long-lived processes and its one-off probes
   readonly spawn: SpawnProcess;
