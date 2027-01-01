@@ -335,8 +335,10 @@
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-target-check": [
-            "services/daemon/src/core/write-imp/{ask,require-target-caller,resolve-imp-becomes}.ts"
+            "services/daemon/src/core/write-imp/{ask,require-target-caller}.ts"
           ],
+          // the imp as an update leaves it, which the access check and the write both read
+          "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
@@ -483,8 +485,12 @@
             "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts"
           ],
           "daemon-file-hold-contract": [
-            "services/daemon/src/core/files/{checkpoint-identity-schema,types}.ts",
+            "services/daemon/src/core/files/types.ts",
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
+          ],
+          // which imp a saved checkpoint was made of, for what reads a stored checkpoint
+          "daemon-checkpoint-identity": [
+            "services/daemon/src/core/files/checkpoint-identity-schema.ts"
           ],
           "daemon-exec-budget-refusal": [
             "services/daemon/src/core/host-memory/ram-budget-error.ts"
@@ -732,7 +738,6 @@
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
           "daemon-access-platform": [
-            "services/daemon/src/core/write-imp/resolve-imp-becomes.ts",
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,image-record,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
@@ -864,7 +869,6 @@
             "services/daemon/src/platform/guest-link-schema.ts",
             "services/daemon/src/platform/db/{open-database,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
-            "services/daemon/src/core/files/checkpoint-identity-schema.ts",
             "services/daemon/src/core/files/artifacts/constants.ts"
           ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
@@ -1488,6 +1492,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-imp-change",
               "daemon-imps-dependencies",
               "daemon-access-entries",
               "daemon-disk-contract",
@@ -1797,6 +1802,7 @@
             "from": ["daemon-checkpoints"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-checkpoint-identity",
               "daemon-checkpoints",
               "daemon-checkpoint-inputs",
               "daemon-file-hold-contract",
@@ -1831,6 +1837,7 @@
               "services/daemon/src/services/access/storage/resolve-access-tables.ts"
             ],
             "allow": [
+              "daemon-imp-change",
               "daemon-access",
               "daemon-part-contracts",
               "daemon-access-platform",
@@ -2126,6 +2133,7 @@
               "services/daemon/src/features/backups/{create-backup-service,types}.ts"
             ],
             "allow": [
+              "daemon-checkpoint-identity",
               "daemon-backups",
               "daemon-platform",
               "daemon-access-entries",
@@ -2221,6 +2229,7 @@
             "name": "daemon-layer-move-readers",
             "from": ["daemon-move-readers"],
             "allow": [
+              "daemon-checkpoint-identity",
               "daemon-move-readers",
               "daemon-move-set-types",
               "daemon-grant-formats",
@@ -2264,6 +2273,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-checkpoint-identity",
               "daemon-access-entries",
               "daemon-backups",
               "daemon-state-move",
