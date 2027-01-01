@@ -89,7 +89,7 @@ async function setupTest(options: TestImpdOptions = {}) {
 
 test('#operations.get answers a caller who may read the imp, and hides the operation from others', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await waitForOperation(ctx.client, created.id);
 
@@ -108,7 +108,7 @@ test('#operations.get answers for an imp that is gone only to who started it and
   const ctx = await setupTest();
   const creator = await ctx.createCaller('creator', 'manage', ['dev']);
   const other = await ctx.createCaller('other', 'manage', ['dev*']);
-  const created = await creator.imps.create({ name: 'dev' });
+  const created = await creator.imps.startCreate({ name: 'dev' });
 
   await waitForOperation(creator, created.id);
 
@@ -389,11 +389,11 @@ test.each([
 
 test('#operations.list returns the newest operations first, and only those the caller may see', async () => {
   const ctx = await setupTest();
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await ctx.client.imps.startCreate({ name: 'dev' });
 
   ctx.advance(1000);
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await ctx.client.imps.startCreate({ name: 'web' });
 
   await Promise.all([waitForOperation(ctx.client, dev.id), waitForOperation(ctx.client, web.id)]);
 
@@ -426,7 +426,7 @@ test('#operations.cancel needs manage on the imp, and leaves the create running 
     ],
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const refused = ctx.buildClient(made.secret).operations.cancel({ id: created.id });
 
@@ -461,7 +461,7 @@ test('#operations.cancel rechecks narrowed grants before writing, leaving the cr
 
   invariant(token);
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const runner = ctx.impd.governed.operations;
   const cancel = runner.cancel;
@@ -742,7 +742,7 @@ test('#operations.cancel leaves a completed checkpoint copy ready for publicatio
 
 test('#operations.cancel names the imp it reached in the audit log', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev', project: 'shop' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev', project: 'shop' });
 
   await waitForOperation(ctx.client, created.id);
 
@@ -769,7 +769,7 @@ test('#operations.cancel names the imp it reached in the audit log', async () =>
 
 test('#operations.cancel refuses a create that has ended, and its outcome stands', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const ended = await waitForOperation(ctx.client, created.id);
 
   await expect(ctx.client.operations.cancel({ id: created.id })).rejects.toMatchObject({
@@ -853,7 +853,7 @@ test('#operations.cancel refuses a create that is parked at its last step', asyn
     "CREATE TRIGGER refuse_end BEFORE UPDATE OF state ON operation_steps WHEN NEW.name = 'finish' AND NEW.state = 'succeeded' BEGIN SELECT RAISE(ABORT, 'no end'); END",
   );
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await waitFor(() => {
     expect(ctx.impd.governed.operations.listParked()).toHaveLength(1);
@@ -875,7 +875,7 @@ test('#operations.wait returns the open operation after 60 s', async () => {
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await waitFor(async () => {
     const operation = await ctx.client.operations.get({ id: created.id });
@@ -921,13 +921,13 @@ test('#imps.create refuses a retry once the caller can no longer read the imp', 
   const caller = ctx.buildClient(made.secret);
   const input = { name: 'web', project: 'shop', image: 'ubuntu', retryKey: 'orchard-1' };
 
-  const first = await caller.imps.create(input);
+  const first = await caller.imps.startCreate(input);
 
   await waitForOperation(caller, first.id);
 
   await ctx.client.imps.update({ name: 'shop/web', project: 'vault' });
 
-  const retried = caller.imps.create(input);
+  const retried = caller.imps.startCreate(input);
 
   await expect(retried).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -939,7 +939,7 @@ test('#imps.create refuses a retry once the caller can no longer read the imp', 
 
 test('#operations.cancel removes the imp of a create that has run no step yet', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const cancelled = await ctx.client.operations.cancel({ id: created.id });
   const [ended] = await Promise.allSettled([waitForOperation(ctx.client, created.id)]);
   const imps = await ctx.client.imps.list();

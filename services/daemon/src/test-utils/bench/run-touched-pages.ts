@@ -1,5 +1,5 @@
-import { ORPCError, waitForOperation } from '@impz/client';
-import type { ImpClient } from '@impz/client';
+import { ORPCError } from '@impz/client';
+import type { ImpClient, waitForOperation } from '@impz/client';
 import { waitForChangeEnd } from '@impz/client/internal';
 import { parseHugetlbMib } from '@impz/e2e-harness/build-huge-page-settings';
 import type { CommandResult } from '@impz/e2e-harness/instance';
@@ -129,9 +129,9 @@ function isRPCCode(error: unknown, code: string): boolean {
 }
 
 async function createImp(client: TouchedPagesClient, memoryMib: number): Promise<void> {
-  const operation = await client.imps.create({ name: NAME, memoryMib });
+  const begun = await client.imps.create({ name: NAME, memoryMib });
 
-  await waitForOperation(client, operation.id);
+  await waitForChangeEnd(client, begun);
 }
 
 const BASE_COPY = '/var/lib/imp/touched-pages-base';

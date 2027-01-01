@@ -72,7 +72,15 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
     ),
   );
 
-  const create = mock(() => Promise.resolve(buildMockOperation()));
+  const create = mock(() =>
+    Promise.resolve({
+      operationID: 'op_1',
+      state: 'running' as const,
+      result: null,
+      error: null,
+    }),
+  );
+
   const remove = mock(() => Promise.resolve(buildMockRemoval()));
 
   const measured = await runTouchedPages(
@@ -165,7 +173,8 @@ test("it reads the memory file from impd's memory dataset on a ZFS host", async 
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -267,7 +276,15 @@ test('it removes the imp a failed create left behind', async () => {
 });
 
 test('it leaves an imp of its name that it found before the create', async () => {
-  const create = mock(() => Promise.resolve(buildMockOperation()));
+  const create = mock(() =>
+    Promise.resolve({
+      operationID: 'op_1',
+      state: 'running' as const,
+      result: null,
+      error: null,
+    }),
+  );
+
   const remove = mock(() => Promise.resolve(buildMockRemoval()));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
@@ -357,7 +374,8 @@ test('it runs nothing while another bench holds the dev instance', async () => {
         system: { info },
         imps: {
           get: () => Promise.resolve(buildMockImp()),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -454,7 +472,8 @@ test('it fails with the command error when the guest write fails, and removes it
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -512,7 +531,8 @@ test('it keeps the measurement error and still removes its imp when the copy rem
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -569,7 +589,8 @@ test('it fails when stat gives no block count for the memory file, and removes i
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -630,7 +651,8 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -655,7 +677,14 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
 test('it fails with the lookup error and creates nothing when impd cannot look up its imp', async () => {
   const lookupFailure = new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the database is busy' });
 
-  const create = mock(() => Promise.resolve(buildMockOperation()));
+  const create = mock(() =>
+    Promise.resolve({
+      operationID: 'op_1',
+      state: 'running' as const,
+      result: null,
+      error: null,
+    }),
+  );
 
   const measured = runTouchedPages(
     {
@@ -725,7 +754,8 @@ test('it fails a measurement whose cleanup left the base copy behind, and says s
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove: () => Promise.resolve(buildMockRemoval()),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -780,7 +810,8 @@ test('it fails a measurement whose cleanup left the imp behind', async () => {
         },
         imps: {
           get: () => shownImp.next()(),
-          create: () => Promise.resolve(buildMockOperation()),
+          create: () =>
+            Promise.resolve({ operationID: 'op_1', state: 'running', result: null, error: null }),
           remove: () =>
             Promise.reject(new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the disk is busy' })),
         },

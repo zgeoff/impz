@@ -50,17 +50,21 @@ export const updateCommand = defineCommand({
         ...(ctx.values['no-project'] === true && { project: null }),
       };
 
+      const impz = ctx.extensions.impz;
+
       if (ctx.values.disk !== undefined) {
         if (Object.keys(change).length > 0) {
           throw new UsageError('--disk goes with no other change; run impz update once for each');
         }
 
-        const grown = await client.imps.resizeDisk({
-          name: ctx.values.name,
-          diskMib: parseSize(ctx.values.disk),
+        const diskMib = parseSize(ctx.values.disk);
+
+        const grown = await runImpChange(client, impz.io, {
+          host: impz.host,
+          send: (waits) => client.imps.resizeDisk({ name: ctx.values.name, diskMib, ...waits }),
         });
 
-        ctx.extensions.impz.print(grown, formatImp);
+        impz.print(grown, formatImp);
 
         return;
       }
@@ -72,8 +76,6 @@ export const updateCommand = defineCommand({
       }
 
       await requirePlacementFeature(client, change, 'ignore the project and labels');
-
-      const impz = ctx.extensions.impz;
 
       const imp = await runImpChange(client, impz.io, {
         host: impz.host,

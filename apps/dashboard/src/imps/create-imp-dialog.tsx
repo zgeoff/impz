@@ -1,6 +1,7 @@
 import { waitForOperation } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
+import invariant from 'tiny-invariant';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import styles from '../forms/form.module.css';
@@ -37,10 +38,12 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
       signal.throwIfAborted();
 
       if (attempt.operationID === null) {
-        const operation = await impd.client.imps.create(attempt.input, { signal });
+        const begun = await impd.client.imps.create(attempt.input, { signal });
 
-        attempt.operationID = operation.id;
+        attempt.operationID = begun.operationID;
       }
+
+      invariant(attempt.operationID !== null, 'a create stores its operation');
 
       await waitForOperation(impd.client, attempt.operationID, { signal });
     },

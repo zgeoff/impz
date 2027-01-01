@@ -177,11 +177,11 @@ test('it admits two competing boots without waiting on a held victim or returnin
   });
 
   // Each guest uses 300 MiB. Neither 512 MiB boot fits until another idle imp sleeps.
-  const left = await ctx.client.imps.create({ name: 'alder', memoryMib: 512 });
+  const left = await ctx.client.imps.startCreate({ name: 'alder', memoryMib: 512 });
 
   await sleep.reached;
 
-  const right = await ctx.client.imps.create({ name: 'pine', memoryMib: 512 });
+  const right = await ctx.client.imps.startCreate({ name: 'pine', memoryMib: 512 });
 
   await waitFor(async () => {
     const pending = await readOperation(ctx.db, right.id);
@@ -381,7 +381,7 @@ test('it throws when a beforeStop hook starts another imp under a grant', async 
 
   wake.run = () => ctx.imps.wakeImp({ kind: 'name', name: 'pine' });
 
-  const started = await ctx.client.imps.create({ name: 'alder', memoryMib: 768 });
+  const started = await ctx.client.imps.startCreate({ name: 'alder', memoryMib: 768 });
 
   await waitForOperation(ctx.client, started.id);
 
@@ -454,7 +454,7 @@ test('it refuses a recovered create instead of evicting a running peer', async (
 
   const ctx = await setupTest({ wrapDatabase: cut.wrap });
   const peer = await createReadyImp(ctx.client, { name: 'pine' });
-  const request = await ctx.client.imps.create({ name: 'ash', memoryMib: 512 });
+  const request = await ctx.client.imps.startCreate({ name: 'ash', memoryMib: 512 });
 
   await cut.stopped;
 

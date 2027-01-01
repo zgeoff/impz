@@ -14,8 +14,11 @@ export async function createReadyImp(
   client: CreatingClient,
   input: Parameters<ImpClient['imps']['create']>[0] = {},
 ): Promise<Imp> {
-  const operation = await client.imps.create(input);
-  const ended = await waitForOperation(client, operation.id);
+  const begun = await client.imps.create(input);
+
+  invariant(begun.operationID !== null, 'a create stores its operation');
+
+  const ended = await waitForOperation(client, begun.operationID);
 
   invariant(ended.impId !== null, 'a create names its imp');
 

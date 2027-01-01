@@ -2,7 +2,6 @@ import type {
   ImpAddress,
   ImpAttributes,
   Imp as ImpView,
-  Operation,
   UpdateResult,
   publicParts,
 } from '@impz/api';
@@ -32,13 +31,6 @@ interface ReadAsk {
   readonly reference: string;
 }
 
-interface CreatedImp {
-  readonly operation: Operation;
-
-  // null once the create's imp is gone
-  readonly imp: Pick<ImpAttributes, 'id' | 'name' | 'project'> | null;
-}
-
 // An imp at the moment of its read, when `awakeMs` also counts the time since its last wake.
 export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy' | 'uses'> {
   readonly ip: string;
@@ -46,6 +38,14 @@ export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy' | 'uses'> {
   // the VM whose memory a sleeping imp has: undefined where only the saved memory can tell, and null
   // for an event that named none
   readonly sleepVMID: string | null | undefined;
+}
+
+// a create whose work ends with the imp, or with null when a repeated call finds the imp gone
+interface BegunCreate extends Begun<SeenImp | null> {
+  readonly impID: string;
+
+  // the imp as the call found it, null when it is gone
+  readonly imp: Pick<ImpAttributes, 'id' | 'name' | 'project'> | null;
 }
 
 interface UpdatedImp extends Pick<UpdateResult, 'warning'> {
@@ -62,7 +62,7 @@ interface ImpCommands {
   readonly createImp: (
     input: CreateInput,
     call: Pick<HostCall, 'caller' | 'readCaller'>,
-  ) => Promise<CreatedImp>;
+  ) => Promise<BegunCreate>;
   readonly startImp: (ask: ImpAsk) => Promise<SeenImp>;
   readonly wakeImp: (ask: ImpAsk, restartError: boolean | undefined) => Promise<SeenImp>;
   readonly stopImp: (ask: ImpAsk, isForced: boolean) => Promise<SeenImp>;

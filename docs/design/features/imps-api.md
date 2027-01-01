@@ -31,14 +31,15 @@ await client.imps.explain({ name: 'web' }); // why it is awake, or why it will b
 | `imps.start`, `imps.wake` | `exec`   | `held.start`                               | `Changed`                                 | `INVALID_STATE`; may start                                                          |
 | `imps.stop`, `imps.sleep` | `exec`   | `held.stop`, `held.sleep`                  | `Changed`                                 | `INVALID_STATE`; may stop                                                           |
 | `imps.update`             | `manage` | `writeImp`, or `held.resize(size, change)` | `Changed`                                 | `CONFLICT`, `NAME_RESERVED`, `INVALID_STATE`, `VM_ALIVE`                            |
-| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Imp` in 9.2, `Changed` later             | `AGENT_OUTDATED`, `BAD_REQUEST`, `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`           |
+| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Changed`                                 | `AGENT_OUTDATED`, `BAD_REQUEST`, `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`           |
 | `imps.remove`             | `manage` | `held.remove`                              | `Changed`, with `result: null` at the end |                                                                                     |
 
 - In 9.2, `imps.resizeDisk` stays separate from `imps.update`. After the access and state checks,
   the core converts the requested MiB to bytes. An exact match with the size on the row returns the
-  imp without retrying [`fit`](../core/life.md#disk-growth). For growth, the caller waits for `fit`.
-  If the running guest cannot grow its file system, the caller gets `AGENT_OUTDATED` for an old
-  agent or `INTERNAL_SERVER_ERROR` otherwise, even though the stored resize succeeded.
+  imp with no operation, and without retrying [`fit`](../core/life.md#disk-growth). A growth ends
+  after `fit`. If the running guest cannot grow its file system, the answer and the operation fail
+  with `AGENT_OUTDATED` for an old agent or `INTERNAL_SERVER_ERROR` otherwise, though the disk has
+  grown.
 - "May start" and "may stop" are the [`may`](../core/public-api.md#refusals-on-the-wire) of the
   procedure. It adds the core's codes for a start or a stop, and those of other features' hooks,
   such as `LEASED`.
@@ -350,7 +351,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [x] "it answers a change of settings with no operation":
       `#imps.update answers a change of $title with the imp and no operation` in
       `features/imps-api/create-imps-api.test.ts`
-- [ ] "it gives the first imp for a repeated key after the image has gone"
+- [x] "it gives the first imp for a repeated key after the image has gone":
+      `it answers a repeated create with the first imp after its image has gone` in
+      `core/create/create-new-imps.test.ts`
 - [x] A repeated key is refused when its caller can no longer see the imp:
       `#imps.create refuses a retry once the caller can no longer read the imp` in
       `features/events-and-operations/create-operation-routes.test.ts`

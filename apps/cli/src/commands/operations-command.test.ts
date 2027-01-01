@@ -16,7 +16,15 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
 
   await box.createTestImage('base');
 
-  return { ...box, env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken } };
+  return {
+    ...box,
+    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+    startCreate: async (input: Parameters<typeof box.client.imps.create>[0]) => {
+      const begun = await box.client.imps.create(input);
+
+      return box.client.operations.get({ id: begun.operationID ?? '' });
+    },
+  };
 }
 
 test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
@@ -73,7 +81,7 @@ test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
 
 test('#wait fails with the reason of an operation that failed', async () => {
   const ctx = await setupTest({ cloneDisk: () => Promise.reject(new Error('the pool is full')) });
-  const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  const operation = await ctx.startCreate({ name: 'dev', image: 'base' });
 
   const result = await runCLIInProcess({
     args: ['operations', 'wait', operation.id, '--human'],
@@ -89,7 +97,7 @@ test('#wait fails with the reason of an operation that failed', async () => {
 
 test('#get prints an operation and its steps', async () => {
   const ctx = await setupTest();
-  const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  const operation = await ctx.startCreate({ name: 'dev', image: 'base' });
 
   await waitForOperation(ctx.client, operation.id);
 
@@ -118,7 +126,7 @@ test('#get prints an operation and its steps', async () => {
 
 test('#list prints one row for each operation', async () => {
   const ctx = await setupTest();
-  const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  const operation = await ctx.startCreate({ name: 'dev', image: 'base' });
 
   await waitForOperation(ctx.client, operation.id);
 
@@ -139,7 +147,7 @@ test('#cancel stops a create and removes its imp', async () => {
     },
   });
 
-  const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  const operation = await ctx.startCreate({ name: 'dev', image: 'base' });
 
   const result = await runCLIInProcess({
     args: ['operations', 'cancel', operation.id],

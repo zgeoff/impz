@@ -454,6 +454,248 @@ test('#imps.start answers with the failure of a boot that began', async () => {
   });
 });
 
+test('#imps.create answers with its operation before the imp is made', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const held = ctx.fake.hold('boot');
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.create({ name: 'dev' });
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, answer.operationID ?? '');
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([ended.kind, ended.impId, imp.state]).toStrictEqual(['imp.create', imp.id, 'running']);
+});
+
+test('#imps.create answers with the imp when it is made within the wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.create({ name: 'dev', waitSeconds: 25 });
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: expect.objectContaining({ id: imp.id, name: 'dev', state: 'running' }),
+    error: null,
+  });
+});
+
+test('#imps.create gives a failure in the words of its operation, and keeps the imp in error', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.queue('boot', 'fail');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.create({ name: 'dev', waitSeconds: 25 });
+  const operation = await ctx.client.operations.get({ id: answer.operationID ?? '' });
+  const imp = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(operation.error).not.toBeNull();
+
+  expect(answer).toStrictEqual({
+    operationID: operation.id,
+    state: 'failed',
+    result: null,
+    error: operation.error,
+  });
+
+  expect(imp.state).toBe('error');
+});
+
+test('#imps.create answers that it was cancelled when a caller cancels it meanwhile', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const held = ctx.fake.hold('boot');
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+  const answering = caller.imps.create({ name: 'dev', waitSeconds: 25 });
+
+  await held.reached;
+
+  const [creating] = await ctx.client.operations.list({ limit: 1 });
+
+  invariant(creating);
+
+  await ctx.client.operations.cancel({ id: creating.id });
+
+  held.release();
+
+  const answer = await answering;
+  const cancelled = await ctx.client.operations.get({ id: creating.id });
+
+  invariant(cancelled.error);
+
+  expect(answer).toStrictEqual({
+    operationID: creating.id,
+    state: 'cancelled',
+    result: null,
+    error: { code: 'CANCELLED', message: cancelled.error.message },
+  });
+});
+
+test('#imps.create answers a repeat of a failed create with its failure, also once the imp is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.queue('boot', 'fail');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+  const input = { name: 'dev', retryKey: 'orchard-1' };
+
+  const first = await caller.imps.create({ ...input, waitSeconds: 25 });
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const repeated = await caller.imps.create(input);
+  const imps = await ctx.client.imps.list();
+
+  expect(first.state).toBe('failed');
+  expect(repeated).toStrictEqual(first);
+  expect(imps).toBeEmpty();
+});
+
+test('#imps.create answers a repeat of a finished create with the imp at once', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+  const input = { name: 'dev', retryKey: 'orchard-1' };
+
+  const first = await caller.imps.create({ ...input, waitSeconds: 25 });
+  const repeated = await caller.imps.create(input);
+
+  expect(repeated).toStrictEqual({
+    operationID: first.operationID,
+    state: 'succeeded',
+    result: expect.objectContaining({ id: first.result?.id, name: 'dev' }),
+    error: null,
+  });
+});
+
+test('#imps.resizeDisk answers with its operation before the disk has grown', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 1024 });
+
+  const held = ctx.fake.hold('grow');
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.resizeDisk({ name: 'dev', diskMib: 2048 });
+
+  await held.reached;
+
+  const running = await ctx.client.operations.get({ id: answer.operationID ?? '' });
+
+  held.release();
+
+  const ended = await waitForOperation(ctx.client, running.id);
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([running.state, ended.state, ended.impId]).toStrictEqual([
+    'running',
+    'succeeded',
+    running.impId,
+  ]);
+});
+
+test('#imps.resizeDisk answers with the larger imp when the disk grows within the wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 1024 });
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.resizeDisk({ name: 'dev', diskMib: 2048, waitSeconds: 25 });
+  const [latest] = await ctx.client.operations.list({ limit: 1 });
+
+  invariant(latest);
+
+  expect(answer).toStrictEqual({
+    operationID: latest.id,
+    state: 'succeeded',
+    result: expect.objectContaining({ name: 'dev', diskMib: 2048 }),
+    error: null,
+  });
+});
+
+test('#imps.resizeDisk answers with no operation for a disk that has the size already', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 1024 });
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.resizeDisk({ name: 'dev', diskMib: 1024 });
+
+  expect(answer).toStrictEqual({
+    operationID: null,
+    state: 'succeeded',
+    result: expect.objectContaining({ name: 'dev', diskMib: 1024 }),
+    error: null,
+  });
+});
+
+test('#imps.resizeDisk fails, as its operation does, when the guest cannot use the room', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 1024 });
+
+  ctx.fake.queue('grow', 'die');
+
+  const caller = ctx.buildCaller(buildMockPrincipal({ revokedBy: [] }));
+
+  const answer = await caller.imps.resizeDisk({ name: 'dev', diskMib: 2048, waitSeconds: 25 });
+  const operation = await ctx.client.operations.get({ id: answer.operationID ?? '' });
+
+  expect(answer).toStrictEqual({
+    operationID: operation.id,
+    state: 'failed',
+    result: null,
+    error: { code: 'AGENT_OUTDATED', message: expect.any(String) },
+  });
+
+  expect([operation.state, operation.error]).toStrictEqual(['failed', answer.error]);
+});
+
 test('#imps.remove answers with its operation before the work ends, and the imp goes', async () => {
   const ctx = await setupTest();
 

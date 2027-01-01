@@ -34,7 +34,8 @@ export async function answerChange<T, Result>(
 
   const operationID = begun.operationID;
   const ended = settleWork(options, begun);
-  const outcome = operationID === null ? await ended : await waitForEnd(options, ended);
+  const isOver = operationID === null || begun.isOver === true;
+  const outcome = isOver ? await ended : await waitForEnd(options, ended);
 
   if (outcome === null) {
     return { operationID, state: 'running', result: null, error: null };

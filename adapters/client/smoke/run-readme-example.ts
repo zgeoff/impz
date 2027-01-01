@@ -4,9 +4,11 @@ import type { Imp } from '@impz/client';
 const imp = createImpClient({ url: 'http://localhost:7070', token: 'token' });
 
 export async function runReadmeExample(): Promise<Imp> {
-  const operation = await imp.imps.create({ name: 'dev', memoryMib: 2048 });
+  const created = await imp.imps.create({ name: 'dev', memoryMib: 2048 });
 
-  await waitForOperation(imp, operation.id);
+  if (created.operationID !== null) {
+    await waitForOperation(imp, created.operationID);
+  }
 
   await imp.checkpoints.create({ name: 'dev', label: 'clean', waitSeconds: 25 });
   await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: 'clean', waitSeconds: 25 });

@@ -62,7 +62,7 @@ async function setupTest(
     const started = await ctx.client.imps.create({ name });
 
     const ended = await waitForChange(ctx.db.log.changes, {
-      read: () => readOperation(ctx.db, started.id),
+      read: () => readOperation(ctx.db, started.operationID ?? ''),
       isChanged: (operation) => operation !== null && operation.endedAt !== null,
       signal: AbortSignal.timeout(5000),
     });

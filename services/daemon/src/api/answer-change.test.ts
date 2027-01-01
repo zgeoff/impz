@@ -58,6 +58,23 @@ test('it reports a pending operation immediately without a wait', async () => {
   expect(answer).toStrictEqual({ operationID: 'job', result: null, error: null, state: 'running' });
 });
 
+test('it answers with the result of work that is over without a wait', async () => {
+  const ctx = setupTest();
+
+  const answer = await answerChange(
+    { ...ctx.options, waitSeconds: 0 },
+    { operationID: 'job', isOver: true, ended: Promise.resolve(3) },
+    ctx.show,
+  );
+
+  expect(answer).toStrictEqual({
+    operationID: 'job',
+    result: { count: 3 },
+    error: null,
+    state: 'succeeded',
+  });
+});
+
 test.each([
   ['PARKED', 'parked'],
   ['CANCELLED', 'cancelled'],

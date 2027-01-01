@@ -27,9 +27,13 @@ assert.equal(Object.hasOwn(client, 'operations'), false);
 const created = await client.imps.create({ name: 'box', retryKey: 'box-1' });
 const retried = await client.imps.create({ name: 'box', retryKey: 'box-1' });
 
-assert.equal(retried.id, created.id);
+const operationID = created.operationID;
 
-await assert.rejects(sdk.waitForOperation(client, created.id), {
+invariant(operationID !== null);
+
+assert.equal(retried.operationID, operationID);
+
+await assert.rejects(sdk.waitForOperation(client, operationID), {
   name: 'UnknownProcedureError',
   procedure: 'operations.wait',
 });
@@ -57,11 +61,13 @@ const woken = await client.imps.get({ name: 'box' });
 
 assert.equal(woken.state, 'running');
 
+const sent = JSON.stringify({ json: { id: operationID } });
+
 for (const path of paths) {
   const response = await fetch(new URL(`/rpc/${path.replaceAll('.', '/')}`, harness.url), {
     method: 'POST',
     headers: { authorization: `Bearer ${rootToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ json: { id: created.id } }),
+    body: sent,
   });
 
   const body = await response.text();

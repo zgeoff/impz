@@ -13,7 +13,17 @@ import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 
-const IMP_CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'fork', 'remove'] as const;
+const IMP_CHANGES = [
+  'start',
+  'stop',
+  'sleep',
+  'wake',
+  'update',
+  'resizeDisk',
+  'fork',
+  'remove',
+] as const;
+
 const CHECKPOINT_CHANGES = ['create', 'restore'] as const;
 
 type Client = RouterContractClient<ImpContract>;
@@ -40,13 +50,18 @@ type SettledCheckpointCall<Name extends CheckpointChange, Result> = SettledCall<
 >;
 
 type SettledImpChanges = {
-  readonly [Name in 'start' | 'stop' | 'sleep' | 'wake']: SettledImpCall<Name, Imp>;
+  readonly [Name in 'start' | 'stop' | 'sleep' | 'wake' | 'resizeDisk']: SettledImpCall<Name, Imp>;
 } & {
   readonly update: SettledImpCall<'update', UpdateResult>;
   readonly fork: SettledImpCall<'fork', ForkResult>;
 
   // the answer that impd gives at the end, since a removal leaves no imp to return
   readonly remove: SettledImpCall<'remove', Changed<null>>;
+
+  // returns the operation at once, for the tests that act while the imp is made
+  readonly startCreate: (
+    ...call: Parameters<Client['imps']['create']>
+  ) => ReturnType<Client['operations']['get']>;
 };
 
 interface SettledCheckpointChanges {
@@ -139,6 +154,8 @@ export function buildSettledClient(client: Client): SettledClient {
     sleep: (input, options) => settle(imps.sleep({ ...WAITS, ...input }, options), readImp),
     wake: (input, options) => settle(imps.wake({ ...WAITS, ...input }, options), readImp),
     update: (input, options) => settle(imps.update({ ...WAITS, ...input }, options), readImp),
+    resizeDisk: (input, options) =>
+      settle(imps.resizeDisk({ ...WAITS, ...input }, options), readImp),
     fork: (input, options) =>
       settle(imps.fork({ ...WAITS, ...input }, options), () =>
         Promise.reject(
@@ -153,6 +170,13 @@ export function buildSettledClient(client: Client): SettledClient {
       }
 
       return { ...removed, state: 'succeeded', result: null, error: null };
+    },
+    startCreate: async (input, options) => {
+      const begun = await imps.create(input, options);
+
+      invariant(begun.operationID !== null, 'a create stores its operation');
+
+      return client.operations.get({ id: begun.operationID });
     },
   };
 
@@ -198,7 +222,9 @@ function buildOverlay(calls: object, changes: object): object {
 }
 
 function hasSettledImps(calls: object): calls is SettledImps {
-  return IMP_CHANGES.every((change) => typeof Reflect.get(calls, change) === 'function');
+  return [...IMP_CHANGES, 'startCreate'].every(
+    (change) => typeof Reflect.get(calls, change) === 'function',
+  );
 }
 
 function hasSettledCheckpoints(calls: object): calls is SettledCheckpoints {

@@ -1922,7 +1922,11 @@ test.each([
     const aliveBefore = ctx.fake.alive.size;
     const hold = ctx.fake.holdCall(row.step, row.moment);
 
-    const creating = await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    const creating = await ctx.client.imps.startCreate({
+      name: 'second',
+      vcpus: 1,
+      memoryMib: 256,
+    });
 
     await hold.reached;
 
@@ -2002,7 +2006,7 @@ test.each([
     const aliveBefore = ctx.fake.alive.size;
 
     ignoreRejection(
-      ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+      ctx.client.imps.startCreate({ name: 'second', vcpus: 1, memoryMib: 256 }),
       'the test replaces impd during this call, and reads what the next impd finds',
     );
 

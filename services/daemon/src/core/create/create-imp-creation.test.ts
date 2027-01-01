@@ -47,13 +47,13 @@ test.each(
 
   const request = { name: 'web', retryKey: 'web-create' };
 
-  const created = await ctx.client.imps.create(request);
+  const created = await ctx.client.imps.startCreate(request);
 
   await cut.stopped;
 
   await ctx.restartImpd();
 
-  const retried = await ctx.client.imps.create(request);
+  const retried = await ctx.client.imps.startCreate(request);
   const ended = await waitForOperation(ctx.client, retried.id);
   const imps = await listImps(ctx.db);
   const broken = await readBrokenInvariants(ctx, true);
@@ -147,7 +147,7 @@ test('it leaves no imp, claim or retry key when the first commit is cut', async 
 
   const request = { name: 'web', retryKey: 'web-create' };
 
-  await Promise.race([cut.stopped, ctx.client.imps.create(request)]);
+  await Promise.race([cut.stopped, ctx.client.imps.startCreate(request)]);
 
   const left = await Promise.all([
     listImps(ctx.db),
@@ -157,7 +157,7 @@ test('it leaves no imp, claim or retry key when the first commit is cut', async 
 
   await ctx.restartImpd();
 
-  const created = await ctx.client.imps.create(request);
+  const created = await ctx.client.imps.startCreate(request);
   const ended = await waitForOperation(ctx.client, created.id);
   const broken = await readBrokenInvariants(ctx, true);
 
@@ -192,7 +192,7 @@ test.each([
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'web' });
+  const created = await ctx.client.imps.startCreate({ name: 'web' });
 
   await cut.stopped;
 
@@ -246,7 +246,7 @@ test.each([
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'web' });
+  const created = await ctx.client.imps.startCreate({ name: 'web' });
 
   await cut.stopped;
 
@@ -297,13 +297,13 @@ test.each([
       },
     });
 
-    const oak = await ctx.client.imps.create({ name: 'oak' });
+    const oak = await ctx.client.imps.startCreate({ name: 'oak' });
 
     await waitForOperation(ctx.client, oak.id);
 
     await ctx.client.imps.stop({ name: 'oak' });
 
-    const created = await ctx.client.imps.create({ name: 'web' });
+    const created = await ctx.client.imps.startCreate({ name: 'web' });
 
     await cut.stopped;
 
@@ -359,7 +359,7 @@ test('it stops the VM of a cut boot before it replaces the disk', async () => {
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'web' });
+  const created = await ctx.client.imps.startCreate({ name: 'web' });
 
   await cut.stopped;
 

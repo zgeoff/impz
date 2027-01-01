@@ -1,5 +1,5 @@
 import type { ApiPart, Call, Handlers } from '../../api/types';
-import { isRefused } from '../../core/tables/refused';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import { createImpViews } from './create-imp-views';
 import { readExplanation } from './read-explanation';
 import type { ImpAsk, ImpsAPIDeps, SeenImp } from './types';
@@ -8,21 +8,9 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
   const commands = deps.commands;
   const views = createImpViews(deps);
 
-  // The moment of the call decides what its answer shows, so a credential that expires while the
-  // work runs still gets the answer.
-  const showAfter = async (
-    call: Call,
-    reference: string,
-    work: (ask: ImpAsk) => Promise<SeenImp>,
-  ) => {
-    const sight = { caller: call.caller, nowMs: deps.clock.now() };
-
-    const imp = await work({ call, reference });
-
-    return views.readCallerImp(sight, imp, reference);
-  };
-
-  // answers with the operation of the work, which goes on when the call's wait is over
+  // Answers with the operation of the work, which goes on when the call's wait is over. The moment
+  // of the call decides what its answer shows, so a credential that expires while the work runs
+  // still gets the answer.
   const answerLife = async (
     call: Call,
     reference: string,
@@ -35,6 +23,14 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
     return call.answer(begun, (imp) => views.readCallerImp(sight, imp, reference));
   };
 
+  const showRepaired = async (call: Call, reference: string) => {
+    const sight = { caller: call.caller, nowMs: deps.clock.now() };
+
+    const imp = await commands.readImp({ call, reference });
+
+    return views.readCallerImp(sight, imp, reference);
+  };
+
   const showImp: NonNullable<ApiPart['showImp']> = async (imp, sight) => {
     const seen = await commands.readImp({ call: { imp }, reference: imp.id });
 
@@ -44,13 +40,23 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
   const procedures: Handlers<'imps-api'> = {
     imps: {
       create: async (input, call) => {
-        const created = await commands.createImp(input, call);
+        const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
-        if (created.imp !== null) {
-          call.recordImp(created.imp);
+        const begun = await commands.createImp(input, call);
+
+        if (begun.imp !== null) {
+          call.recordImp(begun.imp);
         }
 
-        return created.operation;
+        const gone = buildRefused(
+          'NOT_FOUND',
+          `The imp ${begun.impID} that this create made is gone.`,
+          { kind: 'imp', name: begun.impID },
+        );
+
+        return call.answer(begun, (made) =>
+          made === null ? Promise.resolve(gone) : views.readCallerImp(sight, made, made.id),
+        );
       },
 
       list: async (_, call) => {
@@ -61,7 +67,7 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
         return views.readCallerImps(sight, imps);
       },
 
-      get: (input, call) => showAfter(call, input.name, commands.readImp),
+      get: (input, call) => showRepaired(call, input.name),
 
       explain: async (input, call) => {
         const sight = { caller: call.caller, nowMs: deps.clock.now() };
@@ -91,7 +97,7 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
         answerLife(call, input.name, (ask) => commands.wakeImp(ask, input.restartError)),
 
       resizeDisk: (input, call) =>
-        showAfter(call, input.name, (ask) => commands.resizeDisk(ask, input.diskMib)),
+        answerLife(call, input.name, (ask) => commands.resizeDisk(ask, input.diskMib)),
 
       url: async (input, call) => {
         const sight = { caller: call.caller, nowMs: deps.clock.now() };

@@ -151,11 +151,15 @@ async function createImp(subject: BenchSubject): Promise<Imp> {
 
 async function startCreate(subject: BenchSubject): Promise<Operation> {
   try {
-    return await subject.client.imps.create({
+    const begun = await subject.client.imps.create({
       name: subject.name,
       ...(subject.settings.memoryMib !== null && { memoryMib: subject.settings.memoryMib }),
       ...(subject.settings.image !== null && { image: subject.settings.image }),
     });
+
+    invariant(begun.operationID !== null, 'a create stores its operation');
+
+    return await subject.client.operations.get({ id: begun.operationID });
   } catch (error) {
     const holder = await toSettledResult(readImp(subject.client, subject.name));
 
