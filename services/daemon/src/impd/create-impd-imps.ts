@@ -57,6 +57,7 @@ import type { ImpdDeps } from './impd-deps';
 import { makeCallerRunner } from './make-caller-runner';
 import { makeImageCall } from './make-image-call';
 import { NO_HOTPLUG } from './no-hotplug';
+import { readImpdErrorCode } from './read-impd-error-code';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import { wireBootTemplates } from './wire-boot-templates';
@@ -209,7 +210,11 @@ export function createImpdImps(
   });
 
   const cleanUpOperation = createCleanUpOperation();
-  const backupOperations = createBackupOperations(() => Bun.randomUUIDv7());
+
+  const backupOperations = createBackupOperations({
+    newID: () => Bun.randomUUIDv7(),
+    readErrorCode: readImpdErrorCode,
+  });
 
   const artifactSealer = createArtifactSealer({
     db: deps.db,

@@ -74,6 +74,7 @@ import { createSecretsAndGrantsPart } from '../services/secrets-and-grants/creat
 import { createTokenSecrets } from '../services/secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../services/secrets-and-grants/storage/open-secret-tables';
 import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
+import { buildBackupPaths } from '../vm/storage/build-imp-paths';
 import { assembleMoves } from './assemble-moves';
 import { assemblePublicExposure } from './assemble-public-exposure';
 import { assembleTailnetNames } from './assemble-tailnet-names';
@@ -441,7 +442,12 @@ export function createParts(
     {
       name: 'backups',
       ...(dataDir !== undefined && {
-        beforeImps: () => Promise.try(removeRestoreFiles, dataDir),
+        beforeImps: () =>
+          Promise.try(
+            removeRestoreFiles,
+            buildBackupPaths(dataDir).restoreDir,
+            buildImpdLog('backup'),
+          ),
       }),
     },
     ...services,

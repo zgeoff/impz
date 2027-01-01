@@ -1,7 +1,7 @@
+import type { CommandResult, CommandRunner } from '@impz/shared/commands/types';
 import * as z from 'zod';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import type { CommandResult, CommandRunner } from '../../platform/process/command-runner';
 import type { BackupConfig, BackupKeep } from './backup-config';
+import { BackupError } from './backup-error';
 
 type ResticRunner = (
   argv: readonly string[],
@@ -151,7 +151,7 @@ export function createRestic(deps: ResticDeps): Restic {
       return await runChecked(args, signal);
     } catch (error) {
       if (error instanceof ResticError && error.message.includes(NO_SNAPSHOT)) {
-        throw buildNotFoundError('backup', snapshotId);
+        throw new BackupError('NOT_FOUND', `backup ${snapshotId} not found`);
       }
 
       throw error;

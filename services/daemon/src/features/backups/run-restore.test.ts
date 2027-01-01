@@ -76,7 +76,6 @@ async function setupTest() {
     const backups = createBackupService({
       ...host.impd.backupWork,
       runCommand,
-      dataDir: host.dataDir,
       backup: buildMockBackupConfig({ database: true }),
       db: host.db,
       openDatabase: openDatabaseFile,
@@ -402,7 +401,6 @@ test.each([
       createBackupService({
         ...host.impd.backupWork,
         runCommand,
-        dataDir: host.dataDir,
         backup: buildMockBackupConfig(),
         db: host.db,
         openDatabase: openDatabaseFile,

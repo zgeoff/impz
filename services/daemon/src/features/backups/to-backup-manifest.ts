@@ -2,19 +2,23 @@ import { join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
 import { parseCopy } from '../../core/definition/parse-copy';
 import { isRefused } from '../../core/tables/refused';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { buildDigestTag } from '../../vm/storage/build-digest-tag';
+import { BackupError } from './backup-error';
 import { ABSENT_IMAGE } from './constants';
 import type { LegacyImp, LegacyManifest } from './legacy-manifest';
-import type { RestorableDisk } from './types';
+import type { BackupPorts, RestorableDisk } from './types';
+
+type BuildDigestTag = BackupPorts['buildDigestTag'];
 
 // Turns a manifest of version 1 into the form of version 2, so that one reader restores both. What
 // version 1 never recorded is null.
-export function toBackupManifest(legacy: LegacyManifest) {
+export function toBackupManifest(legacy: LegacyManifest, buildDigestTag: BuildDigestTag) {
   const createdAtMs = legacy.createdAt.getTime();
 
   return {
-    imps: legacy.imps.map((imp) => toSavedImp(legacy, imp)),
+    imps: legacy.imps.map((imp) => ({
+      ...toSavedImp(legacy, imp),
+      copy: toCopyJson(legacy, imp, buildDigestTag),
+    })),
     excluded: legacy.excluded.map((imp) => ({ id: imp.id, project: imp.project, name: imp.name })),
     skipped: [],
     hostParts: {
@@ -70,7 +74,6 @@ function toSavedImp(legacy: LegacyManifest, imp: LegacyImp) {
 
   return {
     id: imp.id,
-    copy: toCopyJson(legacy, imp),
     state: imp.state,
     isSynced: imp.synced,
     disk,
@@ -78,7 +81,7 @@ function toSavedImp(legacy: LegacyManifest, imp: LegacyImp) {
   };
 }
 
-function toCopyJson(legacy: LegacyManifest, imp: LegacyImp) {
+function toCopyJson(legacy: LegacyManifest, imp: LegacyImp, buildDigestTag: BuildDigestTag) {
   const { absentImageName, ...fields } = imp;
 
   const saved =
@@ -95,9 +98,10 @@ function toCopyJson(legacy: LegacyManifest, imp: LegacyImp) {
   const copy = parseCopy('kept', { imp: fields, imageName });
 
   if (isRefused(copy)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `the backup's manifest is not valid: imp ${imp.name}: ${copy.message}`,
-    });
+    throw new BackupError(
+      'BAD_REQUEST',
+      `the backup's manifest is not valid: imp ${imp.name}: ${copy.message}`,
+    );
   }
 
   if (absentImageName === undefined) {

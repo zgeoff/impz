@@ -2,14 +2,11 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { exportImp } from '../../core/definition/export-imp';
 import type { Left } from '../../core/definition/types';
-import { buildDigestTag } from '../../vm/storage/build-digest-tag';
-import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
-import type { BackupTree } from '../../vm/storage/storage-backend';
 import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
 import { ABSENT_IMAGE } from './constants';
 import type { BackupImp } from './read-backup-imp';
-import type { HeldHostParts, HeldPartFile, SavedImage } from './types';
+import type { BackupPorts, BackupTree, HeldHostParts, HeldPartFile, SavedImage } from './types';
 
 export interface CapturedDisk {
   readonly id: string;
@@ -26,7 +23,7 @@ export interface ArchivedImp {
   readonly disk: CapturedDisk;
 }
 
-interface BackupContents {
+interface BackupContents extends Pick<BackupPorts, 'buildDigestTag' | 'layout'> {
   // the files that are up for the upload, and the folder they are in
   readonly tree: Pick<BackupTree, 'checkpointIds' | 'imageDigests' | 'impIds'>;
   readonly treePath: string;
@@ -56,7 +53,7 @@ export function readBackupManifest(contents: BackupContents): BackupManifest {
           value: part.value,
           files: part.files
             .filter((file) => contents.tree.imageDigests.has(file.digest))
-            .map((file) => readPartDisk(contents.treePath, file)),
+            .map((file) => readPartDisk(contents, file)),
         },
       ]),
     ),
@@ -72,7 +69,7 @@ function readSavedImp(
   const images = contents.host.images;
   const imp = archived.imp;
   const disk = archived.disk;
-  const path = BACKUP_TREE.buildDisk(id);
+  const path = contents.layout.buildDisk(id);
   const saved = imp.checkpoints.filter((each) => contents.tree.checkpointIds.has(each.id));
   const gone = imp.checkpoints.filter((each) => !contents.tree.checkpointIds.has(each.id));
   const left: Left[] = [...imp.left];
@@ -98,7 +95,7 @@ function readSavedImp(
     'kept',
     {
       ...imp.definition,
-      imageName: pickImageName(imp, ownImages, images),
+      imageName: pickImageName(contents, imp, ownImages),
       needsNewIdentity: disk.needsNewIdentity,
     },
     {
@@ -126,7 +123,7 @@ function readSavedImp(
       createdAtMs: disk.createdAtMs,
     },
     files: saved.map((checkpoint) => {
-      const file = BACKUP_TREE.buildCheckpointDisk(id, checkpoint.id);
+      const file = contents.layout.buildCheckpointDisk(id, checkpoint.id);
 
       return {
         id: checkpoint.id,
@@ -143,9 +140,9 @@ function readSavedImp(
 
 // The name that the part of images gives the image an imp was made from
 function pickImageName(
+  contents: Pick<BackupContents, 'buildDigestTag' | 'host'>,
   imp: BackupImp,
   ownImages: readonly SavedImage[],
-  images: readonly SavedImage[],
 ): string {
   const own = imp.definition.imageName;
   const named = ownImages.find((image) => image.name === own) ?? ownImages[0];
@@ -155,8 +152,8 @@ function pickImageName(
   }
 
   // the name can have gone to another image, which this imp wasn't made from
-  return images.some((image) => image.name === own)
-    ? `image-${buildDigestTag(imp.definition.imageDigest)}`
+  return contents.host.images.some((image) => image.name === own)
+    ? `image-${contents.buildDigestTag(imp.definition.imageDigest)}`
     : own;
 }
 
@@ -164,8 +161,12 @@ function readUsedBytes(treePath: string, path: string): number {
   return statSync(join(treePath, path)).blocks * 512;
 }
 
-function readPartDisk(treePath: string, file: HeldPartFile): SavedDisk {
-  const path = join(BACKUP_TREE.buildImageDir(file.digest), 'rootfs.ext4');
+function readPartDisk(
+  contents: Pick<BackupContents, 'layout' | 'treePath'>,
+  file: HeldPartFile,
+): SavedDisk {
+  const treePath = contents.treePath;
+  const path = join(contents.layout.buildImageDir(file.digest), 'rootfs.ext4');
 
   return {
     id: file.id,

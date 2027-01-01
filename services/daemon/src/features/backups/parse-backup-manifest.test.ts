@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { exportImp } from '../../core/definition/export-imp';
-import { buildStubHostParts } from '../../test-utils/imp-ops/build-stub-host-parts';
+import { buildStubManifestDeps } from '../../test-utils/imp-ops/build-stub-manifest-deps';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
 import { buildMockSavedImp } from '../../test-utils/imps/build-mock-saved-imp';
 import { ABSENT_IMAGE } from './constants';
@@ -57,7 +57,7 @@ test('it reads an imp with its image, its disk and its checkpoints', () => {
       },
       database: null,
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect(manifest).toStrictEqual({
@@ -96,7 +96,7 @@ test('it reads the imps that a run left out, with why it skipped each', () => {
       hostParts: {},
       database: null,
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect({ excluded: manifest.excluded, skipped: manifest.skipped }).toStrictEqual({
@@ -128,7 +128,7 @@ test('it takes the files of an image only from the part of images', () => {
       },
       database: null,
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect(manifest.imageFiles).toStrictEqual([disk]);
@@ -145,7 +145,7 @@ test('it refuses a part of images that has no list, and says to upgrade', () => 
         hostParts: { images: { value: null, files: [] } },
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow(
     "the part images of the backup can't be read, as when a newer impd wrote it: upgrade this host",
@@ -165,7 +165,7 @@ test('it reads the parts of secrets and tokens', () => {
       hostParts: { secrets, access },
       database: { path: 'database/impd.sqlite', sizeBytes: 1 },
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect([manifest.partValues, manifest.legacyDatabase]).toStrictEqual([
@@ -189,14 +189,14 @@ test.each([
       hostParts: {},
       database: null,
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect(manifest.imps[0]?.image).toStrictEqual(row.image);
 });
 
 test('it refuses a manifest of a version this impd does not know, and says to upgrade', () => {
-  expect(() => parseBackupManifest({ version: 3 }, buildStubHostParts())).toThrow(
+  expect(() => parseBackupManifest({ version: 3 }, buildStubManifestDeps())).toThrow(
     'the backup has version 3, and this impd reads up to version 2: upgrade this host',
   );
 });
@@ -207,7 +207,7 @@ test.each([
   { form: 'version 2 with no list of imps', stored: { version: 2 } },
   { form: 'version 1 with no list of imps', stored: { version: 1 } },
 ])('it refuses a manifest with $form', (row) => {
-  expect(() => parseBackupManifest(row.stored, buildStubHostParts())).toThrow(
+  expect(() => parseBackupManifest(row.stored, buildStubManifestDeps())).toThrow(
     "the backup's manifest is not valid",
   );
 });
@@ -225,7 +225,7 @@ test.each(['../impd.sqlite', '/etc/impd.sqlite', 'a/../../impd.sqlite', './impd.
           hostParts: {},
           database: { path, sizeBytes: 1 },
         },
-        buildStubHostParts(),
+        buildStubManifestDeps(),
       ),
     ).toThrow("the backup's manifest is not valid: database.path");
   },
@@ -244,7 +244,7 @@ test.each(['../imp-1', 'imp-1/disk', '..', '.', ''])(
           hostParts: {},
           database: null,
         },
-        buildStubHostParts(),
+        buildStubManifestDeps(),
       ),
     ).toThrow("the backup's manifest is not valid: imps.0.id");
   },
@@ -261,7 +261,7 @@ test('it refuses a manifest with a part of the host that this impd does not know
         hostParts: { shares: { value: [], files: [] } },
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow("the backup has parts that this impd can't read (shares): upgrade this host");
 });
@@ -277,7 +277,7 @@ test('it refuses an imp whose copy this impd cannot read, and says to upgrade', 
         hostParts: {},
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow(/^imp imp-1 of the backup can't be read, .*: upgrade this host$/v);
 });
@@ -299,7 +299,7 @@ test.each([
         hostParts: {},
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow("the backup's manifest is not valid: imp");
 });
@@ -319,7 +319,7 @@ test('it refuses an imp that names a checkpoint with no disk', () => {
         hostParts: {},
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow('imp imp-1 names other checkpoints than those with a disk');
 });
@@ -335,7 +335,7 @@ test('it refuses a part of the host that the part itself cannot read, and says t
         hostParts: { images: { value: { form: 'newer' }, files: [] } },
         database: null,
       },
-      buildStubHostParts(),
+      buildStubManifestDeps(),
     ),
   ).toThrow(/^the part images of the backup can't be read, .*: upgrade this host$/v);
 });
@@ -384,7 +384,7 @@ test('it reads a manifest of version 1 in the form of version 2', () => {
       ],
       database: { file: 'database/impd.sqlite', sizeBytes: 9 },
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   const createdAtMs = Date.parse('2026-10-01T00:00:00.000Z');
@@ -466,7 +466,7 @@ test.each([
       ],
       images: [],
     },
-    buildStubHostParts(),
+    buildStubManifestDeps(),
   );
 
   expect(manifest.imps).toMatchObject([

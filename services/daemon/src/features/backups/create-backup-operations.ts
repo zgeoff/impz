@@ -1,7 +1,9 @@
 import { OperationStepError, defineOperation } from '@impz/durable';
 import type { DurableTransaction, JsonValue, OperationDefinition } from '@impz/durable';
+import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { BackupError } from './backup-error';
+import type { BackupPorts } from './types';
 
 const ParamsSchema = z.strictObject({ key: z.string() });
 
@@ -19,10 +21,27 @@ const INTERRUPTIONS = {
   check: 'impd stopped before the check ended; run it again.',
 } as const satisfies Readonly<Record<BackupWorkName, string>>;
 
+interface BackupOperationsDeps extends Pick<BackupPorts, 'readErrorCode'> {
+  readonly newID: () => string;
+}
+
 // Each run, restore and check that a caller asks for is one stored operation. Its work lives in
 // memory, so a restart ends it as failed.
-export function createBackupOperations(newID: () => string) {
+export function createBackupOperations(deps: BackupOperationsDeps) {
   const underWay = new Map<string, BackupWork>();
+
+  // the operation keeps the code and the words of an error that is meant for the caller
+  const runCoded = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      const code = error instanceof BackupError ? error.code : deps.readErrorCode(error);
+
+      throw code === null
+        ? error
+        : new OperationStepError(code, getErrorMessage(error), { cause: error });
+    }
+  };
 
   const defineWork = (name: BackupWorkName): OperationDefinition<Params, DurableTransaction> =>
     defineOperation<Params, DurableTransaction>({
@@ -69,7 +88,7 @@ export function createBackupOperations(newID: () => string) {
         params: Params,
       ) => Promise<T>,
     ): Promise<T> => {
-      const key = newID();
+      const key = deps.newID();
 
       underWay.set(key, work);
 
@@ -80,15 +99,4 @@ export function createBackupOperations(newID: () => string) {
       }
     },
   };
-}
-
-// the operation keeps the code and the words of an error that is meant for the caller
-async function runCoded<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    throw error instanceof ImpdError
-      ? new OperationStepError(String(error.code), error.message, { cause: error })
-      : error;
-  }
 }

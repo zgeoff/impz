@@ -453,7 +453,6 @@ async function startImpdParts(
           ? null
           : {
               ...services.backupWork,
-              dataDir: config.dataDir,
               backup: config.backup,
               db,
               openDatabase: deps.openDatabase,

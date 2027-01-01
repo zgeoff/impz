@@ -16,6 +16,7 @@ import type { AccessTables } from '../services/access/storage/types';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
+import { buildBackupPorts } from './build-backup-ports';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildCheckpointStore, buildCopiedCheckpointStore } from './build-checkpoint-store';
@@ -131,6 +132,7 @@ export function createImpdServices(
   const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
 
   const backupWork = {
+    ...buildBackupPorts(config),
     ...createBackupParts({
       db,
       guestArch: config.guestArch,

@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import type { BackupRestore } from '@impz/api';
 import type { FetchFiles } from '../../core/definition/host-part';
 import type { Left } from '../../core/definition/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import type { FailedImp } from './pick-restore-work';
 import type { Restic, ResticSnapshot } from './restic';
 import type { RestorableImp, RestoreManifest, SavedPart } from './types';
@@ -27,6 +27,11 @@ interface HostPartsRestoreOptions {
   readonly signal: AbortSignal | undefined;
 }
 
+interface HostPartsRestoreDeps {
+  readonly restic: Pick<Restic, 'restore'>;
+  readonly log: Pick<Log, 'info'>;
+}
+
 interface RestoredHostParts {
   // the images that could not come back
   readonly failed: readonly FailedImp[];
@@ -38,7 +43,7 @@ interface RestoredHostParts {
 // Brings back what a host has besides imps, before the imps that need it: the images, then the
 // secrets, then the tokens.
 export async function runHostPartsRestore(
-  restic: Pick<Restic, 'restore'>,
+  deps: HostPartsRestoreDeps,
   options: HostPartsRestoreOptions,
 ): Promise<RestoredHostParts> {
   const writeFiles: FetchFiles = async (id, folder) => {
@@ -48,7 +53,7 @@ export async function runHostPartsRestore(
       throw new Error(MISSING_IMAGE);
     }
 
-    await restic.restore(options.point.id, join(options.base, dirname(file.path)), folder);
+    await deps.restic.restore(options.point.id, join(options.base, dirname(file.path)), folder);
   };
 
   const failed = await runImagesRestore(options, writeFiles);
@@ -57,7 +62,18 @@ export async function runHostPartsRestore(
   options.signal?.throwIfAborted();
 
   const access =
-    options.parts === null ? null : await runAccessRestore(options.parts, options, writeFiles);
+    options.parts === null
+      ? null
+      : await runAccessRestore(options.parts, writeFiles, options.signal);
+
+  // none while the backup holds no such part
+  if (access !== null && options.parts?.length !== 0) {
+    deps.log.info('restored {tokens} tokens and {secrets} secrets from {id}', {
+      tokens: String(access.tokens.length),
+      secrets: String(access.secrets.length),
+      id: options.point.id,
+    });
+  }
 
   return { failed, access };
 }
@@ -102,8 +118,8 @@ async function runImagesRestore(
 
 async function runAccessRestore(
   parts: readonly SavedPart[],
-  options: Pick<HostPartsRestoreOptions, 'point' | 'signal'>,
   writeFiles: FetchFiles,
+  signal: AbortSignal | undefined,
 ): Promise<RestoredAccess> {
   if (parts.length === 0) {
     return {
@@ -124,7 +140,7 @@ async function runAccessRestore(
   const left: Left[] = [];
 
   for (const part of parts) {
-    options.signal?.throwIfAborted();
+    signal?.throwIfAborted();
 
     const report = await part.saved.restore(writeFiles);
 
@@ -132,18 +148,9 @@ async function runAccessRestore(
     left.push(...report.left);
   }
 
-  const tokens = [...(restored.get('access') ?? [])];
-  const secrets = [...(restored.get('secrets') ?? [])];
-
-  getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {
-    tokens: String(tokens.length),
-    secrets: String(secrets.length),
-    id: options.point.id,
-  });
-
   return {
-    tokens,
-    secrets,
+    tokens: [...(restored.get('access') ?? [])],
+    secrets: [...(restored.get('secrets') ?? [])],
     skipped: left.map((each) => ({ name: each.what, reason: each.why })),
   };
 }

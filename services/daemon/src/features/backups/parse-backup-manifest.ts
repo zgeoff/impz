@@ -7,7 +7,7 @@ import type { HostPart, SavedHostPart } from '../../core/definition/host-part';
 import { parseCopy } from '../../core/definition/parse-copy';
 import { isRefused } from '../../core/tables/refused';
 import type { Json } from '../../core/tables/types';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { BackupError } from './backup-error';
 import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest } from './backup-manifest';
 import { ABSENT_IMAGE } from './constants';
@@ -15,6 +15,7 @@ import { LegacyManifestSchema } from './legacy-manifest';
 import { toBackupManifest } from './to-backup-manifest';
 import type {
   BackupHostParts,
+  BackupPorts,
   LeftOutImp,
   RestorableDisk,
   RestorableImp,
@@ -25,15 +26,21 @@ import type {
 
 const VERSION = 2;
 
+interface ManifestDeps extends Pick<BackupPorts, 'buildDigestTag'> {
+  readonly hostParts: BackupHostParts;
+}
+
 // Reads the manifest of a backup of any version. A copy that this host can't read refuses the whole
 // backup, because one impd wrote all of it.
-export function parseBackupManifest(stored: unknown, hostParts: BackupHostParts): RestoreManifest {
+export function parseBackupManifest(stored: unknown, deps: ManifestDeps): RestoreManifest {
   const version = isRecord(stored) ? stored['version'] : undefined;
+  const hostParts = deps.hostParts;
 
   if (typeof version === 'number' && version > VERSION) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the backup has version ${String(version)}, and this impd reads up to version ${String(VERSION)}: upgrade this host`,
-    });
+    throw new BackupError(
+      'PRECONDITION_FAILED',
+      `the backup has version ${String(version)}, and this impd reads up to version ${String(VERSION)}: upgrade this host`,
+    );
   }
 
   if (version === VERSION) {
@@ -44,15 +51,17 @@ export function parseBackupManifest(stored: unknown, hostParts: BackupHostParts)
     const unknown = Object.keys(manifest.hostParts).filter((name) => !known.has(name));
 
     if (unknown.length > 0) {
-      throw new ImpdError('PRECONDITION_FAILED', {
-        message: `the backup has parts that this impd can't read (${unknown.join(', ')}): upgrade this host`,
-      });
+      throw new BackupError(
+        'PRECONDITION_FAILED',
+        `the backup has parts that this impd can't read (${unknown.join(', ')}): upgrade this host`,
+      );
     }
 
     return { ...collectImps(manifest, hostParts), legacyDatabase: null };
   }
 
-  const manifest = toBackupManifest(requireValid(LegacyManifestSchema.safeParse(stored)));
+  const legacy = requireValid(LegacyManifestSchema.safeParse(stored));
+  const manifest = toBackupManifest(legacy, deps.buildDigestTag);
 
   return { ...collectImps(manifest, hostParts), legacyDatabase: manifest.database };
 }
@@ -65,9 +74,10 @@ export function requireReadablePart<Saved extends SavedHostPart>(
   const saved = part.parse(value);
 
   if (saved === null) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the part ${part.name} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
-    });
+    throw new BackupError(
+      'PRECONDITION_FAILED',
+      `the part ${part.name} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
+    );
   }
 
   return saved;
@@ -83,10 +93,8 @@ function requireValid<Output>(result: z.ZodSafeParseResult<Output>): Output {
   throw buildInvalidError(issues.join('; '));
 }
 
-function buildInvalidError(reason: string): ImpdError {
-  return new ImpdError('BAD_REQUEST', {
-    message: `the backup's manifest is not valid: ${reason}`,
-  });
+function buildInvalidError(reason: string): BackupError {
+  return new BackupError('BAD_REQUEST', `the backup's manifest is not valid: ${reason}`);
 }
 
 // What both versions say about imps, once version 1 has the form of version 2
@@ -128,9 +136,10 @@ function toRestorableImp(saved: SavedImps['imps'][number], images: SavedImages):
   const copy = parseCopy('kept', { json: saved.copy });
 
   if (isRefused(copy)) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `imp ${saved.id} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
-    });
+    throw new BackupError(
+      'PRECONDITION_FAILED',
+      `imp ${saved.id} of the backup can't be read, as when a newer impd wrote it: upgrade this host`,
+    );
   }
 
   const name = copy.definition.name;

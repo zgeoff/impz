@@ -1,15 +1,15 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import type { Log } from '../../core/tables/types';
 
-// Removes what a restore that was cut off had downloaded. Run it while no restore runs. It logs a
-// failure instead of throwing it, so impd starts either way, and the next run tries again.
-export function removeRestoreFiles(dataDir: string): void {
+// Removes the folder of what a restore that was cut off had downloaded. Run it while no restore
+// runs. It logs a failure instead of throwing it, so impd starts either way, and the next run tries
+// again.
+export function removeRestoreFiles(folder: string, log: Pick<Log, 'warn'>): void {
   try {
-    rmSync(buildBackupPaths(dataDir).restoreDir, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true });
   } catch (error) {
-    getImpdLogger('backup').warning('the files of a cut-off restore are still here: {error}', {
+    log.warn('the files of a cut-off restore are still here: {error}', {
       error: getErrorMessage(error),
     });
   }

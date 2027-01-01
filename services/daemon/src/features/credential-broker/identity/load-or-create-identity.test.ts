@@ -507,7 +507,6 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
     createBackupService({
       ...host.impd.backupWork,
       runCommand,
-      dataDir: host.dataDir,
       backup: buildMockBackupConfig(),
       db: host.db,
       openDatabase: openDatabaseFile,

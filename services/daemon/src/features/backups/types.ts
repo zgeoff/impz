@@ -4,21 +4,92 @@ import type { RunCreateRequest } from '../../core/create/types';
 import type { ImpCopy } from '../../core/definition/export-imp';
 import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/host-part';
 import type { Left } from '../../core/definition/types';
-import type { DiskBudget } from '../../core/files/disk-budget';
 import type { Files, Hold } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
-import type { ImpID, Json, Trx } from '../../core/tables/types';
+import type { ImpID, Json, Log, Trx } from '../../core/tables/types';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries, OpenImpDatabase } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { AbsentImage, ImageRecord } from '../../services/images/storage/image-record';
-import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { BackupManifest, SavedDisk } from './backup-manifest';
 import type { buildRestoredInput } from './build-restored-input';
 import type { BackupStateFile } from './create-backup-state';
 import type { Restic } from './restic';
+
+// the files and folders of backups on this host
+interface BackupPaths {
+  readonly directoryPath: string;
+
+  // what a run uploads
+  readonly tree: string;
+  readonly cache: string;
+  readonly state: string;
+
+  // what a restore has downloaded
+  readonly restoreDir: string;
+}
+
+// where each file sits in the tree that a run uploads
+interface BackupLayout {
+  readonly manifest: string;
+  readonly database: string;
+  readonly buildDisk: (impID: string) => string;
+  readonly buildCheckpointDisk: (impID: string, checkpointID: string) => string;
+  readonly buildImageDir: (digest: string) => string;
+}
+
+// what the disks of a run became in the tree; a file that the host has lost is in none of them
+export interface BackupTree {
+  readonly impIds: ReadonlySet<string>;
+  readonly checkpointIds: ReadonlySet<string>;
+  readonly imageDigests: ReadonlySet<string>;
+  readonly close: () => Promise<void>;
+}
+
+interface TreeFile {
+  readonly key: string;
+}
+
+interface TreeRequest {
+  readonly imps: readonly (TreeFile & {
+    readonly impId: string;
+    readonly checkpoints: readonly (TreeFile & { readonly id: string })[];
+  })[];
+  readonly images: readonly (TreeFile & { readonly digest: string })[];
+}
+
+export interface BackupStorage {
+  readonly kind: 'xfs' | 'zfs';
+
+  // puts the disks in the tree, without a copy of their blocks
+  readonly openBackupTree: (request: TreeRequest) => Promise<BackupTree>;
+}
+
+export interface BackupRoom {
+  // refuses when the disk has no room for `bytes`
+  readonly requireRoom: (bytes: number) => Promise<void>;
+  readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T>;
+}
+
+// what this host does for backups besides its imps
+export interface BackupPorts {
+  readonly paths: BackupPaths;
+  readonly layout: BackupLayout;
+  readonly guestArch: GuestArch;
+
+  // the log of backups, or of the backup of one imp
+  readonly buildLog: (impName?: string) => Log;
+
+  // the code that a caller reads from an error of another part; null for an internal error
+  readonly readErrorCode: (error: unknown) => string | null;
+  readonly buildDigestTag: (digest: string) => string;
+  readonly writeFileDurably: (path: string, content: string) => void;
+
+  // writes the blocks of `target` that differ from those of `source`
+  readonly writeChangedBlocks: (source: string, target: string) => Promise<unknown>;
+}
 
 export interface BackupProgress {
   readonly intervalMs: number;
@@ -150,7 +221,7 @@ interface RestoredCreate extends Omit<RestoredInput, 'image'> {
   readonly onInserted: (trx: ImpTransaction, created: ImpRecord) => Promise<void>;
 }
 
-export interface RestoredFilesDeps {
+export interface RestoredFilesDeps extends Pick<BackupPorts, 'writeChangedBlocks'> {
   readonly files: Pick<Files, 'createFiles' | 'listFiles'>;
   readonly restic: Pick<Restic, 'restore'>;
 
@@ -218,7 +289,7 @@ interface BackupCheckpoints {
   ) => Promise<void>;
 }
 
-export interface RestoredImpDeps extends RestoredFilesDeps {
+export interface RestoredImpDeps extends RestoredFilesDeps, Pick<BackupPorts, 'buildLog'> {
   readonly db: ImpDatabase;
   readonly imps: {
     readonly readCpuHost: () => { readonly hostCpus: number };
@@ -267,8 +338,10 @@ export type BackupImps = RestoreDeps['imps'] & {
   ) => Promise<TryResult<T>>;
 };
 
-export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
-  readonly dataDir: string;
+export interface RestoreDeps
+  extends
+    Omit<RestoredImpDeps, 'readImage'>,
+    Pick<BackupPorts, 'buildDigestTag' | 'guestArch' | 'layout' | 'paths'> {
   readonly openDatabase: OpenImpDatabase;
   readonly imps: RestoredImpDeps['imps'] & {
     // throws for a name that impd keeps for itself
@@ -283,8 +356,7 @@ export interface RestoreDeps extends Omit<RestoredImpDeps, 'readImage'> {
   // the parts without files that a copy of the database holds, by name
   readonly readCopiedParts: (copy: ImpDatabase) => Promise<Readonly<Record<string, Json>>>;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
-  readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
-  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+  readonly diskBudget: Pick<BackupRoom, 'withRoom'>;
   readonly now: () => Date;
   readonly state: BackupStateFile;
 }
