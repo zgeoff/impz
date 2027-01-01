@@ -108,6 +108,38 @@ test.each([
   });
 });
 
+test('it hands the statements of a commit to the check, and none at a driver call', async () => {
+  const ctx = await setupTest();
+
+  const seen: (readonly string[])[] = [];
+
+  const points = buildKillPoints((_point, writes) => {
+    seen.push(writes.map((query) => query.sql));
+
+    return false;
+  });
+
+  const db = points.wrapDatabase(ctx.db);
+
+  await runSql(db, 'create table probe (number integer)');
+
+  points.arm();
+
+  await points.wrapCall('copy', () => Promise.resolve());
+
+  await db.transaction().execute(async (trx) => {
+    await runSql(trx, 'select number from probe');
+    await runSql(trx, 'insert into probe values (1)');
+  });
+
+  expect(seen).toStrictEqual([
+    [],
+    [],
+    ['insert into probe values (1)'],
+    ['insert into probe values (1)'],
+  ]);
+});
+
 test('it skips a WITH read containing write commands in comments and quoted text', async () => {
   const ctx = await setupTest();
 

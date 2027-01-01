@@ -61,6 +61,7 @@ import { removeStaleBootTemplates } from './remove-stale-boot-templates';
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
+import { startLongWork } from './start-long-work';
 import { wireImpdRuntime } from './wire-impd-runtime';
 
 export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
@@ -237,6 +238,7 @@ async function startImpdParts(
       return status.hostname;
     },
     triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
+    stopping: lifecycle.stopping,
   });
 
   impRows.follow = governed.governor.follow;
@@ -340,7 +342,7 @@ async function startImpdParts(
     openClaims: core.openClaims,
   });
 
-  await matchImpdImps(deps, lifecycle, governed, core);
+  await matchImpdImps(lifecycle, governed);
 
   stored.setBuilders(builders);
 
@@ -362,6 +364,10 @@ async function startImpdParts(
   })) {
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
+
+  await startLongWork(deps, lifecycle, governed, core);
+
+  begin('afterImps');
 
   const capture = { ...governed, saved: savedFiles, core };
 
@@ -450,9 +456,7 @@ async function startImpdParts(
 
   const runtime = parts.createRuntimeParts(config, deps, wiring, firewall);
 
-  // before the moves, which start every deferred operation
   await lifecycle.runPhase('afterImps', runtime.parts);
-  await governed.creates.resumeCreates();
   await moves.recover();
 
   begin('open');

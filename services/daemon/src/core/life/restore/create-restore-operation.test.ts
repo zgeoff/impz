@@ -10,6 +10,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readCheckpointById } from '../../../features/checkpoints/checkpoint-record';
@@ -155,11 +156,38 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     };
   };
 
+  // makes each swap answer the same, and the first drops of the stage fail
+  const failDisk = (swap: 'unsettled' | 'unchanged', failedDrops: number) => {
+    const driver = harness.impd.disk;
+    const dropStage = driver.dropStage;
+    const drops = { count: 0 };
+
+    spyOn(driver, 'swapDisk').mockResolvedValue({ kind: swap, why: 'the disk is busy' });
+
+    spyOn(driver, 'dropStage').mockImplementation((work) => {
+      drops.count += 1;
+
+      return drops.count <= failedDrops
+        ? Promise.reject(new Error('the stage is busy'))
+        : dropStage(work);
+    });
+
+    return drops;
+  };
+
   return {
     harness,
     target,
     queue,
     startPaused,
+    failDisk,
+    waitForTurn: () => harness.imps.withImp(target, () => Promise.resolve()),
+
+    // the restore has the turn, and one call waits behind it
+    waitForQueue: () =>
+      waitFor(() => {
+        expect(harness.imps.countTurnQueue(imp.id)).toBe(2);
+      }),
     reached: reached.promise,
     release: () => {
       release.resolve();
@@ -445,6 +473,86 @@ test('it refuses cancellation during the swap and retries a parked restore while
 
   expect(after?.state).toBe('running');
 });
+
+test.each([
+  { cause: 'a swap can’t settle', swap: 'unsettled', failedDrops: 0 },
+  { cause: 'an undo fails', swap: 'unchanged', failedDrops: 3 },
+] as const)('it gives the turn of a restore call back when $cause', async (row) => {
+  const setup = await setupTest();
+
+  const drops = setup.failDisk(row.swap, row.failedDrops);
+
+  const restoring = toSettledResult(
+    setup.harness.client.checkpoints.restore({ name: setup.target.name, checkpoint: 'saved' }),
+  );
+
+  await setup.reached;
+
+  const waiting = toSettledResult(setup.waitForTurn());
+
+  await setup.waitForQueue();
+
+  setup.release();
+
+  const answers = [
+    await restoring,
+    await waiting,
+    await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
+  ];
+
+  const failed = drops.count;
+
+  await setup.harness.client.imps.remove({ name: setup.target.name });
+
+  const left = await setup.harness.client.imps.list();
+
+  expect({ failed, answers, left }).toStrictEqual({
+    failed: row.failedDrops,
+    answers: Array.from({ length: 3 }, () => ({
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'PARKED' }),
+    })),
+    left: [],
+  });
+});
+
+test.each([
+  { cause: 'a swap can’t settle', swap: 'unsettled', failedDrops: 0 },
+  { cause: 'an undo fails', swap: 'unchanged', failedDrops: 3 },
+] as const)(
+  'it gives the turn of a restore that a start goes on with back when $cause',
+  async (row) => {
+    const setup = await setupTest();
+    const ctx = await setup.startPaused();
+
+    const drops = setup.failDisk(row.swap, row.failedDrops);
+    const waiting = toSettledResult(setup.waitForTurn());
+
+    await setup.waitForQueue();
+
+    ctx.release();
+
+    const answers = [
+      await waiting,
+      await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
+    ];
+
+    const failed = drops.count;
+
+    await setup.harness.client.imps.remove({ name: setup.target.name });
+
+    const left = await setup.harness.client.imps.list();
+
+    expect({ failed, answers, left }).toStrictEqual({
+      failed: row.failedDrops,
+      answers: Array.from({ length: 2 }, () => ({
+        status: 'rejected',
+        reason: expect.objectContaining({ code: 'PARKED' }),
+      })),
+      left: [],
+    });
+  },
+);
 
 test.each(['swap', 'boot', 'undo'] as const)(
   'it recovers after losing the %s reply without a second boot',

@@ -15,6 +15,7 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import type { FilesID, ImpID } from '../../tables/types';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
+import { requireUncutBoot } from '../boot/require-uncut-boot';
 import { runAfterBoot } from '../hooks/run-after-boot';
 import type { StartHookCalls } from '../hooks/types';
 
@@ -112,6 +113,8 @@ export function createRestoreOperation() {
       ctx.undoRecord,
       options,
     );
+
+    requireUncutBoot(ctx.stopping, fact);
 
     if (
       step === 'halt' &&

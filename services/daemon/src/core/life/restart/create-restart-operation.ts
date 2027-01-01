@@ -13,6 +13,7 @@ import { writeImpFact } from '../../state/write-imp-fact';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildBoot } from '../boot/build-child-boot';
+import { requireUncutBoot } from '../boot/require-uncut-boot';
 import { runAfterBoot } from '../hooks/run-after-boot';
 import type { StartHookCalls } from '../hooks/types';
 
@@ -169,6 +170,8 @@ export function createRestartOperation() {
             ctx.undoRecord,
             { reason: ctx.params.reason, signal: ctx.signal },
           );
+
+          requireUncutBoot(ctx.stopping, fact);
 
           if (heldFailure && fact?.kind === 'failed' && fact.survivor === null) {
             // A recovered child already committed this VM's kernel fault and the hold.

@@ -10,7 +10,10 @@ type Boundary =
 
 type KillPoint = Boundary & { readonly moment: 'before' | 'after' };
 
-export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)) {
+// `writes` holds the statements of the commit at the point, and is empty at any other point
+type StopAt = number | ((point: KillPoint, writes: readonly CompiledQuery[]) => boolean);
+
+export function buildKillPoints(stopAt: StopAt) {
   const trace: KillPoint[] = [];
   const state = { armed: false, active: 0 };
 
@@ -33,14 +36,14 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
     }
   };
 
-  const pass = (point: KillPoint) => {
+  const pass = (point: KillPoint, writes: readonly CompiledQuery[] = []) => {
     if (!state.armed || controller.signal.aborted) {
       return;
     }
 
     trace.push(point);
 
-    if (typeof stopAt === 'number' ? trace.length === stopAt : stopAt(point)) {
+    if (typeof stopAt === 'number' ? trace.length === stopAt : stopAt(point, writes)) {
       controller.abort();
       interrupted.reject(rollback);
 
@@ -120,7 +123,7 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
 
       builder.execute = <T>(run: (trx: ImpTransaction) => Promise<T>): Promise<T> =>
         runTracked(async () => {
-          const mark = { written: false };
+          const writes: CompiledQuery[] = [];
 
           const value = await execute(async (trx) => {
             if (controller.signal.aborted) {
@@ -135,7 +138,9 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
                 return parked;
               }
 
-              mark.written ||= isWrite(query);
+              if (isWrite(query)) {
+                writes.push(query);
+              }
 
               return runQuery(query, options);
             };
@@ -144,8 +149,8 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
             // inside its interrupted call, so its catch and finally blocks cannot run.
             const result = await Promise.race([run(trx), interrupted.promise]);
 
-            if (mark.written) {
-              pass({ kind: 'commit', moment: 'before' });
+            if (writes.length > 0) {
+              pass({ kind: 'commit', moment: 'before' }, writes);
             }
 
             if (controller.signal.aborted) {
@@ -155,8 +160,8 @@ export function buildKillPoints(stopAt: number | ((point: KillPoint) => boolean)
             return result;
           });
 
-          if (mark.written) {
-            pass({ kind: 'commit', moment: 'after' });
+          if (writes.length > 0) {
+            pass({ kind: 'commit', moment: 'after' }, writes);
           }
 
           return value;

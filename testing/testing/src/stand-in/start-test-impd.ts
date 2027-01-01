@@ -82,6 +82,8 @@ type UncheckedClient<Client> = Client extends (...rest: never[]) => infer Result
   ? (input: unknown) => Result
   : { readonly [Key in keyof Client]: UncheckedClient<Client[Key]> };
 
+type NetnsDevices = NonNullable<ImpdBoundaries['netns']>;
+
 export interface TestImpdOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly dataDir?: string;
@@ -136,6 +138,9 @@ export interface TestImpdOptions {
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 
+  // hands each impd its namespace devices through the test, which can hold or cut a call
+  readonly wrapNetns?: (devices: NetnsDevices) => NetnsDevices;
+
   // opens the database in place of a copy of the migrated template, such as an older one that
   // opening migrates
   readonly openDatabase?: (now: () => number) => Promise<DirectImpDatabase>;
@@ -174,7 +179,7 @@ const IDLE_KSM: KsmHostStats = { running: true, sharedMib: 0, profitMib: 0, zero
 
 type SeededImpd = Omit<Impd, 'imps'> & { readonly imps: SeedImps<Impd['imps']> };
 
-type NamespacePlan = Parameters<NonNullable<ImpdBoundaries['netns']>['setupNamespace']>[0];
+type NamespacePlan = Parameters<NetnsDevices['setupNamespace']>[0];
 
 // what a restart changes, as an operator's edit to impd's settings before a restart does
 interface RestartChanges {
@@ -501,6 +506,7 @@ export async function startTestImpd(
     },
   });
 
+  const wrapNetns = options.wrapNetns ?? ((devices: NetnsDevices) => devices);
   const impdClock = { now: readClock, schedule: timers.schedule, sleep: sleepOnClock };
 
   const buildBoundaries = (
@@ -587,7 +593,7 @@ export async function startTestImpd(
         },
         readMac: () => null,
       },
-      netns: {
+      netns: wrapNetns({
         setupNamespace: (plan) => {
           if (namespaceFailure.isArmed) {
             namespaceFailure.isArmed = false;
@@ -631,7 +637,7 @@ export async function startTestImpd(
           return Promise.resolve();
         },
         probeNamespace: (plan) => Promise.resolve(netnsPresent.has(plan.netns)),
-      },
+      }),
       broker: {
         installBundle: (_dial, input, imp) => {
           const vsockPath = fake.findVsockPath(imp.id);

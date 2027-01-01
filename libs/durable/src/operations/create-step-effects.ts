@@ -12,6 +12,7 @@ interface StepEffectInput<TTrx> {
 interface StepEffectDeps {
   readonly withRunning: <T>(task: () => Promise<T>) => Promise<T>;
   readonly writeUndo: (record: JsonValue) => Promise<void>;
+  readonly stopping: AbortSignal | undefined;
 }
 
 export type StepEffect<TTrx> =
@@ -70,6 +71,7 @@ async function runStepEffect<TTrx>(
         signal: input.signal,
         undoRecord: input.step.undoRecord,
         writeUndo: deps.writeUndo,
+        stopping: deps.stopping,
       }),
     );
 

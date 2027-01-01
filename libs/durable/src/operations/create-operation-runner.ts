@@ -3,32 +3,31 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
-import type { DurableLog } from '../types';
 import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
 import { collectUndoable } from './collect-undoable';
 import { createActiveRuns } from './create-active-runs';
-import type { ChangeSignal } from './create-change-signal';
 import { createChildRuns } from './create-child-runs';
 import { createParking } from './create-parking';
 import { createStarter } from './create-starter';
 import { createStepEffects } from './create-step-effects';
+import { createStopCuts } from './create-stop-cuts';
 import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
+import { findStepRefusal } from './find-step-refusal';
 import { getRunnableStep } from './get-runnable-step';
 import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
-import type { OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperation, recoverOperations, runDeferredOperations } from './recover-operations';
 import { runUndo } from './run-undo';
 import { startStep } from './start-step';
-import type { OperationGuard, OperationIdSource, ParkedOperation } from './types';
+import type { OperationRunner, OperationRunnerDeps } from './types';
 import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
@@ -39,46 +38,6 @@ import { writeOperationStart } from './write-operation-start';
 import type { WriteFailure } from './write-step-start';
 import { writeStepUndo } from './write-step-undo';
 import { writeStepWrites } from './write-step-writes';
-
-export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
-  readonly withTransaction: <T>(run: (trx: TTrx) => Promise<T>) => Promise<T>;
-  readonly definitions: readonly OperationDefinition<JsonValue, TTrx>[];
-  readonly changes: ChangeSignal;
-  readonly now: () => number;
-  readonly ids: OperationIdSource;
-  readonly pause: (delayMs: number) => Promise<void>;
-  readonly log: DurableLog;
-}
-
-export interface OperationRunner<TTrx extends DurableTransaction> {
-  readonly start: <TParams extends JsonValue>(
-    definition: OperationDefinition<TParams, TTrx>,
-    input: OperationInput<TParams>,
-    check?: (trx: TTrx) => Promise<void>,
-  ) => Promise<QueueOutcome>;
-  readonly run: (id: string, guard?: OperationGuard) => Promise<void>;
-
-  // Asks an open operation to stop. The check runs first in the transaction of the write, and false
-  // leaves the operation as it is.
-  readonly cancel: (
-    id: string,
-    check?: (trx: TTrx) => Promise<boolean>,
-  ) => Promise<void | 'TOO_LATE'>;
-  readonly readParked: (id: string) => { readonly why: string } | null;
-  readonly listParked: () => readonly ParkedOperation[];
-  readonly failParked: (
-    ids: readonly string[],
-    write: (trx: TTrx, at: number) => Promise<void>,
-  ) => Promise<void>;
-  readonly recover: () => Promise<void>;
-  readonly takeDeferred: (operation: Operation, blocker?: string) => void;
-  readonly runDeferred: () => Promise<void>;
-
-  // Ends every active run and returns once each has settled, leaving each operation's stored state
-  // as it stands, so the next start's recovery resumes it. A stopped runner starts no run and
-  // writes nothing.
-  readonly stop: () => Promise<void>;
-}
 
 interface NextStep<TTrx> {
   readonly step: OperationStep;
@@ -107,7 +66,19 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
     runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
 
-  const children = createChildRuns({ withTransaction, runs, park: parking.parkWaiting });
+  const cuts = createStopCuts(deps.stopping, definitions);
+
+  const children = createChildRuns({
+    withTransaction,
+    runs,
+    park: (operation, childId) => {
+      if (cuts.isCut(operation)) {
+        cuts.leaveOpen(operation);
+      } else {
+        parking.parkWaiting(operation, childId);
+      }
+    },
+  });
 
   const recovery = {
     ...deps,
@@ -191,6 +162,12 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
           return;
         }
 
+        if (cuts.isCut(operation)) {
+          cuts.leaveOpen(operation);
+
+          return;
+        }
+
         if (
           move.kind !== 'undo-step' &&
           !(move.kind === 'run-step' && getRunnableStep(definition, move.step).kind !== 'plain')
@@ -248,7 +225,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
             step: found.step,
             signal,
           },
-          { runs, commit, now: deps.now, readReady: children.readReady },
+          {
+            runs,
+            commit,
+            now: deps.now,
+            readReady: children.readReady,
+            stopping: deps.stopping,
+          },
         ),
       )
       .with({ kind: 'end' }, (found) =>
@@ -303,7 +286,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   };
 
   // the step never started, so it stays queued and only the operation ends
-  const failStart = (
+  const failStart = async (
     operation: Operation,
     step: OperationStep | undefined,
     cause: unknown,
@@ -311,7 +294,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     invariant(step !== undefined, `operation ${operation.id} failed to start a step it lacks`);
 
-    return commitStepWrites(
+    if (cuts.isCut(operation)) {
+      throw cause;
+    }
+
+    await commitStepWrites(
       operation,
       step,
       undefined,
@@ -346,7 +333,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       }
 
       if (started.kind === 'failed') {
-        if (runnable.kind === 'after') {
+        if (runnable.kind === 'after' || cuts.isCut(operation)) {
           throw started.error;
         }
 
@@ -369,12 +356,20 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       { operation, runnable, step, signal },
       {
         withRunning: runs.withRunning,
+        stopping: deps.stopping,
         writeUndo: (record) =>
           commit((trx) =>
             writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
           ),
       },
     );
+
+    const refusal = findStepRefusal(ran);
+
+    // before the read of its children, since a child that the stop cut is open too
+    if (refusal !== null && cuts.isCut(operation)) {
+      throw refusal.cause;
+    }
 
     if ((await children.readReady(operation.id)) === null) {
       return;
@@ -476,6 +471,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       );
     } catch (error) {
       if (!progress.hasEnded) {
+        if (cuts.isCut(operation)) {
+          throw error;
+        }
+
         await commitStepWrites(
           operation,
           finished.step,
@@ -518,6 +517,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         buildFinishedWrites(finished.output),
       );
     } catch (error) {
+      if (cuts.isCut(operation)) {
+        throw error;
+      }
+
       await commitStepWrites(
         operation,
         finished.step,
@@ -548,6 +551,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     run,
     readParked: parking.readParked,
     listParked: parking.listParked,
+    isTargetCut: cuts.isTargetCut,
     failParked: async (ids, write) => {
       await withTransaction(async (trx) => {
         const at = deps.now();

@@ -1,11 +1,11 @@
 import invariant from 'tiny-invariant';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
-import type { OperationRunner, OperationRunnerDeps } from './create-operation-runner';
 import type { createParking } from './create-parking';
 import type { OperationDefinition } from './define-operation';
 import { queueOperation } from './queue-operation';
 import { runInBackground } from './run-in-background';
+import type { OperationRunner, OperationRunnerDeps } from './types';
 
 interface StartDeps<TTrx extends DurableTransaction> extends Omit<
   OperationRunnerDeps<TTrx>,

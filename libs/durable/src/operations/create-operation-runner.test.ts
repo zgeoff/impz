@@ -19,6 +19,7 @@ import { createOperationRunner } from './create-operation-runner';
 import { defineOperation } from './define-operation';
 import type { OperationDefinition } from './define-operation';
 import { queueOperation } from './queue-operation';
+import { readOpenOperations } from './read-open-operations';
 import { readOperation } from './read-operation';
 import { waitForChange } from './wait-for-change';
 import { writeCancelRequest } from './write-cancel-request';
@@ -38,8 +39,12 @@ async function setupTest() {
     changes,
     warnings,
     pauses,
-    createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
+    createRunner: (
+      definitions: readonly OperationDefinition<RecordingParams>[],
+      stopping?: AbortSignal,
+    ) =>
       createOperationRunner({
+        stopping,
         ids: buildTimeSortedIds(),
         withTransaction,
         pause: (delayMs) => {
@@ -1724,6 +1729,375 @@ test('it ends a run mid-step on stop and leaves the operation and its steps as t
       ['running', null],
       ['queued', null],
     ],
+  });
+});
+
+test.each([
+  {
+    name: 'a step throws',
+    buildStep: (stop: () => boolean) => ({
+      onRestart: 'rerun' as const,
+      run: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve(undefined)),
+    }),
+  },
+  {
+    name: 'the start of a step throws',
+    buildStep: (stop: () => boolean) => ({
+      onRestart: 'rerun' as const,
+      start: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve(undefined)),
+      run: () => Promise.resolve(undefined),
+    }),
+  },
+  {
+    name: 'the write of a step throws',
+    buildStep: (stop: () => boolean) => ({
+      onRestart: 'rerun' as const,
+      run: () =>
+        Promise.resolve({
+          write: () => (stop() ? Promise.reject(new Error('cut')) : Promise.resolve()),
+        }),
+    }),
+  },
+  {
+    name: 'a final step throws',
+    buildStep: (stop: () => boolean) => ({
+      kind: 'final' as const,
+      onRestart: 'rerun' as const,
+      run: () =>
+        stop() ? Promise.reject(new Error('cut')) : Promise.resolve({ kind: 'done' as const }),
+    }),
+  },
+  {
+    name: 'a final step answers that nothing changed',
+    buildStep: (stop: () => boolean) => ({
+      kind: 'final' as const,
+      onRestart: 'rerun' as const,
+      run: () =>
+        stop()
+          ? Promise.resolve({ kind: 'unchanged' as const, why: 'cut' })
+          : Promise.resolve({ kind: 'done' as const }),
+    }),
+  },
+  {
+    name: 'a final step answers that it failed',
+    buildStep: (stop: () => boolean) => ({
+      kind: 'final' as const,
+      onRestart: 'rerun' as const,
+      run: () =>
+        stop()
+          ? Promise.resolve({
+              kind: 'failed' as const,
+              code: 'cut',
+              why: 'cut',
+              write: () => Promise.resolve(),
+            })
+          : Promise.resolve({ kind: 'done' as const }),
+    }),
+  },
+])(
+  'it leaves an operation open when $name while the program stops, and the next start ends it',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const undos: string[] = [];
+
+    const program = new AbortController();
+
+    // stops the program at the first call, and says whether this is that call
+    const stop = () => {
+      const isFirst = !program.signal.aborted;
+
+      program.abort();
+
+      return isFirst;
+    };
+
+    const shelf = defineOperation({
+      kind: 'shelf.build',
+      parseParams: parseRecordingParams,
+      steps: {
+        measure: {
+          onRestart: 'rerun',
+          run: () => Promise.resolve(undefined),
+          undo: () => {
+            undos.push('measure');
+
+            return Promise.resolve();
+          },
+        },
+        cut: row.buildStep(stop),
+      },
+    });
+
+    const runner = ctx.createRunner([shelf], program.signal);
+
+    const started = await runner.start(shelf, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: 'garage',
+      parentId: null,
+      retryKey: null,
+    });
+
+    await runner.run(started.operationId);
+
+    const cut = await ctx.readOperation(started.operationId);
+
+    const warnings = [...ctx.warnings];
+    const next = ctx.createRunner([shelf]);
+
+    await next.recover();
+    await next.run(started.operationId);
+
+    const ended = await ctx.readOperation(started.operationId);
+
+    expect({
+      undos,
+      pauses: ctx.pauses,
+      warnings,
+      parked: runner.listParked(),
+      cutTargets: ['garage', 'shed'].filter((id) => runner.isTargetCut(id)),
+      cut: { state: cut?.state, ending: cut?.ending, error: cut?.error },
+      ended: ended?.state,
+    }).toStrictEqual({
+      undos: [],
+      pauses: [],
+      warnings: [],
+      parked: [],
+      cutTargets: ['garage'],
+      cut: { state: 'running', ending: null, error: null },
+      ended: 'succeeded',
+    });
+  },
+);
+
+test('it goes on with an operation whose steps succeed while the program stops', async () => {
+  const ctx = await setupTest();
+
+  const program = new AbortController();
+
+  const shelf = defineOperation<RecordingParams>({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => {
+          program.abort();
+
+          return Promise.resolve(undefined);
+        },
+      },
+      cut: { onRestart: 'rerun', run: () => Promise.resolve(undefined) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf], program.signal);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: 'garage',
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+    isCut: runner.isTargetCut('garage'),
+  }).toStrictEqual({ state: 'succeeded', steps: ['succeeded', 'succeeded'], isCut: false });
+});
+
+test('it leaves an undo that fails while the program stops open, and the next start ends it', async () => {
+  const ctx = await setupTest();
+
+  const program = new AbortController();
+
+  const undos: { readonly isFirst: boolean }[] = [];
+
+  const shelf = defineOperation<RecordingParams>({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve(undefined),
+        undo: () => {
+          const isFirst = !program.signal.aborted;
+
+          undos.push({ isFirst });
+          program.abort();
+
+          return isFirst ? Promise.reject(new Error('cut')) : Promise.resolve();
+        },
+      },
+      cut: { onRestart: 'rerun', run: () => Promise.reject(new Error('the saw broke')) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf], program.signal);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const cut = await ctx.readOperation(started.operationId);
+
+  const next = ctx.createRunner([shelf]);
+
+  await next.recover();
+  await next.run(started.operationId);
+
+  const ended = await ctx.readOperation(started.operationId);
+
+  expect({
+    pauses: ctx.pauses,
+    parked: runner.listParked(),
+    cut: { state: cut?.state, ending: cut?.ending },
+    ended: ended?.state,
+    undos,
+  }).toStrictEqual({
+    pauses: [],
+    parked: [],
+    cut: { state: 'running', ending: 'failed' },
+    ended: 'failed',
+    undos: [{ isFirst: true }, { isFirst: false }],
+  });
+});
+
+test.each([
+  {
+    detail: 'throws',
+    finish: () => Promise.reject<undefined>(new Error('the drawer is not built')),
+  },
+  { detail: 'ends', finish: () => Promise.resolve(undefined) },
+])('it parks no parent whose step $detail after the stop cut its child', async (row) => {
+  const ctx = await setupTest();
+
+  const program = new AbortController();
+
+  const link: { runner?: ReturnType<typeof ctx.createRunner> } = {};
+
+  const drawer = defineOperation({
+    kind: 'drawer.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        run: () => {
+          program.abort();
+
+          return Promise.reject(new Error('the program is stopping'));
+        },
+      },
+    },
+  });
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      fit: {
+        onRestart: 'rerun',
+        run: async (stepCtx) => {
+          const child = await link.runner?.start(drawer, {
+            params: { label: 'oak' },
+            principal: 'owner',
+            targetId: null,
+            parentId: stepCtx.operationId,
+            retryKey: null,
+          });
+
+          await link.runner?.run(child?.operationId ?? '');
+
+          return row.finish();
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf, drawer], program.signal);
+
+  link.runner = runner;
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const open = await readOpenOperations(ctx.db);
+
+  expect({
+    open: open.map((operation) => [operation.kind, operation.ending]),
+    parked: runner.listParked(),
+    warnings: ctx.warnings,
+  }).toStrictEqual({
+    open: [
+      ['shelf.build', null],
+      ['drawer.build', null],
+    ],
+    parked: [],
+    warnings: [],
+  });
+});
+
+test('it ends the work of the stop itself when a step of it fails while the program stops', async () => {
+  const ctx = await setupTest();
+
+  const undos: string[] = [];
+
+  const shelf = defineOperation({
+    kind: 'shelf.close',
+    isStopWork: true,
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve(undefined),
+        undo: () => {
+          undos.push('measure');
+
+          return Promise.resolve();
+        },
+      },
+      cut: { onRestart: 'rerun', run: () => Promise.reject(new Error('the saw broke')) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf], AbortSignal.abort());
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({ undos, state: operation?.state, message: operation?.error?.message }).toStrictEqual({
+    undos: ['measure'],
+    state: 'failed',
+    message: 'the saw broke',
   });
 });
 

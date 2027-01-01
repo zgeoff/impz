@@ -36,7 +36,7 @@ function setupTest() {
 
 test.each(
   IMPD_STARTUP_STEPS.flatMap((step) => {
-    const sleep = step === 'claims' || step === 'afterImps' || step === 'open';
+    const sleep = ['long-work', 'claims', 'afterImps', 'open'].includes(step);
 
     return [
       { step, signal: 'SIGINT', next: 'SIGHUP', sleep },
@@ -145,6 +145,7 @@ test.each(['SIGTERM', 'SIGINT'] as const)(
         'networks',
         'cut-work',
         'match',
+        'long-work',
         'claims',
       ],
       recovered: [{ key: 'leaving/t1', state: 'running' }],

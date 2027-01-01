@@ -88,6 +88,7 @@ export interface GovernedParts extends Required<
 
   // wakes the seal reconciler, which starts after the imps are built
   readonly triggerSeal: () => void;
+  readonly stopping: AbortSignal;
 }
 
 export interface GovernedImps {
@@ -330,6 +331,7 @@ export function createImpdImps(
     now,
     pause: deps.clock.sleep,
     ids: deps.operationIds,
+    stopping: parts.stopping,
     definitions: [
       ...saves.definitions,
       ...boots.definitions,

@@ -6,6 +6,7 @@ export const IMPD_STARTUP_STEPS = [
   'networks',
   'cut-work',
   'match',
+  'long-work',
   'claims',
   'afterImps',
   'open',

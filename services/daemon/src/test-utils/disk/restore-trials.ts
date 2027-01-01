@@ -1,6 +1,7 @@
 import type { RestoreTrial } from './types';
 
 const beforeHalt = [...commits(1, 4), ...edges('stageDisk')];
+const beforeSwap = [...commits(1, 6), ...edges('stageDisk')];
 const duringHalt = [...commits(5, 7), ...edges('stopVm', 'stopGroup'), 'stop'];
 
 const throughSwap = [
@@ -81,6 +82,7 @@ const trials: readonly RestoreTrial[] = [
     state: 'running',
   }),
   { cut: 'commit 23', variant: 'sleep', state: 'stopped', terminal: true },
+  ...cases(edges('swapDisk'), { variant: 'stop', state: 'stopped', child: 'none' }),
   ...cases([...edges('clearMemoryMark', 'dropStage'), ...commits(9, 11)], {
     variant: 'lost',
     state: 'sleeping',
@@ -103,7 +105,7 @@ const trials: readonly RestoreTrial[] = [
   ...recover(
     'after stageDisk',
     [
-      ...commits(4, 12),
+      ...commits(4, 11),
       'vmState',
       'agentReady',
       ...edges('stageDisk', 'stopVm', 'stopGroup'),
@@ -117,23 +119,23 @@ const trials: readonly RestoreTrial[] = [
     variant: 'sleep',
     state: 'running',
   }),
-  ...recover('after swapDisk', [...commits(4, 8), ...edges('swapDisk')], {
+  ...recover('after swapDisk', [...commits(3, 7), ...edges('swapDisk')], {
     variant: 'normal',
     state: 'running',
   }),
-  ...recover('after swapDisk', ['commit 9'], {
+  ...recover('after swapDisk', ['commit 8'], {
     variant: 'normal',
     state: 'stopped',
     child: 'failed',
     attempts: 0,
   }),
-  ...recover('after swapDisk', [...commits(10, 11), 'before launch'], {
+  ...recover('after swapDisk', [...commits(9, 10), 'before launch'], {
     variant: 'normal',
     state: 'error',
     child: 'failed',
     attempts: 0,
   }),
-  ...recover('after swapDisk', [...commits(12, 14), ...afterLaunch, ...configuring], {
+  ...recover('after swapDisk', [...commits(11, 13), ...afterLaunch, ...configuring], {
     variant: 'normal',
     state: 'error',
     child: 'failed',
@@ -141,7 +143,7 @@ const trials: readonly RestoreTrial[] = [
   ...recover(
     'after swapDisk',
     [
-      ...commits(15, 19),
+      ...commits(14, 18),
       ...edges('dropStage', 'probeVm', 'clearMemory'),
       'memory removed before dropStage',
     ],
@@ -152,12 +154,12 @@ const trials: readonly RestoreTrial[] = [
   ),
   {
     cut: 'after swapDisk',
-    second: 'commit 20',
+    second: 'commit 19',
     variant: 'normal',
     state: 'stopped',
     terminal: true,
   },
-  ...recover('after swapDisk', [...commits(12, 17), 'after launch'], {
+  ...recover('after swapDisk', [...commits(11, 16), 'after launch'], {
     variant: 'fail',
     state: 'error',
     child: 'failed',
@@ -166,7 +168,7 @@ const trials: readonly RestoreTrial[] = [
   {
     cut: 'after swapDisk',
     variant: 'fail',
-    second: 'commit 18',
+    second: 'commit 17',
     failBoot: true,
     state: 'error',
     child: 'failed',
@@ -175,41 +177,41 @@ const trials: readonly RestoreTrial[] = [
   {
     cut: 'after launch',
     variant: 'normal',
-    second: 'commit 13',
+    second: 'commit 12',
     state: 'error',
     child: 'failed',
     terminal: true,
   },
-  ...recover('after launch', commits(4, 12), {
+  ...recover('after launch', commits(3, 11), {
     variant: 'normal',
     state: 'error',
     child: 'failed',
   }),
 
-  ...recover('commit 7', commits(4, 7), { variant: 'cancel', state: 'running' }),
-  ...recover('commit 7', ['commit 8'], {
+  ...recover('commit 7', commits(3, 6), { variant: 'cancel', state: 'running' }),
+  ...recover('commit 7', ['commit 7'], {
     variant: 'cancel',
     state: 'stopped',
     child: 'failed',
     attempts: 0,
   }),
-  ...recover('commit 7', [...commits(9, 10), 'before launch'], {
+  ...recover('commit 7', [...commits(8, 9), 'before launch'], {
     variant: 'cancel',
     state: 'error',
     child: 'failed',
     attempts: 0,
   }),
-  ...recover('commit 7', [...commits(11, 13), ...afterLaunch, ...configuring], {
+  ...recover('commit 7', [...commits(10, 12), ...afterLaunch, ...configuring], {
     variant: 'cancel',
     state: 'error',
     child: 'failed',
   }),
-  ...recover('commit 7', commits(14, 15), { variant: 'cancel', state: 'error' }),
-  ...recover('commit 7', [...commits(16, 17), ...edges('dropStage')], {
+  ...recover('commit 7', commits(13, 14), { variant: 'cancel', state: 'error' }),
+  ...recover('commit 7', [...commits(15, 16), ...edges('dropStage')], {
     variant: 'cancel',
     state: 'stopped',
   }),
-  ...recover('commit 7', [...commits(11, 15), 'after launch'], {
+  ...recover('commit 7', [...commits(10, 14), 'after launch'], {
     variant: 'cancel',
     state: 'error',
     child: 'failed',
@@ -217,15 +219,44 @@ const trials: readonly RestoreTrial[] = [
   }),
   {
     cut: 'commit 7',
-    second: 'commit 16',
+    second: 'commit 15',
     variant: 'cancel',
     state: 'error',
     child: 'failed',
     failBoot: true,
     terminal: true,
   },
-  { cut: 'commit 7', second: 'commit 18', variant: 'cancel', state: 'stopped', terminal: true },
-  ...recover('after swapDisk', commits(1, 3), { variant: 'normal', state: 'running' }),
+  { cut: 'commit 7', second: 'commit 17', variant: 'cancel', state: 'stopped', terminal: true },
+  ...recover('after swapDisk', commits(1, 2), { variant: 'normal', state: 'running' }),
+
+  ...cases(beforeSwap, { variant: 'cancel-sleep', state: 'sleeping', child: 'none' }),
+  ...cases(beforeSwap, { variant: 'cancel-stop', state: 'stopped', child: 'none' }),
+  ...recover('commit 6', [...commits(1, 7), ...edges('dropStage')], {
+    variant: 'cancel-sleep',
+    state: 'sleeping',
+    child: 'none',
+  }),
+  ...recover('commit 6', [...commits(1, 7), ...edges('dropStage')], {
+    variant: 'cancel-stop',
+    state: 'stopped',
+    child: 'none',
+  }),
+  {
+    cut: 'commit 6',
+    second: 'commit 8',
+    variant: 'cancel-sleep',
+    state: 'sleeping',
+    child: 'none',
+    terminal: true,
+  },
+  {
+    cut: 'commit 6',
+    second: 'commit 8',
+    variant: 'cancel-stop',
+    state: 'stopped',
+    child: 'none',
+    terminal: true,
+  },
 ];
 
 export const RESTORE_TRIALS = trials.map((trial) => {

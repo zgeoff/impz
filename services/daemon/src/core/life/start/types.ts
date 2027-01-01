@@ -44,6 +44,10 @@ export interface NewStartOptions {
   readonly isResumed?: boolean;
   readonly signal?: AbortSignal | undefined;
 
+  // Aborted when impd begins to stop. A boot that fails after that writes nothing on the row, so
+  // the next start boots the imp.
+  readonly stopping?: AbortSignal | undefined;
+
   // answers what commits with the record of a boot that started and failed
   readonly prepareFailure?: (error: unknown) => Promise<WriteWithFact>;
 }

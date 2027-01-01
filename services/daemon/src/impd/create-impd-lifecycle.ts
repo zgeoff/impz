@@ -119,7 +119,7 @@ export function createImpdLifecycle(options: LifecycleOptions) {
       return result;
     } catch (error) {
       const interrupted = request?.signal.aborted === true && error === request.signal.reason;
-      const sleepImps = interrupted && request.sleepImps && startup.includes('claims');
+      const sleepImps = interrupted && request.sleepImps && startup.includes('long-work');
 
       const result = await stop({ sleepImps });
 

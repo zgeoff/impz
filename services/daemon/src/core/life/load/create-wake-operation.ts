@@ -396,18 +396,21 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
   const definition = defineOperation<WakeParams, ImpTransaction>({
     kind: WAKE_KIND,
+    isStopWork: true,
     parseParams: (value) => WakeParamsSchema.parse(value),
     steps: { ...wakeSteps, waitForGuest },
   });
 
   const claimDefinition = defineOperation<WakeParams, ImpTransaction>({
     kind: CLAIM_WAKE_KIND,
+    isStopWork: true,
     parseParams: (value) => WakeParamsSchema.parse(value),
     steps: { ...wakeSteps, waitForGuest, claimGuest },
   });
 
   const templateDefinition = defineOperation<WakeParams, ImpTransaction>({
     kind: TEMPLATE_RESTORE_KIND,
+    isStopWork: true,
     parseParams: (value) => WakeParamsSchema.parse(value),
     steps: {
       launch: failOnRestart(launch),

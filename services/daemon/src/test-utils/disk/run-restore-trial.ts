@@ -43,7 +43,7 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
 
   const contents = readFileSync(join(resource.directory, 'seed'), 'utf8');
   const seed = RestoreSeed.parse(JSON.parse(contents));
-  const cancelled = variant === 'cancel';
+  const cancelled = isCancelled(trial);
 
   const mark = await checkInterruptedRestore(path, trial);
 
@@ -265,7 +265,7 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
 
   const memory = await readSleepMeta(harness.db, seed.imp);
 
-  if (variant === 'lost') {
+  if (variant === 'lost' || variant === 'cancel-sleep') {
     expect(memory).not.toBeNull();
 
     const tagged = await harness.artifacts.readTagged(buildSleepTag(seed.imp));
@@ -400,10 +400,14 @@ async function interrupt(resource: Resource, cut: string, trial: RestoreTrial, r
   expect(trace).toStrictEqual(prefix);
 }
 
+function isCancelled(trial: RestoreTrial) {
+  return trial.variant.startsWith('cancel');
+}
+
 async function checkInterruptedRestore(path: string, trial: RestoreTrial) {
   const db = await openSharedDatabase(path);
 
-  const cancelled = trial.variant === 'cancel';
+  const cancelled = isCancelled(trial);
 
   try {
     const [operation] = await readOperationsOfKind(db, RESTORE_KIND);
@@ -422,6 +426,10 @@ async function checkInterruptedRestore(path: string, trial: RestoreTrial) {
       const ending = trial.variant === 'lost' ? 'failed' : 'succeeded';
 
       expect(operation.state).toBe(ending);
+    }
+
+    if (trial.variant === 'stop') {
+      expect(late).toBeTrue();
     }
 
     if (cancelled || late) {

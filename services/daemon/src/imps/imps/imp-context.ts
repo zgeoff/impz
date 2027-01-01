@@ -108,7 +108,10 @@ export interface ImpServiceDeps {
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
-  readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
+  readonly operations: Pick<
+    OperationRunner<ImpTransaction>,
+    'listParked' | 'failParked' | 'isTargetCut'
+  >;
   readonly taps: TapDevices;
 
   // the devices of a guest's namespace, when namespaces are on
@@ -186,6 +189,9 @@ export interface ImpHost {
   readonly listParked: () => readonly (ReturnType<
     ImpServiceDeps['operations']['listParked']
   >[number] & { readonly impIds: readonly string[] })[];
+
+  // whether a stop of impd left work on this imp open
+  readonly isCut: (id: string) => boolean;
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly requireCheck: RequireCheck;
@@ -339,6 +345,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
         return Object.assign(entry, { why, impIds });
       });
     },
+    isCut: deps.operations.isTargetCut,
     config: deps.config,
     db: deps.db,
     requireCheck: deps.requireCheck,

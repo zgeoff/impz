@@ -17,6 +17,7 @@ interface UndoDeps<TTrx> {
   readonly runs: ActiveRuns;
   readonly commit: (write: (trx: TTrx) => Promise<void>) => Promise<void>;
   readonly now: () => number;
+  readonly stopping: AbortSignal | undefined;
 }
 
 export async function runUndo<TTrx extends DurableTransaction>(
@@ -37,6 +38,7 @@ export async function runUndo<TTrx extends DurableTransaction>(
       params: operation.params,
       signal,
       undoRecord: step.undoRecord,
+      stopping: deps.stopping,
     }),
   );
 

@@ -4,7 +4,7 @@ import invariant from 'tiny-invariant';
 import { createActor, toPromise } from 'xstate';
 import type { Actor, ActorOptions } from 'xstate';
 import type { DurableTransaction } from '../durable-tables';
-import type { OperationRunner } from '../operations/create-operation-runner';
+import type { OperationRunner } from '../operations/types';
 import type { DurableLog } from '../types';
 import { buildBackoffDelayMs } from './build-backoff-delay-ms';
 import { buildPassResult } from './build-pass-result';
