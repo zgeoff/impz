@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { isArtifactHolder } from '../../../core/files/artifacts/is-artifact-holder';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
   const db = createUnmigratedDatabase();
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '064_add_set_holders_and_move_disks');
 
   const insertArtifact = (id: string, kind: string) =>
     sql`
@@ -48,7 +48,7 @@ test('it keeps every artifact, tag and holder of a database that has the older t
     VALUES ('img-parent', 'artifact:img-child'), ('img-child', 'pin:keep')
   `.execute(old);
 
-  await runMigrations(old);
+  await runMigrationsTo(old, '064_add_set_holders_and_move_disks');
 
   const artifacts = await sql`
     SELECT id, parent_id, seal_failures, seal_deferred FROM artifacts ORDER BY id
@@ -96,7 +96,7 @@ test('it keeps two holders that differ only in a printable character as two rows
     VALUES ('img-1', 'pin:keep_this'), ('img-1', 'pin:keep-this')
   `.execute(old);
 
-  await runMigrations(old);
+  await runMigrationsTo(old, '064_add_set_holders_and_move_disks');
 
   const holders = await sql`
     SELECT artifact_id, holder FROM artifact_holders ORDER BY holder
@@ -128,7 +128,7 @@ test.each([
       INSERT INTO artifact_holders (artifact_id, holder) VALUES ('img-1', ${row.holder})
     `.execute(old);
 
-    const migrating = runMigrations(old);
+    const migrating = runMigrationsTo(old, '064_add_set_holders_and_move_disks');
 
     await expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
 

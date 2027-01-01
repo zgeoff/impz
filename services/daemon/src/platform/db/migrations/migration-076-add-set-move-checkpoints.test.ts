@@ -43,7 +43,7 @@ test('it keeps each artifact and its tag from migration 075, and lets a checkpoi
     `INSERT INTO artifact_tags (scope, name, artifact_id) VALUES ('images', 'base', 'img-1')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '076_add_set_move_checkpoints');
 
   await runSql(
     db,

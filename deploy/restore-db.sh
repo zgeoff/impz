@@ -107,7 +107,8 @@ check_migrations() {
          '095_add_ended_sessions','096_give_checkpoints_holds',
          '097_add_egress_policies','098_add_owed_flushes',
          '099_move_exposure_to_its_own_table','100_move_prepared_sessions',
-         '101_add_move_tickets','102_add_broker_trust')
+         '101_add_move_tickets','102_add_broker_trust',
+         '103_drop_artifact_views')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -394,6 +395,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='103_drop_artifact_views')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='102_add_broker_trust'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='103_drop_artifact_views')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='102_add_broker_trust'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='102_add_broker_trust')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='101_add_move_tickets'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='102_add_broker_trust')
