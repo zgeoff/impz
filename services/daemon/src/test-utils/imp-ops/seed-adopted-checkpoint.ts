@@ -1,4 +1,5 @@
 import invariant from 'tiny-invariant';
+import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import { buildImpHolder } from '../../features/checkpoints/build-imp-holder';
 import {
   appendCheckpointEvent,
@@ -7,7 +8,6 @@ import {
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 
 export interface NewCheckpoint {
   readonly id: string;

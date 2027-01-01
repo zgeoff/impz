@@ -12,7 +12,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { listImps, readImpByName } from '../../../platform/db/list-imps';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
@@ -32,6 +31,7 @@ import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import { MakingRoomError } from '../../host-memory/making-room-error';
 import { buildImpOverBudgetError } from '../../host-memory/ram-budget-error';
+import { readNextBootCause } from '../../state/list-cold-boots';
 import { listSlotLeases } from '../leases/list-slot-leases';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
 

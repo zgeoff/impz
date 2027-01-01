@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { REMOVE_KIND } from '../../../platform/db/read-open-removals';
+import { REMOVE_KIND } from '../remove/read-open-removals';
 import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import { collectMatchWork } from './collect-match-work';

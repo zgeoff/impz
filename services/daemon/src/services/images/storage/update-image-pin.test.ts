@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
+import { writeArtifactHold } from '../../../core/files/artifacts/write-artifact-hold';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';

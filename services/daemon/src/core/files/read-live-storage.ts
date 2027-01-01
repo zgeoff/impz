@@ -1,11 +1,11 @@
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import type { LiveGuard } from '../../platform/db/types';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { parseStorageKey } from '../../vm/storage/parse-storage-key';
 import type { LiveStorage } from '../../vm/storage/storage-backend';
+import { readOpenRemovals } from '../life/remove/read-open-removals';
 import { ARTIFACT_CREATE_KIND } from './artifacts/constants';
 
 // One transaction checks the credential and reads every name, so nothing changes between two reads.

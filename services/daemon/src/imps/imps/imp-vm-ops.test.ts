@@ -19,6 +19,7 @@ import { readTaggedArtifact } from '../../core/files/artifacts/read-tagged-artif
 import { writeTag } from '../../core/files/artifacts/write-tag';
 import { buildSleepTag } from '../../core/files/build-sleep-tag';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
+import { REMOVE_KIND } from '../../core/life/remove/read-open-removals';
 import { SLEEP_KIND, SleepParamsSchema } from '../../core/life/sleep/sleep-params';
 import { BOOT_KIND } from '../../core/life/start/boot-params';
 import { isRefused } from '../../core/tables/refused';
@@ -35,7 +36,6 @@ import {
 } from '../../platform/db/list-imps';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';

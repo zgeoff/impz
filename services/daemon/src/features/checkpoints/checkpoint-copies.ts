@@ -1,8 +1,8 @@
 import invariant from 'tiny-invariant';
 import type { CopyPath } from '../../core/definition/define-copy-part';
+import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { buildImpHolder } from './build-imp-holder';
 import {

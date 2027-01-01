@@ -10,8 +10,15 @@ import invariant from 'tiny-invariant';
 import { toApiOperation } from '../../api/to-api-operation';
 import { toCreateAnswer } from '../../api/to-create-answer';
 import type { Handlers } from '../../api/types';
+import {
+  CAPTURE_KIND,
+  isBackupCapture,
+  isHiddenCapture,
+  readOpenCaptures,
+} from '../../core/capture/read-open-captures';
 import { toVisibleCreate } from '../../core/create/to-visible-create';
 import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
+import { REMOVE_KIND, REMOVE_RECOVERY } from '../../core/life/remove/read-open-removals';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import type { Principal } from '../../platform/caller/types';
 import { readImpById } from '../../platform/db/list-imps';
@@ -24,13 +31,6 @@ import {
   RESTART_RECOVERY,
   RESTORE_KIND,
 } from '../../platform/db/operations/constants';
-import {
-  CAPTURE_KIND,
-  isBackupCapture,
-  isHiddenCapture,
-  readOpenCaptures,
-} from '../../platform/db/read-open-captures';
-import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';

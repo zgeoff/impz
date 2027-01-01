@@ -6,7 +6,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../../platform/db/list-cold-boots';
 import { readImpByName } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
@@ -19,6 +18,7 @@ import { buildFirecrackerHandle, buildVmId } from '../../drivers/vm/vm-handle';
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { listColdBoots } from '../../state/list-cold-boots';
 import type { Fallback, WakeRequest } from './types';
 import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 

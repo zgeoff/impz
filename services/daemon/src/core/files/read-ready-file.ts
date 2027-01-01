@@ -1,5 +1,5 @@
-import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ImpQueries } from '../../platform/db/open-database';
+import type { ArtifactRow } from './artifacts/artifact-row';
 
 export function readReadyFile(db: ImpQueries, id: string): Promise<ArtifactRow | undefined> {
   return db

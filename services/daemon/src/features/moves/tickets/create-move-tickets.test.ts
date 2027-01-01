@@ -6,7 +6,7 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../../platform/db/list-cold-boots';
+import { listColdBoots } from '../../../core/state/list-cold-boots';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,

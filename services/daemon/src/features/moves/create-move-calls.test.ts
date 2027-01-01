@@ -4,7 +4,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { Procedure, call as callProcedure } from '@orpc/server';
 import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listColdBoots } from '../../platform/db/list-cold-boots';
+import { listColdBoots } from '../../core/state/list-cold-boots';
 import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';

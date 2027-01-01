@@ -2,10 +2,10 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { readNextBootCause } from '../../state/list-cold-boots';
 import { writeMemorySpent } from './write-memory-spent';
 
 async function setupTest() {

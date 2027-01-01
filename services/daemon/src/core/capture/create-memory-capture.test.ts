@@ -11,11 +11,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
-import { CAPTURE_KIND } from '../../platform/db/read-open-captures';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -29,6 +27,8 @@ import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { isArrivalFinalKey } from '../drivers/disk/build-arrival-keys';
+import { CAPTURE_KIND } from './read-open-captures';
 
 interface TestOptions {
   readonly frozenClockMs?: number;

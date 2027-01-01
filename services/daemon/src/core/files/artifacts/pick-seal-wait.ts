@@ -1,4 +1,4 @@
-import type { ArtifactRow } from '../../../platform/db/artifact-row';
+import type { ArtifactRow } from './artifact-row';
 
 const MAX_SEAL_FAILURES = 3;
 

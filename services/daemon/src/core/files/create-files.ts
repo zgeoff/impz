@@ -1,9 +1,9 @@
-import type { ArtifactHold } from '../../platform/db/write-artifact-hold';
-import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
 import type { Refused } from '../tables/refused';
 import type { Trx } from '../tables/types';
+import type { ArtifactHold } from './artifacts/write-artifact-hold';
+import { writeArtifactHold } from './artifacts/write-artifact-hold';
 
 export interface Files {
   readonly holdFiles: (trx: Trx, id: string, hold: ArtifactHold) => Promise<Refused | null>;

@@ -3,7 +3,7 @@ import type { Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import { ignoreRejection } from '@zgeoff/std';
-import { requireArtifactPublication } from '../../../platform/build-arrival-keys';
+import { requireArtifactPublication } from '../../../core/drivers/disk/build-arrival-keys';
 import type { StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { DISK_TIMEOUT_MS } from '../constants';

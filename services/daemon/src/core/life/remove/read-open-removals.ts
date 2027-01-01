@@ -1,6 +1,6 @@
 import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase } from '../../../platform/db/open-database';
 
 export const REMOVE_RECOVERY = 'The removal needs recovery before it can finish.';
 export const REMOVE_KIND = 'imp.remove';

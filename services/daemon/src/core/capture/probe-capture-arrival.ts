@@ -1,6 +1,6 @@
-import { isArrivalKeyPair } from '../../platform/build-arrival-keys';
 import type { ArtifactArrivals } from '../../platform/db/db';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { isArrivalKeyPair } from '../drivers/disk/build-arrival-keys';
 import { CAPTURE_KIND } from './create-capture-operation';
 
 export async function probeCaptureArrival(

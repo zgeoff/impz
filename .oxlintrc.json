@@ -382,7 +382,7 @@
             "services/daemon/src/core/turns/{build-recovery-turn,create-imp-turns}.ts"
           ],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex}.ts"
           ],
@@ -427,6 +427,14 @@
             "services/daemon/src/vm/{sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
+          "daemon-artifact-row": ["services/daemon/src/core/files/artifacts/artifact-row.ts"],
+          "daemon-artifact-hold-write": [
+            "services/daemon/src/core/files/artifacts/write-artifact-hold.ts"
+          ],
+          "daemon-arrival-keys": ["services/daemon/src/core/drivers/disk/build-arrival-keys.ts"],
+          "daemon-open-captures": ["services/daemon/src/core/capture/read-open-captures.ts"],
+          "daemon-open-removals": ["services/daemon/src/core/life/remove/read-open-removals.ts"],
+          "daemon-cold-boots": ["services/daemon/src/core/state/list-cold-boots.ts"],
           "daemon-core-leases": ["services/daemon/src/core/life/leases/**"],
           "daemon-guest-link-read": ["services/daemon/src/core/life/leases/read-guest-link.ts"],
           // the VM of a boot, a wake or a sleep, with its memory, its limits and its end
@@ -497,7 +505,7 @@
           ],
           "daemon-removal-dependencies": [
             "services/daemon/src/core/life/start/boot-params.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types,read-open-removals}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
@@ -590,7 +598,7 @@
           ],
           "daemon-network-policy-inputs": [
             "services/daemon/src/host-net/**",
-            "services/daemon/src/platform/db/{open-database,read-open-removals}.ts",
+            "services/daemon/src/platform/db/open-database.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,keyed-mutex,start-interval,start-real-timer,start-timer}.ts"
           ],
@@ -632,7 +640,7 @@
             "services/daemon/src/core/create/to-visible-create.ts",
             "services/daemon/src/core/life/restore/pick-restore-reason.ts",
             "services/daemon/src/platform/caller/types.ts",
-            "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,read-open-captures,read-open-removals,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{create-imp-event-log,imp-log-entry,list-imps,open-database,read-imp-events-after,tail-imp-events,to-imp-attributes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/services/access/build-credential-gone-error.ts",
             "services/daemon/src/platform/process/{get-impd-logger,start-timer,start-timer-at}.ts",
@@ -655,7 +663,7 @@
           "daemon-checkpoint-inputs": [
             "services/daemon/src/api/to-api-checkpoint.ts",
             "services/daemon/src/core/definition/define-copy-part.ts",
-            "services/daemon/src/platform/db/{append-imp-event,list-imps,open-database,with-imp-transaction,write-artifact-hold}.ts",
+            "services/daemon/src/platform/db/{append-imp-event,list-imps,open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts"
           ],
           "daemon-fork-inputs": [
@@ -759,7 +767,7 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{caller,errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,imps-schema,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
+            "services/daemon/src/platform/db/{db,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts",
             "services/daemon/src/host-net/net/tailscale-status.ts"
           ],
@@ -949,6 +957,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-arrival-keys",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -1082,6 +1091,7 @@
             "from": ["daemon-core-capture"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-arrival-keys",
               "daemon-slot-lease",
               "daemon-core-capture",
               "daemon-capture-dependencies",
@@ -1098,6 +1108,10 @@
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-open-removals",
+              "daemon-arrival-keys",
+              "daemon-artifact-row",
+              "daemon-artifact-hold-write",
               "daemon-guest-link-schema",
               "daemon-core-data",
               "daemon-platform",
@@ -1110,7 +1124,12 @@
             "name": "daemon-layer-core-files",
             "from": ["daemon-core-files"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-files", "daemon-platform", "daemon-files-dependencies"],
+            "allow": [
+              "daemon-open-removals",
+              "daemon-core-files",
+              "daemon-platform",
+              "daemon-files-dependencies"
+            ],
             "reason": "Saved files read the database through the platform and reach disks through the storage contract. Pass other dependencies in."
           },
           {
@@ -1130,6 +1149,7 @@
             "name": "daemon-turn-owners",
             "from": ["daemon-turn-owners"],
             "allow": [
+              "daemon-open-removals",
               "daemon-core-turns",
               "daemon-turn-reads",
               "daemon-core-repair",
@@ -1305,6 +1325,7 @@
             "from": ["daemon-core-leases"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-open-removals",
               "daemon-core-hooks",
               "daemon-core-leases",
               "daemon-platform",
@@ -1330,6 +1351,7 @@
             "from": ["daemon-core-load"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-cold-boots",
               "daemon-slot-lease",
               "daemon-core-leases",
               "daemon-core-load",
@@ -1403,6 +1425,7 @@
             "from": ["daemon-core-wake"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-cold-boots",
               "daemon-slot-lease",
               "daemon-guest-link-read",
               "daemon-core-boot",
@@ -1424,6 +1447,9 @@
             "from": ["daemon-core-match"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-open-captures",
+              "daemon-open-removals",
+              "daemon-cold-boots",
               "daemon-core-boot",
               "daemon-core-grow",
               "daemon-core-leases",
@@ -1468,6 +1494,9 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-open-captures",
+              "daemon-open-removals",
+              "daemon-cold-boots",
               "daemon-slot-lease",
               "daemon-imp-change",
               "daemon-operation-starter-format",
@@ -1683,6 +1712,8 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-operation-starter-parse",
+              "daemon-open-captures",
+              "daemon-open-removals",
               "daemon-events-and-operations",
               "daemon-event-and-operation-contracts",
               "daemon-imp-operation-kinds"
@@ -1747,6 +1778,7 @@
             "from": ["daemon-checkpoints"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-artifact-hold-write",
               "daemon-checkpoint-identity",
               "daemon-checkpoints",
               "daemon-checkpoint-inputs",
@@ -2066,6 +2098,7 @@
             "ignore": ["**/*.test.ts"],
             "allow": [
               "daemon-operation-starter-parse",
+              "daemon-open-captures",
               "daemon-api",
               "daemon-part-contracts",
               "daemon-platform"
@@ -2652,14 +2685,13 @@
         // the credential broker
         "services/daemon/src/platform/db/{read-broker-peer,write-audit-entry}.ts",
         // core/files
-        "services/daemon/src/platform/build-arrival-keys.ts",
-        "services/daemon/src/platform/db/{artifact-row,build-imp-disk-holder,write-artifact-hold}.ts",
+        "services/daemon/src/platform/db/build-imp-disk-holder.ts",
         // core/events
-        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,event-bus,imp-log-entry,is-host-label-change,is-imp-set-change,read-imp-events-after,tail-imp-events}.ts",
+        "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after,tail-imp-events}.ts",
         // the network slots of core/life
         "services/daemon/src/platform/db/{allocate-slot,list-taken-slots}.ts",
         // the rows of an imp, in the core
-        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,imps-schema,list-cold-boots,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,read-open-captures,read-open-removals,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
+        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
         // the transaction that reports each imp it writes, in the core
         "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",

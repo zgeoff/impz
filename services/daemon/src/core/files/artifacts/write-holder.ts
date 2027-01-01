@@ -1,8 +1,8 @@
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
 import { isArtifactHolder } from './is-artifact-holder';
 import type { HoldArtifactResult } from './types';
+import { writeArtifactHold } from './write-artifact-hold';
 
 export async function writeHolder(
   trx: ImpTransaction,

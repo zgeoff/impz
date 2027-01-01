@@ -1,9 +1,9 @@
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import type { ArtifactRow } from '../../platform/db/artifact-row';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
+import type { ArtifactRow } from './artifacts/artifact-row';
 import { createFileArrivals } from './create-file-arrivals';
 import { createFiles as createFileHolds } from './create-files';
 import { createOpenHolds } from './create-open-holds';

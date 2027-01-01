@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
+import { listColdBoots, writeColdBootRow } from '../../core/state/list-cold-boots';
 import { createImp } from '../../platform/db/list-imps';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';

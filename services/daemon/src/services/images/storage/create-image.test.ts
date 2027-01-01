@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { writeArtifactHold } from '../../../core/files/artifacts/write-artifact-hold';
 import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
-import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';

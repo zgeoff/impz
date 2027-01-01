@@ -13,7 +13,6 @@ import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readReleasedSlots } from '../../platform/db/read-open-removals';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -487,7 +486,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   return {
     start: async () => {
-      released = await readReleasedSlots(deps.db);
+      released = await deps.leases.readReleasedSlots();
 
       try {
         await applyTable();

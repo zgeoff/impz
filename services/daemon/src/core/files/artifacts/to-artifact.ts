@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import type { ArtifactRow } from '../../../platform/db/artifact-row';
+import type { ArtifactRow } from './artifact-row';
 import { PartNameSchema } from './part-name-schema';
 import type { Artifact } from './types';
 

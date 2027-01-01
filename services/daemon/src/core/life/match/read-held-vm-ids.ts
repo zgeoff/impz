@@ -2,13 +2,13 @@ import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries, Operation } from '@impz/durable';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { CAPTURE_KIND } from '../../../platform/db/read-open-captures';
-import { REMOVE_KIND, readOpenRemovals } from '../../../platform/db/read-open-removals';
 import type { GroupIndex, GroupRecord } from '../../../vm/runtime';
 import { parseCapturedMemory } from '../../capture/memory-capture-params';
+import { CAPTURE_KIND } from '../../capture/read-open-captures';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../load/wake-params';
+import { REMOVE_KIND, readOpenRemovals } from '../remove/read-open-removals';
 import { FORCED_SLEEP_KIND, SLEEP_KIND } from '../sleep/sleep-params';
 import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from '../start/boot-params';
 
