@@ -5816,7 +5816,7 @@ test.each([
   },
 );
 
-test('#streams.receive takes the whole disk again when impd dies after the first receive', async () => {
+test('#streams.receive takes the whole disk again when impd restarts after the first receive', async () => {
   const ctx = setupTest();
 
   const live = {
@@ -5831,8 +5831,14 @@ test('#streams.receive takes the whole disk again when impd dies after the first
   await ctx.backend.start(live);
   await ctx.peer.backend.start(live);
 
-  await ctx.peer.backend.writeArtifactTree('source', (directory) => {
-    writeFileSync(join(directory, 'rootfs.ext4'), 'disk');
+  await ctx.peer.backend.writeArtifactTree('before', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'fern');
+
+    return Promise.resolve();
+  });
+
+  await ctx.peer.backend.writeArtifactTree('after', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'moss');
 
     return Promise.resolve();
   });
@@ -5842,16 +5848,22 @@ test('#streams.receive takes the whole disk again when impd dies after the first
 
   invariant(sender && first);
 
-  const send = await sender.openSend('source');
+  const sendBefore = await sender.openSend('before');
 
-  const wire = await new Response(send.stdout).bytes();
+  const wireBefore = await new Response(sendBefore.stdout).bytes();
 
-  await send.done;
+  await sendBefore.done;
+
+  const sendAfter = await sender.openSend('after');
+
+  const wireAfter = await new Response(sendAfter.stdout).bytes();
+
+  await sendAfter.done;
 
   const stageKey = `fetch-${ctx.work}-`;
   const request = { stageKey, artifactId: 'disk', quotaBytes: 4096, diskBytes: 4 };
 
-  await first.receive(request, new Blob([wire]).stream());
+  await first.receive(request, new Blob([wireBefore]).stream());
 
   ctx.fake.restart(false);
 
@@ -5863,12 +5875,12 @@ test('#streams.receive takes the whole disk again when impd dies after the first
 
   invariant(second);
 
-  await second.receive(request, new Blob([wire]).stream());
+  await second.receive(request, new Blob([wireAfter]).stream());
   await second.commit(stageKey, 'disk');
 
   const path = await restarted.openPart('disk', 'disk');
 
-  expect(readFileSync(path, 'utf8')).toBe('disk');
+  expect(readFileSync(path, 'utf8')).toBe('moss');
 });
 
 test('#streams.receive rejects an overrun and reclaims its stage while cancelling the input is pending', async () => {
