@@ -163,3 +163,52 @@ test('it fails when the tag in the builder exits non-zero', async () => {
     }),
   ).rejects.toThrowWithMessage(Error, 'docker tag in the builder: no space left on device');
 });
+
+test('it pulls again when the pull in the builder fails to copy a blob, and gives the digest', async () => {
+  const answers = [
+    {
+      code: 1,
+      stderr: `failed to copy: httpReadSeeker: failed open: could not fetch content descriptor sha256:${'c'.repeat(64)} (application/vnd.in-toto+json) from remote: not found\n`,
+    },
+    {},
+  ];
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => answers.shift() ?? {},
+  });
+
+  const digest = await loadGuestImage(builder.exec, {
+    ref: 'busybox:1.37',
+    platform: 'linux/amd64',
+    signal: new AbortController().signal,
+  });
+
+  expect(digest).toBe(`busybox@sha256:${'b'.repeat(64)}`);
+});
+
+test('it refuses as BAD_REQUEST a pull that fails to copy a blob three times', async () => {
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => ({ code: 1, stderr: 'failed to copy: unexpected EOF\n' }),
+  });
+
+  await expect(
+    loadGuestImage(builder.exec, {
+      ref: 'busybox:1.37',
+      platform: 'linux/amd64',
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'the pull of busybox:1.37 in the builder failed: failed to copy: unexpected EOF',
+  });
+
+  expect(builder.guest.runs.map((run) => run.argv.join(' '))).toStrictEqual([
+    'docker pull --quiet --platform linux/amd64 busybox:1.37',
+    'docker pull --quiet --platform linux/amd64 busybox:1.37',
+    'docker pull --quiet --platform linux/amd64 busybox:1.37',
+  ]);
+});
