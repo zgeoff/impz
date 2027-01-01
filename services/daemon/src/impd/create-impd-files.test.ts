@@ -1484,6 +1484,34 @@ test('it starts with a block clone of the base and leaves the base bytes alone',
   });
 });
 
+test('it gives files with a base the digest of the same files without one', async () => {
+  const ctx = await setupTest();
+
+  const holder = ctx.impd.openHolds('test-files').buildHolder('digest');
+  const base = toTagged<FilesID>('f-base');
+  const child = toTagged<FilesID>('f-child');
+  const plain = toTagged<FilesID>('f-plain');
+  const request = { kind: 'image', hold: { holder }, roomBytes: 4096 } as const;
+
+  await ctx.impd.files.createFiles({ ...request, id: base }, (paths) =>
+    writeFile(paths.disk, 'base-tail'),
+  );
+
+  await ctx.impd.files.createFiles({ ...request, id: child, base }, (paths) =>
+    writeFile(paths.disk, 'fork', { flag: 'r+' }),
+  );
+
+  await ctx.impd.files.createFiles({ ...request, id: plain }, (paths) =>
+    writeFile(paths.disk, 'fork-tail'),
+  );
+
+  const sealed = await ctx.impd.files.sealFiles([child, plain], new AbortController().signal);
+
+  expect([...new Set(sealed.map((files) => files.digest))]).toStrictEqual([
+    expect.stringMatching(/^sha256:/u),
+  ]);
+});
+
 test('it serializes two arrivals of the same ID and only writes the first disk', async () => {
   const ctx = await setupTest();
 

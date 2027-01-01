@@ -50,9 +50,6 @@ interface MoveAsk {
 
 interface CheckAnswer {
   readonly facts: HostFacts;
-
-  // Files.streams.form of the target; null when it has none
-  readonly form: string | null;
 }
 
 export type AcceptAnswer =
@@ -62,7 +59,7 @@ export type AcceptAnswer =
   // nothing is decided: ask again
   | { readonly kind: 'not-yet' };
 
-// the source's index, in an annotation of the OCI index that names the blobs
+// the source's index, which /move/set/index answers as signed JSON
 export interface MoveIndex {
   readonly copy: Json;
   readonly start: 'stopped' | 'sleeping';
@@ -78,8 +75,9 @@ export type MovedFiles = Pick<
   SavedFiles,
   'id' | 'kind' | 'origin' | 'wasPending' | 'diskBytes' | 'createdAtMs' | 'digest' | 'memory'
 > & {
-  // blocks: over the file set before it. Any other value is the target's own stream form.
-  readonly form: string;
+  // Every disk goes as the blocks that differ from the file set before it, on XFS and on ZFS. The
+  // source signs a blob's digest before it sends the first byte, and a cut read goes on at the byte
+  // it reached. A `zfs send` allows neither.
   readonly blobs: readonly { readonly digest: string; readonly bytes: number }[];
 };
 
@@ -133,7 +131,7 @@ export interface HostSigner {
 // for the calls above; no other part gets them
 interface Trust {
   // reads the row each time, and nobody keeps the answer across a wait
-  readonly findTrusted: (issuer: string, trx?: Trx) => Promise<TrustedHost | null>;
+  readonly readTrusted: (issuer: string, trx?: Trx) => Promise<TrustedHost | null>;
 
   // aborts when trust in this issuer ends
   readonly readTrustEnd: (issuer: string) => Stop;
@@ -186,7 +184,8 @@ How a request is laid out for signing, which stays as it is, and how the abort s
 A ticked line names the test that proves it. The others stay open. Each path starts in
 `services/daemon/src/`.
 
-- [ ] "it refuses a peer whose trust ended after its call began" passes.
+- [x] `it refuses a peer whose trust ended after its call began` in
+      `impd/build-arrival-host.test.ts` passes.
 - [x] The key is made once, whole or not at all, and read back:
       `it reads the same key on a second start`,
       `it leaves no key file when the write of the key is cut off, and the next start makes one` and

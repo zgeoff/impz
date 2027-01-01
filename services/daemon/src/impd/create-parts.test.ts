@@ -44,6 +44,7 @@ async function setupTest(
       try {
         await dropEmptyLegacyTable(db, 'imp_leases');
         await dropEmptyLegacyTable(db, 'trusted_issuers');
+        await dropEmptyLegacyTable(db, 'peer_nonces');
 
         return db;
       } catch (error) {

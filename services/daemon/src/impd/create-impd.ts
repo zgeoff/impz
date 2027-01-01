@@ -64,6 +64,7 @@ import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
 import { wireImpdRuntime } from './wire-impd-runtime';
+import { wireTicketHost } from './wire-ticket-host';
 
 export function createImpd(
   config: Config,
@@ -399,6 +400,22 @@ async function startImpdParts(
 
   const state = { ready: false };
 
+  const tickets = parts.openMoveTickets?.(
+    wireTicketHost(config, deps, {
+      core,
+      imps,
+      checkpoints: services.backupWork.checkpoints,
+      governed,
+      files: savedFiles.files,
+      grants: secrets,
+      grantCopies,
+      storage: stored,
+      movePorts: parts.forImps,
+      peer,
+      stopping: lifecycle.stopping,
+    }),
+  );
+
   const moves = createImpdMoves(
     config,
     deps,
@@ -410,6 +427,7 @@ async function startImpdParts(
       audit: services.audit,
       readIdentity: () => governed.identity,
       peer,
+      tickets: tickets ?? null,
       governed,
       movePorts: parts.forImps,
       wait: moveWaits.wait,

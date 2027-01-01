@@ -1,10 +1,9 @@
 import { match } from 'ts-pattern';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
-import type { OpenTables } from '../../../core/tables/tables';
+import type { Tables } from '../../../core/tables/tables';
 import type { Trx } from '../../../core/tables/types';
 import type { HostCheck } from '../../../core/write-imp/ask';
-import { GENERATED_TABLES } from '../generated-tables';
 import type { Rows } from '../generated-tables';
 import { parseTrustedIssuer } from './parse-trusted-issuer';
 import { pickTrustAction } from './pick-trust-action';
@@ -13,6 +12,10 @@ import type { HostSelf, PeerRead, TrustedIssuer, WantedTrust } from './types';
 export interface TrustBundle {
   // a row that holds no host key is left out
   readonly listIssuers: () => Promise<TrustedIssuer[]>;
+
+  // The host as it is trusted now, read each time: nobody keeps the answer across a wait. Null for an
+  // issuer that isn't trusted, and for a row that holds no host key.
+  readonly readTrusted: (issuer: string, trx?: Trx) => Promise<TrustedIssuer | null>;
 
   // Trusting the same name, issuer, key and URL again returns the stored row, with its
   // `isGrantsKept` set to the wanted one.
@@ -24,7 +27,7 @@ export interface TrustBundle {
 }
 
 export interface TrustDeps {
-  readonly openTables: OpenTables<Rows['own']>;
+  readonly tables: Tables<Rows>;
   readonly transact: <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
@@ -33,7 +36,7 @@ export interface TrustDeps {
 }
 
 export function createTrustBundle(deps: TrustDeps): TrustBundle {
-  const tables = deps.openTables<Rows>(GENERATED_TABLES);
+  const tables = deps.tables;
 
   const peerReads = new Map<string, Set<AbortController>>();
 
@@ -65,6 +68,15 @@ export function createTrustBundle(deps: TrustDeps): TrustBundle {
 
         return [issuer];
       });
+    },
+    readTrusted: async (issuer, trx) => {
+      const [row] = await tables
+        .select(trx)
+        .from('trusted_issuers')
+        .where('issuer', '=', issuer)
+        .list();
+
+      return row === undefined ? null : parseTrustedIssuer(row);
     },
     addIssuer: (wanted, by) =>
       deps.transact(async (trx, atMs) => {

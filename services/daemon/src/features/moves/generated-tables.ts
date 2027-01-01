@@ -2,7 +2,12 @@ import type { TableRows } from '../../core/tables/tables';
 
 export const GENERATED_TABLES = {
   feature: 'moves',
-  own: { send_tickets: 'outlives', receive_tickets: 'outlives', trusted_issuers: true },
+  own: {
+    send_tickets: 'outlives',
+    receive_tickets: 'outlives',
+    peer_nonces: true,
+    trusted_issuers: true,
+  },
   perImp: {},
 } as const;
 
@@ -37,6 +42,7 @@ export interface Rows {
       createdAtMs: 'created_at_ms';
       changedAtMs: 'changed_at_ms';
     };
+    peer_nonces: { issuer: 'issuer'; nonce: 'nonce'; expiresAtMs: 'expires_at' };
     trusted_issuers: {
       issuer: 'issuer';
       kind: 'kind';

@@ -102,6 +102,7 @@ export function createImpdMoves(
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     peer: TrustedPeerDeps;
+    tickets: Parameters<typeof createMovePeerHandler>[0]['tickets'];
     governed: Pick<
       GovernedImps,
       'artifacts' | 'creates' | 'moveStart' | 'moveReceive' | 'operations'
@@ -152,6 +153,7 @@ export function createImpdMoves(
   });
 
   const handler = createMovePeerHandler({
+    tickets: parts.tickets,
     calls: service.peerCalls,
     sends: service.sendCalls,
     sets: {

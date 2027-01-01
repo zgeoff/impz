@@ -132,7 +132,6 @@ export interface StageFileRequest extends StoredFilePaths {
   readonly finalKey: string;
   readonly baseKey: string | null;
   readonly kind: Artifacts['kind'];
-  readonly parentDigest: string | null;
   readonly meta: Json;
   readonly seals: boolean;
 }
@@ -155,8 +154,11 @@ export interface FileStorage {
   readonly remove: (key: string) => Promise<void>;
   readonly probeKey: (key: string) => Promise<boolean>;
   readonly readDiskBytes: (key: string) => Promise<number | null>;
+
+  // Reads the files into their digest. It leaves out the digest of the base, because whether a disk
+  // has a base here says nothing of its bytes, and a copy on another host may have none.
   readonly prove: (
-    request: StoredFilePaths & Pick<StageFileRequest, 'kind' | 'parentDigest' | 'meta'>,
+    request: StoredFilePaths & Pick<StageFileRequest, 'kind' | 'meta'>,
     signal: AbortSignal,
   ) => Promise<string>;
   readonly open: (

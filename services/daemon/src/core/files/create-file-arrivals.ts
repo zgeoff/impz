@@ -227,10 +227,6 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
 
           await grow(request.roomBytes, 0);
 
-          if (request.base !== undefined && request.digest !== undefined) {
-            await deps.seal([request.base], new AbortController().signal);
-          }
-
           const base =
             request.base === undefined
               ? undefined
@@ -260,7 +256,6 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
               kind: request.kind,
               roomBytes: request.roomBytes,
               baseKey: base?.storage_key ?? null,
-              parentDigest: base === undefined ? null : deps.readDigest(base),
               hasMemory: memory !== null,
               systemDriveDigest: memory?.systemDrive.replace(/^sha256:/v, '') ?? null,
               meta,

@@ -1,5 +1,4 @@
 import { isRecord } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
@@ -38,17 +37,12 @@ export function createSavedFileProofs(
     const isPlainArrival =
       isArrivalFinalKey(row.storage_key) && !(isRecord(meta) && 'diskBytes' in meta);
 
+    // an earlier impd stored the digest of files with a base, which covered the digest of the base
     return row.parent_id === null && (isPlainArrival || isPlainLegacyDisk) ? row.digest : null;
   };
 
-  const prove = async (
-    id: string,
-    signal: AbortSignal,
-    chain: ReadonlySet<string>,
-  ): Promise<string> => {
+  const prove = async (id: string, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
-
-    invariant(!chain.has(id), `Files ${id} are their own ancestor.`);
 
     const row = await readReadyFile(transactions.read(), id);
 
@@ -61,9 +55,6 @@ export function createSavedFileProofs(
     if (digest !== null) {
       return digest;
     }
-
-    const parentDigest =
-      row.parent_id === null ? null : await prove(row.parent_id, signal, new Set([...chain, id]));
 
     const metadata = readFileMetadata(row.meta, row.origin_imp_id);
 
@@ -78,7 +69,6 @@ export function createSavedFileProofs(
         hasMemory: metadata.memory !== null,
         systemDriveDigest: metadata.systemDriveDigest,
         kind: row.kind,
-        parentDigest,
         meta: buildFileMetadata(metadata.memory, identity),
       },
       signal,
@@ -94,7 +84,7 @@ export function createSavedFileProofs(
     remember,
     seal: async (ids: readonly FilesID[], signal: AbortSignal) => {
       for (const id of new Set(ids)) {
-        await prove(id, signal, new Set());
+        await prove(id, signal);
       }
     },
   };
