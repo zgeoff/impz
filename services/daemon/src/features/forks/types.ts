@@ -1,6 +1,6 @@
 import type { EgressPolicy, GrantNotCopied, GuestArch, ImpState, PrincipalId } from '@impz/api';
 import type { Call, PartCaller } from '../../api/types';
-import type { ImpCopy } from '../../core/definition/export-imp';
+import type { ImpCopy } from '../../core/definition/types';
 import type { Files, Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
