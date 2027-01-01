@@ -6,7 +6,7 @@ import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockCredential } from './build-mock-credential';
 import { startStubCutStream } from './start-stub-cut-stream';
 
-setupLogging([]);
+setupLogging(['imp']);
 
 const stack = new AsyncDisposableStack();
 
