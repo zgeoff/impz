@@ -163,6 +163,7 @@ interface PartCore
       | 'openClaims'
       | 'openHolds'
       | 'appendChange'
+      | 'events'
       | 'requireOwners'
       | 'transactions'
       | 'files'

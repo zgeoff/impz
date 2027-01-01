@@ -7,6 +7,9 @@ import { createImp } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { removeImp } from '../../test-utils/platform/remove-imp';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { writeUnknownBoot } from '../state/list-cold-boots';
 import { openTableCore } from '../tables/open-table-core';
 import { isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
@@ -74,13 +77,13 @@ test('it stamps events with the same transaction time and the imp at each write'
   expect(timestamps).toStrictEqual([1]);
 });
 
-test('it advances past legacy entries so a reader can reach its own events', async () => {
+test('it advances past entries that are none of the core’s, so a reader can reach its own events', async () => {
   const ctx = await setupTest();
   const start = await ctx.core.events.read(null, 0);
 
   invariant(!isRefused(start));
 
-  await createImp(ctx.db, buildMockNewImp());
+  await ctx.db.log.write({ ev: 'MoveStarted', impId: 'imp-1', name: 'cedar' }, 1);
 
   await ctx.core.transact((trx) =>
     ctx.core.events.append(trx, { kind: 'note', body: 'ready', impID: null }),
@@ -207,6 +210,106 @@ test('it appends one change for the current event reader and one for the core', 
       expect.objectContaining({ ev: 'ImpChanged', reason: 'released', detail: { released: 2 } }),
     ],
     core: [expect.objectContaining({ kind: 'released', body: { released: 2 } })],
+  });
+});
+
+test("it logs an imp's life in the core's own words, each fact once", async () => {
+  const ctx = await setupTest();
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'cedar' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
+
+  await ctx.core.transact((trx) => ctx.core.appendChange(trx, id, 'held'));
+
+  await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'rowan' }),
+  );
+
+  await writeUnknownBoot(ctx.db, imp.id, 'boot-1', new Date(1_800_000_000_000));
+  await removeImp(ctx.db, imp.id);
+
+  const page = await ctx.core.events.read(start.next, 10);
+
+  invariant(!isRefused(page));
+
+  expect(
+    page.events.map((event) => ({
+      kind: event.kind,
+      body: event.body,
+      imp: event.imp?.name,
+      was: event.was && [event.was.name, event.was.coldBoots.length],
+    })),
+  ).toStrictEqual([
+    { kind: 'created', body: {}, imp: 'cedar', was: null },
+    { kind: 'stopped', body: {}, imp: 'cedar', was: null },
+    { kind: 'held', body: {}, imp: 'cedar', was: null },
+    { kind: 'updated', body: {}, imp: 'rowan', was: ['cedar', 0] },
+    { kind: 'removed', body: {}, imp: undefined, was: ['rowan', 1] },
+  ]);
+});
+
+test('it logs a decision about host memory, and tells a follower once', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'cedar' }));
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  const calls: string[] = [];
+
+  const end = ctx.core.events.follow(() => {
+    calls.push('event');
+  });
+
+  await ctx.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'refused',
+      impId: imp.id,
+      name: 'cedar',
+      trigger: 'admission',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    1_800_000_000_000,
+  );
+
+  end();
+
+  const page = await ctx.core.events.read(start.next, 10);
+
+  invariant(!isRefused(page));
+
+  expect({
+    calls,
+    events: page.events.map((event) => ({
+      kind: event.kind,
+      atMs: event.atMs,
+      imp: event.imp?.name,
+      body: event.body,
+    })),
+  }).toStrictEqual({
+    calls: ['event'],
+    events: [
+      {
+        kind: 'GovernorDecision',
+        atMs: 1_800_000_000_000,
+        imp: 'cedar',
+        body: {
+          decision: 'refused',
+          name: 'cedar',
+          trigger: 'admission',
+          usedMib: 512,
+          budgetMib: 4096,
+        },
+      },
+    ],
   });
 });
 

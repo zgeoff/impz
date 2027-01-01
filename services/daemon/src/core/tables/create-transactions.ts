@@ -171,7 +171,7 @@ export function createTransactions(db: ImpDatabase) {
             throw new RollbackError(result);
           }
 
-          if (didAppend && joined !== undefined) {
+          if (didAppend) {
             publishAfterCommit(connection, changes.publish);
           }
 
@@ -192,10 +192,6 @@ export function createTransactions(db: ImpDatabase) {
 
       if (joined === undefined && !hasOnlyRecords) {
         db.log.changes.notify();
-      }
-
-      if (didAppend && joined === undefined) {
-        changes.publish();
       }
 
       return answer;

@@ -164,6 +164,7 @@ test('it emits one held event when an acquire changes the deadline', async () =>
 
   await ctx.client.leases.acquire({ name: 'bay', label: 'job', ttlSeconds: 60 });
 
+  const last = await ctx.db.log.readHead();
   const observed = await ctx.readEvents(head);
   const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
 
@@ -173,7 +174,7 @@ test('it emits one held event when an acquire changes the deadline', async () =>
     {
       ev: 'ImpChanged',
       reason: 'held',
-      seq: head + 1,
+      seq: last,
       imp: snapshot,
       at: new Date(ctx.now()),
     },
@@ -358,13 +359,14 @@ test('it emits held for an empty hold release', async () => {
 
   await ctx.client.imps.hold({ name: 'bay', seconds: 0 });
 
+  const last = await ctx.db.log.readHead();
   const observed = await ctx.readEvents(head);
   const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
 
   invariant(snapshot);
 
   expect(observed).toStrictEqual([
-    { ev: 'ImpChanged', reason: 'held', seq: head + 1, imp: snapshot, at: new Date(ctx.now()) },
+    { ev: 'ImpChanged', reason: 'held', seq: last, imp: snapshot, at: new Date(ctx.now()) },
   ]);
 });
 

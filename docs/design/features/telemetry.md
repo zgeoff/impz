@@ -1,14 +1,8 @@
-# Finishing telemetry
+# What telemetry takes from the core
 
-Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) read the core's own
-events. Maintain current behaviour only in that `DESIGN.md`, which also has the "Done when" list
-with the tests to write.
-
-## What changes
-
-| Today                                                                           | After this work                                                                       |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| The composition root turns the rows that the API reads into the export's events | The export reads the core's own events, once the core logs each fact of an imp's life |
+Use the [telemetry design](../../../services/daemon/src/features/telemetry/DESIGN.md) for current
+behaviour and the "Done when" list. This page specifies the interfaces of step 17.20, and what the
+export reads through them.
 
 ## The code
 

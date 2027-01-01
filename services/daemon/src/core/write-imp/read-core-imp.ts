@@ -20,12 +20,17 @@ export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity)
     return null;
   }
 
-  const coldBoots = await readColdBoots(db, [id]);
+  return { imp: await readImpOfRow(db, row, activity), row };
+}
 
-  return {
-    imp: buildCoreImp(row, coldBoots.get(id) ?? [], activity),
-    row,
-  };
+export async function readImpOfRow(
+  db: ImpQueries,
+  row: ImpRecord,
+  activity: Activity,
+): Promise<Imp> {
+  const coldBoots = await readColdBoots(db, [row.id]);
+
+  return buildCoreImp(row, coldBoots.get(row.id) ?? [], activity);
 }
 
 export async function readImpSnapshot(db: ImpQueries, id: string, activity: Activity) {
@@ -35,12 +40,8 @@ export async function readImpSnapshot(db: ImpQueries, id: string, activity: Acti
     return null;
   }
 
-  const boots = await readColdBoots(db, [id]);
-
-  const imp = buildCoreImp(row, boots.get(id) ?? [], activity);
-
   return {
-    imp,
+    imp: await readImpOfRow(db, row, activity),
     row,
     hidden: isHidden(row),
     claimKey: toClaimKey(row.claim),

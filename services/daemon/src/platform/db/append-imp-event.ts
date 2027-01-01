@@ -1,18 +1,23 @@
 import { appendEvent } from '@impz/durable';
-import type { JsonValue } from '@impz/durable';
 import { P, match } from 'ts-pattern';
-import * as z from 'zod';
 import type { ImpLogEntry, LoggedCheckpoint, StoredImpLogEntry } from './imp-log-entry';
 import type { ImpRecord } from './list-imps';
+import { writeCoreEvent } from './observe-imp-writes';
 import type { ImpQueries } from './open-database';
+import { toJsonValue } from './to-json-value';
 
 // Run it in the transaction of the change the event describes, so the two commit together.
-export function appendImpEvent(
+export async function appendImpEvent(
   db: ImpQueries,
   entry: Readonly<ImpLogEntry>,
   at: number,
-): Promise<number> {
-  return appendEvent(db, {
+): Promise<void> {
+  // The entry goes last, because the event stream sends the seq of the last entry a client can read.
+  // With the core's row last, a client that has read everything stays one seq below the head, and a
+  // prune then resets it.
+  await writeCoreEvent(db, entry, at);
+
+  await appendEvent(db, {
     at,
     kind: entry.ev,
     targetId: findTargetId(entry),
@@ -31,13 +36,6 @@ function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
     .with({ ev: P.union('MoveStarted', 'MoveAborted') }, (moved) => moved.impId)
     .with({ ev: P.union('GovernorDecision', 'AgentExec', 'broker.setup-failed') }, () => null)
     .exhaustive();
-}
-
-const JSON_SCHEMA = z.json();
-
-function toJsonValue(value: StoredImpLogEntry): JsonValue {
-  // oxlint-disable-next-line unicorn/prefer-structured-clone -- JSON drops a field that holds undefined, which the JSON type has no room for; structuredClone keeps it
-  return JSON_SCHEMA.parse(JSON.parse(JSON.stringify(value)));
 }
 
 // by hand, not through the schema's encode, which would throw on a value the schema refuses and

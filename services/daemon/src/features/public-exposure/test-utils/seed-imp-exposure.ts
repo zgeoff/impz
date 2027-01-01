@@ -1,7 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createClaims } from '../../../core/claims/create-claims';
-import { createEvents } from '../../../core/events/create-events';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
 import { createImpWriter } from '../../../core/write-imp/create-imp-writer';
@@ -19,12 +18,7 @@ export async function seedImpExposure(
 
   const transactions = exposures.transactions;
   const activity = { isBusy: () => false, uses: () => ({}) };
-  const events = createEvents(transactions, activity);
-
-  const writer = createImpWriter(transactions, activity, new Set(), {
-    record: events.record,
-    requireToken: createClaims().requireToken,
-  });
+  const writer = createImpWriter(transactions, activity, new Set(), createClaims());
 
   const written = await transactions.transact(async (trx) => {
     const imp = await writer.writeImp(trx, { id: toTagged<ImpID>(id), by: 'impd' }, {});

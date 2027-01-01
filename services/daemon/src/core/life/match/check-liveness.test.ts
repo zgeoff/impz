@@ -18,6 +18,7 @@ import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
+import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../../test-utils/platform/seed-operation';
@@ -1974,11 +1975,11 @@ test('it commits a named wake fault before undo returns to the caller that remov
   });
 
   const row = await readImpById(ctx.db, created.id);
-  const last = await ctx.db.log.readHead();
+  const logged = await readLoggedEvents(ctx.db, head);
 
   expect(held).toBeTrue();
   expect(row).toMatchObject({ state: 'sleeping', hasOopsHold: true, oopsBootId: 'host-4' });
-  expect(last).toBe(head + 1);
+  expect(logged).toHaveLength(1);
 });
 
 test('it leaves a later wake free when the old wake owned the fault on the same memory', async () => {
@@ -2070,12 +2071,12 @@ test.each([
   });
 
   const after = await readImpById(ctx.db, created.id);
-  const cursor = await ctx.db.log.readHead();
+  const logged = await readLoggedEvents(ctx.db, head);
 
-  expect({ held, row: after, cursor }).toStrictEqual({
+  expect({ held, row: after, events: logged.length }).toStrictEqual({
     held: scenario.shouldHold,
     row: { ...before, ...scenario.rowChange },
-    cursor: head + scenario.events,
+    events: scenario.events,
   });
 });
 
@@ -2179,9 +2180,9 @@ test('#writeVmEnd holds a recovered failed launch that never reached its row', a
   });
 
   const after = await readImpById(ctx.db, created.id);
-  const cursor = await ctx.db.log.readHead();
+  const logged = await readLoggedEvents(ctx.db, head);
 
-  expect({ held, row: after, cursor }).toStrictEqual({
+  expect({ held, row: after, events: logged.length }).toStrictEqual({
     held: true,
     row: {
       ...before,
@@ -2192,7 +2193,7 @@ test('#writeVmEnd holds a recovered failed launch that never reached its row', a
       error: KERNEL_OOPS_TRIGGER,
       diskChangedAtMs: 1100,
     },
-    cursor: head + 1,
+    events: 1,
   });
 });
 

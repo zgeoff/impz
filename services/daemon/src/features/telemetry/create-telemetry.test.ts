@@ -26,14 +26,14 @@ async function setupTest() {
 
   await harness.createTestImage('ubuntu');
 
-  // the change of a release that knows more reasons than this one
+  // one in the form of another release
   const addUnreadableEvent = () =>
     appendEvent(harness.db, {
       at: harness.now(),
-      kind: 'ImpChanged',
+      kind: 'core.event',
       targetId: null,
       operationId: null,
-      payload: { ev: 'ImpChanged', imp: { name: 'cedar' }, reason: 'dreamed' },
+      payload: { kind: 'woke', imp: 'cedar' },
     });
 
   // boots, sleeps, wakes, runs through two looks at its use, and is restored

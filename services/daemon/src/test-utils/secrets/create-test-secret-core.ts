@@ -20,11 +20,7 @@ export async function createTestSecretCore(db: ImpDatabase) {
 
   const transactions = createTransactions(db);
   const activity = { isBusy: () => false, uses: () => ({}) };
-
-  const writer = createImpWriter(transactions, activity, new Set(), {
-    record: () => Promise.resolve(),
-    requireToken: createClaims().requireToken,
-  });
+  const writer = createImpWriter(transactions, activity, new Set(), createClaims());
 
   const readImp = async (id: ImpID, trx: Trx) => {
     const current = await readCoreImp(transactions.read(trx), id, activity);

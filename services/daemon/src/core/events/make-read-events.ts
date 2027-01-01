@@ -4,23 +4,13 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
-import type { Refused } from '../tables/refused';
-import type { Trx } from '../tables/types';
-import type { EventPosition } from './events';
+import type { EventPosition, Events, StoredEvent } from './events';
 
-type Placed<Event> = Event & { readonly atMs: number; readonly position: EventPosition };
-
-type ReadEvents<Event> = (
-  after: EventPosition | null,
-  limit: number,
-  trx?: Trx,
-) => Promise<{ readonly events: readonly Placed<Event>[]; readonly next: EventPosition } | Refused>;
-
-// `toEvent` answers null for a row that is no event of this reader's
-export function makeReadEvents<Event extends object>(
+// `toEvent` answers null for a row that is no event of the core's
+export function makeReadEvents(
   transactions: Pick<Transactions, 'read'>,
-  toEvent: (row: StoredRow) => Event | null,
-): ReadEvents<Event> {
+  toEvent: (row: StoredRow) => Omit<StoredEvent, 'atMs' | 'position'> | null,
+): Events['read'] {
   return async (after, limit, trx) => {
     const db = transactions.read(trx);
 
@@ -40,7 +30,7 @@ export function makeReadEvents<Event extends object>(
     }
 
     let cursor = seq;
-    const events: Placed<Event>[] = [];
+    const events: StoredEvent[] = [];
 
     do {
       const page = await readEventsAfter(db, {

@@ -7,6 +7,7 @@ import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
+import { writeCoreFact } from '../events/write-core-fact';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
@@ -80,6 +81,9 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   const catalog = await openTableCatalog(db, columns, options.existing, catalogOptions);
 
   const transactions = createTransactions(db);
+
+  db.log.setCoreWriter((trx, entry, atMs) => writeCoreFact(trx, entry, atMs, options.activity));
+
   const claims = createClaims();
   const stream = createEvents(transactions, options.activity);
   const open = createOpenTables(catalog, transactions);
@@ -91,10 +95,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     transactions,
     options.activity,
     new Set(options.reservedLabels),
-    {
-      record: stream.record,
-      requireToken: claims.requireToken,
-    },
+    claims,
   );
 
   return {
