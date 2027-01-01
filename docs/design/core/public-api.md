@@ -244,10 +244,10 @@ The type is [`Changed`](../../../services/daemon/src/api/types.ts).
   for minutes is never silent.
 - One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
   wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
-- A client that lost its answer finds the operation in `operations.list`, by its `impID`. It asks
-  soon, because the list gives 1,000 operations at most. The list has no filter by imp. Adding one
-  later is no break, because the input would be optional. Work that waits has the state `parked`,
-  with the reason, and a wait for it ends at once.
+- A client that lost its answer looks for the operation in `operations.list`, by its `impID`. It
+  asks soon, because the list gives 1,000 operations at most. The list has no filter by imp. Adding
+  one later is no break, because the input would be optional. Work that waits has the state
+  `parked`, with the reason, and a wait for it ends at once.
 
 ## What impd answers so that clients don't work it out
 

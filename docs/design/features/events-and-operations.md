@@ -186,7 +186,8 @@ const readSnapshot = async (deps: EventDeps, caller: Caller) => {
   const imps = await deps.imps.listImps('shown');
   const seen = imps.filter((each) => deps.access.canSee(caller, each));
 
-  return { position: end.next, imps: await deps.showEventImps(seen) };
+  // the wire has { after, logID }
+  return { position: toCursor(end.next), imps: await deps.showEventImps(seen) };
 };
 ```
 
