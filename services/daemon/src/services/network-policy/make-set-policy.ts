@@ -1,13 +1,13 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { KeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import type { Check } from '../../core/write-imp/ask';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
 import { buildGoneRefusal } from './build-gone-refusal';

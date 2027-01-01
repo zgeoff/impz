@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { buildStubGatedCall } from '@impz/shared/test-utils/build-stub-gated-call';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
@@ -8,7 +9,6 @@ import { createStubGovernedHost } from '../../test-utils/imp-ops/create-stub-gov
 import type { RoomLeft } from '../../test-utils/imp-ops/create-stub-governed-host';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
-import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-call';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';

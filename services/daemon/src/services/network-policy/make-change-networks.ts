@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
+import type { KeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { toSettledResult } from '@zgeoff/std';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 
 // null when everything is put back, else what stays changed
 type Undone = string | Refused | null;

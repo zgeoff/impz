@@ -1,8 +1,8 @@
 import { formatHostLabel } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import type { Imp } from '../../core/write-imp/imp';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
 import { buildPublicOwner } from './build-public-owner';
 import type { PublicDns } from './types';
 

@@ -2,7 +2,7 @@
   "name": "@impz/shared",
   "version": "0.0.0",
   "private": true,
-  "description": "Pure helpers that know nothing about imp: byte and duration formats, a newline splitter, byte merging and IP addresses; and, in src/test-utils, the test run's preload and the test utils every package shares",
+  "description": "Pure helpers that know nothing about imp: byte and duration formats, a newline splitter, byte merging, IP addresses, and the locks, queues and limits of work in one process; and, in src/test-utils, the test run's preload and the test utils every package shares",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -11,9 +11,11 @@
     "./addresses/parse-address": "./src/addresses/parse-address.ts",
     "./addresses/parse-cidr": "./src/addresses/parse-cidr.ts",
     "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
+    "./limits/*": "./src/limits/*.ts",
     "./test-utils/*": "./src/test-utils/*.ts"
   },
   "dependencies": {
+    "@zgeoff/std": "catalog:",
     "ipaddr.js": "catalog:"
   },
   "devDependencies": {
@@ -23,7 +25,6 @@
     "@opentelemetry/sdk-metrics": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
     "@peculiar/x509": "catalog:",
-    "@zgeoff/std": "catalog:",
     "msw": "catalog:",
     "reflect-metadata": "catalog:",
     "ts-pattern": "catalog:",

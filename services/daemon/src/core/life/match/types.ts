@@ -1,5 +1,5 @@
+import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import type { TryResult } from '../../../platform/process/keyed-mutex';
 import type { KernelOopsWatch } from '../../../vm/host/create-kernel-oops-watch';
 import type { HostResources } from '../../../vm/host/host-resources';
 import type { CpuCgroups } from '../../../vm/runtime';

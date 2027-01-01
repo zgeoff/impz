@@ -1,13 +1,13 @@
 import { collectHostLabels, formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { ImpAddress } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { Imp } from '../../core/write-imp/imp';
 import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../platform/process/semaphore';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { createConnections } from './create-connections';

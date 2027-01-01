@@ -1,13 +1,13 @@
 import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { toSettledResult } from '@zgeoff/std';
 import {
   buildRebootNeededError,
   buildStoppingError,
 } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../../platform/process/semaphore';
 import { findSurvivor } from '../../../vm/runtime/find-survivor';
 import { requireHeldClaim } from '../../claims/require-held-claim';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';

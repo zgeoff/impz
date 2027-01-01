@@ -1,10 +1,10 @@
 import { ImpIDSchema } from '@impz/api';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { isRecord, toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ArtifactArrivals } from '../../platform/db/db';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildArrivalKeys, isArrivalKeyPair } from '../drivers/disk/build-arrival-keys';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused, isRefused } from '../tables/refused';
