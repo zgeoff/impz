@@ -8,10 +8,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { buildArrivalKeys } from '../drivers/disk/build-arrival-keys';
+import type { LoggedDatabase } from '../events/open-imp-database';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -22,7 +22,7 @@ async function setupTest() {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const readStoredCapture = async (db: ImpDatabase) => {
+  const readStoredCapture = async (db: LoggedDatabase) => {
     const logged = await readLoggedEvents(db, 0);
 
     const events = logged.flatMap((event) =>
