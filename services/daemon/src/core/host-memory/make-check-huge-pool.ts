@@ -1,10 +1,10 @@
 import type { HugePageReaders } from '../../vm/host/host-resources';
-import type { PriorityRam } from '../../vm/vm-config';
 import type { VmHandle } from '../drivers/vm/vm-handle';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
 import type { HugePoolAdmission } from './build-huge-pool-admission';
 import type { AdmissionRequest } from './memory-admission';
 import { buildHugePoolError } from './ram-budget-error';
+import type { PriorityRam } from './types';
 
 interface PoolGuest {
   readonly id: string;

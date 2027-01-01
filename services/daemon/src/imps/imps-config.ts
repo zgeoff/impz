@@ -1,3 +1,4 @@
+import type { HostMemoryConfig } from '../core/host-memory/types';
 import type { VmConfig } from '../vm/vm-config';
 
 interface BuildConfig {
@@ -27,7 +28,7 @@ export interface ImpHttpsConfig {
   readonly httpsPort: number;
 }
 
-export interface ImpsConfig extends VmConfig {
+export interface ImpsConfig extends VmConfig, HostMemoryConfig {
   readonly sessionLog: {
     readonly generationMaxBytes: number;
     readonly impMaxBytes: number;

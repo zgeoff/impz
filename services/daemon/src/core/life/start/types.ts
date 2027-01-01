@@ -12,6 +12,7 @@ import type { HugePages, RunningVm, VmPlacement } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import type { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
+import type { HostMemoryConfig } from '../../host-memory/types';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { FaultWatch, FoundImpFact, ObservedImpFact, WriteWithFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
@@ -24,16 +25,10 @@ import type { BootTemplates, TemplateFiles } from '../templates/boot-templates';
 import type { BootParent, BootVMs } from '../vms/types';
 import type { BootParams } from './boot-params';
 
-interface StartConfig extends Pick<
-  VmConfig,
-  | 'dns'
-  | 'guestArch'
-  | 'guestNetns'
-  | 'hugePages'
-  | 'isElasticPoolPages'
-  | 'isElasticTransparentHugePages'
-  | 'kernelPath'
-> {
+interface StartConfig
+  extends
+    Pick<VmConfig, 'dns' | 'guestArch' | 'guestNetns' | 'hugePages' | 'kernelPath'>,
+    Pick<HostMemoryConfig, 'isElasticPoolPages' | 'isElasticTransparentHugePages'> {
   readonly bootReservePercent: number;
   readonly bootTemplates: boolean;
 }

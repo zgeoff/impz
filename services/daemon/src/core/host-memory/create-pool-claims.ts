@@ -1,6 +1,5 @@
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
 import type { HostResources } from '../../vm/host/host-resources';
-import type { PriorityRam } from '../../vm/vm-config';
 import type { VmHandle } from '../drivers/vm/vm-handle';
 import { createPoolCommitments } from './create-pool-commitments';
 import type { PoolCommitments } from './create-pool-commitments';
@@ -8,6 +7,7 @@ import type { GrowRequest, PoolSettleRequest } from './elastic/types';
 import { makeCheckHugePool } from './make-check-huge-pool';
 import type { AdmissionRequest, PoolCommitRequest } from './memory-admission';
 import { isHugePoolError } from './ram-budget-error';
+import type { PriorityRam } from './types';
 
 interface PoolImp {
   readonly id: string;

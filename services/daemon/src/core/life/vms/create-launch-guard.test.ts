@@ -1,19 +1,45 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../../../platform/db/list-imps';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const ctx = await startTestImpd(stack, options);
+  const directory = mkdtempSync(join(tmpdir(), 'imp-launch-guard-'));
+
+  stack.defer(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const taintPath = join(directory, 'tainted');
+
+  writeFileSync(taintPath, '0');
+
+  const ctx = await startTestImpd(stack, {
+    kernelFiles: {
+      taintPath,
+      bootIdPath: join(directory, 'boot'),
+      kmsgPath: join(directory, 'kmsg'),
+      pidNamespacePath: join(directory, 'pid'),
+    },
+    ...options,
+  });
 
   await ctx.createTestImage('base');
 
   return Object.assign(ctx, {
+    taintPath,
     create: (name: string) =>
       createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 512, image: 'base' }),
 
@@ -151,3 +177,89 @@ test('it launches the VM of a wake again on the one grant that the wake asked fo
     grants: admit.mock.calls.length,
   }).toStrictEqual({ launches: 2, coldBoots: 1, grants: 1 });
 });
+
+test.each([
+  { prepare: 'stop', cut: 'launch' },
+  { prepare: 'sleep', cut: 'launch' },
+  { prepare: 'sleep', cut: 'loadMemory' },
+  { prepare: 'sleep', cut: 'resume' },
+] as const)('it holds a VM lost after $cut when restarting from $prepare', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.create('elm');
+  await ctx.client.imps[row.prepare]({ name: 'elm' });
+
+  const held = ctx.fake.holdCall(row.cut, 'after');
+
+  ignoreRejection(ctx.client.imps.start({ name: 'elm' }), 'impd restarts during launch');
+
+  await held.reached;
+
+  writeFileSync(ctx.taintPath, '128');
+
+  ctx.fake.alive.clear();
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'elm');
+
+  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+});
+
+test.each([
+  { prepare: 'sleep', cut: 'loadMemory', failure: 'load' },
+  { prepare: 'sleep', cut: 'resume', failure: 'guestResume' },
+  { prepare: 'stop', cut: 'resume', failure: 'guestResume' },
+] as const)('it holds a lost VM before retrying $cut after $prepare', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.create('elm');
+  await ctx.client.imps[row.prepare]({ name: 'elm' });
+
+  const held = ctx.fake.holdCall(row.cut, 'before');
+  const starting = ctx.client.imps.start({ name: 'elm' });
+
+  await held.reached;
+
+  writeFileSync(ctx.taintPath, '128');
+
+  ctx.fake.alive.clear();
+  ctx.fake.queue(row.failure, 'fail');
+  held.release();
+
+  await expect(starting).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'elm');
+
+  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+});
+
+test.each(['stop', 'sleep'] as const)(
+  'it holds an interrupted launch from %s when the group is already gone',
+  async (prepare) => {
+    const ctx = await setupTest();
+    const imp = await ctx.create('elm');
+
+    await ctx.client.imps[prepare]({ name: 'elm' });
+
+    const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+    const held = ctx.fake.holdCall('launch', 'after');
+
+    ignoreRejection(ctx.client.imps.start({ name: 'elm' }), 'impd restarts during launch');
+
+    await held.reached;
+
+    invariant(readGroupRecord(paths));
+    writeFileSync(ctx.taintPath, '128');
+
+    ctx.fake.alive.clear();
+
+    removeGroupRecord(paths);
+
+    await ctx.restartImpd();
+
+    const after = await readImpByName(ctx.db, 'elm');
+
+    expect([after?.hasOopsHold, after?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+  },
+);

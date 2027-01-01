@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
+import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -61,6 +62,79 @@ test('#bootVM makes the cgroup before the launch, and forgets it once the boot f
     calls: ['set up vm', 'launch'],
     after: ['set up vm', 'forget vm'],
   });
+});
+
+test('it runs boot, sleep and wake as steps in a fixed order', async () => {
+  const calls: string[] = [];
+  const fake = buildStubVmm();
+  const stubRunner = fake.startGeneration();
+
+  const record =
+    <Args extends unknown[], Result>(name: string, call: (...args: Args) => Promise<Result>) =>
+    (...args: Args): Promise<Result> => {
+      calls.push(name);
+
+      return call(...args);
+    };
+
+  const ctx = setupTest({
+    runner: () => ({
+      ...stubRunner,
+      launch: record('launch', stubRunner.launch),
+      configureBoot: record('configureBoot', stubRunner.configureBoot),
+      loadMemory: record('loadMemory', stubRunner.loadMemory),
+      resume: record('resume', stubRunner.resume),
+      waitForGuest: record('waitForGuest', stubRunner.waitForGuest),
+      checkMemory: (paths) => {
+        calls.push('checkMemory');
+        stubRunner.checkMemory(paths);
+      },
+      createMemoryFiles: record('createMemoryFiles', stubRunner.createMemoryFiles),
+      pause: record('pause', stubRunner.pause),
+      writeMemory: record('writeMemory', stubRunner.writeMemory),
+      commitMemory: record('commitMemory', stubRunner.commitMemory),
+      stopVm: record('stop', stubRunner.stopVm),
+      releaseVm: record('release', stubRunner.releaseVm),
+    }),
+  });
+
+  const paths = ctx.createImpDir('vm');
+
+  const booted = await ctx.runtime.bootVM(
+    {
+      vmId: buildVmId(),
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
+
+  await ctx.runtime.sleepVM(booted.handle, { ...ctx.placement, target: paths });
+  await ctx.runtime.wakeVM(ctx.buildWake());
+
+  expect(calls).toStrictEqual([
+    'launch',
+    'configureBoot',
+    'resume',
+    'waitForGuest',
+    'checkMemory',
+    'createMemoryFiles',
+    'pause',
+    'writeMemory',
+    'stop',
+    'commitMemory',
+    'launch',
+    'loadMemory',
+    'resume',
+    'waitForGuest',
+  ]);
 });
 
 test('#bootVM refuses a jailed boot that can have no cgroup before it stores an operation', async () => {

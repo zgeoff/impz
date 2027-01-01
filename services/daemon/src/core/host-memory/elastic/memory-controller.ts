@@ -7,12 +7,13 @@ import {
   hasFeature,
 } from '../../../vm/agent-client/build-agent-outdated-error';
 import type { MemoryLimit } from '../../../vm/host/memory-limit';
-import { GROW_STEP_MIB, getRegionMib, getStructPageMib } from '../../../vm/runtime';
+import { getRegionMib } from '../../drivers/vm/get-region-mib';
 import type { GuestMemory, MemoryHotplug } from '../../drivers/vm/types';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
 import { lowerMemoryLimit } from './lower-memory-limit';
 import { makeReclaimIdle } from './make-reclaim-idle';
 import { pickGrowReason } from './pick-grow-reason';
+import { GROW_STEP_MIB, getStructPageMib } from './resolve-max-memory-mib';
 import { sendMemoryPlug } from './send-memory-plug';
 import { getShrinkTargetMib } from './shrink-guest';
 import { findSwapIn } from './swap-activity';

@@ -1,4 +1,3 @@
-import type { PriorityRam } from '../../vm/vm-config';
 import type { Budgets } from './build-budgets';
 import type { UsageTotals } from './build-usage-totals';
 import type { AdmissionRequest } from './memory-admission';
@@ -12,6 +11,7 @@ import {
   buildRamBudgetError,
 } from './ram-budget-error';
 import type { ProtectedImp, RamBudgetError } from './ram-budget-error';
+import type { PriorityRam } from './types';
 
 export interface StartAdmission {
   // what the start misses of the whole budget, on a host that runs nothing else

@@ -8,6 +8,7 @@ import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
 import { buildFirecrackerHandle } from '../core/drivers/vm/vm-handle';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
+import type { PriorityRam } from '../core/host-memory/types';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../core/life/load/wake-params';
 import { SLEEP_KIND } from '../core/life/sleep/sleep-params';
 import { BOOT_KIND, BootParamsSchema } from '../core/life/start/boot-params';
@@ -35,7 +36,6 @@ import { writeVmIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths, buildTemplateWorkDirectory } from '../vm/storage/build-imp-paths';
 import { BUILD_JAIL_ID } from '../vm/storage/constants';
 import { buildVmPaths } from '../vm/storage/vm-paths';
-import type { PriorityRam } from '../vm/vm-config';
 import { createMemoryReadings } from './create-memory-readings';
 
 function setupTest() {

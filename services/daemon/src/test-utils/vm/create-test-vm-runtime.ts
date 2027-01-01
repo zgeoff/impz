@@ -3,8 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createMemoryCapture } from '../../core/capture/create-memory-capture';
@@ -192,28 +190,6 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
   // a test sets the error that every read of a lease then fails with
   const leaseRead: { failure: Error | null } = { failure: null };
   const ends: Parameters<WakeDependencies['writeVmEnd']>[0][] = [];
-
-  const startGuest = async (stack: AsyncDisposableStack) => {
-    const directory = dataDir;
-    const taintPath = join(directory, 'tainted');
-
-    writeFileSync(taintPath, '0');
-
-    const ctx = await startTestImpd(stack, {
-      kernelFiles: {
-        taintPath,
-        bootIdPath: join(directory, 'boot'),
-        kmsgPath: join(directory, 'kmsg'),
-        pidNamespacePath: join(directory, 'pid'),
-      },
-    });
-
-    await ctx.createTestImage('ubuntu');
-
-    await createReadyImp(ctx.client, { name: 'dev' });
-
-    return Object.assign(ctx, { taintPath });
-  };
 
   const readLease: ReadLease = (by) =>
     leaseRead.failure === null
@@ -508,7 +484,6 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
 
   return {
     ends,
-    startGuest,
     runtime,
     lease,
     leases,

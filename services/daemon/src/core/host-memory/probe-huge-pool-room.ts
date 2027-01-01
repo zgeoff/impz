@@ -1,7 +1,7 @@
-import type { PriorityRam } from '../../vm/vm-config';
 import type { GrowRequest } from './elastic/types';
 import type { makeCheckHugePool } from './make-check-huge-pool';
 import { isHugePoolError } from './ram-budget-error';
+import type { PriorityRam } from './types';
 
 // Whether the pool still holds what a running guest was charged and has not touched. The charge
 // covers its growth, so this refuses only where something impd did not charge took pages.

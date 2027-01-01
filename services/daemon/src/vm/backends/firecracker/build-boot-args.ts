@@ -1,6 +1,10 @@
+import { getRegionMib } from '../../../core/drivers/vm/get-region-mib';
 import type { BootConfig } from '../../../core/drivers/vm/types';
-import { ONLINE_MOVABLE_ARG, getRegionMib } from './resolve-max-memory-mib';
 import { pickBaseBootArgs } from './setup-vm';
+
+// The kernel onlines hot-plugged memory as movable with this argument, so an unplug can migrate
+// pages away.
+const ONLINE_MOVABLE_ARG = 'memhp_default_state=online_movable';
 
 export function buildBootArgs(plan: Readonly<BootConfig>): string {
   return [

@@ -1,5 +1,5 @@
-import { getLowMib } from '../../../vm/runtime';
 import type { GuestMemory } from '../../drivers/vm/types';
+import { getLowMib } from './resolve-max-memory-mib';
 import type { GrowReason, SwapSource } from './types';
 
 export interface SwappingRate {

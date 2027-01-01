@@ -14,11 +14,10 @@ import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
-import { buildImpPaths } from '../../storage/build-imp-paths';
-import { buildMemoryMax, createCpuCgroups } from './cpu-cgroups';
+import { buildMemoryMax, createCpuCgroups } from '../../../vm/backends/firecracker/cpu-cgroups';
+import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
 import {
   getLowMib,
-  getRegionMib,
   getSpareTotalMib,
   getStructPageMib,
   resolveMaxMemoryMib,
@@ -40,14 +39,6 @@ async function setupTest(options: Pick<TestImpdOptions, 'cgroups'> = {}) {
   // Object.assign keeps the harness's getters live, where a spread reads each of them once.
   return Object.assign(harness, { cgroups });
 }
-
-test.each([
-  ['an imp that does not grow', 512, 512, 0],
-  ['growth of exactly one slot', 512, 640, 128],
-  ['growth past a slot, rounded up to whole slots', 512, 700, 256],
-])('#findRegionMib gives %s its region', (_label, memoryMib, maxMemoryMib, regionMib) => {
-  expect(getRegionMib(memoryMib, maxMemoryMib)).toBe(regionMib);
-});
 
 test.each([
   ['128 MiB for a small guest', 512, 128],

@@ -1,4 +1,4 @@
-import { getRegionMib } from '../../../vm/runtime';
+import { getRegionMib } from '../../drivers/vm/get-region-mib';
 import type { HugePages } from '../../drivers/vm/types';
 
 interface ChargedImp {
