@@ -6,8 +6,8 @@ import type { BootStatus } from './types';
 test('it counts each sleeping imp with a reason as a cold boot, and the old parts of the rest', async () => {
   const counts = await countBootStatuses<{ state: ImpState; status: BootStatus }>(
     [
-      { state: 'sleeping', status: { coldBootReason: 'firecrackerVersion changed' } },
-      { state: 'sleeping', status: { coldBootReason: 'no snapshot it can load' } },
+      { state: 'sleeping', status: { nextBootReason: 'firecrackerVersion changed' } },
+      { state: 'sleeping', status: { nextBootReason: 'no snapshot it can load' } },
       { state: 'sleeping', status: { outdated: ['agent', 'kernel'] } },
       { state: 'sleeping', status: {} },
     ],
@@ -38,9 +38,10 @@ test('it counts a running imp on an older firecracker or with no identity as a c
 });
 
 test('it does not count a running imp again for the reason its last boot was cold', async () => {
-  const counts = await countBootStatuses<{ state: ImpState; status: BootStatus }>(
-    [{ state: 'running', status: { coldBootReason: 'its agent drive d1d1d1d1d1d1 is gone' } }],
-    (imp) => Promise.resolve(imp.status),
+  const status = { coldBootReason: 'its agent drive d1d1d1d1d1d1 is gone', outdated: [] };
+
+  const counts = await countBootStatuses([{ state: 'running' as const }], () =>
+    Promise.resolve(status),
   );
 
   expect(counts).toStrictEqual({
@@ -66,8 +67,8 @@ test('it counts the imps without IPv6 apart from the outdated parts', async () =
 
 test('it never reads a stopped, failed or creating imp', async () => {
   const imps = [
-    { state: 'stopped', status: { coldBootReason: 'no snapshot it can load' } },
-    { state: 'error', status: { coldBootReason: 'no snapshot it can load' } },
+    { state: 'stopped', status: { nextBootReason: 'no snapshot it can load' } },
+    { state: 'error', status: { nextBootReason: 'no snapshot it can load' } },
     { state: 'creating', status: { outdated: ['firecracker'] } },
   ] as const;
 
@@ -81,8 +82,8 @@ test('it never reads a stopped, failed or creating imp', async () => {
 test('it counts nothing for stopped, failed or creating imps', async () => {
   const counts = await countBootStatuses<{ state: ImpState; status: BootStatus }>(
     [
-      { state: 'stopped', status: { coldBootReason: 'no snapshot it can load' } },
-      { state: 'error', status: { coldBootReason: 'no snapshot it can load' } },
+      { state: 'stopped', status: { nextBootReason: 'no snapshot it can load' } },
+      { state: 'error', status: { nextBootReason: 'no snapshot it can load' } },
       { state: 'creating', status: { outdated: ['firecracker'] } },
     ],
     (imp) => Promise.resolve(imp.status),

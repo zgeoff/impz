@@ -37,12 +37,11 @@ export function buildImpNotes(imp: Imp, nowMs: number): ImpNote[] {
   }
 
   if (imp.coldBootReason !== undefined) {
-    const text =
-      imp.state === 'sleeping'
-        ? `next wake boots cold: ${imp.coldBootReason}`
-        : `last boot was cold: ${imp.coldBootReason}`;
+    notes.push({ tone: 'info', text: `last boot was cold: ${imp.coldBootReason}` });
+  }
 
-    notes.push({ tone: imp.state === 'sleeping' ? 'warning' : 'info', text });
+  if (imp.nextBootReason !== undefined) {
+    notes.push({ tone: 'warning', text: `next wake boots cold: ${imp.nextBootReason}` });
   }
 
   const parts = (imp.outdated ?? []).filter((part) => part !== 'ipv6');

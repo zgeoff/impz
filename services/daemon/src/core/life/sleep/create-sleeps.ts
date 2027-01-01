@@ -127,8 +127,8 @@ export function createSleeps(deps: Readonly<SleepsDependencies>): Sleeps {
 
     keepTouchedBlocks(paths);
 
-    if (booted !== null && (booted.bootReason !== null || (booted.fallback ?? null) !== null)) {
-      writeIdentity(imp, paths, { ...booted, bootReason: null, fallback: null });
+    if (booted !== null && booted.bootReason !== null) {
+      writeIdentity(imp, paths, { ...booted, bootReason: null });
     }
 
     const sleepMs = Math.round(deps.sleepTiming.now() - startedAtMs);

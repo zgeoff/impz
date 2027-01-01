@@ -3333,6 +3333,34 @@ test.each([false, true])(
   },
 );
 
+test('it explains that a lease keeps an imp awake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar', image: 'ubuntu' });
+
+  await ctx.client.leases.acquire({ name: 'cedar', label: 'job', ttlSeconds: 600 });
+
+  const [seen] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+  invariant(seen && ctx.impd.idleSleep);
+
+  await ctx.impd.idleSleep.follow(seen, {
+    kind: 'answered',
+    cpuMs: 0,
+    atMs: ctx.now(),
+    reading: { tcpConnections: 0 },
+  });
+
+  const explained = await ctx.client.imps.explain({ name: 'cedar' });
+
+  expect(explained.awake).toStrictEqual({
+    because: 'hold',
+    message: 'A lease or a hold keeps it awake. It can sleep when the last one ends.',
+  });
+});
+
 test('it leaves a leased imp running and free', async () => {
   const ctx = await setupMoveHosts();
 

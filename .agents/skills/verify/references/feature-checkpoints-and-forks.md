@@ -13,8 +13,8 @@ releases it. On a real VM: the file tools that show a restore need a guest.
 - To make an independent imp from the checkpoint's disk, run
   `impz fork <source> <name> --from <label>` or call `imp_fork` with `checkpoint`.
 - To copy a running imp with its memory, run `impz fork --memory <source> <name>` or call `imp_fork`
-  with `mode` set to `memory`. The fork takes its own name as its hostname, and `impz explain` says
-  it was restored from a memory fork, with a new identity.
+  with `mode` set to `memory`. The fork runs the source's processes, and takes its own name as its
+  hostname.
 - pin: `impz checkpoints pin <imp> <label>` keeps the checkpoint through the imp's destroy, which
   `impz explain` says. `checkpoints kept` lists it after, and `unpin-kept-checkpoint` releases it.
 
@@ -40,8 +40,9 @@ bun verify mcp call imp_read --args '{"imp":"wv-mcp-cp","path":"/root/note"}'
 - In `shell`, the CLI does the same: `impz checkpoints create <imp> <label>`,
   `impz checkpoints list <imp>`, `impz checkpoints restore <imp> <label>` and
   `impz fork <source> <name> --from <label>`.
-- In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz exec wv-mcp-live -- true`
-  and `impz explain wv-mcp-live`.
+- In `shell`, type `impz exec wv-mcp-cp -- sh -c 'echo live > /dev/shm/note'`, then
+  `impz fork --memory wv-mcp-cp wv-mcp-live` and `impz exec wv-mcp-live -- cat /dev/shm/note`. See
+  `live`: `/dev/shm` is in memory, so a fork of the disk alone has no such file.
 - Pin `first` with `impz checkpoints pin wv-mcp-cp first`, and see `impz explain wv-mcp-cp --human`
   say a destroy keeps it. Then destroy `wv-mcp-cp`, and see the checkpoint in `checkpoints kept`.
   Release it with `bun verify action unpin-kept-checkpoint --checkpoint <id>`, with the ID that
@@ -51,6 +52,6 @@ bun verify mcp call imp_read --args '{"imp":"wv-mcp-cp","path":"/root/note"}'
 ## Gotchas
 
 - `impz fork --memory` leaves the fork asleep, and its first wake restores it from the source's
-  memory. Until then, `impz explain` finds no last boot.
+  memory.
 - An MCP client may not pin. Pin in `shell`, which acts with the root token.
 - `checkpoints kept` lists every kept checkpoint on the run. Find yours by the imp ID it came from.

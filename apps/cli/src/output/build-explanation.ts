@@ -1,7 +1,9 @@
-import type { CheckpointDetail, Fallback, Imp, PrincipalId } from '@impz/api';
+import type { CheckpointDetail, Imp, PrincipalId } from '@impz/api';
+import type { ImpClient } from '../config/create-imp-client';
 import { buildExplainedMove } from './build-explained-move';
 import type { ExplainedMove } from './build-explained-move';
-import type { LastBoot } from './pick-last-boot';
+
+type Explained = Awaited<ReturnType<ImpClient['imps']['explain']>>;
 
 export interface ExplainedCheckpoint {
   readonly id: string;
@@ -12,7 +14,7 @@ export interface ExplainedCheckpoint {
   readonly digest: string | null;
 }
 
-export interface Explanation {
+export interface Explanation extends Explained {
   readonly name: string;
 
   // left out for an imp with no project
@@ -24,11 +26,9 @@ export interface Explanation {
   // left out for an imp with no owner
   readonly owner?: PrincipalId;
   readonly state: Imp['state'];
-  readonly lastBoot: Omit<LastBoot, 'fallback'>;
-  readonly fallback?: Fallback;
 
-  // why a sleeping imp's next wake will be cold
-  readonly nextBootReason?: string;
+  // left out unless the imp runs and its last boot was cold for a reason
+  readonly coldBootReason?: string;
 
   // newest first; left out when the imp has none
   readonly checkpoints?: readonly ExplainedCheckpoint[];
@@ -39,14 +39,13 @@ export interface Explanation {
 
 export function buildExplanation(
   imp: Imp,
-  lastBoot: LastBoot,
+  explained: Explained,
   checkpoints: readonly CheckpointDetail[] = [],
   ticket: Parameters<typeof buildExplainedMove>[0] | null = null,
 ): Explanation {
   // The other ended phases are of a move that this host has finished, and the imp here came back
   // later.
   const isShown = ticket !== null && (ticket.isOpen || ticket.phase === 'aborted');
-  const { fallback, ...boot } = lastBoot;
 
   return {
     name: imp.name,
@@ -54,12 +53,8 @@ export function buildExplanation(
     ...(imp.labels !== undefined && { labels: imp.labels }),
     ...(imp.owner !== undefined && { owner: imp.owner }),
     state: imp.state,
-    lastBoot: boot,
-    ...(fallback !== undefined && { fallback }),
-    ...(imp.state === 'sleeping' &&
-      imp.coldBootReason !== undefined && {
-        nextBootReason: imp.coldBootReason,
-      }),
+    ...(imp.coldBootReason !== undefined && { coldBootReason: imp.coldBootReason }),
+    ...explained,
     ...(checkpoints.length > 0 && {
       checkpoints: checkpoints.map((checkpoint) => ({
         id: checkpoint.id,

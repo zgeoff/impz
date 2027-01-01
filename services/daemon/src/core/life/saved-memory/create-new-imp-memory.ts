@@ -44,11 +44,7 @@ export function createNewImpMemory(deps: Readonly<NewImpMemoryDeps>) {
         await deps.setupMemoryFiles(record, imp.jailUid);
       }
 
-      const identity = BootIdentitySchema.safeParse({
-        ...record.meta,
-        bootReason: null,
-        fallback: null,
-      });
+      const identity = BootIdentitySchema.safeParse({ ...record.meta, bootReason: null });
 
       if (identity.success) {
         writeVmIdentity(deps.findPaths(imp.id), identity.data);

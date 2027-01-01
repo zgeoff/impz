@@ -96,7 +96,7 @@ async function setupTest() {
     views: createImpViews({
       readBaseViews: harness.impd.views.readBaseViews,
       readViewImps: harness.impd.tableCore.readViewImps,
-      readParked: () => null,
+      findParked: () => null,
       readFields: null,
     }),
   };

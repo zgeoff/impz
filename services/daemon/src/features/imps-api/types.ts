@@ -8,8 +8,7 @@ import type {
 } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
-import type { Call, HostCall, PartCaller, Sight } from '../../api/types';
-import type { Refused } from '../../core/tables/refused';
+import type { ApiPart, Call, HostCall, PartCaller, Sight } from '../../api/types';
 import type { Imp } from '../../core/write-imp/imp';
 
 type Procedures = (typeof publicParts)['imps-api']['procedures']['imps'];
@@ -19,6 +18,8 @@ type CreateInput = z.output<Procedures['create']['input']>;
 type UpdateInput = z.output<Procedures['update']['input']>;
 
 export type Urls = z.output<Procedures['url']['output']>;
+
+export type Explained = z.output<Procedures['explain']['output']>;
 
 // one call on an imp, with the text that its caller named the imp by
 export interface ImpAsk {
@@ -114,9 +115,9 @@ export interface ImpViewDeps {
   readonly readBaseViews: (imps: readonly SeenImp[]) => Promise<ImpView[]>;
   readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
 
-  // The refusal of an imp whose work failed halfway and waits for an impd that can finish it. It is
-  // null for any other imp.
-  readonly readParked: (impID: string) => Refused | null;
+  // the work on an imp that failed halfway and waits for an impd that can finish it; null for an
+  // imp with none
+  readonly findParked: (impID: string) => Explained['parked'];
 
   // adds the fields of the other parts; null when no part has any
   readonly readFields:
@@ -124,7 +125,15 @@ export interface ImpViewDeps {
     | null;
 }
 
-export interface ImpsAPIDeps extends ImpViewDeps {
+export interface ExplainDeps extends Pick<ImpViewDeps, 'findParked'> {
+  // the first answer that a part gives
+  readonly explainAwake: NonNullable<ApiPart['explainAwake']>;
+
+  // why an imp that sleeps can't wake with its memory; empty for any other imp
+  readonly readColdReasons: (imp: Pick<Imp, 'id' | 'state'>) => Promise<readonly string[]>;
+}
+
+export interface ImpsAPIDeps extends ImpViewDeps, ExplainDeps {
   readonly commands: ImpCommands;
   readonly urls: URLDeps;
   readonly clock: Pick<Clock, 'now'>;

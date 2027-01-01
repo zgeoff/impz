@@ -79,6 +79,7 @@ test('#ImpSchema accepts an imp with every optional field', () => {
     error: 'boot failed',
     sessions: 2,
     coldBootReason: 'kernel changed',
+    nextBootReason: 'the CPU changed',
     agentSilentSince: new Date('2026-01-02T04:05:06.000Z'),
     outdated: ['kernel', 'agent'],
     cpu: { limit: 1.5, weight: 100 },

@@ -14,7 +14,7 @@ test('#formatImps notes why an imp boots cold and what it predates', () => {
   } = buildMockImp({ state: 'sleeping', kind: 'user' });
 
   const rows = formatImps([
-    { ...imp, coldBootReason: 'firecrackerVersion changed (v1.17.0 → v1.18.0)' },
+    { ...imp, nextBootReason: 'firecrackerVersion changed (v1.17.0 → v1.18.0)' },
     { ...imp, name: 'web', state: 'running', coldBootReason: 'wake failed', outdated: ['agent'] },
     { ...imp, name: 'db', outdated: ['kernel', 'agent'] },
     { ...imp, name: 'old', state: 'running', outdated: ['impd'] },

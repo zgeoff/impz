@@ -1,8 +1,8 @@
 # The imps API
 
 The feature serves `imps.create`, `list`, `get`, `start`, `wake`, `stop`, `sleep`, `update`,
-`resizeDisk`, `url` and `remove`. Another feature serves each other call of the `imps` group, such
-as `imps.fork`.
+`resizeDisk`, `url`, `explain` and `remove`. Another feature serves each other call of the `imps`
+group, such as `imps.fork`.
 
 It also builds the view of an imp that a caller gets. A view joins the imp's own fields with the
 fields that other parts add, such as its open sessions. It says whether the caller may run commands
@@ -20,6 +20,9 @@ decides on the imp again once it has the imp's turn. A caller whose access ended
 changes nothing. A command gives back the imp as impd stored it, and the feature builds the view
 once the imp's turn has ended. The event log and a restored backup show an imp through the same
 view, without what depends on the caller.
+
+An explanation says what keeps an imp awake, its last cold boots, and whether its next one will be
+cold. It is read from the imp and its operations, and never from the event log, which impd prunes.
 
 A create answers once the imp is recorded, and impd goes on with its disk and its boot. A retry with
 the same key finds the first create. The caller's access is read again for a retry, since the imp

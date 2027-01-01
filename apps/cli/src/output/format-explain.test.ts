@@ -1,252 +1,136 @@
 import { expect, test } from 'bun:test';
-import type { Fallback } from '@impz/api';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildExplanation } from './build-explanation';
 import type { Explanation } from './build-explanation';
 import { formatExplain } from './format-explain';
 
-test('#formatExplain says a restored imp restored from memory', () => {
+test('#formatExplain says why an imp is awake, and why and when it booted cold', () => {
   const explanation: Explanation = {
     name: 'web',
     state: 'running',
-    lastBoot: { cause: 'restored' },
+    coldBootReason: 'wake failed: load failed',
+    awake: { because: 'cpu', message: 'Its CPU is busy.' },
+    claimed: null,
+    parked: null,
+    lastColdBoots: [
+      { bootId: 'boot-2', cause: 'wake_fallback', at: '2026-01-03T03:04:05.000Z' },
+      { bootId: 'boot-1', cause: 'start', at: '2026-01-02T03:04:05.000Z' },
+    ],
+    nextBootIsCold: [],
   };
 
   expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
     'state       running',
-    'last boot   restored from memory',
+    'awake       Its CPU is busy.',
+    'last boot   cold boot: wake failed: load failed',
+    "cold boots  2026-01-03T03:04:05.000Z, a wake that couldn't use its memory",
+    '            2026-01-02T03:04:05.000Z, a start',
   ]);
 });
 
-test('#formatExplain says a cold boot with no reason booted cold', () => {
-  const explanation: Explanation = {
-    name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'cold' },
-  };
-
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    'last boot   cold boot',
-  ]);
-});
-
-test('#formatExplain says a cold boot with a reason, and why', () => {
-  const explanation: Explanation = {
-    name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'cold', reason: 'no snapshot it can load' },
-  };
-
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    'last boot   cold boot: no snapshot it can load',
-  ]);
-});
-
-test('#formatExplain says when the event log holds no boot of the imp', () => {
+test('#formatExplain shows only the state of an imp with nothing to explain', () => {
   const explanation: Explanation = {
     name: 'web',
     state: 'sleeping',
-    lastBoot: { cause: 'unknown' },
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [],
+    nextBootIsCold: [],
   };
 
   expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
     'state       sleeping',
-    "last boot   not in impd's event log",
   ]);
 });
 
-test('#formatExplain keeps the last boot of a sleeping imp beside its next boot', () => {
+test('#formatExplain gives each reason why the next wake is cold a line', () => {
   const explanation: Explanation = {
     name: 'web',
     state: 'sleeping',
-    lastBoot: { cause: 'restored' },
-    nextBootReason: 'firecracker changed',
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [],
+    nextBootIsCold: ['the CPU changed', 'its agent drive is gone'],
   };
 
   expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
     'state       sleeping',
-    'last boot   restored from memory',
-    'next boot   cold boot: firecracker changed',
+    'next boot   cold boot: the CPU changed',
+    '            cold boot: its agent drive is gone',
   ]);
 });
 
-test('#formatExplain keeps a reason with a newline on one line', () => {
+test('#formatExplain says who holds an imp, and which work on it waits', () => {
   const explanation: Explanation = {
     name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'cold', reason: 'first\nsecond' },
+    state: 'stopped',
+    awake: null,
+    claimed: { code: 'MOVING', message: 'imp web is moving to b' },
+    parked: { operationID: 'op-1', why: 'its disk is missing' },
+    lastColdBoots: [],
+    nextBootIsCold: [],
   };
 
   expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
-    'state       running',
-    String.raw`last boot   cold boot: first\x0asecond`,
+    'state       stopped',
+    'claimed     imp web is moving to b',
+    'parked      its disk is missing (operation op-1)',
   ]);
 });
 
-test('#formatExplain keeps a fallback detail with a newline on one line', () => {
+test.each([
+  ['a newline', 'first\nsecond', String.raw`first\x0asecond`],
+  [
+    'Unicode line separators',
+    'first\u2028second\u2029third',
+    String.raw`first\u2028second\u2029third`,
+  ],
+])('#formatExplain keeps a reason with %s on one line', (_name, reason, line) => {
   const explanation: Explanation = {
     name: 'web',
     state: 'running',
-    lastBoot: { cause: 'cold' },
-    fallback: {
-      reason: { code: 'no-room', detail: 'needs\n512 MiB' },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: true,
-    },
-  };
-
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    'last boot   cold boot',
-    'fallback    no-room',
-    String.raw`detail      needs\x0a512 MiB`,
-    'at          2026-01-02T03:04:05.000Z',
-    'memory kept yes',
-  ]);
-});
-
-test('#formatExplain keeps a fallback detail with a Unicode line separator on one line', () => {
-  const explanation: Explanation = {
-    name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'cold' },
-    fallback: {
-      reason: { code: 'no-room', detail: 'first\u2028second\u2029third' },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: true,
-    },
+    coldBootReason: reason,
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [],
+    nextBootIsCold: [],
   };
 
   expect(formatExplain(explanation).split(/\r\n|[\n\r\u2028\u2029\u0085]/u)).toStrictEqual([
     'name        web',
     'state       running',
-    'last boot   cold boot',
-    'fallback    no-room',
-    String.raw`detail      first\u2028second\u2029third`,
-    'at          2026-01-02T03:04:05.000Z',
-    'memory kept yes',
+    `last boot   cold boot: ${line}`,
   ]);
 });
 
-test('#formatExplain prints a fallback time past the Date range as the number sent', () => {
+test.each([
+  ['start', 'a start'],
+  ['wake_fallback', "a wake that couldn't use its memory"],
+  ['watchdog', 'the watchdog restarted it'],
+  ['restore', 'a start from a checkpoint'],
+  ['recovery', 'a start after it stopped by itself'],
+  ['unknown', 'cause not recorded'],
+] as const)('#formatExplain puts the cold boot cause %s in words', (cause, words) => {
   const explanation: Explanation = {
     name: 'web',
     state: 'running',
-    lastBoot: { cause: 'cold' },
-    fallback: {
-      reason: { code: 'none' },
-      atMs: 8_640_000_000_000_001,
-      isMemoryKept: false,
-    },
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [{ bootId: 'boot-1', cause, at: '2026-01-02T03:04:05.000Z' }],
+    nextBootIsCold: [],
   };
 
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    'last boot   cold boot',
-    'fallback    none',
-    'at          8640000000000001',
-    'memory kept no',
-  ]);
-});
-
-test.each<[string, Fallback, string[]]>([
-  [
-    'none',
-    { reason: { code: 'none' }, atMs: 1_767_323_045_000, isMemoryKept: false },
-    ['fallback    none', 'at          2026-01-02T03:04:05.000Z', 'memory kept no'],
-  ],
-  [
-    'incompatible',
-    {
-      reason: {
-        code: 'incompatible',
-        part: 'guestKernel',
-        was: '6.1.1',
-        now: '6.1.2',
-      },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: true,
-    },
-    [
-      'fallback    incompatible',
-      'part        guestKernel',
-      'was         6.1.1',
-      'now         6.1.2',
-      'at          2026-01-02T03:04:05.000Z',
-      'memory kept yes',
-    ],
-  ],
-  [
-    'no-room',
-    {
-      reason: { code: 'no-room', detail: 'needs 512 MiB' },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: true,
-    },
-    [
-      'fallback    no-room',
-      'detail      needs 512 MiB',
-      'at          2026-01-02T03:04:05.000Z',
-      'memory kept yes',
-    ],
-  ],
-  [
-    'load-failed',
-    {
-      reason: {
-        code: 'load-failed',
-        detail: 'killed while loading',
-        isOomKill: true,
-      },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: false,
-    },
-    [
-      'fallback    load-failed',
-      'detail      killed while loading',
-      'oom kill    yes',
-      'at          2026-01-02T03:04:05.000Z',
-      'memory kept no',
-    ],
-  ],
-  [
-    'wrong-guest',
-    {
-      reason: { code: 'wrong-guest', detail: 'another agent answered' },
-      atMs: 1_767_323_045_000,
-      isMemoryKept: true,
-    },
-    [
-      'fallback    wrong-guest',
-      'detail      another agent answered',
-      'at          2026-01-02T03:04:05.000Z',
-      'memory kept yes',
-    ],
-  ],
-])('#formatExplain shows a %s fallback', (_code, fallback, rows) => {
-  const explanation: Explanation = {
-    name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'cold', reason: 'memory unusable' },
-    fallback,
-  };
-
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    'last boot   cold boot: memory unusable',
-    ...rows,
-  ]);
+  expect(formatExplain(explanation).split('\n').at(-1)).toBe(
+    `cold boots  2026-01-02T03:04:05.000Z, ${words}`,
+  );
 });
 
 test.each([
@@ -275,15 +159,19 @@ test.each([
     checkpoints: [{ id: 'cp-a', isPinned: true, digest: 'sha256:abc' }],
     expected: ['checkpoints cp-a, pinned, sha256:abc', 'destroying  deletes the disk; keeps cp-a'],
   },
-])('#formatExplain lists $name after the boot', (row) => {
+])('#formatExplain lists $name last', (row) => {
   const explanation: Explanation = {
     name: 'web',
-    state: 'running',
-    lastBoot: { cause: 'restored' },
+    state: 'stopped',
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [],
+    nextBootIsCold: [],
     checkpoints: row.checkpoints,
   };
 
-  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([...row.expected]);
+  expect(formatExplain(explanation).split('\n').slice(2)).toStrictEqual([...row.expected]);
 });
 
 test('#formatExplain shows the project, owner and labels of an imp', () => {
@@ -294,7 +182,7 @@ test('#formatExplain shows the project, owner and labels of an imp', () => {
       labels: { tier: 'web', env: 'dev' },
       owner: { iss: 'host:h1', sub: 'token:t1' },
     }),
-    { cause: 'restored' },
+    { awake: null, claimed: null, parked: null, lastColdBoots: [], nextBootIsCold: [] },
   );
 
   expect(formatExplain(explanation).split('\n').slice(0, 5)).toStrictEqual([
@@ -303,43 +191,6 @@ test('#formatExplain shows the project, owner and labels of an imp', () => {
     'owner       token:t1 (host:h1)',
     'labels      tier=web env=dev',
     'state       running',
-  ]);
-});
-
-test.each([
-  {
-    title: 'a plain wake',
-    lastBoot: { cause: 'restored' },
-    line: 'last boot   restored from memory',
-  },
-  {
-    title: "a fork's first wake",
-    lastBoot: { cause: 'restored', restoredFrom: 'fork' },
-    line: 'last boot   restored from a memory fork, with a new identity',
-  },
-  { title: 'a plain cold boot', lastBoot: { cause: 'cold' }, line: 'last boot   cold boot' },
-  {
-    title: 'a template restore',
-    lastBoot: { cause: 'cold', restoredFrom: 'template' },
-    line: 'last boot   restored from a boot template',
-  },
-  {
-    title: 'a template restore after a wake that could not load its memory',
-    lastBoot: { cause: 'cold', reason: 'wake failed: load failed', restoredFrom: 'template' },
-    line: 'last boot   restored from a boot template: wake failed: load failed',
-  },
-  {
-    title: 'a cold boot with a fallback reason',
-    lastBoot: { cause: 'cold', reason: 'memory unusable' },
-    line: 'last boot   cold boot: memory unusable',
-  },
-] as const)('#formatExplain says $title', (row) => {
-  const explanation: Explanation = { name: 'web', state: 'running', lastBoot: row.lastBoot };
-
-  expect(formatExplain(explanation).split('\n')).toStrictEqual([
-    'name        web',
-    'state       running',
-    row.line,
   ]);
 });
 
@@ -365,11 +216,15 @@ test.each([
     move: { kind: 'receiving', ticketId: 't2', phase: 'fetching', peer: 'a' } as const,
     line: 'move        receiving from a, fetching (ticket t2)',
   },
-])('#formatExplain shows the move of $name beside its state', (row) => {
+])('#formatExplain shows the move of $name', (row) => {
   const explanation: Explanation = {
     name: 'web',
     state: 'stopped',
-    lastBoot: { cause: 'cold' },
+    awake: null,
+    claimed: null,
+    parked: null,
+    lastColdBoots: [],
+    nextBootIsCold: [],
     move: row.move,
   };
 
@@ -377,6 +232,5 @@ test.each([
     'name        web',
     'state       stopped',
     row.line,
-    'last boot   cold boot',
   ]);
 });

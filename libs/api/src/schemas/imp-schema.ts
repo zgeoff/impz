@@ -1,6 +1,5 @@
 import * as z from 'zod';
 import { partFields } from '../generated/part-fields';
-import { FallbackSchema } from './fallback-schema';
 import { ImpStateSchema } from './imp-state-schema';
 import { LabelsSchema } from './labels-schema';
 import { NameSchema } from './name-schema';
@@ -85,9 +84,11 @@ const ImpFieldsBeforeSessions = {
 };
 
 const ImpFieldsAfterSessions = {
+  // why the last boot of a running imp was cold
   coldBootReason: z.string().optional(),
 
-  fallback: FallbackSchema.optional(),
+  // why the next wake of a sleeping imp will be a cold boot
+  nextBootReason: z.string().optional(),
 
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 

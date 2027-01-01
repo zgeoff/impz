@@ -21,7 +21,8 @@ export function buildStubImpsAPIWiring(): StubWiring {
       updateImp: refuseCall,
       resizeDisk: refuseCall,
       destroyImp: refuseCall,
-      readParked: refuseCall,
+      findParked: refuseCall,
+      readBootStatus: refuseCall,
     },
     views: {
       toSeenImp: refuseCall,

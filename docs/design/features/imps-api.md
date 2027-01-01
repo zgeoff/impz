@@ -324,7 +324,7 @@ The tests are in `create-imps-api.test.ts`, but for the ones that the builder wr
 | a list repairs each imp whose VM died                             | changed: guest activity does, within 2 s                     | the builder writes "it repairs nothing in a list"                                                               |
 | an update answers with a warning when the DNS record isn't there  | changed: `imps.url` says so, whoever changed the project     | the [public exposure](./public-exposure.md) page                                                                |
 | an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                          | the builder writes "it gives every new imp an identity"                                                         |
-| the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words | the builder writes "it says why a wake became a cold boot"                                                      |
+| the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words | `it says why the next wake of a sleeping imp is cold, and nothing keeps it awake`                               |
 | the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound        | the builder writes "it shows what an imp's disk takes"                                                          |
 | `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them     | the builder writes "it lists no helper"                                                                         |
 | `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                | the builder writes "it lists the addresses that each part gives"                                                |
@@ -371,4 +371,7 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [ ] "it makes the imp from newer files when its image is replaced meanwhile"
 - [ ] "it names no imp that the caller can't see when a name is taken"
 - [ ] "it gives a field for each one of the imp's schema", with every part in the list
-- [ ] "it explains why an imp is awake: by a lease, an open connection and its CPU"
+- [x] It explains why an imp is awake, by a lease, an open connection and its CPU:
+      `it explains that a lease keeps an imp awake`,
+      `it explains that an open connection keeps an imp awake` and
+      `it explains that its CPU keeps an imp awake` in `features/imps-api/read-explanation.test.ts`

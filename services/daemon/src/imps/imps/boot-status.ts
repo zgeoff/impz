@@ -1,7 +1,6 @@
 import type { OutdatedPart } from '@impz/api';
 import { collectOutdatedParts } from '../../core/life/boot/collect-outdated-parts';
 import { readColdBootReason } from '../../core/life/boot/read-cold-boot-reason';
-import type { Fallback } from '../../core/life/load/types';
 import { readBootIdentity } from '../../core/life/saved-memory/read-boot-identity';
 import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -10,7 +9,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
 export interface BootStatus {
   readonly coldBootReason?: string;
-  readonly fallback?: Fallback;
+  readonly nextBootReason?: string;
   readonly outdated?: readonly OutdatedPart[];
 }
 
@@ -24,14 +23,14 @@ export async function readBootStatus(
 ): Promise<BootStatus> {
   if (imp.state === 'sleeping') {
     if (meta === null) {
-      return { coldBootReason: 'no snapshot it can load' };
+      return { nextBootReason: 'no snapshot it can load' };
     }
 
     const reason = readColdBootReason(meta, host);
 
     return reason === null
       ? withOutdated({}, collectOutdatedParts(meta, host))
-      : { coldBootReason: reason };
+      : { nextBootReason: reason };
   }
 
   if (imp.state !== 'running') {
@@ -44,10 +43,7 @@ export async function readBootStatus(
     return { outdated: ['impd'] };
   }
 
-  const status: BootStatus = {
-    ...(vm.bootReason !== null && { coldBootReason: vm.bootReason }),
-    ...(vm.fallback !== undefined && vm.fallback !== null && { fallback: vm.fallback }),
-  };
+  const status: BootStatus = vm.bootReason === null ? {} : { coldBootReason: vm.bootReason };
 
   return withOutdated(status, collectOutdatedParts(vm, host));
 }

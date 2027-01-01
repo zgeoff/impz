@@ -182,7 +182,7 @@ test('it says why a sleeping imp whose drive is gone boots cold', async () => {
 
   expect(asleep).toMatchObject({
     state: 'sleeping',
-    coldBootReason: `its agent drive ${ctx.oldDrive.slice(0, 12)} is gone`,
+    nextBootReason: `its agent drive ${ctx.oldDrive.slice(0, 12)} is gone`,
   });
 });
 
@@ -388,7 +388,7 @@ test('it says a snapshot from an older impd boots cold', async () => {
 
   expect(asleep).toMatchObject({
     state: 'sleeping',
-    coldBootReason: 'the snapshot is from an older impd',
+    nextBootReason: 'the snapshot is from an older impd',
   });
 });
 
@@ -582,7 +582,7 @@ test('it says the next wake of a VM booted by an impd that kept no identity boot
 
   const asleep = await upgraded.imps.get({ name: 'dev' });
 
-  expect(asleep.coldBootReason).toBe('the snapshot is from an older impd');
+  expect(asleep.nextBootReason).toBe('the snapshot is from an older impd');
 });
 
 test('it clears on a sleep the reason the last boot was cold', async () => {
@@ -721,7 +721,7 @@ test('it says a running imp on an older firecracker boots cold after its sleep',
 
   const asleep = await client.imps.get({ name: 'dev' });
 
-  expect(asleep.coldBootReason).toBe('firecrackerVersion changed (v1.17.0 → v1.18.0)');
+  expect(asleep.nextBootReason).toBe('firecrackerVersion changed (v1.17.0 → v1.18.0)');
 });
 
 test('it keeps the drive that an open wake restores from, though no snapshot names it', async () => {

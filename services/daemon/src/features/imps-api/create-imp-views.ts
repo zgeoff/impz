@@ -7,6 +7,15 @@ import { pickAllowedActions } from './pick-allowed-actions';
 import type { ImpViewDeps, SeenImp } from './types';
 
 export function createImpViews(deps: ImpViewDeps) {
+  // the imps as the core has them, without each one that the caller can't see
+  const readVisible = async (sight: Sight, ids: readonly string[]): Promise<readonly Imp[]> => {
+    const imps = await deps.readViewImps(ids);
+
+    return imps.filter((imp) =>
+      sight.caller.access.canSee({ ...imp, isHidden: imp.claim?.isHidden === true }, sight.nowMs),
+    );
+  };
+
   const readCallerImps = async (sight: Sight, seen: readonly SeenImp[]): Promise<ImpView[]> => {
     if (seen.length === 0) {
       return [];
@@ -15,10 +24,10 @@ export function createImpViews(deps: ImpViewDeps) {
     const access = sight.caller.access;
 
     const shown = await deps.readBaseViews(seen);
-    const imps = await deps.readViewImps(shown.map((imp) => imp.id));
 
-    const visible = imps.filter((imp) =>
-      access.canSee({ ...imp, isHidden: imp.claim?.isHidden === true }, sight.nowMs),
+    const visible = await readVisible(
+      sight,
+      shown.map((imp) => imp.id),
     );
 
     const visibleByID = new Map<string, Imp>(visible.map((imp) => [imp.id, imp]));
@@ -41,7 +50,7 @@ export function createImpViews(deps: ImpViewDeps) {
             {
               state: view.state,
               isClaimed: imp.claim !== null,
-              isParked: deps.readParked(imp.id) !== null,
+              isParked: deps.findParked(imp.id) !== null,
             },
             isAllowed,
           ),
@@ -67,11 +76,22 @@ export function createImpViews(deps: ImpViewDeps) {
   ): Promise<ImpView | Refused> => {
     const [shown] = await readCallerImps(sight, [imp]);
 
-    return (
-      shown ??
-      buildRefused('NOT_FOUND', `imp ${reference} not found`, { kind: 'imp', name: reference })
-    );
+    return shown ?? buildNotFound(reference);
   };
 
-  return { readCallerImps, readCallerImp };
+  const readVisibleImp = async (
+    sight: Sight,
+    id: string,
+    reference: string,
+  ): Promise<Imp | Refused> => {
+    const [imp] = await readVisible(sight, [id]);
+
+    return imp ?? buildNotFound(reference);
+  };
+
+  return { readCallerImps, readCallerImp, readVisibleImp };
+}
+
+function buildNotFound(reference: string): Refused {
+  return buildRefused('NOT_FOUND', `imp ${reference} not found`, { kind: 'imp', name: reference });
 }

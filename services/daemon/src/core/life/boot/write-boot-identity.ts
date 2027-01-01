@@ -36,7 +36,6 @@ export function writeBootIdentity(
     ...context.identity,
     agentVersion: vm.agentVersion,
     bootReason: reason,
-    ...(fallback !== null && { fallback }),
     ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
   });
 

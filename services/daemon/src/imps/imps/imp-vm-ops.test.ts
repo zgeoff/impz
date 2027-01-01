@@ -641,12 +641,12 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
     state: retried.state,
     removed,
     stored: afterRetry?.state,
-    fallback: status.fallback,
+    coldBootReason: status.coldBootReason,
   }).toStrictEqual({
     state: 'running',
     removed: true,
     stored: 'running',
-    fallback: undefined,
+    coldBootReason: undefined,
   });
 
   expect(broken).toBeEmpty();
@@ -2924,11 +2924,11 @@ test('it boots cold a sleeping imp on a host tap whose snapshot never recorded i
   const status = await ctx.client.imps.get({ name: 'dev' });
 
   expect({
-    reason: status.fallback?.reason,
+    reason: status.coldBootReason,
     bootIps: ctx.fake.bootPlans.map((plan) => plan.link.ip),
     ip: status.ip,
   }).toStrictEqual({
-    reason: { code: 'incompatible', part: 'subnet', was: '', now: '10.77.0.0/16' },
+    reason: 'IMP_SUBNET changed ( → 10.77.0.0/16)',
     bootIps: ['10.66.0.2/30', '10.77.0.2/30'],
     ip: '10.77.0.2',
   });
@@ -3065,12 +3065,12 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
   const host = ctx.nftScripts.at(-1) ?? '';
 
   expect({
-    reason: status.fallback?.reason,
+    reason: status.coldBootReason,
     bootIps: ctx.fake.bootPlans.map((plan) => plan.link.ip),
     ip: status.ip,
     host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
   }).toStrictEqual({
-    reason: { code: 'incompatible', part: 'subnet', was: '10.66.0.0/16', now: '10.77.0.0/16' },
+    reason: 'IMP_SUBNET changed (10.66.0.0/16 → 10.77.0.0/16)',
     bootIps: ['10.66.0.2/30', '10.77.0.2/30'],
     ip: '10.77.0.2',
     host: 'ip saddr != 10.77.0.2 drop',

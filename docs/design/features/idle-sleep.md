@@ -8,8 +8,3 @@ the core's own calls. Maintain current behaviour only in that `DESIGN.md`.
 `impd/create-activity-loop.ts` reads the imp again before it calls the feature, because guest
 activity still hands out the old record. When [guest activity](../services/guest-activity.md) hands
 out an `Imp`, pass `follow` to it unchanged, and delete that read.
-
-## When the imps API moves
-
-- Have the [imps API](./imps-api.md) call `explainAwake` for `imps.explain`. No client can ask
-  before then.

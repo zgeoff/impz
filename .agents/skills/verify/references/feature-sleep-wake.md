@@ -11,8 +11,8 @@ its files and running processes as they were. On a real VM.
   `running`.
 - what survives: a file written before the sleep, and a process started before it, with the same
   PID.
-- explain: `impz explain <imp>` shows how its last boot went, such as `restored from memory` after a
-  wake.
+- explain: `impz explain <imp>` shows what keeps the imp awake, its last cold boots with the cause
+  of each, and whether its next wake will be a cold boot.
 - hold: `impz hold <imp> <time>` keeps it awake for a while, and prints the time it holds until.
 
 ## How a user reaches it
@@ -32,8 +32,10 @@ bun verify imps list
 
 - See the PID the first exec printed come back from `pgrep` after the wake.
 - Then start `shell` with `bun verify terminal start shell`, type `impz explain wv-sleep --human`,
-  and see how the last boot went.
-- Type `impz hold wv-sleep 10m` in `shell`, and see the time it holds until.
+  and see no cold boot since the sleep.
+- Type `impz hold wv-sleep 10m` in `shell`, and see the time it holds until. Some seconds later,
+  after impd's next look at the guest, see `impz explain wv-sleep --human` say on its `awake` line
+  that a lease or a hold keeps it awake.
 - End with `bun verify action destroy-imp --name wv-sleep`.
 
 ## Gotchas
