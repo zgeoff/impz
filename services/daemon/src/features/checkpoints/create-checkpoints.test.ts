@@ -22,7 +22,7 @@ import { waitFor } from '@zgeoff/testing';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
+import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createImage } from '../../services/images/storage/create-image';

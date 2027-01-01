@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
+import { VM_DEADLINES } from '../../core/drivers/vm/vm-deadlines';
 import { buildFirecrackerHandle } from '../../core/drivers/vm/vm-handle';
 import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
-import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import {

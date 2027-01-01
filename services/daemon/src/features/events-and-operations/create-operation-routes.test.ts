@@ -16,7 +16,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
+import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
 import { readImpByName } from '../../platform/db/list-imps';
 import {
   listTokenRecords,

@@ -1,11 +1,11 @@
 import type { Config } from '../config';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
+import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { Principal } from '../platform/caller/types';
-import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StorageBackend } from '../vm/storage/storage-backend';

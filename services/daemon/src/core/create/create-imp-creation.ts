@@ -4,8 +4,6 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { formatRetryKey } from '../../platform/caller/format-retry-key';
-import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ClaimToken } from '../../platform/db/types';
@@ -15,6 +13,8 @@ import { buildRetryConflictError } from '../../platform/errors/build-retry-confl
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import { formatOperationPrincipal } from '../events/format-operation-principal';
+import { formatRetryKey } from '../events/format-retry-key';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
 import { START_PARAM } from './constants';

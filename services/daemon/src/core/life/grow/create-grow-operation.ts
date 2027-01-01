@@ -4,7 +4,6 @@ import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
@@ -16,6 +15,7 @@ import { buildStoppingError } from '../../../platform/errors/build-not-found-err
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { DiskOperations } from '../../drivers/disk/types';
+import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import type { ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
 import type { ImpID } from '../../tables/types';

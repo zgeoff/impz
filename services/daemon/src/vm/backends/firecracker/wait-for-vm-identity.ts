@@ -1,5 +1,5 @@
 import type { Clock } from '@zgeoff/std';
-import { VM_DEADLINES } from './vm-deadlines';
+import { VM_DEADLINES } from '../../../core/drivers/vm/vm-deadlines';
 
 export async function waitForVmIdentity<T>(
   read: () => T | null,

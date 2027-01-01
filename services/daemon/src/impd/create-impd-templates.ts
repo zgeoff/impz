@@ -1,7 +1,7 @@
 import type { GuestArch } from '@impz/api';
+import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { isRefused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
-import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
