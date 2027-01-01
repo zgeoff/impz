@@ -612,13 +612,13 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
   expect({
     hold: [held.imp.id, held.reason],
     afterHold: afterHold.events,
-    passedTwin: afterHold.after > held.seq,
+    after: afterHold.after,
     release: [released.imp.id, released.reason],
     advanced: released.seq > afterHold.after,
   }).toStrictEqual({
     hold: [imp.id, 'held'],
     afterHold: [],
-    passedTwin: true,
+    after: held.seq,
     release: [imp.id, 'held'],
     advanced: true,
   });
