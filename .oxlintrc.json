@@ -577,24 +577,17 @@
           ],
           "daemon-image-service-inputs": [
             "services/daemon/src/services/images/adds/create-image-adds.ts",
+            "services/daemon/src/services/images/builders/create-builders.ts",
             "services/daemon/src/services/images/pull/{check-reference-registry,format-failure-tail,parse-image-reference,pick-repo-digest,read-engine-platform,read-image-inspect,run-guest-pull,to-engine-run}.ts",
             "services/daemon/src/services/images/rootfs/create-image-writer.ts"
           ],
           "daemon-image-service": [
-            "services/daemon/src/impd/{build-image-rules,create-image-service}.ts"
-          ],
-          "daemon-image-builders": [
-            "services/daemon/src/services/images/builders/create-builders.ts"
+            "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.ts"
           ],
           "daemon-image-inputs": [
-            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
-            "services/daemon/src/core/create/{to-create-params,types}.ts",
-            "services/daemon/src/core/uses/{create-guest-opener,open-counted-stream}.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{command-runner,get-impd-logger,start-real-timer,start-timer,types}.ts",
-            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream,with-connect-failure}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"
           ],
@@ -1777,7 +1770,7 @@
               "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
               "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/features/backups/{create-backup-service,run-restore}.test.ts",
-              "services/daemon/src/impd/{build-image-rules,create-image-service}.{test.,}ts",
+              "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.{test.,}ts",
               "services/daemon/src/impd/create-image-build-deps.test.ts",
               "services/daemon/src/impd/create-impd-storage.ts",
               "services/daemon/src/impd/create-impd-services.ts",
@@ -1873,7 +1866,6 @@
             "allow": [
               "daemon-access-entries",
               "daemon-backups",
-              "daemon-image-builders",
               "daemon-images-contract",
               "daemon-image-start-check",
               "daemon-secret-files",

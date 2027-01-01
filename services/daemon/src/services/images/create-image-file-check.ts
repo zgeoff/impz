@@ -1,10 +1,11 @@
 import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { listImages } from './storage/create-image';
 import type { ImageRecord } from './storage/image-record';
 import type { ImageFileCheck, ImagesDeps } from './types';
 
-export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): ImageFileCheck {
+export function createImageFileCheck(
+  deps: Pick<ImagesDeps, 'db' | 'log' | 'storage'>,
+): ImageFileCheck {
   const found: { missing: ReadonlyMap<string, readonly string[]> } = { missing: new Map() };
 
   const probeImageFiles = async (image: Readonly<ImageRecord>): Promise<boolean> => {
@@ -40,7 +41,7 @@ export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): 
 
       for (const [id, names] of missing) {
         if (!found.missing.has(id)) {
-          getImpdLogger('image').warning('the files of image {name} are missing: {id}', {
+          deps.log.warn('the files of image {name} are missing: {id}', {
             name: names.join(', '),
             id,
           });

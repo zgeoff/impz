@@ -1,8 +1,5 @@
 import { ignoreRejection } from '@zgeoff/std';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
-import type { StartTimer } from '../../../platform/process/start-timer';
-import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
-import type { GuestExec } from '../types';
+import type { GuestExec, GuestExecRequest, GuestExecStream, StartTimer } from '../types';
 
 const STDOUT_MAX_BYTES = 1024 ** 2;
 const STDERR_TAIL_BYTES = 64 * 1024;
@@ -14,8 +11,8 @@ export class GuestOutputError extends Error {
 }
 
 export function createGuestExec(
-  open: (request: AgentExecRequest) => Promise<ExecStream>,
-  startTimer: StartTimer = startRealTimer,
+  open: (request: GuestExecRequest) => Promise<GuestExecStream>,
+  startTimer: StartTimer,
 ): GuestExec {
   return async (argv, options) => {
     options.signal.throwIfAborted();
@@ -118,9 +115,9 @@ export function createGuestExec(
 // a builder exec waits long for its start, so an abort ends the wait at once, and the stream that
 // opens after it is closed
 async function openUntilAborted(
-  opening: Promise<ExecStream>,
+  opening: Promise<GuestExecStream>,
   signal: AbortSignal,
-): Promise<ExecStream> {
+): Promise<GuestExecStream> {
   const aborted = Promise.withResolvers<never>();
 
   const rejectOnAbort = () => {
@@ -145,14 +142,14 @@ async function openUntilAborted(
   }
 }
 
-async function closeOnceOpen(opening: Promise<ExecStream>): Promise<void> {
+async function closeOnceOpen(opening: Promise<GuestExecStream>): Promise<void> {
   const stream = await opening.catch(() => null);
 
   stream?.close();
 }
 
 async function sendStdin(
-  stream: Readonly<ExecStream>,
+  stream: GuestExecStream,
   path: string,
   signal: AbortSignal,
 ): Promise<Error | null> {

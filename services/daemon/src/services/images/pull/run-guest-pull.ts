@@ -1,4 +1,4 @@
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { EngineRun } from '../types';
 import { formatFailureTail } from './format-failure-tail';
 
@@ -17,6 +17,7 @@ export async function runGuestPull(
   run: EngineRun,
   argv: readonly string[],
   signal: AbortSignal,
+  log: Pick<Log, 'warn'>,
 ): ReturnType<EngineRun> {
   for (let attempt = 1; ; attempt++) {
     const pulled = await run(argv, signal);
@@ -30,7 +31,7 @@ export async function runGuestPull(
       return pulled;
     }
 
-    getImpdLogger('image').warning(
+    log.warn(
       'the {command} in the builder failed to copy a blob, pulling again (attempt {next} of {attempts}): {error}',
       {
         command: argv.join(' '),

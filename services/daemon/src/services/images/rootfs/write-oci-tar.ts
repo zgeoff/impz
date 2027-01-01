@@ -1,4 +1,4 @@
-import type { CommandRunner, StreamedRunner } from '../../../platform/process/command-runner';
+import type { CommandRunner, StreamedRunner } from '@impz/shared/commands/types';
 import type { TarUsage } from './types';
 import { writeStreamedTar } from './write-streamed-tar';
 import type { TreeLimits, WriteStreamedTarOptions } from './write-streamed-tar';

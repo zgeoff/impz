@@ -1,4 +1,4 @@
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { GuestExec } from '../types';
 import { pickPlatformManifestDigest } from './pick-platform-manifest-digest';
 
@@ -7,6 +7,7 @@ interface PlatformManifestOptions {
   readonly pulled: string;
   readonly platform: string;
   readonly signal: AbortSignal;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 // Null when the builder's engine cannot read the manifest, such as a registry it reaches over
@@ -24,7 +25,7 @@ export async function readPlatformManifestDigest(
   options.signal.throwIfAborted();
 
   if (inspected.exitCode !== 0) {
-    getImpdLogger('image').warning('cannot read the manifest of {pulled}: {error}', {
+    options.log.warn('cannot read the manifest of {pulled}: {error}', {
       pulled: options.pulled,
       error: inspected.stderr.trim(),
     });

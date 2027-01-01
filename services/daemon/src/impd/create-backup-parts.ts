@@ -13,6 +13,7 @@ import type { AccessTables } from '../services/access/storage/types';
 import { createImagesHostPart } from '../services/images/create-images-host-part';
 import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
+import { buildImpdLog } from './build-impd-log';
 import type { ImpdStorage } from './create-impd-storage';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 
@@ -38,6 +39,7 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
         files: deps.files,
         images: deps.images,
         guestArch: deps.guestArch,
+        log: buildImpdLog('image'),
       }),
       others: [
         createSecretsHostPart(deps.secretTables),

@@ -2,17 +2,18 @@ import type { GuestArch } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { LiveCredential, LiveGuard } from '../../api/types';
-import type { FilesID } from '../../core/tables/types';
-import type { ClaimToken } from '../../core/write-imp/claim';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { FilesID, Log } from '../../core/tables/types';
+import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
-import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import type { SavedImagesSchema } from './saved-images-schema';
 import type { ImageRecord } from './storage/image-record';
 
 // what a backup keeps of an image, under one of its names
 export type SavedImage = z.infer<typeof SavedImagesSchema>[number];
+
+// runs `fire` once after the time, and returns the call that cancels it
+export type StartTimer = (fire: () => void, durationMs: number) => () => void;
 
 interface ImageHold<Holder extends string> {
   readonly holder: Holder;
@@ -157,12 +158,50 @@ interface BuilderRequest {
   readonly imageName: string;
 }
 
+// the imp that one build runs in, which no caller sees
+export interface NewBuilder {
+  readonly name: string;
+  readonly image: string;
+  readonly signal: AbortSignal;
+  readonly readInput: () => Promise<{
+    readonly id: string;
+    readonly name: string;
+    readonly image: ImageRecord;
+    readonly memoryMib: number;
+    readonly maxMemoryMib: number | undefined;
+    readonly diskMib: number;
+    readonly policy: { readonly mode: 'public'; readonly allow: [] };
+    readonly claim: Claim;
+    readonly priorityName: string;
+  }>;
+}
+
+export interface GuestExecRequest {
+  readonly argv: readonly string[];
+  readonly tty: boolean;
+  readonly user: string;
+}
+
+type GuestExecEvent =
+  | { readonly type: 'stdout' | 'stderr'; readonly data: Uint8Array }
+  | { readonly type: 'exit'; readonly code: number; readonly signal: number }
+  | { readonly type: 'detached' };
+
+export interface GuestExecStream {
+  readonly writeStdin: (data: Uint8Array) => void;
+  readonly stdinDrained: () => Promise<void>;
+  readonly closeStdin: () => void;
+  readonly sendSignal: (signal: number) => void;
+  readonly events: () => AsyncIterable<GuestExecEvent>;
+  readonly close: () => void;
+}
+
 export interface BuilderExecBackend {
   readonly openBuilderExec: (
-    imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
-    request: AgentExecRequest,
+    imp: Readonly<{ id: string; name: string; project: string | null }>,
+    request: GuestExecRequest,
     token: ClaimToken,
-  ) => Promise<ExecStream>;
+  ) => Promise<GuestExecStream>;
 }
 
 export interface Builders {
@@ -214,4 +253,5 @@ export interface ImagesDeps {
   readonly readRetention: () => () => Promise<void>;
   readonly requirePin: RequireImagePin;
   readonly clock: Pick<Clock, 'now'>;
+  readonly log: Log;
 }

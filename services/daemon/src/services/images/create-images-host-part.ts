@@ -6,13 +6,12 @@ import type { FetchFiles, HostPart, SavedHostPart } from '../../core/definition/
 import type { Left } from '../../core/definition/types';
 import type { Files, Holder } from '../../core/files/types';
 import { isRefused } from '../../core/tables/refused';
-import type { FilesID, Trx } from '../../core/tables/types';
+import type { FilesID, Log, Trx } from '../../core/tables/types';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { BUILDER_IMAGE } from './constants';
 import { resolveSavedImageName } from './resolve-saved-image-name';
 import { SavedImagesSchema } from './saved-images-schema';
@@ -32,6 +31,7 @@ interface ImagesHostPartDeps {
   readonly files: Pick<Files, 'createFiles'>;
   readonly images: Pick<ImageHolds<Holder>, 'newHold' | 'publishImage'>;
   readonly guestArch: GuestArch;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 export interface SavedImages extends SavedHostPart {
@@ -143,7 +143,7 @@ export function createImagesHostPart(deps: Readonly<ImagesHostPartDeps>): HostPa
 
       left.push({ what: image.name, why: reason });
 
-      getImpdLogger('image').warning('image {image} not restored: {reason}', {
+      deps.log.warn('image {image} not restored: {reason}', {
         image: image.name,
         reason,
       });

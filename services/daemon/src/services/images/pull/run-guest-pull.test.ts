@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import type { EngineRun } from '../types';
 import { runGuestPull } from './run-guest-pull';
@@ -23,6 +24,7 @@ test('it pulls again after a copy failure on a later stderr line, warns once, an
     run,
     ['docker', 'pull', '--quiet', 'busybox:1.37'],
     new AbortController().signal,
+    buildImpdLog('image'),
   );
 
   expect({ pulled, lines }).toStrictEqual({
@@ -63,7 +65,12 @@ test('it ends a running retry when the caller aborts, and pulls no more', async 
     return attempt(signal);
   };
 
-  const pulling = runGuestPull(run, ['docker', 'pull', 'a:1'], controller.signal);
+  const pulling = runGuestPull(
+    run,
+    ['docker', 'pull', 'a:1'],
+    controller.signal,
+    buildImpdLog('image'),
+  );
 
   await waitFor(() => {
     expect(started).toHaveLength(2);
@@ -92,7 +99,12 @@ test.each([
     return Promise.resolve({ exitCode: 1, stdout: '', stderr });
   };
 
-  const pulled = await runGuestPull(run, ['docker', 'pull', 'a:1'], new AbortController().signal);
+  const pulled = await runGuestPull(
+    run,
+    ['docker', 'pull', 'a:1'],
+    new AbortController().signal,
+    buildImpdLog('image'),
+  );
 
   expect({ pulled, runs }).toStrictEqual({
     pulled: { exitCode: 1, stdout: '', stderr },

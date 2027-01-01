@@ -17,7 +17,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeFileDurably } from '../platform/process/write-file-durably';
 import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
-import { wireBuilders } from '../services/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
 import { writeImageUse } from '../services/images/storage/write-image-use';
 import { createSecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
@@ -64,6 +63,7 @@ import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { startLongWork } from './start-long-work';
+import { wireImageBuilders } from './wire-image-builders';
 import { wireImpViews } from './wire-imp-views';
 import { wireImpdRuntime } from './wire-impd-runtime';
 import { wireTicketHost } from './wire-ticket-host';
@@ -349,7 +349,7 @@ async function startImpdParts(
     await recoverySeals.stop();
   }
 
-  const builders = wireBuilders(config, deps, {
+  const builders = wireImageBuilders(config, deps, {
     governed,
     images: stored.images,
     testRegistry: firewall.testRegistry,

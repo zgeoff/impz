@@ -1,3 +1,4 @@
+import type { Log } from '../../../core/tables/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { GUEST_BUILD_TAG } from '../constants';
 import type { GuestExec } from '../types';
@@ -12,6 +13,7 @@ export interface GuestPullOptions {
 
   readonly platform: string;
   readonly signal: AbortSignal;
+  readonly log: Pick<Log, 'warn'>;
 }
 
 export async function loadGuestImage(
@@ -25,6 +27,7 @@ export async function loadGuestImage(
     toEngineRun(exec),
     ['docker', 'pull', '--quiet', '--platform', options.platform, ref],
     signal,
+    options.log,
   );
 
   if (pulled.exitCode !== 0) {

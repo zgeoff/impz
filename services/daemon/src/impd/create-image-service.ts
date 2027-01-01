@@ -13,6 +13,7 @@ import { createImageWriter } from '../services/images/rootfs/create-image-writer
 import type { ImageWriter, ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
 import type { Builders, Images } from '../services/images/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
+import { buildImpdLog } from './build-impd-log';
 
 export type { ImageHolds } from '../services/images/types';
 
@@ -53,7 +54,8 @@ export interface ImageServiceDeps {
 
 export function createImageService(deps: ImageServiceDeps): ImageService {
   const clock = deps.clock ?? systemClock;
-  const images = createImages({ ...deps, clock, requirePin: requireImagePin });
+  const log = buildImpdLog('image');
+  const images = createImages({ ...deps, clock, log, requirePin: requireImagePin });
 
   const writer = createImageWriter({
     ...deps,
@@ -64,6 +66,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     {
       ...deps,
       clock,
+      log,
       requireNewName: images.requireNewName,
       probeImageFiles: images.probeImageFiles,
       requireAdd: requireImageAdd,

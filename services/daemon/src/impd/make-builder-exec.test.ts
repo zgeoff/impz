@@ -8,9 +8,9 @@ import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
-import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
-import { startHoldingVsock } from '../../../test-utils/vm/start-holding-vsock';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
+import { startHoldingVsock } from '../test-utils/vm/start-holding-vsock';
 import { makeBuilderExec } from './make-builder-exec';
 
 async function setupTest() {

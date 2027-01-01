@@ -24,6 +24,8 @@ import { buildClaimToken } from '../../../core/claims/build-claim-token';
 import { createClaims } from '../../../core/claims/create-claims';
 import { listSlotLeases } from '../../../core/life/leases/list-slot-leases';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
+import { createImageBuilders } from '../../../impd/create-image-builders';
+import { makeBuilderExec } from '../../../impd/make-builder-exec';
 import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -44,8 +46,6 @@ import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { writeGuestTar } from '../rootfs/write-guest-tar';
 import type { BuildersDeps } from './create-builders';
-import { createBuilders } from './create-builders';
-import { makeBuilderExec } from './make-builder-exec';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
@@ -99,7 +99,7 @@ test('it gives a build a public builder of the build size', async () => {
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: { build: { ...ctx.config.build, memoryMib: 512, diskBytes: 4 * 1024 ** 3 } },
     db: ctx.db,
@@ -137,7 +137,7 @@ test('it holds the public egress policy for the builder while the build runs', a
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -172,7 +172,7 @@ test('it removes the builder and its egress policy when the build ends', async (
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -205,7 +205,7 @@ test('it adds the builder image before the builder starts', async () => {
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
   const ensured: string[] = [];
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -240,7 +240,7 @@ test('it asks the builder engine again, a poll later, until it answers, then run
   const guest = buildStubGuest(makeStubEngineAnswer({ refusals: 1, answer: { stdout: 'ok' } }));
   const clock = createFakeClock();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -283,7 +283,7 @@ test('it logs the time its builder took to answer, on its clock', async () => {
   const guest = buildStubGuest(makeStubEngineAnswer({ refusals: 1, answer: { stdout: 'ok' } }));
   const clock = createFakeClock();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -315,7 +315,7 @@ test('it names each builder with its name picker', async () => {
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -345,7 +345,7 @@ test('it writes the test registry into the builder, once its engine answers and 
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -400,7 +400,7 @@ test('it fails the build when the builder refuses the test registry, and removes
     makeStubCommandAnswer({ sh: { code: 1, stderr: 'sh: read-only file system' } }, {}),
   );
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -445,7 +445,7 @@ test('it fails the build when the builder engine does not answer in 60 s, and re
   const guest = buildStubGuest(() => ({ code: 1, stderr: 'Cannot connect to the Docker daemon' }));
   const clock = createFakeClock();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -491,7 +491,7 @@ test('it asks the builder engine again when the agent sends no exec start in tim
     guest.open,
   ]);
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -519,7 +519,7 @@ test('it asks the builder engine again when the agent sends no exec start in tim
 test('it fails the build in 60 s when the agent never sends an exec start', async () => {
   const ctx = await setupTest();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -555,7 +555,7 @@ test('it names the time the engine wait took when each exec start stalls past th
 
   const clock = createFakeClock();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -592,7 +592,7 @@ test('it names the time the engine wait took when each exec start stalls past th
 test('it fails the build at once with the error of an exec open that is no late answer', async () => {
   const ctx = await setupTest();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -627,7 +627,7 @@ test("it gives the tail of the builder engine's log when the engine does not ans
     ),
   );
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -665,7 +665,7 @@ test('it removes the builder of a failed build and rethrows the build error', as
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -713,7 +713,7 @@ test('it keeps the build of a builder that survives its removal, and logs the su
   const timers = createFakeClock();
   const logs = captureImpdLogs();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -763,7 +763,7 @@ test('it removes a builder that survived its removal on a later retry', async ()
   const timers = createFakeClock();
   const logs = captureImpdLogs();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -819,7 +819,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
   const logs = captureImpdLogs();
   const claims = createClaims();
 
-  createBuilders({
+  createImageBuilders({
     openClaims: claims.openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -885,7 +885,7 @@ test('it never removes a user imp that took the id of a removed builder on a ret
   const logs = captureImpdLogs();
   const claims = createClaims();
 
-  createBuilders({
+  createImageBuilders({
     openClaims: claims.openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -961,7 +961,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
     isExportStalled: true,
   });
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1020,7 +1020,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
   const exportOpen = Promise.withResolvers<void>();
   const reached = { isExportOpening: false };
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1105,7 +1105,7 @@ test('it answers NOT_FOUND for an exec in a builder', async () => {
 test('it leaves the imp that holds a name a builder create fails on', async () => {
   const ctx = await setupTest();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1139,7 +1139,7 @@ test('it makes a builder with one stored create that no caller sees', async () =
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1202,7 +1202,7 @@ test('it ends the helper when the client leaves while its disk is copied', async
 
   const client = new AbortController();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1255,7 +1255,7 @@ test('it ends the helper when the client leaves while the helper boots', async (
 
   const guest = buildStubGuest(() => ({ stdout: 'ok' }));
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1327,7 +1327,7 @@ test('it ends the helper when the client leaves too late to cancel its create', 
 
   const ctx = await setupTest({ wrapDatabase: lastStep.wrap });
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1375,7 +1375,7 @@ test('it ends the helper when the client leaves while Docker starts in it', asyn
     return { stall: true };
   });
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1418,7 +1418,7 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
     env: { IMP_RAM_BUDGET_MIB: '256', IMP_BUILD_MEMORY_MIB: '512' },
   });
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1461,7 +1461,7 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
 test('it says why a builder whose create could not end is parked', async () => {
   const ctx = await setupTest();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1523,7 +1523,7 @@ test.each([
       image: 'base',
     });
 
-    const builders = createBuilders({
+    const builders = createImageBuilders({
       openClaims: createClaims().openClaims,
       config: ctx.config,
       db: ctx.db,
@@ -1591,7 +1591,7 @@ test('it removes the builder of a failed boot once its VM can be stopped', async
 
   const timers = createFakeClock();
 
-  const builders = createBuilders({
+  const builders = createImageBuilders({
     openClaims: createClaims().openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1912,7 +1912,7 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
 
   const claims = createClaims();
 
-  createBuilders({
+  createImageBuilders({
     openClaims: claims.openClaims,
     config: ctx.config,
     db: ctx.db,
@@ -1959,7 +1959,7 @@ test('it drops a removal retry that comes due after its impd stops', async () =>
   const destroyImpId = mock(ctx.impd.imps.destroyImpId);
   const claims = createClaims();
 
-  createBuilders({
+  createImageBuilders({
     openClaims: claims.openClaims,
     config: ctx.config,
     db: ctx.db,

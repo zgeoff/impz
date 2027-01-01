@@ -28,6 +28,7 @@ import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import { listImps } from '../platform/db/list-imps';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { startRealTimer } from '../platform/process/start-real-timer';
 import { writeTarRootfs } from '../services/images/rootfs/write-tar-rootfs';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createUsageStarts } from '../vm/host/create-usage-starts';
@@ -144,7 +145,12 @@ export function createImpdImps(
       tarPath,
       directory,
       { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-      { run: deps.runCommand, spawn: deps.spawn, config: ociConfig },
+      {
+        run: deps.runCommand,
+        spawn: deps.spawn,
+        startTimer: startRealTimer,
+        config: ociConfig,
+      },
     );
 
   const artifactCreate = createArtifactOperation({

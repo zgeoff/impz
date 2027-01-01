@@ -1,5 +1,3 @@
-import type { SpawnProcess } from '../../../platform/process/types';
-
 // What the image config's path needs from the tar: whether /etc, /etc/imp and the config file are
 // there, and as what. The last entry of a name wins, as it does when mke2fs writes the image.
 export type TarPathKind = 'missing' | 'directory' | 'symlink' | 'other';
@@ -102,4 +100,4 @@ interface TarSpawnOptions {
 /* @internal */
 export type SpawnTarStandIn = (argv: string[], options: TarSpawnOptions) => TarProcess;
 
-export type SpawnTar = SpawnProcess | SpawnTarStandIn;
+export type SpawnTar = typeof Bun.spawn | SpawnTarStandIn;

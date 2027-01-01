@@ -30,6 +30,7 @@ import type {
   CreateArtifactResult,
 } from '../../core/files/artifacts/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { startRealTimer } from '../../platform/process/start-real-timer';
 import { writeTarRootfs } from '../../services/images/rootfs/write-tar-rootfs';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -118,7 +119,7 @@ export async function createTestArtifacts(
             tarPath,
             directory,
             { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
-            { run: runCommand, spawn: Bun.spawn, config },
+            { run: runCommand, spawn: Bun.spawn, startTimer: startRealTimer, config },
           )),
       writeFiles: writeDiskPart,
       now: clock.now,

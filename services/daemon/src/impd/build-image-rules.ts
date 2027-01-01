@@ -6,11 +6,14 @@ import { readEnginePlatform } from '../services/images/pull/read-engine-platform
 import { readImageInspect } from '../services/images/pull/read-image-inspect';
 import { runGuestPull } from '../services/images/pull/run-guest-pull';
 import { toEngineRun } from '../services/images/pull/to-engine-run';
+import { buildImpdLog } from './build-impd-log';
 import type { ImageBuildDeps } from './create-parts';
 import { toBuildRefusal } from './to-build-refusal';
 
 // A build judges an outside image as a pull does.
 export function buildImageRules(): ImageBuildDeps['rules'] {
+  const log = buildImpdLog('image');
+
   return {
     readPlatform: (exec, signal) => readEnginePlatform(toEngineRun(exec), signal),
     readInspect: (exec, ref, signal) => readImageInspect(toEngineRun(exec), ref, signal),
@@ -31,6 +34,6 @@ export function buildImageRules(): ImageBuildDeps['rules'] {
     },
     pickRepoDigest,
     formatFailure: formatFailureTail,
-    runPull: (exec, argv, signal) => runGuestPull(toEngineRun(exec), argv, signal),
+    runPull: (exec, argv, signal) => runGuestPull(toEngineRun(exec), argv, signal, log),
   };
 }

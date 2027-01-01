@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -24,7 +25,7 @@ async function setupTest() {
     db: database.db,
     dataDir,
     storage,
-    check: createImageFileCheck({ db: database.db, storage }),
+    check: createImageFileCheck({ db: database.db, storage, log: buildImpdLog('image') }),
   };
 }
 
@@ -86,6 +87,7 @@ test('#runFileCheck leaves out an image that is removed while it reads the files
 
   const check = createImageFileCheck({
     db: ctx.db,
+    log: buildImpdLog('image'),
     storage: {
       ...ctx.storage,
       readPartState: async (key, part) => {
