@@ -1,15 +1,10 @@
-import { CONSOLE_SHELL, formatImpRef } from '@impz/api';
+import { CONSOLE_SHELL } from '@impz/api';
 import type { AcceptConnection, PseudoTtyInfo, ServerChannel, Session } from 'ssh2';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
-import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
-import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
-import { SYSTEM_AGENT_PATH } from '../../vm/imps-contract/system-agent-path';
+import { match } from 'ts-pattern';
+import type { ProgramEvent, ProgramStart, ProgramStream } from '../../services/programs/types';
+import { isOpenFailure } from './create-login-calls';
 import { createCloseSignal, startChannelInput, writeToChannel } from './run-channel-relay';
-import type { SshConnectionContext } from './types';
-
-const SFTP_ARGV = [SYSTEM_AGENT_PATH, 'sftp'];
+import type { GuestChannels, SessionContext } from './types';
 
 // OpenSSH's default AcceptEnv takes only these variables.
 const ACCEPTED_ENV = /^(?:LANG|LC_[A-Z_]+)$/u;
@@ -23,17 +18,15 @@ interface TerminalSize {
   readonly rows: number;
 }
 
-interface Program {
-  readonly argv: readonly string[];
-  readonly allowsTty: boolean;
-  readonly feature?: AgentFeature;
-}
+type Program = { readonly kind: 'command'; readonly command: string } | { readonly kind: 'sftp' };
 
-export function handleSession(session: Session, context: SshConnectionContext): void {
+export function handleSession(session: Session, context: SessionContext): void {
+  const channels = context.channels;
+
   const state: {
     pty: PseudoTtyInfo | null;
     started: boolean;
-    stream: ExecStream | null;
+    stream: ProgramStream | null;
     env: Map<string, string>;
   } = { pty: null, started: false, stream: null, env: new Map() };
 
@@ -72,7 +65,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
   });
 
   session.on('signal', (accept: Reply, reject: Reply, info) => {
-    const signal = findSignalNumber(`SIG${info.name}`);
+    const signal = channels.findSignalNumber(`SIG${info.name}`);
 
     if (signal === undefined || state.stream === null) {
       reject?.();
@@ -111,16 +104,22 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     try {
       await runProgram(channel, program);
     } catch (error) {
-      getImpdLogger('ssh')
-        .with({ imp: formatImpRef(context.imp) })
-        .warning('{error}', { error: formatGuestFailure(error) });
+      context.log.warn('{error}', {
+        imp: context.calls.name,
+        error: channels.formatFailure(error),
+      });
 
       channel.destroy();
     }
   };
 
   const runProgram = async (channel: ServerChannel, program: Program): Promise<void> => {
-    const tty = program.allowsTty && state.pty !== null;
+    const isCommand = match(program)
+      .with({ kind: 'command' }, () => true)
+      .with({ kind: 'sftp' }, () => false)
+      .exhaustive();
+
+    const tty = isCommand && state.pty !== null;
     const closed = createCloseSignal(channel);
 
     channel.once('close', () => {
@@ -129,23 +128,26 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
     // Without a pty the client's terminal is not raw, and a \r would show.
     const newline = tty ? '\r\n' : '\n';
-    let stream: ExecStream;
-    let request: AgentExecRequest;
 
-    try {
-      await context.waitForProgramWake();
+    const guest = await context.calls.waitForProgramGuest();
 
-      const agentSocket = program.allowsTty ? await readAgentSocket(channel, newline) : null;
+    const agentSocket =
+      isCommand && !isOpenFailure(guest) ? await readAgentSocket(channel, newline) : null;
 
-      request = buildRequest(program, tty, agentSocket);
+    const startSize = tty ? findSize() : null;
 
-      stream = await context.backend.openExec(context.imp.id, request, program.feature, {
-        actor: context.actor,
-        signal: closed,
-        ...(context.caller !== undefined && { caller: context.caller }),
-      });
-    } catch (error) {
-      channel.stderr.write(`imp: ${formatGuestFailure(error)}${newline}`);
+    const programStart = buildStart(program, {
+      env: buildEnv(tty, agentSocket),
+      tty,
+      ...startSize,
+    });
+
+    const stream = isOpenFailure(guest)
+      ? guest
+      : await context.calls.openProgram(programStart, closed);
+
+    if (isOpenFailure(stream)) {
+      channel.stderr.write(`imp: ${stream.reason}${newline}`);
       channel.exit(255);
       channel.end();
 
@@ -162,7 +164,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
     const size = tty ? findSize() : null;
 
-    if (size !== null && (size.cols !== request.cols || size.rows !== request.rows)) {
+    if (size !== null && (size.cols !== startSize?.cols || size.rows !== startSize.rows)) {
       stream.resize(size.cols, size.rows);
     }
 
@@ -173,7 +175,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     });
 
     try {
-      await sendOutput(channel, stream, newline, closed);
+      await sendOutput(channel, stream, { newline, closed, getSignalName: channels.getSignalName });
     } finally {
       stream.close();
     }
@@ -189,20 +191,18 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     channel: ServerChannel,
     newline: string,
   ): Promise<string | null> => {
-    try {
-      return await context.agent.readSocket();
-    } catch (error) {
-      channel.stderr.write(`imp: no agent forwarding: ${formatGuestFailure(error)}${newline}`);
+    const socket = await context.agent.readSocket();
+
+    if (isOpenFailure(socket)) {
+      channel.stderr.write(`imp: no agent forwarding: ${socket.reason}${newline}`);
 
       return null;
     }
+
+    return socket;
   };
 
-  const buildRequest = (
-    program: Program,
-    tty: boolean,
-    agentSocket: string | null,
-  ): AgentExecRequest => {
+  const buildEnv = (tty: boolean, agentSocket: string | null): readonly string[] => {
     const env = [...state.env].map(([key, value]) => `${key}=${value}`);
 
     env.push(...context.sshEnv);
@@ -215,9 +215,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       env.push(`TERM=${state.pty.term}`);
     }
 
-    const size = tty ? findSize() : null;
-
-    return { argv: program.argv, env, tty, ...size };
+    return env;
   };
 
   const handleRestart = (reject: Reply): boolean => {
@@ -231,7 +229,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
   session.on('shell', (accept, reject: Reply) => {
     if (!handleRestart(reject)) {
       context.background.run('run an ssh program', () =>
-        start(accept, { argv: ['/bin/sh', '-c', CONSOLE_SHELL], allowsTty: true }),
+        start(accept, { kind: 'command', command: CONSOLE_SHELL }),
       );
     }
   });
@@ -241,7 +239,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
   session.on('exec', (accept, reject: Reply, info) => {
     if (!handleRestart(reject)) {
       context.background.run('run an ssh program', () =>
-        start(accept, { argv: ['/bin/sh', '-c', info.command], allowsTty: true }),
+        start(accept, { kind: 'command', command: info.command }),
       );
     }
   });
@@ -257,9 +255,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       return;
     }
 
-    context.background.run('run an ssh program', () =>
-      start(accept, { argv: SFTP_ARGV, allowsTty: false, feature: 'ssh' }),
-    );
+    context.background.run('run an ssh program', () => start(accept, { kind: 'sftp' }));
   });
 }
 
@@ -267,24 +263,61 @@ function isTerminalSize(size: TerminalSize): boolean {
   return size.cols > 0 && size.rows > 0;
 }
 
+type StartOptions = Extract<ProgramStart, { readonly kind: 'sftp' }>['request'];
+
+function buildStart(program: Program, options: StartOptions): ProgramStart {
+  return match(program)
+    .with({ kind: 'command' }, (run): ProgramStart => ({
+      kind: 'program',
+      request: { ...options, argv: ['/bin/sh', '-c', run.command] },
+    }))
+    .with({ kind: 'sftp' }, (): ProgramStart => ({ kind: 'sftp', request: options }))
+    .exhaustive();
+}
+
+interface OutputOptions extends Pick<GuestChannels, 'getSignalName'> {
+  readonly newline: string;
+  readonly closed: AbortSignal;
+}
+
 // A stream that ends without an exit lost the agent connection, and the agent sends the process
 // SIGHUP then, so the client gets HUP.
 async function sendOutput(
   channel: ServerChannel,
-  stream: ExecStream,
-  newline: string,
-  closed: AbortSignal,
+  stream: ProgramStream,
+  options: OutputOptions,
 ): Promise<void> {
+  const closed = options.closed;
+
+  // true once the program has exited
+  const sendEvent = (event: ProgramEvent): Promise<boolean> =>
+    match(event)
+      .with({ type: 'stdout' }, async (output) => {
+        await writeToChannel(channel, output.data, closed);
+
+        return false;
+      })
+      .with({ type: 'stderr' }, async (output) => {
+        await writeToChannel(channel.stderr, output.data, closed);
+
+        return false;
+      })
+      .with({ type: 'exit' }, (exit) => {
+        const signalName = exit.signal === 0 ? null : options.getSignalName(exit.signal);
+
+        sendExit(channel, exit.code, signalName);
+
+        channel.end();
+
+        return Promise.resolve(true);
+      })
+      .with({ type: 'detached' }, () => Promise.resolve(false))
+      .exhaustive();
+
   for await (const event of stream.events()) {
-    if (event.type === 'stdout') {
-      await writeToChannel(channel, event.data, closed);
-    } else if (event.type === 'stderr') {
-      await writeToChannel(channel.stderr, event.data, closed);
-    } else if (event.type === 'exit') {
-      sendExit(channel, event.code, event.signal);
+    const hasExited = await sendEvent(event);
 
-      channel.end();
-
+    if (hasExited) {
       return;
     }
   }
@@ -294,7 +327,7 @@ async function sendOutput(
     return;
   }
 
-  channel.stderr.write(`imp: lost the connection to the imp${newline}`);
+  channel.stderr.write(`imp: lost the connection to the imp${options.newline}`);
   channel.exit('HUP', false, 'lost the connection to the imp');
   channel.end();
 }
@@ -316,10 +349,10 @@ const EXIT_SIGNALS = new Set([
   'USR2',
 ]);
 
-function sendExit(channel: ServerChannel, code: number, signal: number): void {
-  const name = signal === 0 ? null : getSignalName(signal).replace(/^SIG/u, '');
+function sendExit(channel: ServerChannel, code: number, signal: string | null): void {
+  const name = signal?.replace(/^SIG/u, '');
 
-  if (name !== null && EXIT_SIGNALS.has(name)) {
+  if (name !== undefined && EXIT_SIGNALS.has(name)) {
     channel.exit(name, false, '');
   } else {
     channel.exit(code);

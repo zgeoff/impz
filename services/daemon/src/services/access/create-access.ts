@@ -6,6 +6,7 @@ import type { ApiAudit } from './audit/api-audit';
 import { readAuditFilter } from './audit/read-audit-filter';
 import { requireAuditImp } from './audit/require-audit-imp';
 import { authenticate } from './auth/authenticate';
+import { readEndSignal } from './auth/read-end-signal';
 import { requireLiveCredential } from './auth/require-live-credential';
 import { isCallerLive } from './auth/revocations';
 import type { Revocations } from './auth/revocations';
@@ -51,13 +52,7 @@ export function createAccess(deps: AccessDeps): Access {
 
       return answer.kind === 'principal' ? answer.principal : null;
     },
-    readEnd: (principal) => {
-      const signals = principal.revokedBy
-        .map((id) => deps.revocations.readSignal(id))
-        .filter((signal) => signal !== null);
-
-      return signals.length === 0 ? null : AbortSignal.any(signals);
-    },
+    readEnd: (principal) => readEndSignal(deps.revocations, principal),
     requireLive,
     runCall: (call, run) => runAccessCall({ ...deps, requireLive }, call, run),
     requireCall: (call) =>

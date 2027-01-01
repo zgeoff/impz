@@ -1,13 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildBrokerEnv, isBrokerRequired } from './build-broker-env';
-
-test.each([
-  [false, undefined],
-  [false, []],
-  [true, ['broker' as const]],
-])('#isBrokerRequired returns %p for %p', (expected, requirements) => {
-  expect(isBrokerRequired(requirements)).toBe(expected);
-});
+import { buildBrokerEnv } from './build-broker-env';
 
 test('#buildBrokerEnv combines the broker and caller variables for a required start', () => {
   const broker = ['HTTPS_PROXY=http://10.66.0.1:7081', 'SSL_CERT_FILE=/etc/imp/broker-ca.pem'];

@@ -125,9 +125,9 @@ test('it runs no program on an open connection once an update moves the imp out 
       code: 255,
       signal: null,
       stdout: '',
-      stderr: expect.toInclude('may not exec in imp orchard/dev'),
+      stderr: 'imp: NOT_FOUND: imp orchard/dev not found\n',
     },
-    outcomes: ['FORBIDDEN'],
+    outcomes: ['NOT_FOUND'],
   });
 });
 
@@ -309,6 +309,89 @@ test('it audits each SSH program refused by a moving imp during the login wake',
   } as const;
 
   expect(calls).toStrictEqual([audited, audited]);
+});
+
+test('it audits a command an ssh login opens as the key that logged in', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  const client = await ctx.connect('dev');
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  await opened.result;
+
+  const calls = await waitFor(async () => {
+    const listed = await listApiCalls(
+      ctx.harness.db,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
+
+    const opens = listed.filter((call) => call.procedure === 'ssh');
+
+    expect(opens).toHaveLength(1);
+
+    return opens;
+  });
+
+  expect(calls).toStrictEqual([
+    {
+      at: expect.toBeValidDate(),
+      procedure: 'ssh',
+      actor: 'ssh',
+      actorName: 'key ssh-ed25519',
+      imp: 'dev',
+      outcome: 'ok',
+      durationMs: expect.toBeNumber(),
+    },
+  ]);
+});
+
+test('it runs sftp as the file server of the system drive', async () => {
+  const ctx = await setupTest();
+
+  const runs: (readonly string[])[] = [];
+
+  ctx.guest.exec = (run) => {
+    runs.push(run.argv);
+
+    return { code: 0 };
+  };
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  const client = await ctx.connect('dev');
+
+  const opened = await openSshChannel((done) => {
+    client.subsys('sftp', done);
+  });
+
+  await opened.result;
+
+  expect(runs).toStrictEqual([['/run/imp/sys/imp-agent', 'sftp']]);
+});
+
+test('it runs a command for an ssh login named by an imp’s project and name', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = () => ({ code: 7 });
+
+  await ctx.harness.client.imps.create({ name: 'pr-142', project: 'shop' });
+
+  const client = await ctx.connect('shop/pr-142');
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result.code).toBe(7);
 });
 
 test('it wakes the imp for a new program on the same login after a forced sleep', async () => {

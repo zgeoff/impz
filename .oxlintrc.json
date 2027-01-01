@@ -682,7 +682,6 @@
             "services/daemon/src/platform/process/{counted-limit,create-token-buckets,get-impd-logger,semaphore}.ts",
             "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-secret}.ts"
           ],
-          "daemon-ssh": ["services/daemon/src/features/ssh/**"],
           "daemon-config-loader": ["services/daemon/src/config.ts"],
           "daemon-feature-config": [
             "services/daemon/src/features/backups/backup-config.ts",
@@ -693,16 +692,6 @@
             "services/daemon/src/features/ssh/read-ssh-config.ts",
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
-          ],
-          "daemon-ssh-helpers": [
-            "services/daemon/src/platform/caller/{format-principal,types}.ts",
-            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
-            "services/daemon/src/platform/errors/build-not-found-error.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer}.ts",
-            "services/daemon/src/platform/ssh/{authorized-keys,create-ssh-dir,generate-ed25519-key}.ts",
-            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,dial-stream,exec-stream,open-listener}.ts",
-            "services/daemon/src/vm/guest-channels/{format-guest-failure,get-signal-name,imp-run-dir,run-guest-listener,stop-guest-client}.ts",
-            "services/daemon/src/vm/imps-contract/system-agent-path.ts"
           ],
           "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-storage-opener": [
@@ -727,9 +716,9 @@
             "services/daemon/src/services/access/{audit/api-audit,auth/token-store,principal/to-imp-owner}.ts"
           ],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,list-caller-imps,require-create-access,to-caller-error}.ts",
-            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
-            "services/daemon/src/services/access/audit/{api-audit,read-call-audit,with-audited-imp-open}.ts",
+            "services/daemon/src/services/access/{build-credential-gone-error,build-named-attributes,check-access,create-caller-checks,create-caller-lookup,create-login-access,list-caller-imps,require-create-access,to-caller-error}.ts",
+            "services/daemon/src/services/access/auth/{create-tailnet-identities,is-allowed-ambient-request,parse-tailnet-rules,require-live-credential,revocations,token-store,types}.ts",
+            "services/daemon/src/services/access/audit/{api-audit,read-call-audit}.ts",
             "services/daemon/src/services/access/principal/{can-give-secret,is-host-manager,is-imp-visible,is-operation-visible,require-allowed,require-image-pin,require-imp-change,to-api-actor,to-imp-owner,to-legacy-grants,to-legacy-principal,to-legacy-reach,to-principal-id}.ts",
             "services/daemon/src/services/access/storage/{list-api-calls,list-token-records,types}.ts"
           ],
@@ -1510,7 +1499,7 @@
               // a migration's test runs the whole list of migrations against a database
               "services/daemon/src/{features,services}/*/migrations/migration-*.test.ts",
               "services/daemon/src/features/{commands,leases,mcp}/*.test.ts",
-              "services/daemon/src/features/sessions/**/{*.test,test-utils/*}.ts",
+              "services/daemon/src/features/{sessions,ssh}/**/{*.test,test-utils/*}.ts",
               "services/daemon/src/features/https/**/*.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/backups/**",
@@ -1519,7 +1508,6 @@
               "services/daemon/src/features/forks/**",
               "services/daemon/src/features/host-upkeep/**",
               "services/daemon/src/features/sign-in/**",
-              "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/public-exposure/**",
               "services/daemon/src/features/tailnet-names/**",
               "services/daemon/src/features/moves/{check-send-offer,move-header,move-header.test,parse-set-header,read-send-index,require-parsed-header}.ts",
@@ -1747,14 +1735,6 @@
             "reason": "A fork copies the definition that the core exports. The composition root supplies turns, captures, saved files and the create."
           },
           {
-            "name": "daemon-ssh-dependencies",
-            "from": ["daemon-ssh"],
-            "ignore": ["**/*.test.ts"],
-            "allowWithin": "services/daemon/src/features/*",
-            "allow": ["daemon-part-contracts", "daemon-ssh-helpers"],
-            "reason": "SSH shares guest protocol and host key helpers. Its wiring supplies authorization, guest uses and program opens."
-          },
-          {
             "name": "daemon-access-dependencies",
             "from": ["daemon-access"],
             "ignore": [
@@ -1850,14 +1830,14 @@
               "services/daemon/src/test-utils/network/{build-fake-installation-tokens,intercept-mints.test,update-mint-answers.test}.ts",
               "services/daemon/src/impd/create-move-{claims,file-holds}.ts",
               "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
-              "services/daemon/src/impd/programs/{types,wire-program-backend,wire-program-opener}.ts",
+              "services/daemon/src/impd/programs/{add-broker-set-up,types,wire-program-opener}.ts",
               "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/{create-impd-imps,create-impd-moves,create-peer-repository-link}.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/identity/create-test-access.ts",
-              "services/daemon/src/test-utils/imps/{build-stub-client-opener,build-stub-ssh-backend,create-test-image-builds}.ts",
+              "services/daemon/src/test-utils/imps/{build-stub-client-opener,create-test-image-builds}.ts",
               "services/daemon/src/imp-ops/moves/**",
               "services/daemon/src/impd/start-impd-tickers.ts",
               "services/daemon/src/network/broker/identity/load-or-create-identity.test.ts",

@@ -56,6 +56,11 @@ export type ProgramStart =
       // container that holds the image.
       readonly kind: 'program' | 'session' | 'copy' | 'agent';
       readonly request: AgentExecRequest;
+    }
+  | {
+      // the file server of the system drive, run as the image's own user
+      readonly kind: 'sftp';
+      readonly request: Omit<AgentExecRequest, 'argv' | 'session'>;
     };
 
 interface ProgramOpening {
@@ -82,9 +87,13 @@ export type OpenProgram = (
   opening: ProgramOpening,
 ) => Promise<ProgramStream | Refused>;
 
+export type AgentStart = Exclude<ProgramStart, { readonly kind: 'sftp' }> & {
+  readonly feature?: AgentFeature | undefined;
+};
+
 interface GuestProgram {
   readonly target: CheckedTarget;
-  readonly start: ProgramStart & { readonly feature?: AgentFeature | undefined };
+  readonly start: AgentStart;
   readonly wakes: boolean;
   readonly needsSetUp: boolean;
 }

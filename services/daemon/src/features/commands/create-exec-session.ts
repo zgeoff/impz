@@ -20,8 +20,8 @@ import { ignoreRejection, pick, toExactOptional } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { SocketPeer } from '../../api/types';
 import { isRefused } from '../../core/tables/refused';
-import type { ProgramEvent, ProgramStart, ProgramStream } from '../../services/programs/types';
-import type { ClientOpening, CommandChannels, OpenForClient } from './types';
+import type { ProgramEvent, ProgramStream } from '../../services/programs/types';
+import type { ClientOpening, ClientStart, CommandChannels, OpenForClient } from './types';
 
 export interface ExecSession {
   readonly handleMessage: (message: unknown) => void;
@@ -427,7 +427,7 @@ function withLogAnswer(output: SessionOutput | null, asked: boolean): SessionOut
 
 type StartMessage = Extract<ExecClientMessage, { readonly type: 'start' }>;
 
-function buildStart(control: StartMessage): ProgramStart {
+function buildStart(control: StartMessage): ClientStart {
   if (control.tool !== undefined) {
     return { kind: 'copy', request: { argv: [control.tool, ...control.argv], tty: false } };
   }
@@ -459,7 +459,7 @@ function pickKind(control: StartMessage): 'program' | 'session' | 'agent' {
 
 type AttachMessage = Extract<ExecClientMessage, { readonly type: 'attach' }>;
 
-function buildAttach(control: AttachMessage): ProgramStart {
+function buildAttach(control: AttachMessage): ClientStart {
   return {
     kind: 'attach',
     request: {

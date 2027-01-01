@@ -1,8 +1,12 @@
 import { match } from 'ts-pattern';
 import type { Refused } from '../../core/tables/refused';
 import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { OpenGuestProgram, OpenProgram, ProgramStart } from '../../services/programs/types';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type {
+  AgentStart,
+  OpenGuestProgram,
+  OpenProgram,
+  ProgramStart,
+} from '../../services/programs/types';
 import { SYSTEM_AGENT_PATH } from '../../vm/imps-contract/system-agent-path';
 
 type WithRefusal = <T>(work: () => Promise<T>) => Promise<T | Refused>;
@@ -29,8 +33,6 @@ export function makeOpenProgram(open: OpenGuestProgram, withRefusal: WithRefusal
     });
 }
 
-type AgentStart = ProgramStart & { readonly feature?: AgentFeature | undefined };
-
 function toAgentStart(start: ProgramStart): AgentStart {
   return match(start)
     .with(
@@ -52,6 +54,11 @@ function toAgentStart(start: ProgramStart): AgentStart {
         user: 'root',
       },
       feature: 'cp',
+    }))
+    .with({ kind: 'sftp' }, (sftp): AgentStart => ({
+      kind: 'program',
+      request: { ...sftp.request, argv: [SYSTEM_AGENT_PATH, 'sftp'] },
+      feature: 'ssh',
     }))
     .exhaustive();
 }

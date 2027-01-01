@@ -19,8 +19,6 @@ export interface ProgramRuntime {
   readonly findPaths: (id: string) => ImpPaths;
 }
 
-export type CreateProgramBackend = (runtime: ProgramRuntime) => ExecBackend;
-
 export interface OpenedExec extends ExecStream {
   readonly impId: string;
   readonly name: string;

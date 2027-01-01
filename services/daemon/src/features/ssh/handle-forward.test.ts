@@ -70,14 +70,14 @@ test.each([0, 65_536, 1.5])('it refuses a TCP forward to port %d', (port) => {
 });
 
 test('it dials a streamlocal forward at its absolute path', () => {
-  expect(resolveSocketTarget('/run/app.sock')).toStrictEqual({
+  expect(resolveSocketTarget('/run/app.sock', '/run/imp/')).toStrictEqual({
     network: 'unix',
     address: '/run/app.sock',
   });
 });
 
 test('it dials a relative streamlocal path from the root', () => {
-  expect(resolveSocketTarget('tmp/app.sock')).toStrictEqual({
+  expect(resolveSocketTarget('tmp/app.sock', '/run/imp/')).toStrictEqual({
     network: 'unix',
     address: '/tmp/app.sock',
   });
@@ -90,7 +90,7 @@ test.each([
   '//run/imp/x.sock',
   'run/imp/x.sock',
 ])('it refuses a streamlocal forward to %s, under impd’s /run/imp', (path) => {
-  expect(resolveSocketTarget(path)).toBeNull();
+  expect(resolveSocketTarget(path, '/run/imp/')).toBeNull();
 });
 
 test('it carries a forward to a server in the imp, and the reply back after a half-close', async () => {

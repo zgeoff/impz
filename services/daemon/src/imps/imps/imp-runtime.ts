@@ -14,14 +14,12 @@ import type { ClaimToken } from '../../core/write-imp/claim';
 import { requireTargetCaller } from '../../core/write-imp/require-target-caller';
 import { listImps, updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import type { CreateProgramBackend, ExecBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
@@ -50,7 +48,7 @@ interface GuestOptions {
   readonly token?: ClaimToken;
 }
 
-export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForShutdown'> {
+export interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'> {
   readonly openBuilderExec: (
     imp: Pick<ImpRecord, 'id' | 'name' | 'project'>,
     request: AgentExecRequest,
@@ -61,17 +59,17 @@ export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForSh
     name: string,
     target: DialTarget,
     kind: Extract<ConnectionKind, 'ssh' | 'tunnel'>,
-    imp?: Readonly<ImpTarget>,
+    imp?: Readonly<CheckedTarget>,
   ) => Promise<DialStream>;
 
   readonly openListener: (
     name: string,
     spec: ListenSpec,
     kind: Extract<ConnectionKind, 'ssh'> | null,
-    imp?: Readonly<ImpTarget>,
+    imp?: Readonly<CheckedTarget>,
   ) => Promise<GuestListener>;
   readonly openAccept: (
-    imp: Readonly<ImpTarget>,
+    imp: Readonly<CheckedTarget>,
     listener: string,
     connection: number,
     kind: Extract<ConnectionKind, 'ssh' | 'tunnel'>,
@@ -115,7 +113,6 @@ export interface ImpRuntime extends ExecBackend, Omit<SleepAttempts, 'sleepForSh
 }
 
 interface ImpRuntimeParts {
-  readonly createPrograms: CreateProgramBackend;
   readonly context: ImpHost &
     ImpClock &
     ImpVms &
@@ -294,16 +291,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const openRuntimeGuest: ImpRuntime['openGuest'] = (target, options) =>
     acquire(target, options ?? { countAs: null, mode: 'wake' });
 
-  const programs = parts.createPrograms({
-    openGuest: openRuntimeGuest,
-    withImp: (target, action, wait) =>
-      turns.withImp(target, action, { ...wait, startsGuest: true }),
-    dial: (imp) => dialImpAgent(context.vms, imp),
-    findPaths: context.findPaths,
-  });
-
   return {
-    ...programs,
     openBuilderExec: (builder, request, token) =>
       openStream({
         target: { kind: 'resolved', imp: builder },

@@ -259,17 +259,14 @@ const tables = deps.openTables<ProgramTables>({
 
 - Take an imp ID and a `Check`, and answer with a `Refused`. Now the service takes an
   [`ImpTarget`](../../../services/daemon/src/platform/db/read-imp-by-target.ts), and a refusal is a
-  thrown error. Commands already calls `openProgram` as this page shows it, through the
+  thrown error. Commands and SSH already call `openProgram` as this page shows it, through the
   [wiring](../../../services/daemon/src/impd/programs/make-open-program.ts). Remove that file when
-  SSH no longer needs the `ImpTarget` form.
+  the core opens the guest by its ID.
 - Give `addSetUp` a refusal code and a `prepare` that returns null when there is nothing to give.
   Now the [wiring](../../../services/daemon/src/impd/create-parts.ts) gives it functions that make
   the broker's errors.
-- Remove `openExec` and `openAttach` from the imp runtime when SSH calls this service in step 17.14.
-  Until then the runtime hands itself to the service as a
-  [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts) and gets an
-  `ExecBackend` back. Both types stay in the vm layer, because the imps layer names them and can't
-  import a service.
+- Remove [`ProgramRuntime`](../../../services/daemon/src/vm/guest-channels/types.ts), the calls of
+  the imp runtime that the service opens a guest with, when the core opens the guest by its ID.
 
 ## Done when
 

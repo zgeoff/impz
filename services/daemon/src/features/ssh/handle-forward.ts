@@ -1,13 +1,8 @@
 import { posix } from 'node:path';
-import { formatImpRef } from '@impz/api';
 import type { AcceptConnection, RejectConnection, ServerChannel } from 'ssh2';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
-import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { IMP_RUN_DIR } from '../../vm/guest-channels/imp-run-dir';
-import { buildSshTarget } from './build-ssh-target';
+import { isOpenFailure } from './create-login-calls';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionContext } from './types';
+import type { ConnectionContext, GuestTarget } from './types';
 
 const ADMINISTRATIVELY_PROHIBITED = 1;
 
@@ -19,13 +14,13 @@ const LOOPBACK_HOSTS: Readonly<Record<string, string>> = {
   '::1': '[::1]',
 };
 
-export function resolveSocketTarget(socketPath: string): DialTarget | null {
+export function resolveSocketTarget(socketPath: string, runDir: string): GuestTarget | null {
   const path = posix.normalize(posix.join('/', socketPath));
 
-  return path.startsWith(IMP_RUN_DIR) ? null : { network: 'unix', address: path };
+  return path.startsWith(runDir) ? null : { network: 'unix', address: path };
 }
 
-export function resolveTcpTarget(host: string, port: number): DialTarget | null {
+export function resolveTcpTarget(host: string, port: number): GuestTarget | null {
   const loopback = LOOPBACK_HOSTS[host.toLowerCase()];
 
   if (loopback === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -38,8 +33,8 @@ export function resolveTcpTarget(host: string, port: number): DialTarget | null 
 export async function handleForward(
   accept: AcceptConnection<ServerChannel>,
   reject: RejectConnection,
-  target: DialTarget | null,
-  context: SshConnectionContext,
+  target: GuestTarget | null,
+  context: ConnectionContext,
 ): Promise<void> {
   if (target === null) {
     reject(ADMINISTRATIVELY_PROHIBITED);
@@ -47,38 +42,30 @@ export async function handleForward(
     return;
   }
 
-  let dial: DialStream;
+  const calls = context.calls;
 
-  try {
-    await context.awake;
+  const printFailure = (reason: string) => {
+    context.log.warn('forward to {address}: {error}', {
+      imp: calls.name,
+      address: target.address,
+      error: reason,
+    });
+  };
 
-    dial = await context.backend.openDial(
-      context.imp.name,
-      target,
-      'ssh',
-      buildSshTarget(context.imp, context.caller),
-    );
-  } catch (error) {
-    getImpdLogger('ssh')
-      .with({ imp: formatImpRef(context.imp) })
-      .warning('forward to {address}: {error}', {
-        address: target.address,
-        error: formatGuestFailure(error),
-      });
+  const guest = await calls.waitForGuest();
 
+  const stream = isOpenFailure(guest) ? guest : await calls.openDial(target);
+
+  if (isOpenFailure(stream)) {
+    printFailure(stream.reason);
     reject();
 
     return;
   }
 
   try {
-    await runChannelRelay(accept(), dial);
+    await runChannelRelay(accept(), stream);
   } catch (error) {
-    getImpdLogger('ssh')
-      .with({ imp: formatImpRef(context.imp) })
-      .warning('forward to {address}: {error}', {
-        address: target.address,
-        error: formatGuestFailure(error),
-      });
+    printFailure(context.channels.formatFailure(error));
   }
 }

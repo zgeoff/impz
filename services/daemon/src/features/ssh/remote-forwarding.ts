@@ -1,20 +1,9 @@
 import { posix } from 'node:path';
-import { formatImpRef } from '@impz/api';
-import type { BackgroundWork } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
-import type { Principal } from '../../platform/caller/types';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { DialStream } from '../../vm/agent-client/dial-stream';
-import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
-import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { IMP_RUN_DIR } from '../../vm/guest-channels/imp-run-dir';
-import {
-  MAX_RELAYS_PER_FORWARD,
-  runGuestListener,
-} from '../../vm/guest-channels/run-guest-listener';
-import { buildSshTarget } from './build-ssh-target';
+import { isOpenFailure } from './create-login-calls';
+import { openCheckedChannel } from './open-checked-channel';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionBackend, SshImp } from './types';
+import type { ConnectionContext, GuestListener, ListenSpec } from './types';
 
 // ssh2 leaves out both callbacks when a global request wants no reply.
 type AcceptRequest = ((chosenPort?: number) => void) | undefined;
@@ -48,27 +37,19 @@ export interface RemoteForwarding {
   readonly stop: () => void;
 }
 
-interface RemoteForwardingDeps {
-  readonly client: Connection;
-  readonly imp: SshImp;
-
-  // the principal that logged in, whose credential each open of the imp checks is still live
-  readonly caller?: Readonly<Principal> | undefined;
-  readonly backend: Pick<
-    SshConnectionBackend,
-    'requireAccess' | 'openListener' | 'openAccept' | 'refuseGuestClient'
-  >;
-  readonly background: Pick<BackgroundWork, 'run'>;
-  readonly awake: Promise<void>;
-}
-
 interface OpenForward {
   readonly key: string;
   readonly listener: GuestListener;
   readonly label: string;
 }
 
-export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwarding {
+export function createRemoteForwarding(
+  client: Pick<Connection, 'forwardOut' | 'openssh_forwardOutStreamLocal'>,
+  deps: ConnectionContext,
+): RemoteForwarding {
+  const calls = deps.calls;
+  const channels = deps.channels;
+
   const forwards = new Map<string, OpenForward>();
   const opening = new Set<string>();
   const relays = new Map<string, number>();
@@ -80,9 +61,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
   const state = { stopped: false };
 
   const writeLog = (message: string): void => {
-    getImpdLogger('ssh')
-      .with({ imp: formatImpRef(deps.imp) })
-      .info('remote forward {message}', { message });
+    deps.log.info('remote forward {message}', { imp: calls.name, message });
   };
 
   const openClientChannel = (request: RemoteForwardRequest, port: number): Promise<ServerChannel> =>
@@ -96,9 +75,9 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
       };
 
       if (request.kind === 'unix') {
-        deps.client.openssh_forwardOutStreamLocal(request.socketPath, handleOpened);
+        client.openssh_forwardOutStreamLocal(request.socketPath, handleOpened);
       } else {
-        deps.client.forwardOut(request.bindAddr, port, '127.0.0.1', 0, handleOpened);
+        client.forwardOut(request.bindAddr, port, '127.0.0.1', 0, handleOpened);
       }
     });
 
@@ -108,38 +87,33 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
     port: number,
     id: number,
   ): Promise<void> => {
+    const guestClient = { listenerID: forward.listener.id, id };
+
     countRelays(forward.key, 1);
 
     try {
-      let channel: ServerChannel;
+      const channel = await openCheckedChannel(
+        calls,
+        () => openClientChannel(request, port),
+        channels.formatFailure,
+      );
 
-      try {
-        await deps.backend.requireAccess();
+      if (isOpenFailure(channel)) {
+        writeLog(`${forward.label}: no channel to the client: ${channel.reason}`);
 
-        channel = await openClientChannel(request, port);
-      } catch (error) {
-        writeLog(`${forward.label}: no channel to the client: ${formatGuestFailure(error)}`);
-
-        await deps.backend.refuseGuestClient(forward.listener.id, id);
+        await calls.closeGuestClient(guestClient);
 
         return;
       }
 
-      let relay: DialStream;
+      const relay = await calls.openAccept(guestClient);
 
-      try {
-        relay = await deps.backend.openAccept(
-          buildSshTarget(deps.imp, deps.caller),
-          forward.listener.id,
-          id,
-          'ssh',
-        );
-      } catch (error) {
+      if (isOpenFailure(relay)) {
         channel.destroy();
 
-        writeLog(`${forward.label}: ${formatGuestFailure(error)}`);
+        writeLog(`${forward.label}: ${relay.reason}`);
 
-        await deps.backend.refuseGuestClient(forward.listener.id, id);
+        await calls.closeGuestClient(guestClient);
 
         return;
       }
@@ -149,7 +123,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
       } catch (error) {
         channel.destroy();
 
-        writeLog(`${forward.label}: ${formatGuestFailure(error)}`);
+        writeLog(`${forward.label}: ${channels.formatFailure(error)}`);
       }
     } finally {
       countRelays(forward.key, -1);
@@ -164,13 +138,13 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
     const key = forward.key;
 
     try {
-      await runGuestListener(forward.listener, {
+      await channels.runGuestListener(forward.listener, {
         deliver: (id) => runClientRelay(request, forward, port, id),
-        refuse: (id) => deps.backend.refuseGuestClient(forward.listener.id, id),
-        isFull: () => (relays.get(key) ?? 0) >= MAX_RELAYS_PER_FORWARD,
+        refuse: (id) => calls.closeGuestClient({ listenerID: forward.listener.id, id }),
+        isFull: () => (relays.get(key) ?? 0) >= channels.maxRelays,
       });
     } catch (error) {
-      writeLog(`${forward.label} ended: ${formatGuestFailure(error)}`);
+      writeLog(`${forward.label} ended: ${channels.formatFailure(error)}`);
     } finally {
       forward.listener.close();
 
@@ -186,7 +160,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
 
   return {
     open: async (request, accept, reject) => {
-      const spec = resolveRemoteForward(request);
+      const spec = resolveRemoteForward(request, channels.runDir);
       const key = buildKey(request);
 
       const label =
@@ -201,26 +175,19 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
         return;
       }
 
-      let listener: GuestListener;
-
       opening.add(key);
 
-      try {
-        await deps.awake;
+      const guest = await calls.waitForGuest();
 
-        listener = await deps.backend.openListener(
-          deps.imp.name,
-          spec,
-          null,
-          buildSshTarget(deps.imp, deps.caller),
-        );
-      } catch (error) {
-        writeLog(`${label}: ${formatGuestFailure(error)}`);
+      const listener = isOpenFailure(guest) ? guest : await calls.openListener(spec);
+
+      opening.delete(key);
+
+      if (isOpenFailure(listener)) {
+        writeLog(`${label}: ${listener.reason}`);
         reject?.();
 
         return;
-      } finally {
-        opening.delete(key);
       }
 
       if (state.stopped) {
@@ -271,11 +238,11 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
 // As sshd does with GatewayPorts no, each of these binds listens on the guest's 127.0.0.1.
 const LOOPBACK_BINDS = new Set(['', '*', '0.0.0.0', '::', 'localhost', '127.0.0.1', '::1']);
 
-function resolveRemoteForward(request: RemoteForwardRequest): ListenSpec | null {
+function resolveRemoteForward(request: RemoteForwardRequest, runDir: string): ListenSpec | null {
   if (request.kind === 'unix') {
     const path = posix.normalize(request.socketPath);
 
-    return posix.isAbsolute(path) && !`${path}/`.startsWith(IMP_RUN_DIR)
+    return posix.isAbsolute(path) && !`${path}/`.startsWith(runDir)
       ? { network: 'unix', path }
       : null;
   }

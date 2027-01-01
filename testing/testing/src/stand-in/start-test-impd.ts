@@ -64,6 +64,7 @@ import type { TestGuests, TestGuestsOptions } from '../guest/create-test-guests'
 import { TEST_TOKEN } from '../test-token';
 import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
+import { buildProgramOpens } from './build-program-opens';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -177,7 +178,9 @@ const NO_FREEZER = { freeze: () => Promise.resolve(), thaw: () => Promise.resolv
 const KSM_KERNEL = '6.12.0';
 const IDLE_KSM: KsmHostStats = { running: true, sharedMib: 0, profitMib: 0, zeroMib: 0 };
 
-type SeededImpd = Omit<Impd, 'imps'> & { readonly imps: SeedImps<Impd['imps']> };
+type SeededImpd = Omit<Impd, 'imps'> & {
+  readonly imps: SeedImps<Impd['imps']> & ReturnType<typeof buildProgramOpens>;
+};
 
 type NamespacePlan = Parameters<NetnsDevices['setupNamespace']>[0];
 
@@ -814,10 +817,13 @@ export async function startTestImpd(
   const buildImpdWithResolvedImages = (impd: Impd): SeededImpd => {
     const seeded = seededImpds.get(impd) ?? {
       ...impd,
-      imps: buildImpsWithResolvedImages(impd.imps, {
-        images: impd.images,
-        creates: impd.governed.creates,
-      }),
+      imps: {
+        ...buildImpsWithResolvedImages(impd.imps, {
+          images: impd.images,
+          creates: impd.governed.creates,
+        }),
+        ...buildProgramOpens(impd.openGuestProgram),
+      },
     };
 
     seededImpds.set(impd, seeded);

@@ -112,9 +112,12 @@ export interface ExecGrant {
   readonly impID: ImpID | null;
 }
 
+// SSH alone serves files over sftp
+export type ClientStart = Exclude<ProgramStart, { readonly kind: 'sftp' }>;
+
 export interface ClientOpening {
   readonly name: string;
-  readonly start: ProgramStart;
+  readonly start: ClientStart;
   readonly wakes: boolean;
   readonly needsSetUp: boolean;
   readonly signal: AbortSignal;
