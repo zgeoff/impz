@@ -6,11 +6,21 @@ import {
   isGrantMatching,
   isImpAllowed,
 } from '@impz/api';
-import type { AccessGrant, ImpAttributes } from '@impz/api';
+import type { AccessGrant, ImpAttributes, Scope } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { AccessRequest, Decision, Principal, Target } from '../../../platform/caller/types';
+import type { Principal } from '../../../platform/caller/types';
+import type { Decision, Target } from '../types';
 import { describeExpired } from './describe-expired';
 import { toImpOwner } from './to-imp-owner';
+
+interface AccessRequest {
+  readonly principal: Principal;
+  readonly scope: Scope;
+  readonly target: Target;
+
+  // epoch ms; decide() refuses a principal past expiresAt
+  readonly now: number;
+}
 
 // Pure: every fact it needs is in the request, so it reads no database and no clock.
 export function decide(request: Readonly<AccessRequest>): Decision {

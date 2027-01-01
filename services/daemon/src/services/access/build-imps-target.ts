@@ -1,5 +1,5 @@
 import type { ImpAttributes } from '@impz/api';
-import type { Target } from '../../platform/caller/types';
+import type { Target } from './types';
 
 export function buildImpsTarget(
   imps: readonly ImpAttributes[],

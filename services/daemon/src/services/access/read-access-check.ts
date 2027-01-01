@@ -1,6 +1,6 @@
 import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
-import type { Principal, Target } from '../../platform/caller/types';
+import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import { toMoveClaim } from '../../platform/db/to-move-claim';
@@ -17,7 +17,7 @@ import { findField } from './find-field';
 import { decide } from './principal/decide';
 import { readBecomes, readPlacement } from './read-placement';
 import type { Placement } from './read-placement';
-import type { CallAccessReaders, CallAccessRequest, ResolvedImps } from './types';
+import type { CallAccessReaders, CallAccessRequest, ResolvedImps, Target } from './types';
 
 // Resolve the targets once so a credential refresh cannot follow a name to a different imp.
 export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessReaders) {
