@@ -106,6 +106,9 @@ export interface CallAccessRequest {
   readonly access: Readonly<CallerAccess> | null;
   readonly input: unknown;
   readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
+
+  // a change of an imp that a move hides answers MOVING to a caller who may make it
+  readonly isMoveShown?: boolean;
 }
 
 export type ResolvedImps = Readonly<Record<string, ImpRecord>>;

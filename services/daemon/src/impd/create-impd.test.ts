@@ -841,13 +841,13 @@ test('it hides an imp that this host handed over, and lets no call start or remo
   });
 
   await expect(operator.imps.start({ name: id })).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-    data: { kind: 'imp', name: id },
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
   });
 
   await expect(operator.imps.remove({ name: id })).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-    data: { kind: 'imp', name: id },
+    code: 'MOVING',
+    data: { retryAfterS: 30 },
   });
 
   await expect(client.exec.ticket(target)).rejects.toMatchObject(missing);

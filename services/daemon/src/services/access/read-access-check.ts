@@ -2,8 +2,10 @@ import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { toMoveClaim } from '../../platform/db/to-move-claim';
 import {
   buildForbiddenError,
+  buildMovingError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -31,7 +33,10 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
     const named = read.named.filter((imp) => imp.text !== '');
 
     for (const imp of named) {
-      if (imp.record === undefined || imp.record.claim?.isHidden === true) {
+      const claim = imp.record?.claim;
+      const isMoveShown = call.isMoveShown === true && toMoveClaim(claim) !== null;
+
+      if (imp.record === undefined || (claim?.isHidden === true && !isMoveShown)) {
         return buildNotFoundError('imp', imp.text);
       }
 
@@ -59,7 +64,9 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       const claim = imp.record?.claim;
 
       if (claim !== undefined && call.onClaimedImp === 'refused') {
-        return new ImpdError(claim.refusal.code, claim.refusal);
+        return claim.isHidden
+          ? buildMovingError(imp.text)
+          : new ImpdError(claim.refusal.code, claim.refusal);
       }
     }
 

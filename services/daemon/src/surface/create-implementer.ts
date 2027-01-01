@@ -75,15 +75,12 @@ function createAccessMiddleware(
       return toORPCError(shown);
     };
 
+    const onClaimedImp = part?.declaration.rules.onClaimedImp ?? pickClaimRule(meta);
+    const isMoveShown = part === undefined && onClaimedImp === 'refused';
+
     try {
       const result = await deps.access.runCall(
-        {
-          ...viewer,
-          procedure,
-          meta,
-          input,
-          onClaimedImp: part?.declaration.rules.onClaimedImp ?? pickClaimRule(meta),
-        },
+        { ...viewer, procedure, meta, input, onClaimedImp, isMoveShown },
         (admitted) => options.next({ context: admitted }),
       );
 
