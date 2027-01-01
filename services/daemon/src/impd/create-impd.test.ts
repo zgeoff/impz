@@ -28,7 +28,7 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { ignoreRejection, toSettledResult } from '@zgeoff/std';
+import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -112,6 +112,7 @@ interface SetupOptions {
   readonly boundaries?: Pick<
     ImpdBoundaries,
     | 'onStartupStep'
+    | 'proxyPorts'
     | 'shutdown'
     | 'claimOwners'
     | 'keepaliveMs'
@@ -917,19 +918,32 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
     moment: 'after-commit',
   });
 
+  const interrupted = new Error(`impd died at ${step}`);
+
   const start = buildKillPoints(1);
   const next = { wrap: wake.wrap, isDying: false };
+  const ports = claimFreePorts(5);
+  const proxyPort = ports.take();
+  const slotPorts = Array.from({ length: 4 }, ports.take);
 
   const ctx = await setupTest({
     boundaries: {
+      proxyPorts: {
+        proxy: proxyPort,
+        slot: (slot) => {
+          const port = slotPorts[slot];
+
+          invariant(port !== undefined);
+
+          return port;
+        },
+      },
       onStartupStep: (name) => {
         if (next.isDying && name === step) {
-          start.arm();
+          start.stop();
 
-          ignoreRejection(
-            start.wrapCall(name, () => Promise.resolve()),
-            'impd dies here',
-          );
+          // The observer is synchronous. Returning lets the dead start open listeners.
+          throw interrupted;
         }
       },
     },
@@ -947,7 +961,7 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
   await ctx.client.imps.sleep({ name: 'asleep' });
   await ctx.client.imps.sleep({ name: 'waking' });
 
-  ignoreRejection(ctx.client.imps.wake({ name: 'waking' }), 'impd dies during this call');
+  const caller = toSettledResult(ctx.client.imps.wake({ name: 'waking' }));
 
   await wake.stopped;
 
@@ -956,35 +970,32 @@ test.each(IMPD_STARTUP_STEPS)('it recovers from a kill at the step %s of a start
 
   const dying = toSettledResult(ctx.restartImpd());
 
-  // a dead process holds nothing, so the start closes what it opened once the test has its answer
-  onTestFinished(async () => {
-    start.unwind();
-
-    await dying;
-  });
+  onTestFinished(start.unwind);
 
   await start.stopped;
 
   next.isDying = false;
 
-  const ports = claimFreePorts(3);
-
-  await ctx.restartImpd(undefined, {
-    env: {
-      IMP_API_PORT: String(ports.take()),
-      IMP_BROKER_PORT: String(ports.take()),
-      IMP_EGRESS_DNS_PORT: String(ports.take()),
-    },
-  });
+  const replacement = await ctx.restartImpd();
 
   await ctx.imps.waitForLifecycle();
 
   const imps = await listImps(ctx.db);
 
   expect({
+    interruption: await dying,
+    caller: Bun.peek.status(caller),
+    proxyPort: replacement.proxy.port,
+    slotPorts: imps
+      .toSorted((left, right) => left.slot - right.slot)
+      .map((imp) => replacement.proxy.readImpPort(imp.id)),
     imps: imps.map((imp) => [imp.name, imp.state]),
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
+    interruption: { status: 'rejected', reason: interrupted },
+    caller: 'pending',
+    proxyPort,
+    slotPorts,
     imps: [
       ['asleep', 'sleeping'],
       ['awake', 'running'],
@@ -1004,11 +1015,17 @@ test.each(IMPD_STARTUP_STEPS)(
       moment: 'after-commit',
     });
 
+    const interrupted = new Error(`signal at ${step}`);
+
     const request = { controller: new AbortController(), isDue: false };
     const next = { wrap: wake.wrap };
+    const ports = claimFreePorts(2);
+    const proxyPort = ports.take();
+    const slotPort = ports.take();
 
     const ctx = await setupTest({
       boundaries: {
+        proxyPorts: { proxy: proxyPort, slot: () => slotPort },
         shutdown: {
           get signal() {
             return request.controller.signal;
@@ -1017,7 +1034,7 @@ test.each(IMPD_STARTUP_STEPS)(
         },
         onStartupStep: (name) => {
           if (request.isDue && name === step) {
-            request.controller.abort();
+            request.controller.abort(interrupted);
           }
         },
       },
@@ -1026,11 +1043,11 @@ test.each(IMPD_STARTUP_STEPS)(
 
     await ctx.createTestImage('ubuntu');
 
-    await createReadyImp(ctx.client, { name: 'waking' });
+    const waking = await createReadyImp(ctx.client, { name: 'waking' });
 
     await ctx.client.imps.sleep({ name: 'waking' });
 
-    ignoreRejection(ctx.client.imps.wake({ name: 'waking' }), 'impd dies during this call');
+    const caller = toSettledResult(ctx.client.imps.wake({ name: 'waking' }));
 
     await wake.stopped;
 
@@ -1045,20 +1062,27 @@ test.each(IMPD_STARTUP_STEPS)(
 
     request.controller = new AbortController();
 
-    await ctx.restartImpd();
+    const replacement = await ctx.restartImpd();
+
     await ctx.imps.waitForLifecycle();
 
     const wakes = await readOperationsOfKind(ctx.db, WAKE_KIND);
     const after = await readImpByName(ctx.db, 'waking');
 
     expect({
-      ended: ended.status,
+      ended,
+      caller: Bun.peek.status(caller),
+      proxyPort: replacement.proxy.port,
+      slotPort: replacement.proxy.readImpPort(waking.id),
       wakes: wakes.map((operation) => operation.state),
       parkings: ctx.logs.filter((line) => line.includes('parked')),
       state: after?.state,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
-      ended: 'rejected',
+      ended: { status: 'rejected', reason: interrupted },
+      caller: 'pending',
+      proxyPort,
+      slotPort,
       wakes: ['succeeded'],
       parkings: [],
       state: 'running',
@@ -1663,7 +1687,7 @@ test('it answers /health without a token, not ready before the default image is 
 
   // the seed's builder waits on the stub oci-fetch's fetch of the builder image, which holds
   // until its directory goes
-  const ociFetchDir = await mkdtemp(join(tmpdir(), 'create-impd-oci-fetch-'));
+  const ociFetchDir = join(dataDir, 'oci-fetch');
 
   const ociFetch = createStubOciFetch({
     directory: ociFetchDir,
