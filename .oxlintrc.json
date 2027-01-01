@@ -1677,28 +1677,6 @@
             "reason": "The driver's tests build the metadata of a log as the tests of sessions do."
           },
           {
-            "name": "daemon-checkpoints-dependencies",
-            "from": ["daemon-checkpoints"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-artifact-hold-write",
-              "daemon-checkpoint-identity",
-              "daemon-checkpoints",
-              "daemon-checkpoint-inputs",
-              "daemon-file-hold-contract",
-              "daemon-part-contracts"
-            ],
-            "reason": "Checkpoints reads the platform tables of imps and files. The composition root supplies turns, captures and restores."
-            "name": "daemon-public-exposure-dependencies",
-            "from": ["daemon-public-exposure"],
-            "ignore": ["**/*.test.ts", "**/test-utils/**"],
-              "daemon-public-exposure",
-              "daemon-part-contracts",
-              "daemon-public-exposure-inputs",
-              "daemon-wake-proxy-contract"
-            "reason": "Public exposure is a registered part. It uses the process and secret helpers of the platform, and the composition root passes in the wake proxy, the listeners and the DNS provider."
-          },
-          {
             "name": "daemon-checkpoints-test-parts",
             "from": ["daemon-checkpoints"],
             "to": ["daemon-parts"],
