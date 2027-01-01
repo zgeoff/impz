@@ -37,13 +37,14 @@ export interface ImpdBrokerDeps
 }
 
 export function createImpdBroker(deps: ImpdBrokerDeps): Promise<BrokerService> {
-  const rules = createTunnelRules(deps);
+  const { db, reach, readRouteDevice, resolveTunnelTarget, sendWithCA, ...brokerDeps } = deps;
+  const rules = createTunnelRules({ reach, readRouteDevice });
 
   return createBroker({
-    ...deps,
+    ...brokerDeps,
     log: buildImpdLog('broker'),
     guestLog: buildImpdLog('imps'),
-    fetch: deps.fetch ?? deps.sendWithCA,
+    fetch: deps.fetch ?? sendWithCA,
     installBundle:
       deps.installBundle ??
       ((dial, input) =>
@@ -52,9 +53,7 @@ export function createImpdBroker(deps: ImpdBrokerDeps): Promise<BrokerService> {
       openUpstreamSocket(target, protocols, headers, { ...options, startTimer: startRealTimer }),
     tunnels: {
       ...rules,
-      ...(deps.resolveTunnelTarget !== undefined && {
-        resolveTunnelTarget: deps.resolveTunnelTarget,
-      }),
+      ...(resolveTunnelTarget !== undefined && { resolveTunnelTarget }),
     },
 
     // with namespaces on, the lease has the address of the inside link, which the namespace maps to
@@ -64,7 +63,7 @@ export function createImpdBroker(deps: ImpdBrokerDeps): Promise<BrokerService> {
       deriveSlotAddress(slot, { subnet: deps.config.subnet, portBase: deps.config.portBase })
         .hostIp,
     recordSetupFailure: async (failure) => {
-      await deps.db.log.write(
+      await db.log.write(
         {
           ev: 'broker.setup-failed',
           impId: failure.impID,
