@@ -936,13 +936,13 @@ test('it resumes from a legacy catalog change without replaying the core twin', 
   expect({
     opened: [opened.imp.id, opened.reason, opened.detail?.trigger],
     afterOpen: afterOpen.events,
-    passedTwin: afterOpen.after > opened.seq,
+    after: afterOpen.after,
     closed: [closed.imp.id, closed.reason, closed.detail?.trigger],
     advanced: closed.seq > afterOpen.after,
   }).toStrictEqual({
     opened: [imp.id, 'updated', 'catalog-opened'],
     afterOpen: [],
-    passedTwin: true,
+    after: opened.seq,
     closed: [imp.id, 'updated', 'catalog-closed'],
     advanced: true,
   });
@@ -1041,14 +1041,14 @@ test('it lists the events after a cursor a page at a time', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 2 });
+  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 3 });
 
-  // the create's operation takes one position, and shows as no event
+  // the create's operation and the core's own event each take one position, and show as no event
   expect(page).toStrictEqual({
     events: [
       expect.objectContaining({ ev: 'ImpAdded', reason: 'created', seq: expect.any(Number) }),
     ],
-    after: seen.after + 2,
+    after: seen.after + 3,
     logId: seen.logId,
     hasMore: true,
   });
@@ -1214,9 +1214,10 @@ test('it leaves out an old event of an image builder that had no claim yet', asy
 
   await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
 
+  const head = await ctx.readHead();
   const page = await ctx.client.events.list({ after, logId });
 
-  expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: false });
+  expect(page).toStrictEqual({ events: [], after: head, logId, hasMore: false });
 });
 
 test('it lists a reset alone for a cursor from another log', async () => {
@@ -1514,6 +1515,8 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
 
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
 
+  const added = await ctx.readHead();
+
   await ctx.impd.db.log.write(
     {
       ev: 'CheckpointAdded',
@@ -1532,7 +1535,7 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
     {
       [versionKey]: 1,
       at: new Date('2026-01-01T00:00:00.000Z'),
-      seq: after + 1,
+      seq: added,
       logId,
       ev: 'ImpAdded',
       reason: 'created',
@@ -1631,6 +1634,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
     Date.UTC(2026, 0, 1),
   );
 
+  const head = await ctx.readHead();
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
   const versionKey = 'v';
@@ -1639,7 +1643,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
     {
       [versionKey]: 1,
       at: new Date('2026-01-01T00:00:00.000Z'),
-      seq: after + 1,
+      seq: head,
       logId,
       ev: 'GovernorDecision',
       decision: 'admitted',
@@ -1690,9 +1694,10 @@ test.each([
 
     await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
-    const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 1 });
+    // the decision takes two positions, the core's own event and then the entry
+    const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 2 });
 
-    expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: true });
+    expect(page).toStrictEqual({ events: [], after: after + 2, logId, hasMore: true });
   },
 );
 

@@ -13,6 +13,7 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedMoveClaim, updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
@@ -562,9 +563,9 @@ test('it distinguishes a held disk from a free disk when neither has a boot ID',
 
   expect(cleared).toStrictEqual({ ...after, hasHostFaultHold: false, error: null });
 
-  const repaired = await ctx.db.log.readHead();
+  const repaired = await readLoggedEvents(ctx.db, head);
 
-  expect(repaired).toBe(head + 1);
+  expect(repaired).toHaveLength(1);
 
   expect(ctx.all).toStrictEqual([
     { before, after },
@@ -623,7 +624,7 @@ test('it changes both fault columns together and checks the current hold inside 
   );
 
   const later = await read();
-  const after = await ctx.db.log.readHead();
+  const logged = await readLoggedEvents(ctx.db, head);
 
   expect(later).toStrictEqual({
     oops_hold: 1,
@@ -631,7 +632,7 @@ test('it changes both fault columns together and checks the current hold inside 
     host_fault_boot_id: 'boot-2',
   });
 
-  expect(after).toBe(head + 1);
+  expect(logged).toHaveLength(1);
 
   await expect(checkReboot(ctx.db, stale, { ...watch, readFlag: () => 'clear' })).rejects.toThrow(
     "a state write needs the imp's lock",

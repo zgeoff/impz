@@ -12,6 +12,11 @@ export async function appendImpEvent(
   entry: Readonly<ImpLogEntry>,
   at: number,
 ): Promise<void> {
+  // The entry goes last, because the event stream sends the seq of the last entry a client can read.
+  // With the core's row last, a client that has read everything stays one seq below the head, and a
+  // prune then resets it.
+  await writeCoreEvent(db, entry, at);
+
   await appendEvent(db, {
     at,
     kind: entry.ev,
@@ -19,8 +24,6 @@ export async function appendImpEvent(
     operationId: null,
     payload: toJsonValue(toStoredEntry(entry)),
   });
-
-  await writeCoreEvent(db, entry, at);
 }
 
 function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
