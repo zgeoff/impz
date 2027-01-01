@@ -53,10 +53,12 @@ async function writeImagePin(
   refPrefix: string | null,
 ): Promise<void> {
   if (pin.isPinned) {
+    invariant(/^\P{Cc}+$/u.test(pin.subject), 'A pin needs a subject with no control character.');
+
     await trx
-      .insertInto('artifact_holders')
-      .orIgnore()
+      .insertInto('file_holds')
       .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
+      .onConflict((conflict) => conflict.doNothing())
       .execute();
 
     return;

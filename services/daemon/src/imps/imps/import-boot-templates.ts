@@ -110,15 +110,8 @@ async function writeLegacyTemplate(
       .execute();
 
     await trx
-      .insertInto('artifact_tags')
-      .values({
-        scope: 'boot',
-        name: key,
-        artifact_id: id,
-        alias_of: null,
-        ref: null,
-        created_at: null,
-      })
+      .insertInto('file_holds')
+      .values({ artifact_id: id, holder: 'boot', label: key })
       .execute();
   });
 }

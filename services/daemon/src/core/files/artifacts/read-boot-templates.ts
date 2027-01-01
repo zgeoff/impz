@@ -11,14 +11,15 @@ export interface TaggedBootTemplate {
 // the ready artifact under each `boot` tag
 export async function readBootTemplates(db: ImpQueries): Promise<TaggedBootTemplate[]> {
   const rows = await db
-    .selectFrom('artifact_tags')
-    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
+    .selectFrom('file_holds')
+    .innerJoin('artifacts', 'artifacts.id', 'file_holds.artifact_id')
     .selectAll('artifacts')
-    .select('artifact_tags.name as tag_name')
-    .where('artifact_tags.scope', '=', 'boot')
+    .select((eb) => eb.ref('file_holds.label').$notNull().as('key'))
+    .where('file_holds.holder', '=', 'boot')
+    .where('file_holds.label', 'is not', null)
     .where('artifacts.state', '=', 'ready')
-    .orderBy('artifact_tags.name', 'asc')
+    .orderBy('file_holds.label', 'asc')
     .execute();
 
-  return rows.map((row) => ({ key: row.tag_name, artifact: toArtifact(row) }));
+  return rows.map((row) => ({ key: row.key, artifact: toArtifact(row) }));
 }

@@ -117,15 +117,8 @@ async function writeLegacySleep(
       .execute();
 
     await trx
-      .insertInto('artifact_tags')
-      .values({
-        scope: `imp:${impId}`,
-        name: 'sleep',
-        artifact_id: id,
-        alias_of: null,
-        ref: null,
-        created_at: null,
-      })
+      .insertInto('file_holds')
+      .values({ artifact_id: id, holder: `imp:${impId}`, label: 'sleep' })
       .execute();
   });
 }

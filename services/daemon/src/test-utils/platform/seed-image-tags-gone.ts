@@ -1,6 +1,6 @@
 import type { SeedDeps } from './types';
 
-// Every image name, removed by an impd from before the file holds, through the view it writes to.
+// Every image name, removed by another impd that left the names' own rows behind.
 export async function seedImageTagsGone(deps: SeedDeps): Promise<void> {
-  await deps.db.deleteFrom('artifact_tags').where('scope', '=', 'images').execute();
+  await deps.db.deleteFrom('file_holds').where('holder', '=', 'images').execute();
 }

@@ -399,7 +399,7 @@ test('it brings nothing over once trust in the source ends, and keeps no part of
 
   const holds = await runSql(
     ctx.target.db,
-    "SELECT holder FROM artifact_holders WHERE holder LIKE 'set:ticket/%'",
+    "SELECT holder FROM file_holds WHERE holder LIKE 'set:ticket/%'",
   );
 
   const imps = await ctx.target.client.imps.list({});

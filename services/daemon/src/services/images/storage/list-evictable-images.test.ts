@@ -103,7 +103,7 @@ test('it leaves out an image that an imp holds', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
 
-  await runSql(ctx.db, 'INSERT INTO artifact_holders (artifact_id, holder) VALUES (?, ?)', [
+  await runSql(ctx.db, 'INSERT INTO file_holds (artifact_id, holder) VALUES (?, ?)', [
     image.id,
     'imp:dev',
   ]);

@@ -27,7 +27,7 @@ export async function readMoveLeftovers(
 ): Promise<MoveLeftovers> {
   const holds = await runSql(
     host.db,
-    "SELECT holder FROM artifact_holders WHERE holder LIKE 'set:ticket/%'",
+    "SELECT holder FROM file_holds WHERE holder LIKE 'set:ticket/%'",
   );
 
   const reads = await runSql(

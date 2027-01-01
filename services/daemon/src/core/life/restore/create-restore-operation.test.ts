@@ -748,7 +748,7 @@ test('it cancels the old-disk VM grant when dropping sleep memory fails before l
   const granted = spyOn(governor, 'admit').mockImplementation(async (request) => {
     await admit(request);
 
-    failure.armRead('artifact_tags');
+    failure.armRead('file_holds');
   });
 
   await rm(ctx.stage, { recursive: true });

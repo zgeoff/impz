@@ -144,8 +144,9 @@ async function removeHoldsOfKind(
   holder: ArtifactHolder,
 ): Promise<void> {
   await trx
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
     .where('holder', '=', holder)
+    .where('label', 'is', null)
     .where('artifact_id', 'in', trx.selectFrom('artifacts').select('id').where('kind', '=', kind))
     .execute();
 }
