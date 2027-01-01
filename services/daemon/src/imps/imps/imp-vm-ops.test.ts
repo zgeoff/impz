@@ -1073,6 +1073,7 @@ test.each([
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
   { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+  { part: 'restore after a silent hook', seed: 1_954_430_923, path: '2' },
   { part: 'destroy after a failed stop', seed: 1_746_392_500, path: '0' },
   { part: 'use after a parked destroy', seed: 1_498_347_993, path: '3' },
   { part: 'shutdown after a parked destroy', seed: -764_522_773, path: '2' },
@@ -1535,6 +1536,10 @@ test.each([
 
                         // a create's operation fails with it when the scripted boot fails
                         'CREATE_FAILED',
+
+                        // a restore's operation fails with it when the hook of its stop runs out of
+                        // time, or when a scripted step fails
+                        'step_failed',
                       ].includes(String(error.code))
                     )
                   );
