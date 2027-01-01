@@ -4,7 +4,6 @@ import type { PartAccess } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { isInventoryBuilder } from '../platform/db/to-imp-claim';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { listCallerImps } from '../services/access/list-caller-imps';
 import type { Access } from '../services/access/types';
@@ -19,7 +18,7 @@ type Sight = Pick<Viewer, 'principal' | 'nowMs'>;
 
 export interface CallerImps {
   readonly canReadImp: (viewer: Readonly<Sight>, imp: Readonly<ImpAttributes>) => boolean;
-  readonly listCallerImps: (sight: Readonly<Sight>, builders?: boolean) => Promise<Imp[]>;
+  readonly listCallerImps: (sight: Readonly<Sight>) => Promise<Imp[]>;
   readonly readCallerImps: (viewer: Readonly<Viewer>, imps: readonly Imp[]) => Promise<Imp[]>;
   readonly readCallerImp: (
     viewer: Readonly<Viewer>,
@@ -51,9 +50,7 @@ export function buildCallerImps(
     const records = await readViewImps(shown.map((imp) => imp.id));
 
     const visible = records.filter(
-      (imp) =>
-        (imp.claim?.isHidden !== true || isInventoryBuilder(imp)) &&
-        canReadImp(viewer, toImpAttributes(imp)),
+      (imp) => imp.claim?.isHidden !== true && canReadImp(viewer, toImpAttributes(imp)),
     );
 
     const permissions = new Map<string, boolean>(
@@ -104,7 +101,7 @@ export function buildCallerImps(
 
   return {
     canReadImp,
-    listCallerImps: (sight, builders) => listCallerImps(deps.imps, sight, builders),
+    listCallerImps: (sight) => listCallerImps(deps.imps, sight),
     readCallerImps,
     readCallerImp,
   };

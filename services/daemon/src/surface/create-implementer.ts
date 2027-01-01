@@ -1,5 +1,5 @@
 import { ImpSchema, legacyCallerContract } from '@impz/api';
-import type { Imp } from '@impz/api';
+import type { Imp, ProcedureMeta } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
@@ -45,6 +45,7 @@ function createAccessMiddleware(
 ): Middleware<RpcContext, AdmittedCall, unknown, unknown, ErrorMap> {
   return async (options, input) => {
     const procedure = part?.path ?? options.path.join('.');
+    const meta = options.procedure['~orpc'].meta;
     const viewer = { principal: options.context.principal, nowMs: deps.now() };
     const toApiError = (error: unknown) => toORPCError(deps.access.toCallerError(error, viewer));
 
@@ -79,9 +80,9 @@ function createAccessMiddleware(
         {
           ...viewer,
           procedure,
-          meta: options.procedure['~orpc'].meta,
+          meta,
           input,
-          ...(part && { onClaimedImp: part.declaration.rules.onClaimedImp }),
+          onClaimedImp: part?.declaration.rules.onClaimedImp ?? pickClaimRule(meta),
         },
         (admitted) => options.next({ context: admitted }),
       );
@@ -91,6 +92,14 @@ function createAccessMiddleware(
       throw await resolveError(error);
     }
   };
+}
+
+function pickClaimRule(meta: Readonly<ProcedureMeta>): 'answers' | 'refused' {
+  const access = meta.access;
+
+  return access !== undefined && access.on !== 'none' && access.scope === 'read'
+    ? 'answers'
+    : 'refused';
 }
 
 // a stream's error comes after the procedure returned, outside the catch above

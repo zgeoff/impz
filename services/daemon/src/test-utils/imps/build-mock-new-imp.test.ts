@@ -46,7 +46,8 @@ test('it applies overrides on top of the defaults', () => {
       claim_refusal: JSON.stringify({
         kind: 'refused',
         code: 'PRECONDITION_FAILED',
-        message: 'stuck is an image builder that impd made for one build; only remove reaches it',
+        message:
+          'stuck is an image builder that impd made for one build; impd removes it when the build ends',
       }),
     },
   });

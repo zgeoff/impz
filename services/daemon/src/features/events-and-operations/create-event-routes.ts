@@ -42,9 +42,8 @@ export function createEventRoutes(
       const now = readDecisionMs();
 
       const seen = pickSeenEvent(logged, {
-        // a list and a snapshot show an image builder in spite of its hidden claim
         isImpSeen: (imp) =>
-          (imp.claim?.isHidden !== true || imp.kind === 'builder') &&
+          imp.claim?.isHidden !== true &&
           deps.access.isImpVisible(principal, toImpAttributes(imp), 'read', now),
         isHostManager: () => deps.access.isHostManager(principal, now),
       });

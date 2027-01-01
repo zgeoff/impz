@@ -1134,7 +1134,7 @@ test('it refuses exec tickets and file calls on an image builder', async () => {
     reason: {
       code: 'PRECONDITION_FAILED',
       message:
-        'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+        'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
     },
   };
 

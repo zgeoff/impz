@@ -84,7 +84,7 @@ export type Decision =
     };
 
 export interface ImpLists {
-  readonly listImps: (include?: (imp: ImpRecord) => boolean, builders?: boolean) => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
 }
 
@@ -105,9 +105,7 @@ export interface CallAccessRequest {
   readonly procedure: string;
   readonly access: Readonly<CallerAccess> | null;
   readonly input: unknown;
-
-  // only the call of a registered part has it
-  readonly onClaimedImp?: 'refused' | 'answers' | 'names no imp';
+  readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
 }
 
 export type ResolvedImps = Readonly<Record<string, ImpRecord>>;
@@ -130,7 +128,7 @@ export interface AdmittedCall extends LiveCredential {
   readonly buildWriteTarget: (imp: ImpRecord, reference: string) => ImpTarget;
 }
 
-interface CheckedCallRequest extends DeclaredCall {
+interface CheckedCallRequest extends Omit<DeclaredCall, 'onClaimedImp'> {
   readonly principal: Readonly<Principal>;
   readonly resolved: ResolvedImps;
   readonly requireLive: LiveGuard;

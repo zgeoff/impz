@@ -1132,7 +1132,8 @@ test('it refuses a dial into an image builder', async () => {
     ctx.imps.openDial('imp-build-x', { network: 'tcp', address: '127.0.0.1:80' }, 'ssh'),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    message:
+      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
   });
 });
 
@@ -1144,7 +1145,8 @@ test('it refuses to find the agent of an image builder', async () => {
 
   await expect(ctx.imps.readAgent({ kind: 'name', name: 'imp-build-x' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    message:
+      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
   });
 });
 

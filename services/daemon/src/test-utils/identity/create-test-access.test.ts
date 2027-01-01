@@ -11,6 +11,7 @@ test('it refuses a call on an imp that no grant could reach', async () => {
 
   const checked = access.requireCall({
     procedure: 'imps.get',
+    onClaimedImp: 'answers',
     meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
     input: { name: 'prod' },
     principal: buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] }),
@@ -28,6 +29,7 @@ test('it takes the reads that a test passes in', async () => {
 
   const resolved = await access.requireCall({
     procedure: 'imps.get',
+    onClaimedImp: 'answers',
     meta: { access: { on: 'imp', scope: 'read', fields: ['name'] } },
     input: { name: 'dev-a' },
     principal: buildMockPrincipal(),

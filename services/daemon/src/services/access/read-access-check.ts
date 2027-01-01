@@ -3,10 +3,8 @@ import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
-import { toMoveClaim } from '../../platform/db/to-move-claim';
 import {
   buildForbiddenError,
-  buildMovingError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -32,22 +30,16 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
   return (principal: Readonly<Principal>, now: number): ResolvedImps | ImpdError => {
     // a field the input leaves out has no reference to look for
     const named = read.named.filter((imp) => imp.text !== '');
-    const absent = named.find((imp) => imp.record === undefined);
 
     for (const imp of named) {
-      const move = toMoveClaim(imp.record?.claim);
-      const canSeeMoving = call.onClaimedImp === undefined && move !== null;
-
       const canSeeBuilderRefusal =
         imp.record !== undefined &&
         isInventoryBuilder(imp.record) &&
-        (call.onClaimedImp === undefined ||
-          call.onClaimedImp === 'refused' ||
-          call.procedure === 'exec.ticket');
+        (call.onClaimedImp === 'refused' || call.procedure === 'exec.ticket');
 
       if (
-        (imp.record?.claim?.isHidden === true && !canSeeMoving && !canSeeBuilderRefusal) ||
-        (call.onClaimedImp !== undefined && !imp.record)
+        imp.record === undefined ||
+        (imp.record.claim?.isHidden === true && !canSeeBuilderRefusal)
       ) {
         return buildNotFoundError('imp', imp.text);
       }
@@ -67,10 +59,6 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
     for (const target of read.targets) {
       const decision = decide({ principal, scope: access.scope, target, now });
 
-      if (!decision.allowed && absent !== undefined && isAboutNamedImps(target)) {
-        return buildNotFoundError('imp', absent.text);
-      }
-
       if (!decision.allowed) {
         return buildForbiddenError(decision.message, decision.reason, decision.closest);
       }
@@ -78,23 +66,12 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
 
     for (const imp of named) {
       const claim = imp.record?.claim;
-      const move = toMoveClaim(claim);
       const builder = imp.record !== undefined && isInventoryBuilder(imp.record);
 
       if (
         claim !== undefined &&
-        !(call.procedure === 'imps.remove' && builder) &&
-        (call.onClaimedImp === 'refused' ||
-          (call.procedure === 'exec.ticket' && builder) ||
-          (call.onClaimedImp === undefined && access.scope !== 'read'))
+        (call.onClaimedImp === 'refused' || (call.procedure === 'exec.ticket' && builder))
       ) {
-        if (
-          move !== null &&
-          (claim.refusal.code === 'ARRIVING' || claim.refusal.code === 'MOVED')
-        ) {
-          return buildMovingError(imp.text);
-        }
-
         return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }
@@ -269,9 +246,4 @@ async function readForkTargets(input: unknown, deps: CallAccessReaders): Promise
       created,
     ],
   };
-}
-
-// A refusal of a name that no imp has is the same NOT_FOUND as a hidden imp, whatever the scope.
-function isAboutNamedImps(target: Readonly<Target>): boolean {
-  return target.on === 'imps' || target.on === 'grant';
 }

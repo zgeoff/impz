@@ -26,6 +26,7 @@ function setupTest(imps: readonly ImpRecord[] = []) {
         access: access?.on === 'none' ? null : (access ?? null),
         principal: caller,
         input,
+        onClaimedImp: 'refused',
       },
       {
         readImp: (ref) => {
@@ -198,9 +199,9 @@ test('it reads a plain name as the imp with no project', async () => {
   const ctx = setupTest([buildMockImpRecord({ name: 'pr-142', project: 'shop' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
 
-  const resolved = await ctx.run('imps.sleep', caller, { name: 'pr-142' });
-
-  expect(resolved).toStrictEqual({});
+  await expect(ctx.run('imps.sleep', caller, { name: 'pr-142' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
 test.each([['shop/pr-142'], ['shop/missing']])(

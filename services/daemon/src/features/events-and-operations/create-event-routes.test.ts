@@ -1190,24 +1190,19 @@ test('it lists an imp that left sight as it was then, however late the read', as
   expect(late.events).toStrictEqual(early.events);
 });
 
-test('it lists the removal of an image builder after a snapshot', async () => {
+test('it shows an image builder in neither a snapshot nor the events after one', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
+
+  const before = await ctx.client.events.snapshot();
+
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'ubuntu', kind: 'builder' });
 
-  const snapshot = await ctx.client.events.snapshot();
+  const after = await ctx.client.events.snapshot();
+  const page = await ctx.client.events.list(before.position);
 
-  await ctx.client.imps.remove({ name: 'imp-build-x' });
-
-  const after = await ctx.client.events.list(snapshot.position);
-
-  expect(after.events.at(-1)).toStrictEqual(
-    expect.objectContaining({
-      ev: 'ImpRemoved',
-      imp: expect.objectContaining({ name: 'imp-build-x' }),
-    }),
-  );
+  expect({ imps: after.imps, events: page.events }).toStrictEqual({ imps: [], events: [] });
 });
 
 test('it lists a reset alone for a cursor from another log', async () => {

@@ -19,7 +19,6 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import { isInventoryBuilder } from '../../platform/db/to-imp-claim';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildDiskTooSmallError } from '../../platform/errors/build-disk-too-small-error';
 import {
@@ -38,8 +37,6 @@ import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
 interface DestroyOptions {
-  readonly token?: ClaimToken;
-  readonly builder?: ImpRecord;
   readonly id?: string | undefined;
 }
 
@@ -50,7 +47,7 @@ export interface ImpCommands {
     project?: string | null,
     servicePorts?: ServicePorts,
   ) => void;
-  readonly listImps: (include?: (imp: ImpRecord) => boolean, builders?: boolean) => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
   readonly repairImp: ImpTurns['repairImp'];
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -103,15 +100,13 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     requireFreeName: (name, project, servicePorts) => {
       requireFreeName(context.config.https, name, project, servicePorts);
     },
-    listImps: async (include, builders = false) => {
+    listImps: async (include) => {
       turns.requireAdmission();
 
       const imps = await listImps(context.db);
 
       const selected = imps.filter(
-        (imp) =>
-          (imp.claim?.isHidden !== true || (builders && isInventoryBuilder(imp))) &&
-          (include?.(imp) ?? true),
+        (imp) => imp.claim?.isHidden !== true && (include?.(imp) ?? true),
       );
 
       return presenter.readApiList(selected);
@@ -168,7 +163,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
           await parts.remove(imp, name.caller);
         },
-        { removal: 'ordinary', ...(options.token !== undefined && { token: options.token }) },
+        { removal: 'ordinary' },
       );
     },
 

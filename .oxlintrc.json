@@ -745,7 +745,7 @@
           ],
           "daemon-access-decision": [
             "services/daemon/src/services/access/principal/decide.ts",
-            "services/daemon/src/services/access/{build-imps-target,collect-changed-imps,find-field,make-credential-check,read-placement}.ts"
+            "services/daemon/src/services/access/{build-imps-target,find-field,make-credential-check,read-placement}.ts"
           ],
           "daemon-access-credential-read": [
             "services/daemon/src/services/access/auth/require-live-credential.ts"
@@ -753,7 +753,7 @@
           "daemon-access-contract": ["services/daemon/src/services/access/types.ts"],
           "daemon-access-audit-types": ["services/daemon/src/services/access/audit/types.ts"],
           "daemon-access-internals": [
-            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-mutable-call-targets,require-network-scope,require-template-source,run-access-call}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-checked-call,build-write-target,find-declared-access,read-access-check,require-call-access,require-network-scope,require-template-source,run-access-call}.ts",
             "services/daemon/src/services/access/audit/{read-audit-filter,read-audited-imp,require-audit-imp,to-made-imp}.ts",
             "services/daemon/src/services/access/auth/authenticate.ts",
             "services/daemon/src/services/access/principal/{describe-expired,has-all-grant,pick-credential-verdict,pick-fresh-principal,read-imp-sight}.ts"

@@ -449,7 +449,8 @@ test('it refuses an attach without a wake to an image builder', async () => {
     ctx.imps.openAttach('imp-build-x', { session: 'main', wake: false }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
+    message:
+      'imp-build-x is an image builder that impd made for one build; impd removes it when the build ends',
   });
 });
 

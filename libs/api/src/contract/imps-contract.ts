@@ -8,6 +8,7 @@ import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema, UpdateResultSchema } from '../schemas/imp-schema';
 import { LabelsSchema } from '../schemas/labels-schema';
+import { NoInputSchema } from '../schemas/no-input-schema';
 import { OperationSchema } from '../schemas/operation-schema';
 import { PortSchema } from '../schemas/port-schema';
 import { ProjectNameSchema } from '../schemas/project-name-schema';
@@ -33,10 +34,7 @@ export const impsContract = {
     .input(ImpCreateInputSchema)
     .output(OperationSchema),
 
-  list: base
-    .meta(ACCESS.readAny)
-    .input(z.strictObject({ builders: z.boolean().optional() }).optional())
-    .output(z.array(ImpSchema)),
+  list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(ImpSchema)),
 
   get: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ImpSchema),
 
