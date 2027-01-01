@@ -7,6 +7,8 @@ import {
   buildMockNewImage,
   createHeldMove,
   createImage,
+  createMoveHosts,
+  createUbuntuImage,
   readCheckpointById,
 } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
@@ -394,6 +396,59 @@ test('#removeImpIfPresent ends the open move of an imp, then removes the imp', a
   const imps = await client.imps.list();
 
   expect(imps).toBeEmpty();
+});
+
+test('#removeImpIfPresent waits on a target for a move it can no longer give up, then removes the imp', async () => {
+  const ctx = await setupTest();
+
+  const asked = Promise.withResolvers<void>();
+  const refusedAbort = Promise.withResolvers<void>();
+
+  const hosts = await createMoveHosts(ctx.stack, {
+    targetHook: async (request, forward) => {
+      if (new URL(request.url).pathname === '/move/accept') {
+        asked.resolve();
+
+        await refusedAbort.promise;
+      }
+
+      return forward(request);
+    },
+  });
+
+  const target = hosts.target;
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: TEST_TOKEN,
+    fetch: async (request: Request) => {
+      const response = await target.impd.api.app.handle(request);
+
+      if (new URL(request.url).pathname.endsWith('/abort')) {
+        refusedAbort.resolve();
+      }
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(hosts.source);
+  await createReadyImp(hosts.source.client, { name: 'e2e-x-dev', image: 'ubuntu' });
+
+  await hosts.source.client.imps.stop({ name: 'e2e-x-dev' });
+
+  const moving = hosts.runMove('e2e-x-dev');
+
+  await asked.promise;
+  await removeImpIfPresent(client, 'e2e-x-dev');
+
+  const [sent, imps, open] = await Promise.all([moving, client.imps.list(), client.moves.list()]);
+
+  expect({ sent, imps, open }).toStrictEqual({
+    sent: { ticket: expect.any(String) },
+    imps: [],
+    open: [],
+  });
 });
 
 test('#removeImpIfPresent fails when impd refuses the removal', async () => {

@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ImpClient } from '@impz/client';
+import { waitFor } from './wait-for';
 
 export interface ResetBaselineOptions {
   readonly client: ImpClient;
@@ -14,9 +15,7 @@ export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Pr
   const client = options.client;
 
   // impd refuses to remove an imp that a move holds, so the move ends first
-  await removeOpenMoves(client, (name) =>
-    options.prefixes.some((prefix) => name.startsWith(prefix)),
-  );
+  await endOpenMoves(client, (name) => options.prefixes.some((prefix) => name.startsWith(prefix)));
 
   const [imps, networks, secrets, oauthClients, tokens, images] = await Promise.all([
     client.imps.list(),
@@ -80,21 +79,53 @@ export async function removeImpIfPresent(client: ImpClient, name: string): Promi
     }
 
     // A move runs on in impd after `impz move` stops, and impd refuses to remove an
-    // imp a move holds, so the abort ends the move first.
-    await removeOpenMoves(client, (moving) => moving === name);
+    // imp a move holds, so the move ends first.
+    await endOpenMoves(client, (moving) => moving === name);
     await removeImpUnlessGone(client, name);
   }
 }
 
-async function removeOpenMoves(
-  client: ImpClient,
-  isOwned: (name: string) => boolean,
-): Promise<void> {
-  const moves = await client.moves.list();
+// A target drops a given-up imp in a later step of its own, and a target that already asks its
+// source refuses the abort and ends the move once the source answers, so the removal that follows
+// waits for every move to end, not only for the abort.
+async function endOpenMoves(client: ImpClient, isOwned: (name: string) => boolean): Promise<void> {
+  const listOwned = async () => {
+    const moves = await client.moves.list();
 
-  for (const move of moves.filter((open) => isOwned(open.imp.name))) {
-    await client.moves.abort({ ticket: move.ticket });
+    return moves.filter((open) => isOwned(open.imp.name));
+  };
+
+  for (const move of await listOwned()) {
+    await abortUnlessAsking(client, move.ticket);
   }
+
+  await waitFor(
+    'the open moves to end',
+    async () => {
+      const open = await listOwned();
+
+      if (open.length > 0) {
+        throw new Error(`moves still open: ${open.map((move) => move.ticket).join(', ')}`);
+      }
+    },
+    { intervalMs: 100 },
+  );
+}
+
+async function abortUnlessAsking(client: ImpClient, ticket: string): Promise<void> {
+  try {
+    await client.moves.abort({ ticket });
+  } catch (error) {
+    if (!isConflict(error)) {
+      throw error;
+    }
+  }
+}
+
+function isConflict(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'code' in error && error.code === 'CONFLICT'
+  );
 }
 
 async function removeImpUnlessGone(client: ImpClient, name: string): Promise<void> {

@@ -421,7 +421,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
 
-  await waitFor(
+  const received = await waitFor(
     `B to fetch ${name}`,
     async () => {
       const open = await ctx.clientB.moves.list();
@@ -431,6 +431,8 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
       if (move?.phase !== 'fetching') {
         throw new Error(`the move is ${String(move?.phase)}`);
       }
+
+      return move.ticket;
     },
     { intervalMs: 100, timeoutMs: 30_000 },
   );
@@ -460,11 +462,19 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
   await runChecked([containerCLI, 'unpause', ctx.hosts.hostB.container]);
   await moving;
 
-  await waitFor(`${name} to be gone from B`, async () => {
-    const onTarget = await readImp(name, ctx.hosts.hostB);
+  // B goes on fetching after the unpause, and hears of the abort only when it asks A to hand the
+  // imp over, so its copy can appear after the abort returns and go only when its move ends
+  const dropped = await waitFor(`B to drop ${name}`, async () => {
+    const shown = await ctx.clientB.moves.status({ ticket: received });
 
-    expect(onTarget).toBeUndefined();
+    if (shown.isOpen) {
+      throw new Error(`the move is ${shown.phase} on B`);
+    }
+
+    return shown.phase;
   });
+
+  const onTarget = await readImp(name, ctx.hosts.hostB);
 
   await runImp('start', name, '--human');
   await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
@@ -474,4 +484,5 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
   ]);
 
   expect(out).toContain('move aborted; it stays here');
+  expect({ dropped, onTarget }).toStrictEqual({ dropped: 'dropped', onTarget: undefined });
 });
