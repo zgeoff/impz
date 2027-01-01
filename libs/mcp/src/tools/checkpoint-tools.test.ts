@@ -245,7 +245,7 @@ test('it says why an imp did not boot after its restore', async () => {
 
   const restored = await ctx.rootClient.imps.get({ name: 'dev' });
 
-  invariant(restored.error);
+  invariant(restored.error !== undefined);
 
   expect(ctx.sent).toStrictEqual([
     {

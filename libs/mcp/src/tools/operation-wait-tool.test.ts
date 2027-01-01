@@ -277,7 +277,7 @@ test('it returns why an imp did not boot after its restore', async () => {
   const answer = await ctx.callTool('operation_wait', { operation });
   const imp = await client.imps.get({ name: 'dev' });
 
-  invariant(imp.error);
+  invariant(imp.error !== undefined);
 
   expect(answer).toMatchObject({
     result: {
