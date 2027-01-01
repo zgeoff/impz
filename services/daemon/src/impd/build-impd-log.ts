@@ -6,8 +6,10 @@ interface ImpdLog extends Log {
   readonly debug: Log['info'];
 }
 
-export function buildImpdLog(area: ImpdArea): ImpdLog {
-  const logger = getImpdLogger(area);
+// The log of one area of impd, or of one imp in it
+export function buildImpdLog(area: ImpdArea, impName?: string): ImpdLog {
+  const areaLogger = getImpdLogger(area);
+  const logger = impName === undefined ? areaLogger : areaLogger.with({ imp: impName });
 
   return {
     debug: (message, fields) => {

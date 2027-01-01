@@ -6,7 +6,7 @@ import { exportImp } from '../../core/definition/export-imp';
 import { parseBackupManifest } from '../../features/backups/parse-backup-manifest';
 import { buildMockDefinition } from '../imps/build-mock-definition';
 import { buildMockSavedImp } from '../imps/build-mock-saved-imp';
-import { buildStubHostParts } from './build-stub-host-parts';
+import { buildStubManifestDeps } from './build-stub-manifest-deps';
 import { writeLegacySnapshot } from './write-legacy-snapshot';
 
 function setupTest() {
@@ -85,7 +85,7 @@ test('it rewrites the manifest as version 1, which says the same about the imp',
   writeLegacySnapshot(ctx.directory);
 
   const stored = ctx.readManifest();
-  const manifest = parseBackupManifest(stored, buildStubHostParts());
+  const manifest = parseBackupManifest(stored, buildStubManifestDeps());
 
   expect(stored).toMatchObject({ version: 1, excluded: [{ id: 'imp-2', name: 'scratch' }] });
 

@@ -8,8 +8,7 @@ import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { writeFileDurably } from '../../platform/process/write-file-durably';
-import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import type { BackupPorts } from './types';
 
 const BackupStateSchema = z.object({
   lastRunAt: z.coerce.date().nullable().default(null),
@@ -37,8 +36,10 @@ export interface BackupStateFile {
 }
 
 export function createBackupState(
-  paths: Pick<ReturnType<typeof buildBackupPaths>, 'directoryPath' | 'state'>,
+  deps: Pick<BackupPorts, 'paths' | 'writeFileDurably'>,
 ): BackupStateFile {
+  const paths = deps.paths;
+
   const readState: BackupStateFile['readState'] = (options) => {
     try {
       return BackupStateSchema.parse(JSON.parse(readFileSync(paths.state, 'utf8')));
@@ -56,7 +57,8 @@ export function createBackupState(
 
   const writeState = (change: Partial<BackupState>): void => {
     mkdirSync(paths.directoryPath, { recursive: true });
-    writeFileDurably(paths.state, JSON.stringify({ ...readState(), ...change }));
+
+    deps.writeFileDurably(paths.state, JSON.stringify({ ...readState(), ...change }));
   };
 
   return { readState, writeState };

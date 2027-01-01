@@ -1,13 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import type { BackupRestore, BackupRun, BackupStatus } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { CommandRunner } from '@impz/shared/commands/types';
 import { buildBackoffMs } from '@impz/shared/limits/build-backoff-ms';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import type { createSyncedDiskCapture } from '../../core/capture/create-synced-disk-capture';
 import type { Left } from '../../core/definition/types';
-import type { DiskBudget } from '../../core/files/disk-budget';
 import type { Files, Hold, Holder } from '../../core/files/types';
 import type { Transactions } from '../../core/tables/create-transactions';
 import { isRefused } from '../../core/tables/refused';
@@ -16,11 +15,6 @@ import type { HeldRecord } from '../../core/turns/types';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
-import type { CommandRunner } from '../../platform/process/command-runner';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { buildOverdueWarning } from './build-overdue-warning';
@@ -45,7 +39,10 @@ import type {
   BackupCall,
   BackupImps,
   BackupPartDeps,
+  BackupPorts,
   BackupProgress,
+  BackupRoom,
+  BackupStorage,
   HeldHostParts,
   RestoreInput,
   RestoredImpDeps,
@@ -83,8 +80,24 @@ interface BackupService {
   readonly runScheduled: () => Promise<void>;
 }
 
-interface BackupServiceDeps extends BackupPartDeps {
-  readonly dataDir: string;
+interface DiskCaptureRequest {
+  readonly id: FilesID;
+  readonly kind: 'backup';
+  readonly holds: readonly { readonly holder: Holder; readonly label: null }[];
+  readonly principal: string;
+
+  // an imp that can't freeze its disk, or sleeps, is copied as it is
+  readonly disk: 'best-effort';
+  readonly onWarning: (phase: 'freeze' | 'thaw', error: unknown) => void;
+}
+
+interface CopiedDisk {
+  readonly storageKey: string;
+  readonly wasPending: boolean;
+  readonly isSynced: boolean;
+}
+
+interface BackupServiceDeps extends BackupPartDeps, BackupPorts {
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
@@ -94,24 +107,27 @@ interface BackupServiceDeps extends BackupPartDeps {
 
   // what an imp has that no backup of it keeps
   readonly readLeft: (path: 'kept', id: ImpID, trx: Trx) => Promise<readonly Left[]>;
-  readonly storage: StorageBackend;
+  readonly storage: BackupStorage;
   readonly restic?: Restic;
   readonly runCommand: CommandRunner;
-  readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
+
+  // copies the disk of an imp under its turn, which the caller holds
+  readonly captureDisk: (imp: HeldRecord, request: DiskCaptureRequest) => Promise<CopiedDisk>;
   readonly files: Pick<Files, 'createFiles' | 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly transactions: Pick<Transactions, 'transact' | 'read' | 'write'>;
   readonly runHold: Hold;
   readonly restoreHold: Hold;
   readonly keptHolder: Holder;
   readonly now: () => number;
-  readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
+  readonly diskBudget: BackupRoom;
 }
 
 export function createBackupService(deps: BackupServiceDeps): BackupService {
   const now = deps.now;
   const readDate = () => new Date(now());
   const storage = deps.storage;
-  const paths = buildBackupPaths(deps.dataDir);
+  const paths = deps.paths;
+  const log = deps.buildLog();
 
   const restic =
     deps.restic ??
@@ -122,7 +138,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       ignoresChangeTime: storage.kind === 'xfs',
     });
 
-  const stateFile = createBackupState(paths);
+  const stateFile = createBackupState(deps);
   const diskBudget = deps.diskBudget;
 
   const upkeep = createRepositoryUpkeep({
@@ -130,11 +146,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     state: stateFile,
     prunes: deps.backup.forget,
     now,
+    log,
   });
 
   const treeFiles = createTreeFiles({
     db: deps.db,
     paths,
+    layout: deps.layout,
     now,
     withRoom: (bytes, work) => diskBudget.withRoom(bytes, work),
   });
@@ -169,7 +187,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return at - (lastRunAt?.getTime() ?? 0) >= intervalMs;
   };
 
-  const restoreDeps = { ...deps, restic, paths, state: stateFile, now: readDate };
+  const restoreDeps = { ...deps, restic, state: stateFile, now: readDate };
 
   const readKept = async (imp: HeldRecord, revision: number | null): Promise<DiskCopy | null> => {
     if (revision === null) {
@@ -248,11 +266,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             ? 'no freeze, copied unsynced: {error}'
             : 'thaw failed (the agent thaws on its own): {error}';
 
-        getImpdLogger('backup')
-          .with({ imp: imp.name })
-          .warning(message, {
-            error: getErrorMessage(error),
-          });
+        deps.buildLog(imp.name).warn(message, { error: getErrorMessage(error) });
       },
     });
 
@@ -314,7 +328,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     } catch (error) {
       // a run that somebody cancelled says nothing about the next one
       if (signal?.aborted !== true) {
-        progress.failure = { code: readFailureCode(error) };
+        progress.failure = { code: readFailureCode(error, deps) };
       }
 
       throw error;
@@ -374,10 +388,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         if (!made.ran) {
           skipImp(imp, BUSY_REASON);
 
-          getImpdLogger('backup').with({ imp: imp.name }).info('left out: {reason}', {
-            reason: BUSY_REASON,
-          });
-
+          deps.buildLog(imp.name).info('left out: {reason}', { reason: BUSY_REASON });
           continue;
         }
 
@@ -385,9 +396,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       } catch (error) {
         skipImp(imp, getErrorMessage(error));
 
-        getImpdLogger('backup')
-          .with({ imp: imp.name })
-          .warning('left out: {error}', { error: getErrorMessage(error) });
+        deps.buildLog(imp.name).warn('left out: {error}', { error: getErrorMessage(error) });
       }
     }
 
@@ -417,6 +426,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         const manifest = readBackupManifest({
           tree,
           treePath: paths.tree,
+          layout: deps.layout,
+          buildDigestTag: deps.buildDigestTag,
           archived,
           host: host.parts,
           excluded,
@@ -443,7 +454,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         treeFiles.removeDatabase();
 
         await tree.close().catch((error: unknown) => {
-          getImpdLogger('backup').warning('could not close the backup tree: {error}', {
+          log.warn('could not close the backup tree: {error}', {
             error: getErrorMessage(error),
           });
         });
@@ -477,13 +488,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       if (deps.backup.forget && stateFile.readState().openRestore === null) {
         await restic.forget(deps.backup.keep);
       } else if (deps.backup.forget) {
-        getImpdLogger('backup').warning(
+        log.warn(
           'kept every backup: a restore of every imp is unfinished; run it again to finish it, or give up on the imps it could not restore with impz backups restore --all --merge --at {now}',
           { now: readDate().toISOString() },
         );
       }
     } catch (error) {
-      getImpdLogger('backup').warning('FORGET FAILED: {error}', { error: getErrorMessage(error) });
+      log.warn('FORGET FAILED: {error}', { error: getErrorMessage(error) });
 
       report.warning = 'Could not apply backup retention. See the daemon log for details.';
     }
@@ -551,7 +562,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
           const skipped = run.skipped.length > 0 ? `, ${String(run.skipped.length)} left out` : '';
 
-          getImpdLogger('backup').info(
+          log.info(
             '{snapshotId}: {length} imps{skipped}, {dataAddedBytes} bytes added in {durationMs}ms',
             {
               snapshotId: run.snapshotId,
@@ -568,10 +579,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 }
 
-function readFailureCode(error: unknown): string | null {
-  if (isResticLocked(error)) {
-    return 'REPOSITORY_LOCKED';
-  }
-
-  return error instanceof ImpdError ? String(error.code) : null;
+function readFailureCode(error: unknown, ports: Pick<BackupPorts, 'readErrorCode'>): string | null {
+  return isResticLocked(error) ? 'REPOSITORY_LOCKED' : ports.readErrorCode(error);
 }

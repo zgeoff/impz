@@ -5,15 +5,11 @@ import type { BackupRestore, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
+import { BackupError } from './backup-error';
 import { NOT_BACKED_UP_REASON } from './constants';
 import { createRestoredImp } from './create-restored-imp';
 import { parseBackupManifest } from './parse-backup-manifest';
@@ -53,11 +49,11 @@ export async function runRestore(
   const all = input.all;
 
   if ((all === true) === (requested !== undefined)) {
-    throw new ImpdError('BAD_REQUEST', { message: 'restore one imp by name, or all of them' });
+    throw new BackupError('BAD_REQUEST', 'restore one imp by name, or all of them');
   }
 
   if (all === true && input.as !== undefined) {
-    throw new ImpdError('BAD_REQUEST', { message: '`as` renames one imp, not all of them' });
+    throw new BackupError('BAD_REQUEST', '`as` renames one imp, not all of them');
   }
 
   // an ID, a name or project/name; the snapshots are tagged by plain name
@@ -65,7 +61,7 @@ export async function runRestore(
 
   // a name that is no reference must not read as a restore of every imp
   if (requested !== undefined && ref === null) {
-    throw new ImpdError('BAD_REQUEST', { message: `${requested} is not an imp name or ID` });
+    throw new BackupError('BAD_REQUEST', `${requested} is not an imp name or ID`);
   }
 
   const state = deps.state.readState();
@@ -105,15 +101,17 @@ export async function runRestore(
     .exhaustive();
 
   const notRestorable = found.step === null ? collectNotRestorable(manifest) : [];
+  const log = deps.buildLog();
 
-  removeRestoreFiles(deps.dataDir);
+  removeRestoreFiles(deps.paths.restoreDir, log);
 
   const present = await listImps(deps.db);
 
   if (all === true && present.length > 0 && input.merge !== true && open?.id !== point.id) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `impd has ${String(present.length)} imps already; restore --all --merge leaves them as they are and adds the backup's other imps`,
-    });
+    throw new BackupError(
+      'PRECONDITION_FAILED',
+      `impd has ${String(present.length)} imps already; restore --all --merge leaves them as they are and adds the backup's other imps`,
+    );
   }
 
   const work =
@@ -154,14 +152,10 @@ export async function runRestore(
       deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
     }
 
-    const host = await runHostPartsRestore(deps.restic, {
-      point,
-      base,
-      manifest,
-      imps: work.missing,
-      parts,
-      signal,
-    });
+    const host = await runHostPartsRestore(
+      { restic: deps.restic, log },
+      { point, base, manifest, imps: work.missing, parts, signal },
+    );
 
     failed.push(...host.failed);
 
@@ -170,7 +164,7 @@ export async function runRestore(
       const name = input.as ?? imp.name;
 
       const createImp = async () => {
-        const target = { name, image: await readTargetImage(readImage, imp) };
+        const target = { name, image: await readTargetImage(deps.guestArch, readImage, imp) };
 
         return createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir });
       };
@@ -188,8 +182,7 @@ export async function runRestore(
         const reason = getErrorMessage(created.reason);
 
         failed.push({ imp: formatImpRef(imp), reason });
-
-        getImpdLogger('backup').with({ imp: name }).warning('not restored: {reason}', { reason });
+        deps.buildLog(name).warn('not restored: {reason}', { reason });
         continue;
       }
 
@@ -200,18 +193,18 @@ export async function runRestore(
         loweredCpuLimits.push(created.value.loweredCpuLimit);
       }
 
-      const log = getImpdLogger('backup').with({ imp: name });
+      const impLog = deps.buildLog(name);
 
       for (const left of imp.copy.left) {
         // the answer has a list of its own for these
         if (left.what === 'exposure') {
           wasPublic.push(formatImpRef({ project: imp.project, name }));
         } else {
-          log.warning('came back without its {what}: {why}', { what: left.what, why: left.why });
+          impLog.warn('came back without its {what}: {why}', { what: left.what, why: left.why });
         }
       }
 
-      log.info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
+      impLog.info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
     }
 
     if (all === true && failed.length === 0) {
@@ -304,9 +297,10 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
   const points = await deps.restic.listSnapshots();
 
   if (query.pointID !== null && !points.some((point) => point.id === query.pointID)) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the repository no longer holds backup ${query.pointID}, which an unfinished restore of every imp was reading; choose another with --at, and add --merge to keep the imps that are here`,
-    });
+    throw new BackupError(
+      'PRECONDITION_FAILED',
+      `the repository no longer holds backup ${query.pointID}, which an unfinished restore of every imp was reading; choose another with --at, and add --merge to keep the imps that are here`,
+    );
   }
 
   const candidates = points
@@ -335,15 +329,18 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
     }
   }
 
-  throw buildNotFoundError('backup', `${query.label} at ${query.at.toISOString()}`);
+  throw new BackupError(
+    'NOT_FOUND',
+    `backup ${query.label} at ${query.at.toISOString()} not found`,
+  );
 }
 
 async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<RestoreManifest> {
   const base = point.paths[0] ?? deps.paths.tree;
 
-  const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
+  const manifestText = await deps.restic.dump(point.id, join(base, deps.layout.manifest));
 
-  return parseBackupManifest(JSON.parse(manifestText), deps.hostParts);
+  return parseBackupManifest(JSON.parse(manifestText), deps);
 }
 
 interface StepQuery {
@@ -426,19 +423,21 @@ function buildLeftOutError(
   label: string,
   point: ResticSnapshot,
   excluded: readonly LeftOutImp[],
-): ImpdError {
+): BackupError {
   const backup = `backup ${point.id} (${point.time.toISOString()})`;
   const unknown = excluded.find((imp) => imp.id === null);
 
   if (unknown === undefined) {
-    return new ImpdError('PRECONDITION_FAILED', {
-      message: `imp ${label} is left out of backups (${NOT_BACKED_UP_REASON}): ${backup} holds none of its files`,
-    });
+    return new BackupError(
+      'PRECONDITION_FAILED',
+      `imp ${label} is left out of backups (${NOT_BACKED_UP_REASON}): ${backup} holds none of its files`,
+    );
   }
 
-  return new ImpdError('PRECONDITION_FAILED', {
-    message: `${backup} leaves out an imp named ${unknown.name} (${NOT_BACKED_UP_REASON}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
-  });
+  return new BackupError(
+    'PRECONDITION_FAILED',
+    `${backup} leaves out an imp named ${unknown.name} (${NOT_BACKED_UP_REASON}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
+  );
 }
 
 // The imps that the backup names and has no files of
@@ -478,6 +477,7 @@ async function readSavedParts(
 }
 
 async function readTargetImage(
+  guestArch: RestoreDeps['guestArch'],
   readImage: RestoredImpDeps['readImage'],
   imp: RestorableImp,
 ): Promise<RestoredImage> {
@@ -487,6 +487,6 @@ async function readTargetImage(
   return {
     saved: here === undefined ? undefined : saved,
     name: here?.name ?? imp.copy.definition.imageName,
-    arch: saved?.arch ?? readHostGuestArch(),
+    arch: saved?.arch ?? guestArch,
   };
 }

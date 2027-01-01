@@ -37,7 +37,6 @@ async function setupTest() {
       service: {
         ...host.impd.backupWork,
         runCommand,
-        dataDir: host.dataDir,
         db: host.db,
         openDatabase: openDatabaseFile,
         imps: host.imps,

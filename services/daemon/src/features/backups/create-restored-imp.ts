@@ -5,7 +5,6 @@ import { toCreateParams } from '../../core/create/to-create-params';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildRestoredInput } from './build-restored-input';
 import { createRestoredFiles } from './create-restored-files';
 import type { ResticSnapshot } from './restic';
@@ -48,7 +47,7 @@ export async function createRestoredImp(
 
   const original = await readImpById(deps.db, imp.id);
 
-  const log = getImpdLogger('backup').with({ imp: target.name });
+  const log = deps.buildLog(target.name);
 
   const wanted = buildRestoredInput({
     imp,
@@ -57,7 +56,7 @@ export async function createRestoredImp(
     newID: original === undefined ? null : Bun.randomUUIDv7(),
     hostCpus: deps.imps.readCpuHost().hostCpus,
     onUnknownPolicy: (mode) => {
-      log.warning('unknown egress policy {egressPolicy}; imported as none', {
+      log.warn('unknown egress policy {egressPolicy}; imported as none', {
         egressPolicy: JSON.stringify(mode),
       });
     },
@@ -119,7 +118,7 @@ export async function createRestoredImp(
 
     // the next start drops it too
     if (dropped.status === 'rejected') {
-      log.warning('the restored files are still held: {error}', {
+      log.warn('the restored files are still held: {error}', {
         error: getErrorMessage(dropped.reason),
       });
     }

@@ -120,7 +120,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const createBackupDeps = (): Omit<Parameters<typeof createBackupService>[0], 'backup'> => ({
     ...host.impd.backupWork,
     runCommand,
-    dataDir: host.dataDir,
     db: host.db,
     openDatabase: openDatabaseFile,
     imps: host.imps,
@@ -510,7 +509,7 @@ test('#restoreBackup brings back every carried field of an imp, each with a valu
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   const original = await readImpById(ctx.db, imp.id);
   const other = await readImpById(ctx.db, plain.id);
@@ -1267,7 +1266,7 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [recorded] = manifest.imps;
 
   expect(recorded?.copy.definition).toMatchObject({
@@ -1307,7 +1306,7 @@ test('#runBackup leaves out a deleted checkpoint that only a fork holds', async 
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [recorded] = manifest.imps;
 
   expect(recorded?.checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['kept']);
@@ -2056,7 +2055,7 @@ test('#runBackup records the digest an imp cloned from beside the image the back
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect({ image: imp?.image, clonedFrom: imp?.copy.definition.imageDigest }).toMatchObject({
     image: { kind: 'saved', image: { digest: 'sha256:base' } },
@@ -2082,7 +2081,7 @@ test('#runBackup records an imp whose image this host holds no copy of by its im
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
   const [imp] = manifest.imps;
 
   expect({ imp, images: manifest.images.images }).toMatchObject({
@@ -2317,7 +2316,7 @@ test('#runBackup records an identity reset completed between the database snapsh
   const run = await backup;
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(
     manifest.imps.map((imp) => [imp.name, imp.copy.definition.needsNewIdentity]),
@@ -2535,7 +2534,7 @@ test('#restoreBackup rejects a restore over an imp of the same name as CONFLICT'
 
   await expect(backups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
-    data: { kind: 'imp', name: 'dev' },
+    message: 'an imp named dev exists; restore it --as another name',
   });
 });
 
@@ -2626,7 +2625,7 @@ test('#restoreBackup rejects a restore over a namesake in the same project as CO
 
   await expect(backups.restoreBackup({ name: 'forge/pr-52' })).rejects.toMatchObject({
     code: 'CONFLICT',
-    data: { kind: 'imp', name: 'forge/pr-52' },
+    message: 'an imp named forge/pr-52 exists; restore it --as another name',
   });
 });
 
@@ -2647,7 +2646,6 @@ test('#restoreBackup rejects a restore of a project imp whose host label an imp 
 
   await expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
     code: 'CONFLICT',
-    data: { kind: 'imp', name: 'forge/web' },
     message: expect.stringContaining('would share its host label web--forge with imp web--forge'),
   });
 });
@@ -2853,7 +2851,6 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -2907,7 +2904,6 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -2956,7 +2952,6 @@ test.each(['web', 'api--web'])(
 
     const freshBackups = createBackupService({
       runCommand,
-      dataDir: fresh.dataDir,
       backup: buildMockBackupConfig(),
       db: fresh.db,
       openDatabase: openDatabaseFile,
@@ -3002,7 +2997,6 @@ test('#restoreBackup brings an imp back without its image when both names the im
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -3082,7 +3076,7 @@ test('#runBackup records templates with their source imp and an identity reset s
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(manifest.images.images).toMatchObject([
     { name: 'base', source: 'oci', sourceImp: null },
@@ -3125,7 +3119,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -3659,7 +3652,7 @@ test('#runBackup leaves out an imp that is moving to another host, without waiti
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts);
+  const manifest = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork);
 
   expect(run.imps).toStrictEqual(['a']);
   expect(run.skipped).toStrictEqual([{ name: 'dev', reason: 'busy with another job' }]);
@@ -3776,7 +3769,7 @@ test('#runBackup records an imp’s grants by secret name only', async () => {
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
     grants: ['gh'],
@@ -3807,7 +3800,7 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
     grants: ['npm'],
@@ -3852,7 +3845,7 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
   const run = await scoped.backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
     grants: [],
@@ -3880,7 +3873,7 @@ test('#runBackup leaves a github-app grant with no scope out of every grant list
   const run = await scoped.backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts.grants).toStrictEqual({
     grants: [],
@@ -4219,7 +4212,7 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
-  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork.hostParts).imps;
+  const [imp] = parseBackupManifest(JSON.parse(manifestText), ctx.impd.backupWork).imps;
 
   expect(imp?.copy.parts['network-policy']?.networks).toStrictEqual(['lab']);
 });
@@ -4482,7 +4475,6 @@ test('#restoreBackup holds disk room for a restored image and for each restored 
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -5211,7 +5203,6 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -5291,7 +5282,6 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -5349,7 +5339,6 @@ test('#restoreBackup holds the size of a version 1 backup’s database copy whil
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -5489,7 +5478,6 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,
@@ -5529,7 +5517,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
 
   const freshBackups = createBackupService({
     runCommand,
-    dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
     openDatabase: openDatabaseFile,

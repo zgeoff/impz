@@ -6,6 +6,7 @@ import { exportImp } from '../../core/definition/export-imp';
 import type { ImageArtifactRecord } from '../../services/images/storage/create-image';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockDefinition } from '../../test-utils/imps/build-mock-definition';
+import { buildDigestTag } from '../../vm/storage/build-digest-tag';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import { readBackupManifest } from './read-backup-manifest';
 import type { ArchivedImp } from './read-backup-manifest';
@@ -103,6 +104,8 @@ test('it describes each imp, checkpoint and image whose files are up', () => {
       imageDigests: new Set([ctx.image.digest]),
     },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
@@ -195,6 +198,8 @@ test('it leaves out a checkpoint whose files are gone, and records that in the c
   const manifest = readBackupManifest({
     tree: { impIds: new Set(['imp-1']), checkpointIds: new Set(), imageDigests: new Set() },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, checkpoints: [checkpoint] } }],
     ]),
@@ -223,6 +228,8 @@ test('it records an imp whose image the host holds no copy of', () => {
   const manifest = readBackupManifest({
     tree: { impIds: new Set(['imp-1']), checkpointIds: new Set(), imageDigests: new Set() },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
@@ -258,6 +265,8 @@ test('it names an imp’s image by its files, not by a name that went to another
       imageDigests: new Set([other.digest, ctx.image.digest]),
     },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([['imp-1', ctx.archived]]),
     host: ctx.buildHost([other, { ...ctx.saved, name: 'im-1' }]),
     excluded: [],
@@ -289,6 +298,8 @@ test('it links an imp to its own files, not to another image under the digest it
       imageDigests: new Set([own.digest, ctx.image.digest]),
     },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: own } }]]),
     host: ctx.buildHost([
       ctx.saved,
@@ -317,6 +328,8 @@ test('it links an imp to no image when its own is gone and its name went to anot
       imageDigests: new Set([other.digest]),
     },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),
@@ -342,6 +355,8 @@ test('it links an imp to its image after the image was removed and then added ag
       imageDigests: new Set([ctx.image.digest]),
     },
     treePath: ctx.treePath,
+    layout: BACKUP_TREE,
+    buildDigestTag,
     archived: new Map([
       ['imp-1', { ...ctx.archived, imp: { ...ctx.archived.imp, image: undefined } }],
     ]),

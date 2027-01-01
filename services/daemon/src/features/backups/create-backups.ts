@@ -1,8 +1,8 @@
 import { BackupRunSchema, parseStoredBackupRestore } from '@impz/api';
 import type { Handlers, HostCall, LiveCredential, Principal } from '../../api/types';
 import type { Begun } from '../../core/events/types';
+import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { BackupWorkName } from './create-backup-operations';
 import { createBackupService } from './create-backup-service';
 import type { BackupCall } from './types';
@@ -10,6 +10,11 @@ import type { BackupCall } from './types';
 // A run falls due by the time since the last one, so a short look keeps a restart of impd from
 // putting it off by a whole interval.
 const LOOK_EVERY_S = 300;
+
+const BACKUPS_OFF = buildRefused(
+  'PRECONDITION_FAILED',
+  'backups are off: set IMP_BACKUP_REPOSITORY and IMP_BACKUP_PASSWORD_FILE, and restart imp-host',
+);
 
 interface BackupEnd {
   // the report, as its operation stores it
@@ -38,17 +43,6 @@ export function createBackups(deps: BackupsDeps) {
   const service = deps.service === null ? null : createBackupService(deps.service);
   const intervalS = deps.service?.backup.intervalS ?? LOOK_EVERY_S;
 
-  const requireService = () => {
-    if (service === null) {
-      throw new ImpdError('PRECONDITION_FAILED', {
-        message:
-          'backups are off: set IMP_BACKUP_REPOSITORY and IMP_BACKUP_PASSWORD_FILE, and restart imp-host',
-      });
-    }
-
-    return service;
-  };
-
   const beginWork = (
     name: BackupWorkName,
     call: HostCall,
@@ -67,22 +61,26 @@ export function createBackups(deps: BackupsDeps) {
   const procedures: Handlers<'backups'> = {
     backups: {
       run: async (_input, call) => {
-        const backups = requireService();
+        if (service === null) {
+          return BACKUPS_OFF;
+        }
 
-        const begun = await beginWork('run', call, backups.runBackup);
+        const begun = await beginWork('run', call, service.runBackup);
 
         return call.answer(begun, (ended) =>
           Promise.try(() => BackupRunSchema.parse(ended.result)),
         );
       },
 
-      list: () => Promise.try(() => requireService().readStatus()),
+      list: () => (service === null ? Promise.resolve(BACKUPS_OFF) : service.readStatus()),
 
       restore: async (input, call) => {
-        const backups = requireService();
+        if (service === null) {
+          return BACKUPS_OFF;
+        }
 
         const begun = await beginWork('restore', call, (asked) =>
-          backups.restoreBackup(input, asked),
+          service.restoreBackup(input, asked),
         );
 
         return call.answer(begun, (ended) =>
@@ -91,10 +89,12 @@ export function createBackups(deps: BackupsDeps) {
       },
 
       check: async (input, call) => {
-        const backups = requireService();
+        if (service === null) {
+          return BACKUPS_OFF;
+        }
 
         const begun = await beginWork('check', call, async (asked) => {
-          await backups.checkBackups(input.subset, asked);
+          await service.checkBackups(input.subset, asked);
 
           return null;
         });

@@ -5,8 +5,7 @@ import { toTagged } from '@zgeoff/std';
 import type { SavedFiles, WriteStage } from '../../core/files/types';
 import { isRefused } from '../../core/tables/refused';
 import type { FilesID, ImpID } from '../../core/tables/types';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
+import { BackupError } from './backup-error';
 import type { ResticSnapshot } from './restic';
 import type { RestorableDisk, RestorableImp, RestoredFilesDeps } from './types';
 
@@ -139,8 +138,7 @@ async function createRestoredDisk(
       const target = await open(stage.disk, 'a');
 
       await target.close();
-
-      await writeChangedBlocks(join(options.workDir, saved.path), stage.disk);
+      await deps.writeChangedBlocks(join(options.workDir, saved.path), stage.disk);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -155,7 +153,7 @@ async function createRestoredDisk(
       : named;
 
   if (isRefused(created)) {
-    throw new ImpdError(created.code, { message: created.message });
+    throw new BackupError(created.code, created.message);
   }
 
   return created;

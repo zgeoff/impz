@@ -6,15 +6,13 @@ import {
   removePartialCopy,
   writeScrubbedCopy,
 } from '../../platform/db/write-database-copy';
-import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
-import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { BackupManifest } from './backup-manifest';
+import type { BackupPorts, BackupRoom } from './types';
 
-interface TreeFilesDeps {
+interface TreeFilesDeps
+  extends Pick<BackupPorts, 'layout' | 'paths'>, Pick<BackupRoom, 'withRoom'> {
   readonly db: ImpDatabase;
-  readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'directoryPath' | 'tree'>;
   readonly now: () => number;
-  readonly withRoom: <T>(bytes: number, work: () => Promise<T>) => Promise<T>;
 }
 
 export interface TreeFiles {
@@ -26,7 +24,7 @@ export interface TreeFiles {
 // The files that a run writes into the tree itself, beside the disks that the storage backend puts
 // there
 export function createTreeFiles(deps: TreeFilesDeps): TreeFiles {
-  const database = join(deps.paths.tree, BACKUP_TREE.database);
+  const database = join(deps.paths.tree, deps.layout.database);
 
   const removeDatabase = (): void => {
     rmSync(dirname(database), { recursive: true, force: true });
@@ -46,7 +44,7 @@ export function createTreeFiles(deps: TreeFilesDeps): TreeFiles {
 
     // Only root reads it, since it can hold the hashes of the host's tokens.
     writeManifest: (manifest) => {
-      const path = join(deps.paths.tree, BACKUP_TREE.manifest);
+      const path = join(deps.paths.tree, deps.layout.manifest);
 
       rmSync(path, { force: true });
       writeFileSync(path, JSON.stringify(manifest, null, 2), { mode: 0o600 });
@@ -60,7 +58,7 @@ export function createTreeFiles(deps: TreeFilesDeps): TreeFiles {
       // SQLite can keep the copied database, a rewrite, and a rollback journal during the scrub.
       await deps.withRoom(3 * databaseBytes, () => writeScrubbedCopy(deps.db, database, deps.now));
 
-      return { path: BACKUP_TREE.database, sizeBytes: statSync(database).size };
+      return { path: deps.layout.database, sizeBytes: statSync(database).size };
     },
   };
 }

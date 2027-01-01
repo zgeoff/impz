@@ -14,6 +14,7 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCheckpointStore } from './build-checkpoint-store';
+import { buildImpdLog } from './build-impd-log';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
@@ -120,21 +121,7 @@ export function buildCheckpointDeps(
     logWarning: (message, fields) => {
       getImpdLogger('storage').warning(message, fields ?? {});
     },
-    buildLog: (impName) => {
-      const logger = getImpdLogger('imps').with({ imp: impName });
-
-      return {
-        info: (message, fields) => {
-          logger.info(message, fields ?? {});
-        },
-        warn: (message, fields) => {
-          logger.warning(message, fields ?? {});
-        },
-        error: (message, fields) => {
-          logger.error(message, fields ?? {});
-        },
-      };
-    },
+    buildLog: (impName) => buildImpdLog('imps', impName),
   };
 }
 

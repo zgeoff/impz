@@ -2,8 +2,7 @@ import { formatImpRef, isProjectImpName } from '@impz/api';
 import { match } from 'ts-pattern';
 import { findAddressRefusal, formatAddressRefusal } from '../../platform/db/find-address-refusal';
 import type { AddressRefusal, AddressedImp } from '../../platform/db/find-address-refusal';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { BackupError } from './backup-error';
 
 // A name a backed-up imp can restore under: one that fits its project, and whose addresses, its
 // services' included, no present imp holds. A name in a project can clash with an imp that has no
@@ -14,9 +13,10 @@ export function requireRestorableName(
   name: string,
 ): void {
   if (imp.project !== null && !isProjectImpName(name)) {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${name} cannot name an imp in project ${imp.project}: a name there is 3 or more characters with no doubled hyphen`,
-    });
+    throw new BackupError(
+      'BAD_REQUEST',
+      `${name} cannot name an imp in project ${imp.project}: a name there is 3 or more characters with no doubled hyphen`,
+    );
   }
 
   const claim = { project: imp.project, name, servicePorts: imp.servicePorts };
@@ -27,12 +27,13 @@ export function requireRestorableName(
   }
 
   if (refusal.kind !== 'taken') {
-    throw new ImpdError('BAD_REQUEST', {
-      message: `${formatAddressRefusal(claim, refusal)}; restore it --as another name`,
-    });
+    throw new BackupError(
+      'BAD_REQUEST',
+      `${formatAddressRefusal(claim, refusal)}; restore it --as another name`,
+    );
   }
 
-  throw buildConflictError('imp', formatImpRef(claim), formatClash(claim, refusal));
+  throw new BackupError('CONFLICT', formatClash(claim, refusal));
 }
 
 // Why the imp cannot keep its name beside the present imps, or null when none of them holds its

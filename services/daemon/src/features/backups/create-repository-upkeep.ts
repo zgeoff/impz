@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { Log } from '../../core/tables/types';
 import type { BackupStateFile } from './create-backup-state';
 import { isResticLocked } from './restic';
 import type { Restic } from './restic';
@@ -23,6 +23,7 @@ interface RepositoryUpkeepDeps {
   // off for a key that may not delete
   readonly prunes: boolean;
   readonly now: () => number;
+  readonly log: Pick<Log, 'error'>;
 }
 
 interface RepositoryUpkeep {
@@ -53,11 +54,7 @@ export function createRepositoryUpkeep(deps: RepositoryUpkeepDeps): RepositoryUp
       const message = getErrorMessage(error);
 
       deps.state.writeState({ lastCheckAt: readDate(), lastCheckError: message });
-
-      getImpdLogger('backup').error('CHECK FAILED, the repository may be damaged: {message}', {
-        message,
-      });
-
+      deps.log.error('CHECK FAILED, the repository may be damaged: {message}', { message });
       throw error;
     }
   };
@@ -75,7 +72,7 @@ export function createRepositoryUpkeep(deps: RepositoryUpkeepDeps): RepositoryUp
     } catch (error) {
       pruneLocks = isResticLocked(error) ? pruneLocks + 1 : 0;
 
-      getImpdLogger('backup').error('PRUNE FAILED: {error}', { error: getErrorMessage(error) });
+      deps.log.error('PRUNE FAILED: {error}', { error: getErrorMessage(error) });
     }
   };
 
