@@ -23,7 +23,7 @@ async function setupTest() {
 test('it returns the imp that came with the answer', async () => {
   const ctx = await setupTest();
   const changed = await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
-  const imp = await waitForImpChange(ctx.client, changed, { wanted: 'sleeping' });
+  const imp = await waitForImpChange(ctx.client, changed);
 
   expect(imp).toBe(changed.result ?? imp);
   expect(changed.result?.state).toBe('sleeping');
@@ -36,7 +36,7 @@ test('it follows work that runs on to its end', async () => {
 
   const changed = await ctx.client.imps.sleep({ name: 'dev' });
 
-  const waiting = waitForImpChange(ctx.client, changed, { wanted: 'sleeping' });
+  const waiting = waitForImpChange(ctx.client, changed);
 
   await held.reached;
 
@@ -55,7 +55,7 @@ test('it returns the imp of a wake that booted cold because its memory did not l
   ctx.fake.queue('load', 'fail');
 
   const changed = await ctx.client.imps.wake({ name: 'dev' });
-  const imp = await waitForImpChange(ctx.client, changed, { wanted: 'running' });
+  const imp = await waitForImpChange(ctx.client, changed);
 
   expect([changed.state, imp.state]).toStrictEqual(['running', 'running']);
 });
@@ -69,24 +69,35 @@ test('it throws the failure of work that ended while it was followed', async () 
 
   const changed = await ctx.client.imps.start({ name: 'dev' });
 
-  const waiting = waitForImpChange(ctx.client, changed, { wanted: 'running' });
+  const waiting = waitForImpChange(ctx.client, changed);
 
   await expect(waiting).rejects.toBeInstanceOf(OperationError);
+});
+
+test('it throws the failure of a start though another start has brought the imp up since', async () => {
+  const ctx = await setupTest();
+
+  await ctx.settled.imps.stop({ name: 'dev' });
+
+  ctx.fake.queue('boot', 'fail');
+
+  const changed = await ctx.client.imps.start({ name: 'dev' });
+
+  await Promise.allSettled([waitForImpChange(ctx.client, changed)]);
+  await ctx.settled.imps.start({ name: 'dev' });
+
+  await expect(waitForImpChange(ctx.client, changed)).rejects.toBeInstanceOf(OperationError);
 });
 
 test('it throws the code and message of an answer that says the change failed', async () => {
   const ctx = await setupTest();
 
-  const waiting = waitForImpChange(
-    ctx.client,
-    {
-      operationID: 'job',
-      state: 'failed',
-      result: null,
-      error: { code: 'DISK_FULL', message: 'The pool is full.' },
-    },
-    { wanted: 'sleeping' },
-  );
+  const waiting = waitForImpChange(ctx.client, {
+    operationID: 'job',
+    state: 'failed',
+    result: null,
+    error: { code: 'DISK_FULL', message: 'The pool is full.' },
+  });
 
   await expect(waiting).rejects.toBeInstanceOf(ORPCError);
 
@@ -105,10 +116,7 @@ test('it ends the wait on its signal and leaves the work running', async () => {
 
   const stopper = new AbortController();
 
-  const waiting = waitForImpChange(ctx.client, changed, {
-    wanted: 'sleeping',
-    signal: stopper.signal,
-  });
+  const waiting = waitForImpChange(ctx.client, changed, { signal: stopper.signal });
 
   await held.reached;
 
@@ -118,7 +126,7 @@ test('it ends the wait on its signal and leaves the work running', async () => {
 
   held.release();
 
-  const imp = await waitForImpChange(ctx.client, changed, { wanted: 'sleeping' });
+  const imp = await waitForImpChange(ctx.client, changed);
 
   expect(imp.state).toBe('sleeping');
 });

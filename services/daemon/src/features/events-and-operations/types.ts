@@ -22,6 +22,11 @@ export interface EventRouteDeps {
   readonly readEventViews: (listed: Imp[]) => Promise<Imp[]>;
 }
 
+// how work stands that a caller asked for, with a failure in the words of the API
+export type WorkState =
+  | { readonly state: 'running' | 'succeeded' }
+  | { readonly state: 'failed'; readonly code: string; readonly message: string };
+
 export interface OperationRouteDeps {
   readonly access: Pick<Access, 'isOperationVisible' | 'requireAllowed' | 'requireLive'>;
   readonly clock: Pick<Clock, 'schedule'>;
@@ -38,8 +43,11 @@ export interface OperationRouteDeps {
   // the kinds of work that starts and ends the VM of an imp, for a caller or for impd itself
   readonly lifeKinds: readonly string[];
 
-  // Resolves once the work that stored this operation first has ended, which can be later than the
-  // operation itself.
+  // How the work stands that stored this operation first. It can go on after the operation, and end
+  // otherwise. Null for work that impd didn't begin since its start.
+  readonly readWork: (operationID: string) => WorkState | null;
+
+  // resolves once that work has ended
   readonly waitForWork: (operationID: string) => Promise<void>;
 }
 

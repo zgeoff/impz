@@ -275,6 +275,7 @@ function createProcedureCall(
 
   const answerOptions = {
     clock: deps.clock,
+    calledAtMs: deps.clock.now(),
     waitSeconds,
     showFailure: (error: unknown) => {
       const shown = toInternalError(toApiError(error));

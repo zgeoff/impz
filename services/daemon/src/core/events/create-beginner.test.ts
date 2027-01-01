@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { buildRefused, isRefused } from '../tables/refused';
 import { createBeginner } from './create-beginner';
 
@@ -38,6 +39,26 @@ test('it answers with the first operation that the work stores while the work go
   const ended = await begun.ended;
 
   expect([begun.operationID, ended]).toStrictEqual(['first', 'slept']);
+});
+
+test('#runApart keeps work that the caller did not ask for out of the answer', async () => {
+  const ctx = setupTest();
+
+  const begun = await ctx.begin(async () => {
+    const starter = await ctx.beginner.runApart(() => {
+      ctx.beginner.noteStored('sleep of oak');
+
+      return Promise.resolve(ctx.beginner.readStarter());
+    });
+
+    ctx.beginner.noteStored('boot of elm');
+
+    return starter;
+  });
+
+  const starter = await begun.ended;
+
+  expect([begun.operationID, starter]).toStrictEqual(['boot of elm', null]);
 });
 
 test('it answers once work that stores nothing has ended', async () => {
@@ -106,6 +127,54 @@ test('it keeps two beginners apart', async () => {
   const inside = await begun.ended;
 
   expect([begun.operationID, inside]).toStrictEqual([null, null]);
+});
+
+test.each([
+  {
+    title: 'work that was done',
+    work: () => Promise.resolve('woke'),
+    state: { state: 'succeeded' },
+  },
+  {
+    title: 'work that was refused',
+    work: () => Promise.resolve(buildRefused('LEASED', 'A lease holds it.')),
+    state: { state: 'failed', code: 'LEASED', message: 'A lease holds it.' },
+  },
+  {
+    title: 'work that failed with a code of the API',
+    work: () => Promise.reject(new ImpdError('DISK_FULL', { message: 'The pool is full.' })),
+    state: { state: 'failed', code: 'DISK_FULL', message: 'The pool is full.' },
+  },
+  {
+    title: 'work that failed for a reason that no caller may read',
+    work: () => Promise.reject(new Error('EACCES: /var/lib/impd/secret')),
+    state: { state: 'failed', code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
+  },
+])('#readWork gives the end of $title', async (row) => {
+  const ctx = setupTest();
+  const gate = Promise.withResolvers<void>();
+
+  await ctx.beginner.begin(ctx.caller, async () => {
+    ctx.beginner.noteStored('job');
+
+    await gate.promise;
+
+    return row.work();
+  });
+
+  const before = ctx.beginner.readWork('job');
+
+  gate.resolve();
+
+  await ctx.beginner.waitForWork('job');
+
+  expect([before, ctx.beginner.readWork('job')]).toStrictEqual([{ state: 'running' }, row.state]);
+});
+
+test('#readWork knows nothing of an operation that no work stored first', () => {
+  const ctx = setupTest();
+
+  expect(ctx.beginner.readWork('job')).toBeNull();
 });
 
 test('#waitForWork lasts until the work behind the operation has ended, failed work included', async () => {

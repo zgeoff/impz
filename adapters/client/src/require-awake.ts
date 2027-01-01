@@ -26,7 +26,7 @@ export async function requireAwake(
     try {
       const changed = await rpc.imps.wake(input, callOptions);
 
-      return await waitForImpChange(rpc, changed, { wanted: 'running', signal });
+      return await waitForImpChange(rpc, changed, { signal });
     } catch (error) {
       throw new WakeFailureError(error);
     }

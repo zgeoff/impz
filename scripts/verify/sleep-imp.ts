@@ -8,7 +8,7 @@ export async function sleepImp(
 ): Promise<{ readonly name: string; readonly state: string }> {
   const client = await createRunClient(endpoints);
   const changed = await client.imps.sleep({ name, waitSeconds: 25 });
-  const imp = await waitForImpChange(client, changed, { wanted: 'sleeping' });
+  const imp = await waitForImpChange(client, changed);
 
   return { name: imp.name, state: imp.state };
 }

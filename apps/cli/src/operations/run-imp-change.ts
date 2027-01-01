@@ -1,4 +1,4 @@
-import type { Changed, Imp, ImpState } from '@impz/api';
+import type { Changed, Imp } from '@impz/api';
 import { waitForImpChange } from '@impz/client/internal';
 import type { CommandIO } from '../cli/command-io';
 import type { ImpClient } from '../config/create-imp-client';
@@ -14,7 +14,6 @@ interface Waits {
 interface ImpChange {
   // the saved host of the imp, null for the default one
   readonly host: string | null;
-  readonly wanted: ImpState;
   readonly send: (waits: Waits) => Promise<Changed<Imp>>;
 }
 
@@ -28,7 +27,6 @@ export async function runImpChange(
   const changed = await change.send({ waitSeconds: WAIT_SECONDS });
 
   return waitForImpChange(client, changed, {
-    wanted: change.wanted,
     waitFor: (id) => waitWithProgress(client, io, { id, host: change.host }),
   });
 }

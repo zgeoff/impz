@@ -8,8 +8,11 @@ import type { Changed } from './types';
 type Failure = Pick<Refused, 'code' | 'message'>;
 
 interface AnswerOptions {
-  readonly clock: Pick<Clock, 'schedule'>;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly waitSeconds: number;
+
+  // when the call came in: a wait for the imp's turn counts towards the seconds
+  readonly calledAtMs: number;
 
   // an error in the words of the API
   readonly showFailure: (error: unknown) => Failure;
@@ -68,18 +71,18 @@ async function settleWork<T>(options: AnswerOptions, begun: Begun<T>) {
 }
 
 async function waitForEnd<T>(options: AnswerOptions, ended: Promise<T>): Promise<T | null> {
-  if (options.waitSeconds <= 0) {
+  const endsAtMs = options.calledAtMs + Math.min(25, options.waitSeconds) * 1000;
+  const leftMs = endsAtMs - options.clock.now();
+
+  if (leftMs <= 0) {
     return null;
   }
 
   const timeout = Promise.withResolvers<null>();
 
-  const cancel = options.clock.schedule(
-    () => {
-      timeout.resolve(null);
-    },
-    Math.min(25, options.waitSeconds) * 1000,
-  );
+  const cancel = options.clock.schedule(() => {
+    timeout.resolve(null);
+  }, leftMs);
 
   try {
     return await Promise.race([ended, timeout.promise]);

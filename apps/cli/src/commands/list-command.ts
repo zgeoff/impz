@@ -88,7 +88,6 @@ export const startCommand = defineCommand({
 
       const imp = await runImpChange(client, impz.io, {
         host: impz.host,
-        wanted: 'running',
         send: (waits) => client.imps.start({ name: ctx.values.name, ...waits }),
       });
 
@@ -107,7 +106,6 @@ export const stopCommand = defineCommand({
       // a person typed it, so the imp's leases end rather than refuse it
       const imp = await runImpChange(client, impz.io, {
         host: impz.host,
-        wanted: 'stopped',
         send: (waits) => client.imps.stop({ name: ctx.values.name, force: true, ...waits }),
       });
 
@@ -138,7 +136,6 @@ export const sleepCommand = defineCommand({
       // a person typed it, so the imp's leases end rather than refuse it
       const imp = await runImpChange(client, impz.io, {
         host: impz.host,
-        wanted: 'sleeping',
         send: (waits) => client.imps.sleep({ name: ctx.values.name, force: true, ...waits }),
       });
 
@@ -156,7 +153,6 @@ export const wakeCommand = defineCommand({
 
       const imp = await runImpChange(client, impz.io, {
         host: impz.host,
-        wanted: 'running',
         send: (waits) => client.imps.wake({ name: ctx.values.name, ...waits }),
       });
 

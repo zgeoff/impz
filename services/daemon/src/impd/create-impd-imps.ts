@@ -407,7 +407,7 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleep: (id, why) => imps.trySleep({ id, why, lastUseMs: null }),
+    trySleep: (id, why) => beginner.runApart(() => imps.trySleep({ id, why, lastUseMs: null })),
     readDiskFullError: imps.readDiskFullError,
     tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,

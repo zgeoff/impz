@@ -48,14 +48,6 @@ const RUN_ACTION: Readonly<
   stop: (client, id) => client.imps.stop({ name: id, ...WAITS }),
 };
 
-const WANTED_STATE: Readonly<Record<LifecycleAction, Imp['state']>> = {
-  sleep: 'sleeping',
-  wake: 'running',
-  restart: 'running',
-  start: 'running',
-  stop: 'stopped',
-};
-
 export function ImpActions(props: ImpActionsProps) {
   const impd = useImpd();
   const refresh = useRefresh();
@@ -67,7 +59,7 @@ export function ImpActions(props: ImpActionsProps) {
     mutationFn: async (action: LifecycleAction) => {
       const changed = await RUN_ACTION[action](impd.client, id);
 
-      return waitForImpChange(impd.client, changed, { wanted: WANTED_STATE[action] });
+      return waitForImpChange(impd.client, changed);
     },
     onSettled: refresh,
   });

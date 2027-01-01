@@ -12,7 +12,14 @@ function setupTest() {
   const showFailure = mock((reason: unknown) => ({ code: String(reason), message: 'It broke.' }));
   const logFailure = mock(() => {});
 
-  return { clock, work, begun, show, logFailure, options: { clock, showFailure, logFailure } };
+  return {
+    clock,
+    work,
+    begun,
+    show,
+    logFailure,
+    options: { clock, calledAtMs: 0, showFailure, logFailure },
+  };
 }
 
 test('it passes a refusal before any work to the caller', async () => {
@@ -151,6 +158,20 @@ test('it returns the result if the operation ends during the wait', async () => 
     result: { count: 4 },
     error: null,
   });
+});
+
+test('it counts the time before the work was stored towards the wait', async () => {
+  const ctx = setupTest();
+
+  ctx.clock.advance(20_000);
+
+  const pending = answerChange({ ...ctx.options, waitSeconds: 25 }, ctx.begun, ctx.show);
+
+  ctx.clock.advance(5000);
+
+  const answer = await pending;
+
+  expect(answer).toMatchObject({ state: 'running' });
 });
 
 test('it caps a wait at twenty-five seconds without ending the work', async () => {

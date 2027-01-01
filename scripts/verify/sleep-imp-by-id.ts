@@ -9,7 +9,7 @@ export async function sleepImpById(
   const client = await createRunClient(endpoints);
   const found = await client.imps.get({ name });
   const changed = await client.imps.sleep({ name: found.id, waitSeconds: 25 });
-  const imp = await waitForImpChange(client, changed, { wanted: 'sleeping' });
+  const imp = await waitForImpChange(client, changed);
 
   return { name: imp.name, state: imp.state };
 }

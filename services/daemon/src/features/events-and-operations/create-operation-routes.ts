@@ -35,6 +35,7 @@ import { buildNotFoundError } from '../../platform/errors/build-not-found-error'
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { raceAbort } from './race-abort';
+import { toWorkedOperation } from './to-worked-operation';
 import type { OperationRouteDeps } from './types';
 
 const LIST_LIMIT = 100;
@@ -147,6 +148,14 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
       return toApiOperation(operation, { why: RESTART_RECOVERY }, kind);
     }
 
+    if (deps.lifeKinds.includes(operation.kind)) {
+      return toApiOperation(
+        toWorkedOperation(operation, deps.readWork(operation.id)),
+        parked,
+        kind,
+      );
+    }
+
     return toApiOperation(operation, parked, kind);
   };
 
@@ -183,7 +192,7 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
         return seen;
       }
 
-      // the imp shows the outcome only once the work behind its operation is over
+      // the work can go on after its first operation, and reads as running until it is over
       await raceAbort(() => deps.waitForWork(id), signal);
 
       return await readLive(call, id);

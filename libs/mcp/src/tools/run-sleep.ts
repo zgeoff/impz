@@ -27,10 +27,7 @@ export async function runSleep(context: SleepContext, reference: string): Promis
   const ends = AbortSignal.any([context.waitSignal, timeout.signal]);
 
   try {
-    const imp = await waitForImpChange(context.client, changed, {
-      wanted: 'sleeping',
-      signal: ends,
-    });
+    const imp = await waitForImpChange(context.client, changed, { signal: ends });
 
     return `${reference} is ${imp.state}.`;
   } catch (error) {

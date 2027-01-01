@@ -17,7 +17,7 @@ import type { WiredImpViews } from './wire-imp-views';
 export interface EventAndOperationWiring {
   readonly governed: Pick<EventAndOperationDeps, 'operations'> & {
     readonly templateOperation: { readonly definition: { readonly kind: string } };
-    readonly beginner: Pick<EventAndOperationDeps, 'waitForWork'>;
+    readonly beginner: Pick<EventAndOperationDeps, 'readWork' | 'waitForWork'>;
   };
   readonly imps: Pick<EventAndOperationDeps['imps'], 'events' | 'listImpRecords'> &
     Pick<ImpLists, 'listImps'>;
@@ -53,6 +53,7 @@ export function wireEventAndOperationDeps(
     operations: wiring.governed.operations,
     askedKinds: [wiring.governed.templateOperation.definition.kind],
     lifeKinds: LIFE_KINDS,
+    readWork: wiring.governed.beginner.readWork,
     waitForWork: wiring.governed.beginner.waitForWork,
     clock,
     db,

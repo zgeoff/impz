@@ -1,4 +1,4 @@
-import type { Changed, Imp, ImpState, Operation } from '@impz/api';
+import type { Changed, Imp, Operation } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import type { CallOptions } from '../types';
 import { OperationError } from './operation-error';
@@ -15,8 +15,6 @@ type ChangingClient = Parameters<typeof waitForOperation>[0] & {
 };
 
 interface ChangeWaitOptions {
-  // the state that the change brings the imp to
-  readonly wanted: ImpState;
   readonly signal?: AbortSignal | undefined;
 
   // how the caller waits for an operation, to show its progress
@@ -28,7 +26,7 @@ interface ChangeWaitOptions {
 export async function waitForImpChange(
   client: ChangingClient,
   changed: Changed<Imp>,
-  options: ChangeWaitOptions,
+  options: ChangeWaitOptions = {},
 ): Promise<Imp> {
   if (changed.result !== null) {
     return changed.result;
@@ -43,35 +41,11 @@ export async function waitForImpChange(
   const callOptions = options.signal === undefined ? {} : { signal: options.signal };
   const waitFor = options.waitFor ?? ((id: string) => waitForOperation(client, id, callOptions));
 
-  const ended = await readEnd(waitFor(changed.operationID));
+  const ended = await waitFor(changed.operationID);
 
-  if (ended.operation.impId === null) {
-    throw new OperationError(ended.operation);
+  if (ended.impId === null) {
+    throw new OperationError(ended);
   }
 
-  // an imp whose memory doesn't load boots cold, in an operation of its own
-  const imp = await client.imps.get({ name: ended.operation.impId }, callOptions);
-
-  if (ended.failure !== null && imp.state !== options.wanted) {
-    throw ended.failure;
-  }
-
-  return imp;
-}
-
-interface ChangeEnd {
-  readonly operation: Operation;
-  readonly failure: OperationError | null;
-}
-
-async function readEnd(waiting: Promise<Operation>): Promise<ChangeEnd> {
-  try {
-    return { operation: await waiting, failure: null };
-  } catch (error) {
-    if (error instanceof OperationError) {
-      return { operation: error.operation, failure: error };
-    }
-
-    throw error;
-  }
+  return client.imps.get({ name: ended.impId }, callOptions);
 }
