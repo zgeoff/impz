@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, mock, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,7 +27,6 @@ import { buildRefused, isRefused } from '../../../core/tables/refused';
 import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { toClaimKey } from '../../../platform/db/to-imp-claim';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
@@ -41,11 +40,10 @@ import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-answer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { readGroupRecord } from '../../../vm/backends/firecracker/group-record';
-import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { writeGuestTar } from '../rootfs/write-guest-tar';
-import { createImage } from '../storage/create-image';
+import type { BuildersDeps } from './create-builders';
 import { createBuilders } from './create-builders';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
@@ -692,13 +690,7 @@ test('it removes the builder of a failed build and rethrows the build error', as
 test('it removes the builders a stopped impd left, and never a user imp', async () => {
   const ctx = await setupTest();
 
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
-
+  await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'imp-build-left', image: 'base', kind: 'builder' });
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
   await ctx.restartImpd();
@@ -836,12 +828,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
     startTimer: timers.schedule,
   });
 
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
+  await ctx.createTestImage('base');
 
   const builder = await ctx.impd.imps.createImp({
     name: 'imp-build-left',
@@ -907,12 +894,7 @@ test('it never removes a user imp that took the id of a removed builder on a ret
     startTimer: timers.schedule,
   });
 
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
+  await ctx.createTestImage('base');
 
   const builder = await ctx.impd.imps.createImp({
     name: 'imp-build-left',
@@ -1098,13 +1080,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
 test('it refuses an exec in a builder', async () => {
   const ctx = await setupTest();
 
-  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
-  );
-
+  await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
   const opening = ctx.impd.imps.openExec('imp-build-x', { argv: ['sh'], tty: false });
@@ -1969,11 +1945,8 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
 test('it drops a removal retry that comes due after its impd stops', async () => {
   const ctx = await setupTest();
 
-  const timers = createFakeClock();
+  const startTimer = mock(ctx.clock.schedule);
   const destroyImpId = mock(ctx.impd.imps.destroyImpId);
-
-  destroyImpId.mockImplementationOnce(() => Promise.reject(new Error('temporarily unavailable')));
-
   const claims = createClaims();
 
   createBuilders({
@@ -1985,22 +1958,28 @@ test('it drops a removal retry that comes due after its impd stops', async () =>
     stopping: ctx.impd.stopping,
     imps: { ...ctx.impd.imps, destroyImpId },
     ensureImage: () => Promise.resolve(),
-    startTimer: timers.schedule,
+    startTimer,
   });
 
   await ctx.createTestImage('base');
 
   const imp = await ctx.imps.createImp({ name: 'imp-build-late', image: 'base', kind: 'builder' });
 
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
   await ctx.recoverBuilder(claims, imp.id);
+
+  expect(startTimer.mock.calls.map(([, durationMs]) => durationMs)).toStrictEqual([30_000]);
+
   await ctx.impd.shutdown({ sleepImps: false, deadlineMs: 0 });
 
-  fireNextTimer(timers);
+  ctx.advance(30_000);
 
-  expect({ calls: destroyImpId.mock.calls.length, pending: timers.countPending() }).toStrictEqual({
-    calls: 1,
-    pending: 0,
-  });
+  expect(destroyImpId).toHaveBeenCalledTimes(1);
+});
+
+test('it requires a stop signal for every builder', () => {
+  expectTypeOf<Omit<BuildersDeps, 'stopping'>>().not.toExtend<BuildersDeps>();
 });
 
 test('it hides a claimed helper from callers and requires its token for guest use and removal', async () => {
