@@ -428,6 +428,10 @@
           ],
           "daemon-core-hooks": ["services/daemon/src/core/life/hooks/**"],
           "daemon-artifact-row": ["services/daemon/src/core/files/artifacts/artifact-row.ts"],
+          // the name of the hold that an imp has on the files its disk was cloned from
+          "daemon-imp-disk-holder": [
+            "services/daemon/src/core/files/artifacts/build-imp-disk-holder.ts"
+          ],
           "daemon-artifact-hold-write": [
             "services/daemon/src/core/files/artifacts/write-artifact-hold.ts"
           ],
@@ -505,9 +509,10 @@
           ],
           "daemon-removal-dependencies": [
             "services/daemon/src/core/life/start/boot-params.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
+            "services/daemon/src/platform/db/{append-imp-event,list-imps,observe-imp-writes,open-database,with-imp-transaction,read-imp-by-target,to-imp-record,types}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
+          "daemon-imp-row-removal": ["services/daemon/src/core/life/remove/remove-imp-row.ts"],
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
@@ -636,7 +641,7 @@
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/sleep/cpu-identity.ts"
           ],
-          "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
+          "daemon-imp-operation-kinds": ["services/daemon/src/core/events/constants.ts"],
           "daemon-legacy-rpc-router": ["services/daemon/src/surface/create-router.ts"],
           "daemon-event-and-operation-contracts": [
             "services/daemon/src/api/{to-api-checkpoint,to-api-operation,to-create-answer,types}.ts",
@@ -833,8 +838,7 @@
           ],
           "daemon-create-request": ["services/daemon/src/core/create/{to-create-params,types}.ts"],
           "daemon-grant-formats": [
-            "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
-            "services/daemon/src/services/secrets-and-grants/grants/filtered-grant-schema.ts"
+            "services/daemon/src/services/secrets-and-grants/grants/{filtered,scoped}-grant-schema.ts"
           ],
           "daemon-surface": ["services/daemon/src/surface/**"],
           "daemon-test-utils": ["services/daemon/src/test-utils/**"],
@@ -1056,6 +1060,8 @@
             "from": ["daemon-core-create"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-imp-disk-holder",
+              "daemon-imp-operation-kinds",
               "daemon-operation-starter-format",
               "daemon-core-create",
               "daemon-platform",
@@ -1236,6 +1242,7 @@
             "ignore": ["**/*.test.ts"],
             "from": ["daemon-core-remove"],
             "allow": [
+              "daemon-imp-disk-holder",
               "daemon-operation-starter-format",
               "daemon-core-remove",
               "daemon-removal-dependencies",
@@ -1476,6 +1483,8 @@
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-imp-disk-holder",
+              "daemon-imp-operation-kinds",
               "daemon-core-hooks",
               "daemon-core-boot",
               "daemon-core-restore",
@@ -1497,6 +1506,8 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-imp-operation-kinds",
+              "daemon-imp-row-removal",
               "daemon-open-captures",
               "daemon-open-removals",
               "daemon-cold-boots",
@@ -1664,7 +1675,6 @@
               "daemon-secret-inputs",
               "daemon-part-contracts",
               "daemon-copy-part-contract",
-              "daemon-grant-formats",
               "daemon-standalone-access-tables"
             ],
             "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The composition root passes the calls to a provider in."
@@ -2690,16 +2700,10 @@
         "services/daemon/src/platform/db/migrations/**",
         // the exceptions, by the part that takes each: delete a name with its move. services/access
         "services/daemon/src/platform/caller/types.ts",
-        // services/secrets-and-grants
-        "services/daemon/src/platform/secrets/scoped-grant-schema.ts",
-        // core/files
-        "services/daemon/src/platform/db/build-imp-disk-holder.ts",
         // core/events
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after,tail-imp-events}.ts",
-        // the network slots of core/life
-        "services/daemon/src/platform/db/{allocate-slot,list-taken-slots}.ts",
         // the rows of an imp, in the core
-        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
+        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
         // the transaction that reports each imp it writes, in the core
         "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",

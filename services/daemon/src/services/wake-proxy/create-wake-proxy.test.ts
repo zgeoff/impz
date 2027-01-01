@@ -14,12 +14,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import type { ImpdBoundaries } from '../../impd/impd-deps';
-import {
-  readImpByName,
-  removeImp,
-  updateImpActivity,
-  updateImpAddress,
-} from '../../platform/db/list-imps';
+import { readImpByName, updateImpActivity, updateImpAddress } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { waitForFreeSlots } from '../../test-utils/host-net/wait-for-free-slots';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -32,6 +27,7 @@ import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { removeImp } from '../../test-utils/platform/remove-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedServicePort } from '../../test-utils/platform/seed-service-port';

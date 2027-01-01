@@ -21,7 +21,6 @@ import { readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import type { ClaimToken } from '../platform/db/types';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { buildPublicError } from '../platform/errors/build-public-error';
 import { ImpdError } from '../platform/errors/impd-error';
 import type { PolicyStore } from '../services/network-policy/types';
 import type { Grants } from '../services/secrets-and-grants/grants/types';
@@ -277,9 +276,12 @@ export function buildDepartureHost(
 }
 
 function refusePublic(imp: Parameters<typeof formatImpRef>[0]): Refused {
-  const error = buildPublicError(formatImpRef(imp));
+  const name = formatImpRef(imp);
 
-  return buildRefused(error.code, error.message);
+  return buildRefused(
+    'PRECONDITION_FAILED',
+    `${name} is public: run impz unexpose ${name} first, and impz expose on the target after the move`,
+  );
 }
 
 function requireArtifactHolder(holder: string): ArtifactHolder {

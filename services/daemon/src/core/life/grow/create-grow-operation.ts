@@ -6,7 +6,6 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import type { RequireLiveCredential } from '../../../platform/db/types';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -15,6 +14,7 @@ import { buildStoppingError } from '../../../platform/errors/build-not-found-err
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { DiskOperations } from '../../drivers/disk/types';
+import { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
 import { formatOperationPrincipal } from '../../events/format-operation-principal';
 import type { ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
@@ -23,7 +23,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import { EMPTY_DISK, MISSING_DISK } from './measure-imp-disk';
 
-export { GROW_KIND, GROW_RECOVERY } from '../../../platform/db/operations/constants';
+export { GROW_KIND, GROW_RECOVERY } from '../../events/constants';
 
 const Params = z.strictObject({
   beforeBytes: z.int().nonnegative().nullable(),

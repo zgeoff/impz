@@ -1,6 +1,6 @@
 import { defineOperation } from '@impz/durable';
-import { CREATE_KIND } from '../../platform/db/operations/constants';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { CREATE_KIND } from '../events/constants';
 import { CreateParamsSchema } from './create-params-schema';
 import type { CreateOperation, CreateParams, CreateSteps } from './types';
 

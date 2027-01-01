@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { removeImp } from '../../platform/db/list-imps';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { createTestPreparedSessions } from '../../test-utils/vm/create-test-prepared-sessions';

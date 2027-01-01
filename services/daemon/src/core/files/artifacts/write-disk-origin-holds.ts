@@ -1,6 +1,6 @@
-import { buildImpDiskHolder } from '../../../platform/db/build-imp-disk-holder';
 import type { ImpQueries } from '../../../platform/db/open-database';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import { buildImpDiskHolder } from './build-imp-disk-holder';
 
 // Only the backend knows which checkpoint a disk made before artifacts was cloned from, so each
 // start records what it finds, and retention keeps the checkpoint while the disk needs it.

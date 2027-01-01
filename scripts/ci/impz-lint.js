@@ -27,6 +27,7 @@ const PART_NOUNS = new Set([
   'artifact',
   'backup',
   'broker',
+  'capture',
   'checkpoint',
   'egress',
   'exposure',
@@ -39,16 +40,24 @@ const PART_NOUNS = new Set([
   'move',
   'principal',
   'slot',
+  'template',
   'ticket',
   'vm',
 ]);
 
 // Impd's one database, its queries and its transactions carry the product's name. A guest's
-// architecture is the host's own.
-const PLATFORM_NAME = /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch\b)/giu;
+// architecture is the host's own, and JavaScript has a type for the strings of a template literal.
+const PLATFORM_NAME =
+  /Imp(?=(?:Database|Queries|Transaction)$)|guest(?=-?arch\b)|Template(?=StringsArray$)/giu;
 
 // a word of a camelCase, snake_case or kebab-case name
 const WORD = /[A-Z]+s?(?![a-z])|[A-Z]?[a-z\d]+/gu;
+
+// the kind of a stored operation or an event, such as imp.restart or artifact-create
+const STORED_KIND = /^[a-z]\w*(?:[.-]\w+)+$/u;
+
+// a hint of what to run, which only the part behind the command can give
+const CLI_COMMAND = /\bimpz [a-z]+/u;
 
 const TABLE_CALLS = new Set([
   'crossJoin',
@@ -75,6 +84,7 @@ const platformNames = {
     type: 'problem',
     messages: {
       name: 'platform knows nothing about imps or parts, and this names {{name}}. Put it in the folder of the part that owns it: docs/design/core/features-and-wiring.md#the-bottom-layer',
+      json: 'This rule can’t read a JSON file, so platform imports none. Put the data in TypeScript, or in the folder of the part that owns it.',
     },
     schema: [],
   },
@@ -84,6 +94,18 @@ const platformNames = {
     const checkName = (node, name) => {
       if (hasPartNoun(name)) {
         context.report({ node, messageId: 'name', data: { name } });
+      }
+    };
+
+    const checkText = (node, text) => {
+      if (STORED_KIND.test(text)) {
+        checkName(node, text);
+      }
+
+      const command = CLI_COMMAND.exec(text)?.[0];
+
+      if (command !== undefined) {
+        context.report({ node, messageId: 'name', data: { name: `the command ${command}` } });
       }
     };
 
@@ -127,6 +149,11 @@ const platformNames = {
       Identifier(node) {
         checkName(node, node.name);
       },
+      ImportDeclaration(node) {
+        if (node.source.value.endsWith('.json')) {
+          context.report({ node, messageId: 'json' });
+        }
+      },
       CallExpression(node) {
         const callee = node.callee;
 
@@ -144,8 +171,17 @@ const platformNames = {
         }
       },
       Literal(node) {
-        if (typeof node.value === 'string' && SQL_START.test(node.value)) {
-          checkSQL(node, node.value);
+        // the visitor of a property checks each word that is a key
+        const isKey = node.parent.type === 'Property' && node.parent.key === node;
+
+        if (typeof node.value === 'string') {
+          if (!isKey) {
+            checkText(node, node.value);
+          }
+
+          if (SQL_START.test(node.value)) {
+            checkSQL(node, node.value);
+          }
         }
       },
       Property(node) {
@@ -164,6 +200,10 @@ const platformNames = {
         }
       },
       TemplateLiteral(node) {
+        for (const quasi of node.quasis) {
+          checkText(quasi, quasi.value.cooked ?? '');
+        }
+
         const isTagged = node.parent.type === 'TaggedTemplateExpression';
 
         if (isTagged || SQL_START.test(node.quasis[0].value.cooked ?? '')) {

@@ -3,7 +3,6 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { toExactOptional, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { removeImpRow } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
@@ -17,6 +16,7 @@ import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 import { BootChildSchema } from '../start/boot-params';
 import { REMOVE_KIND, REMOVE_RECOVERY, readOpenRemovals } from './read-open-removals';
+import { removeImpRow } from './remove-imp-row';
 
 interface RemovalSteps {
   readonly now: () => number;

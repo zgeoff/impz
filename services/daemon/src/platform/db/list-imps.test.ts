@@ -7,26 +7,20 @@ import {
   writeNextBootCause,
 } from '../../core/state/list-cold-boots';
 import { commitImpFact } from '../../core/state/write-imp-fact';
-import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
-import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { createImage } from '../../services/images/storage/create-image';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import {
   JAIL_UIDS,
   createImp,
-  createImpInFreeSlot,
   listImps,
   readImpById,
   readImpByName,
   removeIdentityReset,
-  removeImp,
   updateImpActivity,
   updateImpAddress,
   updateImpRequest,
@@ -448,118 +442,6 @@ test('#listImps lists every imp by name', async () => {
   expect(imps.map((imp) => imp.name)).toStrictEqual(['a', 'b']);
 });
 
-test('#createImpInFreeSlot puts the imp in the lowest free slot', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
-  );
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
-  );
-
-  expect(imp).toMatchObject({ slot: 1, ip: '10.66.0.6' });
-});
-
-test('#createImpInFreeSlot refuses a caller whose token row is gone, and writes no imp', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
-
-  const creating = createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    {
-      count: 16,
-      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
-    },
-  );
-
-  await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  const imps = await listImps(ctx.db);
-
-  expect(imps).toStrictEqual([]);
-});
-
-test('#createImpInFreeSlot reads the caller first in the transaction that writes the imp', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-  const log = buildStatementLog(ctx.db);
-
-  await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    {
-      count: 16,
-      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
-      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
-    },
-  );
-
-  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
-    'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
-  ]);
-});
-
-test('#createImpInFreeSlot emits one ImpAdded, once it commits', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-  const head = await ctx.db.log.readHead();
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
-  );
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([{ ev: 'ImpAdded', imp, seq: head + 1, at: expect.any(Date) }]);
-});
-
 test('#updateImpAddress records the address the imp answers on', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
@@ -641,45 +523,6 @@ test('#removeIdentityReset clears a pending identity reset', async () => {
   expect(reset.isIdentityResetPending).toBeFalse();
 });
 
-test('#removeImp reports a removed imp as removed', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const isRemoved = await removeImp(ctx.db, imp.id);
-
-  expect(isRemoved).toBeTrue();
-});
-
-test('#removeImp emits one ImpRemoved', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const head = await ctx.db.log.readHead();
-
-  await removeImp(ctx.db, imp.id);
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([{ ev: 'ImpRemoved', imp, seq: head + 1, at: expect.any(Date) }]);
-});
-
-test('#removeImp reports an imp that is gone already as not removed', async () => {
-  const ctx = await createTestDatabase();
-  const isRemoved = await removeImp(ctx.db, 'missing');
-
-  expect(isRemoved).toBeFalse();
-});
-
 test.each([
   { first: { name: 'pr--shop', project: null }, second: { name: 'pr', project: 'shop' } },
   { first: { name: 'pr', project: 'shop' }, second: { name: 'pr--shop', project: null } },
@@ -719,29 +562,6 @@ test('#createImp writes no row for an imp whose host label is taken', async () =
   const imps = await listImps(ctx.db);
 
   expect(imps.map((imp) => imp.name)).toStrictEqual(['pr--shop']);
-});
-
-test('#createImpInFreeSlot stamps the time of the database clock when slots give none', async () => {
-  const ctx = await setupTest();
-
-  ctx.clock.advance(1_700_000_000_000);
-
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImpInFreeSlot(
-    ctx.db,
-    {
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      imageDigest: image.digest,
-      vcpus: 2,
-      memoryMib: 2048,
-    },
-    { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
-  );
-
-  expect(imp.createdAt).toStrictEqual(new Date(1_700_000_000_000));
 });
 
 test('#commitImpFact leaves the imp as it was when its event fails to write', async () => {

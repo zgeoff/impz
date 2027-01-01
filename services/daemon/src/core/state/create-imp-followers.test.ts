@@ -5,7 +5,6 @@ import invariant from 'tiny-invariant';
 import { createImpdTables } from '../../impd/create-impd-tables';
 import {
   removeIdentityReset,
-  removeImpRow,
   updateImpActivity,
   updateImpRequest,
 } from '../../platform/db/list-imps';
@@ -19,6 +18,7 @@ import { seedMoveClaim, updateImpMove } from '../../test-utils/platform/seed-mov
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { checkReboot } from '../life/boot/check-reboot';
 import { writeClaimedGuest } from '../life/load/write-claimed-guest';
+import { removeImpRow } from '../life/remove/remove-imp-row';
 import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';

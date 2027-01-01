@@ -1,6 +1,5 @@
 import { GrantFilterInputSchema, GrantScopeInputSchema } from '@impz/api';
 import * as z from 'zod';
-import { ScopedGrantFieldsSchema } from '../../platform/secrets/scoped-grant-schema';
 import { HasNoProtoKey } from './has-no-proto-key';
 
 const CheckpointSchema = z.strictObject({
@@ -16,13 +15,16 @@ const FilteredGrantSchema = z.strictObject({
 
 const PinSchema = z.strictObject({ name: z.string(), id: z.number() });
 const PinsSchema = z.array(PinSchema).readonly().nullable().default(null);
+const PermissionsSchema = z.record(z.string(), z.string()).nullable();
 
-const CopyScopeSchema = ScopedGrantFieldsSchema.extend({
-  scope: GrantScopeInputSchema.nullable(),
+const CopyScopeSchema = z.strictObject({
+  secret: z.string(),
   filter: GrantFilterInputSchema.nullable(),
-  permissions: HasNoProtoKey.pipe(ScopedGrantFieldsSchema.shape.permissions),
+  scope: GrantScopeInputSchema.nullable(),
+  clientId: z.string(),
+  permissions: HasNoProtoKey.pipe(PermissionsSchema),
   repoPins: PinsSchema,
-}).strict();
+});
 
 const NamesSchema = z.array(z.string()).readonly();
 

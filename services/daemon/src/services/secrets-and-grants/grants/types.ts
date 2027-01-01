@@ -6,8 +6,8 @@ import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
 import type { WritableImp } from '../../../core/write-imp/imp';
 import type { RepoPin } from '../../../platform/db/types';
-import type { ScopedGrant } from '../../../platform/secrets/scoped-grant-schema';
 import type { GrantBinding } from './pick-scope-for-grant';
+import type { ScopedGrant } from './scoped-grant-schema';
 
 // The service runs both in the transaction of the write: the caller's rights on the imp first, and
 // then its right to give the generation of the secret that the service read there.

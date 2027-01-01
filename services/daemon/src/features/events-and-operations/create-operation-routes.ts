@@ -17,12 +17,6 @@ import {
   readOpenCaptures,
 } from '../../core/capture/read-open-captures';
 import { toVisibleCreate } from '../../core/create/to-visible-create';
-import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
-import { REMOVE_KIND, REMOVE_RECOVERY } from '../../core/life/remove/read-open-removals';
-import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
-import type { Principal } from '../../platform/caller/types';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
 import {
   CREATE_KIND,
   GROW_KIND,
@@ -30,7 +24,13 @@ import {
   RESTART_KIND,
   RESTART_RECOVERY,
   RESTORE_KIND,
-} from '../../platform/db/operations/constants';
+} from '../../core/events/constants';
+import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
+import { REMOVE_KIND, REMOVE_RECOVERY } from '../../core/life/remove/read-open-removals';
+import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+import type { Principal } from '../../platform/caller/types';
+import { readImpById } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';

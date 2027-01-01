@@ -16,11 +16,13 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedArtifactGone } from '../../test-utils/platform/seed-artifact-gone';
+import { seedImageTagsGone } from '../../test-utils/platform/seed-image-tags-gone';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
 import type { LoggedImpEvent } from './imp-log-entry';
-import { createImp, removeImp, updateImpActivity } from './list-imps';
+import { createImp, updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
 import type { ImpDatabase } from './open-database';
 import { MIGRATIONS } from './run-migrations';
@@ -275,12 +277,7 @@ test.each([
       updateImpActivity(older, impID, new Date(Date.UTC(2026, 9, 1))),
   ],
   ['removed an imp', (older: ImpDatabase, impID: string) => removeImp(older, impID)],
-  [
-    'removed an image name',
-    async (older: ImpDatabase) => {
-      await older.deleteFrom('artifact_tags').where('scope', '=', 'images').execute();
-    },
-  ],
+  ['removed an image name', (older: ImpDatabase) => seedImageTagsGone({ db: older })],
   [
     'removed a checkpoint',
     (older: ImpDatabase) => seedArtifactGone({ db: older }, { artifactId: 'cp-calm' }),
