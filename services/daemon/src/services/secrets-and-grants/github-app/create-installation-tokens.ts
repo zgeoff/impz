@@ -1,13 +1,13 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import { isSameGrantScope } from '../grants/is-same-grant-scope';
 import type { Grants } from '../grants/types';
 import type { AnswerTarget } from '../read-answer';
 import type { SecretFiles } from '../secrets/secret-files';
 import { listGrantedRules } from '../storage/list-granted-rules';
 import { readSecret } from '../storage/read-secret';
-import type { SecretTableSource } from '../storage/types';
+import type { SecretTables } from '../storage/types';
 import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
 import type {
   AppReady,
@@ -75,12 +75,13 @@ export interface InstallationTokenCache extends InstallationTokens {
 }
 
 interface InstallationTokenDeps {
-  readonly db: SecretTableSource;
+  readonly storage: SecretTables;
   readonly checkRepoPins: Grants['checkRepoPins'];
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly target: AnswerTarget;
   readonly now: () => number;
   readonly withLock: <T>(name: string, work: () => Promise<T>) => Promise<T>;
+  readonly log: Log;
 }
 
 interface Entry {
@@ -161,7 +162,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
   ): Promise<void> => {
     try {
       await deps.withLock(secret.name, async () => {
-        const current = await readSecret(deps.db, secret.name);
+        const current = await readSecret(deps.storage, secret.name);
 
         if (current?.valueFile !== secret.valueFile || current.generation !== secret.generation) {
           return;
@@ -185,10 +186,10 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
         );
       });
     } catch (error) {
-      getImpdLogger('broker').warning(
-        'github-app secret {name}: could not record the outcome of a mint: {error}',
-        { name: secret.name, error: getErrorMessage(error) },
-      );
+      deps.log.warn('github-app secret {name}: could not record the outcome of a mint: {error}', {
+        name: secret.name,
+        error: getErrorMessage(error),
+      });
     }
   };
 
@@ -199,7 +200,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
     secret: Readonly<InstallationSecret>,
     scope: Readonly<GrantScope>,
   ): Promise<boolean> => {
-    const granted = await listGrantedRules(deps.db, impId);
+    const granted = await listGrantedRules(deps.storage, impId);
 
     return granted.some(
       (rule) =>
@@ -288,10 +289,11 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
     } else {
       entry.failure = { at: deps.now(), result: checked };
 
-      getImpdLogger('broker').warning(
-        'github-app secret {name}: a mint for imp {impId} failed: {error}',
-        { name: secret.name, impId, error: checked.error },
-      );
+      deps.log.warn('github-app secret {name}: a mint for imp {impId} failed: {error}', {
+        name: secret.name,
+        impId,
+        error: checked.error,
+      });
     }
 
     return checked;

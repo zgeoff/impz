@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -11,7 +10,6 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { KeptSecretFiles } from '../../../core/files/types';
-import { writeFileDurably } from '../../../platform/process/write-file-durably';
 
 // values sit unencrypted: the key would live on the same disk
 export interface SecretFiles extends KeptSecretFiles {
@@ -39,16 +37,19 @@ export function buildValueFile(name: string): string {
   return `${name}.${randomBytes(8).toString('hex')}`;
 }
 
-interface SecretFilesOptions {
-  readonly sync?: (fd: number) => void;
+interface WriteOptions {
+  readonly mode: number;
 }
+
+// Writes a temp file, then renames it, so a reader never sees half a value. It flushes each to the
+// disk, so an added secret outlives a power loss.
+type WriteFileDurably = (path: string, data: string, options: WriteOptions) => void;
 
 export function createSecretFiles(
   dataDir: string,
-  options: Readonly<SecretFilesOptions> = {},
+  writeFileDurably: WriteFileDurably,
 ): SecretFiles {
   const directory = join(dataDir, 'secrets');
-  const sync = options.sync ?? fsyncSync;
 
   mkdirSync(directory, { recursive: true, mode: 0o700 });
 
@@ -75,13 +76,11 @@ export function createSecretFiles(
   };
 
   return {
-    // a temp file then a rename, so a reader never sees half a value, each
-    // flushed to the disk, so an added secret outlives a power loss
     write: (file, value) => {
-      writeFileDurably(join(directory, file), value, { mode: 0o600, sync });
+      writeFileDurably(join(directory, file), value, { mode: 0o600 });
     },
     rewrite: (file, value) => {
-      writeFileDurably(join(directory, file), value, { mode: 0o600, sync });
+      writeFileDurably(join(directory, file), value, { mode: 0o600 });
     },
     read: (file) => {
       try {

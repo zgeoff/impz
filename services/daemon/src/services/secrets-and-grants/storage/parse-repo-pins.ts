@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import type { RepoPin } from '../../../platform/db/types';
+import type { RepoPin } from './types';
 
 const StoredPinsSchema = z.array(z.tuple([z.string(), z.number()]));
 

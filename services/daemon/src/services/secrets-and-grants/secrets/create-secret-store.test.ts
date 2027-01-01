@@ -11,6 +11,8 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../../../core/tables/refused';
 import type { HostCheck } from '../../../core/write-imp/ask';
+import { buildSecretTools } from '../../../impd/build-secret-tools';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildFakeInstallationTokens } from '../../../test-utils/network/build-fake-installation-tokens';
@@ -20,12 +22,13 @@ import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/creat
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
+import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
 import { createOAuthRefresher } from '../oauth/oauth-refresher';
 import { readSecret } from '../storage/read-secret';
 import type { SecretRecord } from '../storage/types';
 import { removeSecret, upsertSecret } from '../storage/upsert-secret';
 import { createSecretStore } from './create-secret-store';
-import { buildValueFile, createSecretFiles } from './secret-files';
+import { buildValueFile } from './secret-files';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -33,8 +36,9 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, { env: { IMP_IDENTITY_ISSUER: 'imp-host-a' } });
+  const secretTables = await openStandaloneSecretTables(harness.db);
 
-  return Object.assign(harness, { stack });
+  return Object.assign(harness, { stack, secretTables });
 }
 
 test('it sends the first refresh once the row is committed', async () => {
@@ -48,7 +52,7 @@ test('it sends the first refresh once the row is committed', async () => {
 
   network.use(
     http.post('https://auth.example.com/oauth/token', async () => {
-      seen.row = await readSecret(ctx.db, 'codex');
+      seen.row = await readSecret(ctx.secretTables, 'codex');
     }),
   );
 
@@ -185,7 +189,7 @@ test('it stores the rotated tokens in the value file', async () => {
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  const secret = await readSecret(ctx.db, 'codex');
+  const secret = await readSecret(ctx.secretTables, 'codex');
 
   invariant(secret);
 
@@ -301,7 +305,7 @@ test('it stores a preset as a static secret with the preset’s rules and variab
 
   await ctx.client.secrets.add({ name: 'claude', preset: 'anthropic', value: 'sk-fake' });
 
-  const stored = await readSecret(ctx.db, 'claude');
+  const stored = await readSecret(ctx.secretTables, 'claude');
 
   expect(stored).toMatchObject({
     kind: 'static',
@@ -316,7 +320,7 @@ test('it stores an older preset kind name as a static secret with the preset’s
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_x' });
 
-  const stored = await readSecret(ctx.db, 'gh');
+  const stored = await readSecret(ctx.secretTables, 'gh');
 
   expect(stored).toMatchObject({
     kind: 'static',
@@ -340,7 +344,7 @@ test('it stores the older kind name custom as a static secret with its rules', a
     rules: [{ host: 'api.example.com', header: 'x-token', scheme: 'raw' }],
   });
 
-  const stored = await readSecret(ctx.db, 'api');
+  const stored = await readSecret(ctx.secretTables, 'api');
 
   expect(stored).toMatchObject({
     kind: 'static',
@@ -681,7 +685,7 @@ test('it refreshes on request with the rotated token and answers after it', asyn
   });
 
   const refreshed = await ctx.client.secrets.refresh({ name: 'codex' });
-  const secret = await readSecret(ctx.db, 'codex');
+  const secret = await readSecret(ctx.secretTables, 'codex');
 
   invariant(secret);
 
@@ -844,7 +848,7 @@ test('it holds a replace behind a refresh under way, which never overwrites it',
 
   await Promise.all([refreshing, replacing]);
 
-  const secret = await readSecret(ctx.db, 'codex');
+  const secret = await readSecret(ctx.secretTables, 'codex');
 
   invariant(secret);
 
@@ -899,7 +903,7 @@ test('it holds a delete behind a refresh under way, then removes the secret', as
 
         await gate.promise;
 
-        seen.row = await readSecret(ctx.db, 'codex');
+        seen.row = await readSecret(ctx.secretTables, 'codex');
       },
       { once: true },
     ),
@@ -922,7 +926,7 @@ test('it holds a delete behind a refresh under way, then removes the secret', as
 
   await deleting;
 
-  const gone = await readSecret(ctx.db, 'codex');
+  const gone = await readSecret(ctx.secretTables, 'codex');
 
   expect(seen.row?.name).toBe('codex');
   expect(gone).toBeUndefined();
@@ -964,7 +968,7 @@ test('it answers not found for a secret deleted outside the lock during its refr
   const refreshing = ctx.client.secrets.refresh({ name: 'codex' });
 
   await reached.promise;
-  await removeSecret(ctx.db, 'codex');
+  await removeSecret(ctx.secretTables, 'codex');
 
   gate.resolve();
 
@@ -990,7 +994,7 @@ test('it shows an oauth secret whose value file is gone as needing a new sign-in
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  const secret = await readSecret(ctx.db, 'codex');
+  const secret = await readSecret(ctx.secretTables, 'codex');
 
   invariant(secret);
 
@@ -1042,7 +1046,7 @@ test('it keeps the generation and the grants through a rotation that reorders th
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules: [ruleA, ruleB] });
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
@@ -1054,7 +1058,7 @@ test('it keeps the generation and the grants through a rotation that reorders th
     replace: true,
   });
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
 
   invariant(after);
 
@@ -1088,7 +1092,7 @@ test('it refuses a changed binding without rebind and changes nothing', async ()
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   const refused = ctx.client.secrets.add({
     name: 'api',
@@ -1105,7 +1109,7 @@ test('it refuses a changed binding without rebind and changes nothing', async ()
 
   invariant(before);
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
   const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
@@ -1253,7 +1257,7 @@ test('it takes a new generation and drops every grant of the secret on a rebind'
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
   await ctx.client.grants.add({ name: 'dev-2', secret: 'api' });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
@@ -1265,7 +1269,7 @@ test('it takes a new generation and drops every grant of the secret on a rebind'
     rebind: true,
   });
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
 
   invariant(after);
 
@@ -1320,7 +1324,7 @@ test('it leaves one file, the row’s, after two rotations at once', async () =>
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v2', rules, replace: true }),
   ]);
 
-  const secret = await readSecret(ctx.db, 'api');
+  const secret = await readSecret(ctx.secretTables, 'api');
 
   invariant(secret);
 
@@ -1374,7 +1378,7 @@ test('it removes its new file and keeps the old value when a replace fails to co
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
@@ -1396,7 +1400,7 @@ test('it removes its new file and keeps the old value when a replace fails to co
     (thrown: unknown) => thrown instanceof Error && !String(thrown).includes('v2'),
   );
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(after).toStrictEqual(before);
@@ -1410,13 +1414,13 @@ test('it keeps aside a new file whose row never came, on the next start', async 
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
   await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
-  createSecretFiles(ctx.dataDir).write(buildValueFile('api'), 'v2');
+  openSecretFiles(ctx.dataDir).write(buildValueFile('api'), 'v2');
 
   await writeFile(join(ctx.dataDir, 'secrets', '.api.half-written'), 'v');
 
@@ -1438,9 +1442,13 @@ test('it removes the old file of a committed replace, on the next start', async 
 
   await ctx.impd.stop({ sleepImps: false, deadlineMs: 0 });
 
-  createSecretFiles(ctx.dataDir).write(next, 'v3');
+  openSecretFiles(ctx.dataDir).write(next, 'v3');
 
-  await upsertSecret(ctx.db, { name: 'api', kind: 'static', rules, valueFile: next }, false);
+  await upsertSecret(
+    ctx.secretTables,
+    { name: 'api', kind: 'static', rules, valueFile: next },
+    false,
+  );
 
   await ctx.restartImpd();
 
@@ -1458,7 +1466,7 @@ test('it logs an old file a replace could not remove, and serves the new value',
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
@@ -1471,7 +1479,7 @@ test('it logs an old file a replace could not remove, and serves the new value',
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v2', rules, replace: true });
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
 
   invariant(after);
 
@@ -1493,7 +1501,7 @@ test('it removes on the next start the old file a replace could not, not keeping
 
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readSecret(ctx.secretTables, 'api');
 
   invariant(before);
 
@@ -1512,7 +1520,7 @@ test('it removes on the next start the old file a replace could not, not keeping
 
   await ctx.restartImpd();
 
-  const after = await readSecret(ctx.db, 'api');
+  const after = await readSecret(ctx.secretTables, 'api');
 
   invariant(after);
 
@@ -1707,14 +1715,14 @@ test('it refuses a rule whose header is imp-identity', async () => {
 test('#addSecret leaves no secret or value file for a caller it refuses', async () => {
   const ctx = await setupTest();
 
-  const adding = ctx.impd.secrets.addSecret(
+  const added = await ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
     () => Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   );
 
-  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(added).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
 
-  const stored = await readSecret(ctx.db, 'gh');
+  const stored = await readSecret(ctx.secretTables, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(stored).toBeUndefined();
@@ -1726,7 +1734,7 @@ test('#addSecret writes no value file until the caller check has passed', async 
 
   const seen: string[][] = [];
 
-  const adding = ctx.impd.secrets.addSecret(
+  const added = await ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
     async () => {
       const listed = await readdir(join(ctx.dataDir, 'secrets'));
@@ -1737,8 +1745,7 @@ test('#addSecret writes no value file until the caller check has passed', async 
     },
   );
 
-  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
+  expect(added).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
   expect(seen).toStrictEqual([[]]);
 });
 
@@ -1762,18 +1769,18 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
 
   await ctx.impd.secrets.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
 
-  const before = await readSecret(ctx.db, 'gh');
+  const before = await readSecret(ctx.secretTables, 'gh');
 
   invariant(before);
 
-  const replacing = ctx.impd.secrets.addSecret(
+  const replaced = await ctx.impd.secrets.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-2', replace: true },
     () => Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   );
 
-  await expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(replaced).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
 
-  const after = await readSecret(ctx.db, 'gh');
+  const after = await readSecret(ctx.secretTables, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(after).toStrictEqual(before);
@@ -1802,17 +1809,16 @@ test('#refreshSecret checks its caller twice, and sends no refresh when the seco
     Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   ).mockImplementationOnce(() => Promise.resolve(null));
 
-  const refreshing = ctx.impd.secrets.refreshSecret('codex', check);
+  const refreshed = await ctx.impd.secrets.refreshSecret('codex', check);
 
-  await expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
+  expect(refreshed).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
   expect(tokens.requests).toHaveLength(sentBefore);
 });
 
 test('it refuses a github-app secret whose test mint fails, with GitHub’s status and message, and writes nothing', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+  const files = openSecretFiles(join(ctx.dataDir, 'store'));
 
   const fake = buildFakeInstallationTokens([
     {
@@ -1823,13 +1829,17 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     },
   ]);
 
+  const tools = buildSecretTools();
+
   const store = createSecretStore({
-    db: ctx.db,
+    storage: ctx.secretTables,
+    log: tools.log,
     files,
     refresher: createOAuthRefresher({
+      ...tools,
       fetch: createSendWithCA(fetch),
       now: Date.now,
-      db: ctx.db,
+      storage: ctx.secretTables,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     }),
@@ -1840,20 +1850,21 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     now: Date.now,
   });
 
-  const refusal: unknown = await store
-    .addSecret({
-      name: 'app',
-      kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
-    })
-    .catch((error: unknown) => error);
+  const refusal = await store.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  });
 
-  const stored = await readSecret(ctx.db, 'app');
+  const stored = await readSecret(ctx.secretTables, 'app');
   const written = await readdir(join(ctx.dataDir, 'store', 'secrets'));
 
-  expect(refusal).toMatchObject({
+  expect(refusal).toStrictEqual({
+    kind: 'refused',
     code: 'MINT_FAILED',
+    message:
+      "GitHub refused this secret's App key or client ID: HTTP 422 from GitHub: actions is not granted",
     data: { status: 422, message: 'actions is not granted' },
   });
 
@@ -1864,19 +1875,23 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
 test('it answers a test mint that GitHub failed with a 5xx without a status', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+  const files = openSecretFiles(join(ctx.dataDir, 'store'));
 
   const fake = buildFakeInstallationTokens([
     { kind: 'failed', status: 503, message: 'unavailable', error: 'HTTP 503 from GitHub' },
   ]);
 
+  const tools = buildSecretTools();
+
   const store = createSecretStore({
-    db: ctx.db,
+    storage: ctx.secretTables,
+    log: tools.log,
     files,
     refresher: createOAuthRefresher({
+      ...tools,
       fetch: createSendWithCA(fetch),
       now: Date.now,
-      db: ctx.db,
+      storage: ctx.secretTables,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     }),
@@ -1887,17 +1902,17 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
     now: Date.now,
   });
 
-  const refusal: unknown = await store
-    .addSecret({
-      name: 'app',
-      kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
-    })
-    .catch((error: unknown) => error);
+  const refusal = await store.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  });
 
-  expect(refusal).toMatchObject({
+  expect(refusal).toStrictEqual({
+    kind: 'refused',
     code: 'MINT_FAILED',
+    message: "GitHub refused this secret's App key or client ID: HTTP 503 from GitHub: unavailable",
     data: { status: null, message: 'unavailable' },
   });
 });
@@ -1905,16 +1920,19 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
 test('it drops the cached tokens of a github-app secret when it is replaced and when it is deleted', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+  const files = openSecretFiles(join(ctx.dataDir, 'store'));
   const fake = buildFakeInstallationTokens([{ kind: 'token', value: 'ghs_one', expiresAt: 1 }]);
+  const tools = buildSecretTools();
 
   const store = createSecretStore({
-    db: ctx.db,
+    storage: ctx.secretTables,
+    log: tools.log,
     files,
     refresher: createOAuthRefresher({
+      ...tools,
       fetch: createSendWithCA(fetch),
       now: Date.now,
-      db: ctx.db,
+      storage: ctx.secretTables,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     }),
@@ -1942,20 +1960,24 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
 test('it records the outcome of a refresh of a github-app secret', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+  const files = openSecretFiles(join(ctx.dataDir, 'store'));
 
   const fake = buildFakeInstallationTokens([
     { kind: 'token', value: 'ghs_one', expiresAt: 1 },
     { kind: 'failed', status: 404, message: 'Not Found', error: 'HTTP 404 from GitHub' },
   ]);
 
+  const tools = buildSecretTools();
+
   const store = createSecretStore({
-    db: ctx.db,
+    storage: ctx.secretTables,
+    log: tools.log,
     files,
     refresher: createOAuthRefresher({
+      ...tools,
       fetch: createSendWithCA(fetch),
       now: Date.now,
-      db: ctx.db,
+      storage: ctx.secretTables,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     }),

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedUnparsableSecretRules } from '../../../test-utils/platform/seed-unparsable-secret-rules';
@@ -16,15 +17,16 @@ test('#readSecretGeneration reads the generation of a secret whose rules are mal
 
   await seedUnparsableSecretRules(ctx, 'gh');
 
-  const generation = await readSecretGeneration(ctx.db, 'gh');
+  const storage = await openStandaloneSecretTables(ctx.db);
+  const generation = await readSecretGeneration(storage, 'gh');
 
-  expect(generation).toBeString();
-  expect(generation).toBe(secret?.generation);
+  expect(generation).toBe(secret.generation);
 });
 
 test('#readSecretGeneration returns undefined for a secret that is gone', async () => {
   const ctx = await createTestDatabase();
-  const generation = await readSecretGeneration(ctx.db, 'gone');
+  const storage = await openStandaloneSecretTables(ctx.db);
+  const generation = await readSecretGeneration(storage, 'gone');
 
   expect(generation).toBeUndefined();
 });

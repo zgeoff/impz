@@ -1,4 +1,4 @@
-import type { RepoPin } from '../../../platform/db/types';
+import type { RepoPin } from './types';
 
 export function formatRepoPins(pins: readonly RepoPin[] | null | undefined): string | null {
   return pins === null || pins === undefined

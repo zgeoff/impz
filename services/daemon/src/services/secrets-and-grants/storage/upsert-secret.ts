@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import type { BrokerRule } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { Trx } from '../../../core/tables/types';
 import { formatBindingColumns } from './format-binding-columns';
 import { readSecret, toSecretRecord } from './read-secret';
-import { resolveSecretTables } from './resolve-secret-tables';
-import type { NewSecret, SecretRecord, SecretRow, SecretTableSource, SecretTables } from './types';
+import type { NewSecret, SecretRecord, SecretRow, SecretTables } from './types';
 
-type WriteCheck = (trx: Trx) => Promise<unknown>;
+// Runs first in the write's transaction. A refusal leaves every row as it was.
+type WriteCheck = (trx: Trx) => Promise<Refused | null>;
 
 export type ReplaceOutcome =
   | {
@@ -21,12 +22,16 @@ export type ReplaceOutcome =
 
 // null when the name is taken
 export function createSecret(
-  source: SecretTableSource,
+  storage: SecretTables,
   secret: Readonly<NewSecret>,
   check?: WriteCheck,
-): Promise<SecretRecord | null> {
-  return withSecretWrite(source, async (storage, trx, atMs) => {
-    await check?.(trx);
+): Promise<SecretRecord | Refused | null> {
+  return storage.transact(async (trx, atMs) => {
+    const refused = await check?.(trx);
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     const existing = await readSecret(storage, secret.name, trx);
 
@@ -35,13 +40,17 @@ export function createSecret(
 }
 
 export function upsertSecret(
-  source: SecretTableSource,
+  storage: SecretTables,
   secret: Readonly<NewSecret>,
   rebind: boolean,
   check?: WriteCheck,
-): Promise<ReplaceOutcome> {
-  return withSecretWrite(source, async (storage, trx, atMs): Promise<ReplaceOutcome> => {
-    await check?.(trx);
+): Promise<ReplaceOutcome | Refused> {
+  return storage.transact(async (trx, atMs): Promise<ReplaceOutcome | Refused> => {
+    const refused = await check?.(trx);
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     const existing = await readSecret(storage, secret.name, trx);
 
@@ -82,12 +91,16 @@ export function upsertSecret(
 
 // the name of the value file that the secret had, or null when there is no such secret
 export function removeSecret(
-  source: SecretTableSource,
+  storage: SecretTables,
   name: string,
   check?: WriteCheck,
-): Promise<string | null> {
-  return withSecretWrite(source, async (storage, trx, atMs) => {
-    await check?.(trx);
+): Promise<string | Refused | null> {
+  return storage.transact(async (trx, atMs) => {
+    const refused = await check?.(trx);
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     const secrets = storage.tables.select(trx).from('secrets');
 
@@ -111,11 +124,11 @@ export function removeSecret(
 }
 
 // Writes each row whose name the host has no secret for, and returns the names written.
-export function createRestoredSecrets(
-  source: SecretTableSource,
+export async function createRestoredSecrets(
+  storage: SecretTables,
   rows: readonly SecretRow[],
 ): Promise<string[]> {
-  return withSecretWrite(source, async (storage, trx) => {
+  const restored = await storage.transact(async (trx) => {
     const existing = await storage.tables.select(trx).from('secrets').list();
 
     const taken = new Set(existing.map((row) => row.name));
@@ -135,18 +148,10 @@ export function createRestoredSecrets(
 
     return written;
   });
-}
 
-async function withSecretWrite<T>(
-  source: SecretTableSource,
-  write: (storage: SecretTables, trx: Trx, atMs: number) => Promise<T>,
-): Promise<T> {
-  const storage = await resolveSecretTables(source);
-  const result = await storage.transact((trx, atMs) => write(storage, trx, atMs));
+  invariant(!isRefused(restored), 'A restore of secrets never refuses.');
 
-  invariant(!isRefused(result), 'Secret writers throw their refusals.');
-
-  return result;
+  return restored;
 }
 
 async function insertSecret(

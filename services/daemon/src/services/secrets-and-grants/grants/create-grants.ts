@@ -2,10 +2,9 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
 import type { Refused } from '../../../core/tables/refused';
-import type { ImpID, Trx } from '../../../core/tables/types';
+import type { ImpID, Log, Trx } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
 import type { ImpWriter } from '../../../core/write-imp/imp-writer';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { requireOutsideSecretQueue } from '../secrets/require-outside-secret-queue';
 import { listLiveGrants } from '../storage/list-live-grants';
 import { parseFilter, parseScope } from '../storage/parse-secret-columns';
@@ -37,6 +36,7 @@ export interface GrantDeps {
 
   // runs after the followers, which end the requests that a grant no longer covers
   readonly onApplied: () => Promise<void>;
+  readonly log: Log;
 }
 
 export function createGrants(deps: GrantDeps): Grants {
@@ -51,7 +51,7 @@ export function createGrants(deps: GrantDeps): Grants {
       try {
         await follow();
       } catch (error) {
-        getImpdLogger('broker').warning('could not apply grants: {error}', {
+        deps.log.warn('could not apply grants: {error}', {
           error: getErrorMessage(error),
         });
       }

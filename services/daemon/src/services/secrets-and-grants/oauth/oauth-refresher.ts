@@ -3,16 +3,16 @@ import { getErrorMessage } from '@impz/shared';
 import { buildBackoffMs } from '@impz/shared/limits/build-backoff-ms';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { createSingleFlight } from '@impz/shared/limits/single-flight';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { startTicker } from '../../../platform/process/ticker';
-import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
+import { isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { Log } from '../../../core/tables/types';
 import { readAnswer } from '../read-answer';
 import type { AnswerTarget, OAuthFetch } from '../read-answer';
 import { runInSecretQueue } from '../secrets/require-outside-secret-queue';
 import type { SecretFiles } from '../secrets/secret-files';
 import { listSecrets } from '../storage/list-secrets';
 import { readSecret } from '../storage/read-secret';
-import type { SecretRecord, SecretTableSource } from '../storage/types';
+import type { SecretRecord, SecretTables } from '../storage/types';
 import { isDue } from './is-due';
 import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-state';
 import type { OAuthStateFile } from './parse-oauth-state';
@@ -29,14 +29,17 @@ type RefreshOutcome =
   | { readonly kind: 'superseded' }
   | { readonly kind: 'skipped' };
 
+type RefreshCheck = () => Promise<Refused | null>;
+
 export interface OAuthRefresher {
-  // `check` runs once the secret's lock is held, before the refresh writes; a refresh that names
-  // one takes the lock itself instead of joining a refresh in flight, so its failure is its own
+  // `check` runs once the secret's lock is held, before the refresh writes, and its refusal is the
+  // answer; a refresh that names one takes the lock itself instead of joining a refresh in flight,
+  // so its failure is its own
   readonly refresh: (
     name: string,
     force: boolean,
-    check?: () => Promise<unknown>,
-  ) => Promise<RefreshOutcome>;
+    check?: RefreshCheck,
+  ) => Promise<RefreshOutcome | Refused>;
 
   readonly refreshAfterRejection: (name: string, refreshedAt: number | null) => Promise<boolean>;
 
@@ -48,14 +51,22 @@ export interface OAuthRefresher {
   readonly stop: () => Promise<void>;
 }
 
+interface Loop {
+  readonly stop: () => Promise<void>;
+}
+
+// runs the task at once, and again one interval after each pass ends
+export type StartLoop = (label: string, intervalMs: number, task: () => Promise<void>) => Loop;
+
 interface OAuthRefresherDeps {
-  readonly db: SecretTableSource;
+  readonly storage: SecretTables;
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly resolveUpstream: AnswerTarget['resolveUpstream'];
   readonly fetch: OAuthFetch;
   readonly now: () => number;
   readonly timeoutMs?: number;
-  readonly timer?: TickerTimer | undefined;
+  readonly startLoop: StartLoop;
+  readonly log: Log;
 }
 
 const BACKOFF_BASE_MS = 60_000;
@@ -72,7 +83,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   };
 
   const locks = buildKeyedMutex();
-  const inflight = createSingleFlight<RefreshOutcome>();
+  const inflight = createSingleFlight<RefreshOutcome | Refused>();
 
   const backoff = new Map<string, { failures: number; nextAt: number }>();
 
@@ -84,10 +95,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const detached = new Map<string, Promise<void>>();
 
   // A refresh that checks its caller joins no other, so the stop finds it here.
-  const checkedRefreshes = new Set<Promise<RefreshOutcome>>();
+  const checkedRefreshes = new Set<Promise<RefreshOutcome | Refused>>();
 
-  const lifecycle = { stopping: false };
-  const timer: { ticker: Ticker | null } = { ticker: null };
+  const lifecycle: { stopping: boolean; loop: Loop | null } = { stopping: false, loop: null };
 
   const withLock: OAuthRefresher['withLock'] = (name, work) =>
     locks.runExclusive(name, () => runInSecretQueue(work));
@@ -105,10 +115,10 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     } catch (error) {
       unsaved.set(name, { valueFile, state });
 
-      getImpdLogger('broker').warning(
-        'oauth secret {name}: could not write its value file: {error}',
-        { name, error: getErrorMessage(error) },
-      );
+      deps.log.warn('oauth secret {name}: could not write its value file: {error}', {
+        name,
+        error: getErrorMessage(error),
+      });
 
       return false;
     }
@@ -169,9 +179,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const runRefresh = async (
     name: string,
     force: boolean,
-    check?: () => Promise<unknown>,
-  ): Promise<RefreshOutcome> => {
-    const secret = await readSecret(deps.db, name);
+    check?: RefreshCheck,
+  ): Promise<RefreshOutcome | Refused> => {
+    const secret = await readSecret(deps.storage, name);
 
     if (!isOAuthSecret(secret)) {
       unsaved.delete(name);
@@ -183,14 +193,18 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     const state = loadState(name, secret);
 
     if (state === null) {
-      getImpdLogger('broker').info('oauth secret {name}: its value file is missing or unreadable', {
+      deps.log.info('oauth secret {name}: its value file is missing or unreadable', {
         name,
       });
 
       return { kind: 'unreadable' };
     }
 
-    await check?.();
+    const refused = await check?.();
+
+    if (isRefused(refused)) {
+      return refused;
+    }
 
     if (unsaved.has(name) && !writeState(name, secret.valueFile, state)) {
       return { kind: 'transient', error: 'value file not writable' };
@@ -207,10 +221,10 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     }
 
     const classified = await sendTokenRequest(secret.oauth, state.refreshToken);
-    const current = await readSecret(deps.db, name);
+    const current = await readSecret(deps.storage, name);
 
     if (current?.valueFile !== secret.valueFile || current.generation !== secret.generation) {
-      getImpdLogger('broker').info(
+      deps.log.info(
         'oauth secret {name} was replaced or deleted during a refresh; its result was dropped',
         { name },
       );
@@ -278,7 +292,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     const rotated = refreshToken !== state.refreshToken;
 
-    getImpdLogger('broker').info(
+    deps.log.info(
       'oauth secret {name} refreshed; refresh token rotated: {rotated}; expires {expiry}',
       {
         name,
@@ -303,7 +317,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     writeState(name, secret.valueFile, { ...state, error });
 
-    getImpdLogger('broker').warning(
+    deps.log.warn(
       'oauth secret {name} could not refresh: {error}; trying again in {delayMin} min',
       { name, error, delayMin: String(Math.round(delay / 60_000)) },
     );
@@ -326,7 +340,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     writeState(name, secret.valueFile, { ...state, status: 'needs_login', error: failure.error });
 
     if (state.status !== 'needs_login') {
-      getImpdLogger('broker').warning('oauth secret {name} needs a new sign-in: {error}', {
+      deps.log.warn('oauth secret {name} needs a new sign-in: {error}', {
         name,
         error: failure.error,
       });
@@ -338,17 +352,17 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const startRefresh = async (
     name: string,
     force: boolean,
-    check?: () => Promise<unknown>,
-  ): Promise<RefreshOutcome> => {
+    check?: RefreshCheck,
+  ): Promise<RefreshOutcome | Refused> => {
     if (lifecycle.stopping) {
       return { kind: 'transient', error: 'impd is stopping' };
     }
 
-    const runChecked = async (): Promise<RefreshOutcome> => {
+    const runChecked = async (): Promise<RefreshOutcome | Refused> => {
       const running = withLock(name, async () => {
-        await check?.();
+        const refused = await check?.();
 
-        return runRefresh(name, force, check);
+        return refused ?? runRefresh(name, force, check);
       });
 
       checkedRefreshes.add(running);
@@ -360,7 +374,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       }
     };
 
-    const run = (): Promise<RefreshOutcome> =>
+    const run = (): Promise<RefreshOutcome | Refused> =>
       check === undefined
         ? inflight.run(name, () => withLock(name, () => runRefresh(name, force)))
         : runChecked();
@@ -377,8 +391,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const runRejectedRefresh = async (
     name: string,
     refreshedAt: number | null,
-  ): Promise<RefreshOutcome> => {
-    const secret = await readSecret(deps.db, name);
+  ): Promise<RefreshOutcome | Refused> => {
+    const secret = await readSecret(deps.storage, name);
 
     if (!isOAuthSecret(secret)) {
       return { kind: 'gone' };
@@ -405,10 +419,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       return { kind: 'skipped' };
     }
 
-    getImpdLogger('broker').warning(
-      'oauth secret {name}: a granted host refused its access token; refreshing',
-      { name },
-    );
+    deps.log.warn('oauth secret {name}: a granted host refused its access token; refreshing', {
+      name,
+    });
 
     return runRefresh(name, false);
   };
@@ -428,7 +441,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       return outcome.kind === 'refreshed' || outcome.kind === 'superseded';
     } catch (error) {
-      getImpdLogger('broker').warning('oauth secret {name}: {error}', {
+      deps.log.warn('oauth secret {name}: {error}', {
         name,
         error: getErrorMessage(error),
       });
@@ -450,7 +463,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
           return;
         }
 
-        const current = await readSecret(deps.db, name);
+        const current = await readSecret(deps.storage, name);
 
         if (!isOAuthSecret(current) || current.valueFile !== kept.valueFile) {
           unsaved.delete(name);
@@ -461,7 +474,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         writeState(name, kept.valueFile, kept.state);
       });
     } catch (error) {
-      getImpdLogger('broker').warning('oauth secret {name}: {error}', {
+      deps.log.warn('oauth secret {name}: {error}', {
         name,
         error: getErrorMessage(error),
       });
@@ -472,7 +485,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     try {
       await startRefresh(name, false);
     } catch (error) {
-      getImpdLogger('broker').warning('oauth secret {name}: {error}', {
+      deps.log.warn('oauth secret {name}: {error}', {
         name,
         error: getErrorMessage(error),
       });
@@ -482,7 +495,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   // A secret whose lock is held finishes in the background, so it does not stall the pass.
   const runDueRefreshes = async (): Promise<void> => {
     try {
-      for (const secret of await listSecrets(deps.db)) {
+      for (const secret of await listSecrets(deps.storage)) {
         if (lifecycle.stopping) {
           break;
         }
@@ -514,7 +527,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         }
       }
     } catch (error) {
-      getImpdLogger('broker').warning('oauth refresh check failed: {error}', {
+      deps.log.warn('oauth refresh check failed: {error}', {
         error: getErrorMessage(error),
       });
     }
@@ -536,18 +549,12 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     withLock,
     tick: runDueRefreshes,
     start: () => {
-      timer.ticker = startTicker({
-        label: 'oauth-refresh',
-        intervalMs: 60_000,
-        firstDelayMs: 0,
-        task: runDueRefreshes,
-        timer: deps.timer,
-      });
+      lifecycle.loop = deps.startLoop('oauth-refresh', 60_000, runDueRefreshes);
     },
     stop: async () => {
       lifecycle.stopping = true;
 
-      await timer.ticker?.stop();
+      await lifecycle.loop?.stop();
       await inflight.waitForAll();
       await Promise.allSettled(checkedRefreshes);
       await Promise.all(detached.values());

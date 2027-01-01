@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../../platform/ssh/authorized-keys';
 import { generateEd25519Key } from '../../../platform/ssh/generate-ed25519-key';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -13,7 +14,7 @@ import { buildStatementLog } from '../../../test-utils/platform/build-statement-
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
-import { readSecret } from '../../secrets-and-grants/storage/read-secret';
+import { readStoredSecret } from '../../../test-utils/secrets/read-stored-secret';
 import { upsertSecret } from '../../secrets-and-grants/storage/upsert-secret';
 import {
   listTokenRecords,
@@ -957,8 +958,8 @@ test('#create binds a grantable list to each secret’s generation now', async (
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
   await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
-  const gh = await readSecret(ctx.db, 'gh');
-  const npm = await readSecret(ctx.db, 'npm');
+  const gh = await readStoredSecret(ctx.db, 'gh');
+  const npm = await readStoredSecret(ctx.db, 'npm');
 
   const made = await tokens.create(
     {
@@ -985,7 +986,7 @@ test('#authenticate gives a made token’s grantable list, after a restart', asy
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  const gh = await readSecret(ctx.db, 'gh');
+  const gh = await readStoredSecret(ctx.db, 'gh');
 
   const made = await before.create(
     {
@@ -1031,7 +1032,7 @@ test('#update takes a token’s image ref prefix away and keeps its grantable li
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  const gh = await readSecret(ctx.db, 'gh');
+  const gh = await readStoredSecret(ctx.db, 'gh');
 
   const made = await tokens.create(
     {
@@ -1094,7 +1095,7 @@ test('#findSshKey gives a key’s login its token’s grantable list, after a re
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  const gh = await readSecret(ctx.db, 'gh');
+  const gh = await readStoredSecret(ctx.db, 'gh');
 
   await before.create(
     {
@@ -1210,8 +1211,10 @@ test('#update reports the stale names of the list it wrote, whatever a concurren
     buildMockPrincipal(),
   );
 
+  const storage = await openStandaloneSecretTables(ctx.db);
+
   await upsertSecret(
-    ctx.db,
+    storage,
     {
       name: 'beta',
       kind: 'static',
@@ -1235,7 +1238,7 @@ test('#update gives the token’s next caller the new list', async () => {
 
   await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
-  const npm = await readSecret(ctx.db, 'npm');
+  const npm = await readStoredSecret(ctx.db, 'npm');
 
   const made = await tokens.create(
     { name: 'agent', scope: 'manage', imps: ['dev-*'] },

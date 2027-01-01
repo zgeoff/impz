@@ -18,7 +18,6 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { listSlotLeases } from '../../../core/life/leases/list-slot-leases';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { readSecret } from '../../../services/secrets-and-grants/storage/read-secret';
 import { waitForFreeSlots } from '../../../test-utils/host-net/wait-for-free-slots';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
@@ -39,6 +38,7 @@ import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-hel
 import { seedImpName } from '../../../test-utils/platform/seed-imp-name';
 import { seedUnparsableGrantFilters } from '../../../test-utils/platform/seed-unparsable-grant-filters';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
+import { readStoredSecret } from '../../../test-utils/secrets/read-stored-secret';
 import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { seedUncheckedGrant } from '../../../test-utils/secrets/seed-unchecked-grant';
@@ -1461,7 +1461,7 @@ test('it never sends a rebound value to the host the secret had before', async (
   });
 
   await waitFor(async () => {
-    const secret = await readSecret(ctx.db, 'api');
+    const secret = await readStoredSecret(ctx.db, 'api');
     const files = await readdir(join(ctx.dataDir, 'secrets'));
 
     expect(secret?.rules[0]?.host).toBe('other.example.com');
@@ -1502,7 +1502,7 @@ test('it sends no credential for a grant whose value file is gone', async () => 
 
   await seedGrant(ctx.impd, 'dev', 'api');
 
-  const secret = await readSecret(ctx.db, 'api');
+  const secret = await readStoredSecret(ctx.db, 'api');
 
   invariant(secret);
 
@@ -2858,7 +2858,7 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
   const deleting = ctx.impd.secrets.removeSecret('app');
 
   await waitFor(async () => {
-    const row = await readSecret(ctx.db, 'app');
+    const row = await readStoredSecret(ctx.db, 'app');
 
     expect(row).toBeUndefined();
   });
@@ -2956,7 +2956,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
   const rebound = await rebinding;
   const result = await requesting;
 
-  expect(rebound.droppedGrants).toBe(1);
+  expect(rebound).toMatchObject({ droppedGrants: 1 });
 
   expect(result).toStrictEqual({
     code: 0,
@@ -3111,7 +3111,7 @@ test('it keeps sending the valid access token of a secret that needs a new sign-
 
   await ctx.guest.curl('https://api.example.com/v2');
 
-  expect(refreshed.oauth?.status).toBe('needs_login');
+  expect(refreshed).toMatchObject({ oauth: { status: 'needs_login' } });
 
   expect(ctx.seen).toStrictEqual([
     { method: 'GET', path: '/v2', authorization: 'Bearer fake-access-1', bodyBytes: 0 },
@@ -3984,7 +3984,7 @@ test('it refreshes through a token host that the test-upstreams file routes', as
 
   const refreshed = await ctx.impd.secrets.refreshSecret('codex');
 
-  expect(refreshed.oauth?.status).toBe('ready');
+  expect(refreshed).toMatchObject({ oauth: { status: 'ready' } });
   expect(refreshTokens).toStrictEqual(['fake-refresh-0', 'fake-refresh-1']);
 });
 

@@ -1,16 +1,16 @@
 import type { Trx } from '../../../core/tables/types';
 import { listLiveGrants } from './list-live-grants';
 import { parseRules, parseScope } from './parse-secret-columns';
-import type { GrantedHost, SecretTableSource } from './types';
+import type { GrantedHost, SecretTables } from './types';
 
 // Each host that a live grant serves; `impID` null reads every imp's. It parses no filter, so a
 // filter that can't be read on one imp never stops the end of another imp's connections.
 export async function listGrantedHosts(
-  source: SecretTableSource,
+  storage: SecretTables,
   impID: string | null,
   trx?: Trx,
 ): Promise<GrantedHost[]> {
-  const live = await listLiveGrants(source, impID, trx);
+  const live = await listLiveGrants(storage, impID, trx);
 
   return live.flatMap((entry) =>
     parseRules(entry.secret.rules).map((rule) => ({

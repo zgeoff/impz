@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
+import { readStoredSecret } from '../secrets/read-stored-secret';
 import { createTestDatabase } from './create-test-database';
 import { seedSecret } from './seed-secret';
 
@@ -19,7 +19,7 @@ test('it stores the secret with the time of the database clock', async () => {
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  const secret = await readSecret(ctx.db, 'gh');
+  const secret = await readStoredSecret(ctx.db, 'gh');
 
   expect(secret?.createdAt).toStrictEqual(new Date(1_700_000_000_000));
 });

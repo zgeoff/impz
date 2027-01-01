@@ -12,7 +12,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
-import { readSecret } from '../secrets-and-grants/storage/read-secret';
+import { readStoredSecret } from '../../test-utils/secrets/read-stored-secret';
 import { listTokenRecords, removeTokenRecord } from './storage/list-token-records';
 
 async function setupTest() {
@@ -467,8 +467,8 @@ test('it binds each entry to its secret’s generation at the update', async () 
 
   await ctx.client.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] });
 
-  const gh = await readSecret(ctx.db, 'gh');
-  const npm = await readSecret(ctx.db, 'npm');
+  const gh = await readStoredSecret(ctx.db, 'gh');
+  const npm = await readStoredSecret(ctx.db, 'npm');
   const records = await listTokenRecords(ctx.db);
 
   invariant(gh);

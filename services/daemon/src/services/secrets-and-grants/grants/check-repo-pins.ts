@@ -1,11 +1,10 @@
 import { toTagged } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
 import type { ImpID } from '../../../core/tables/types';
-import type { RepoPin } from '../../../platform/db/types';
 import { formatRepoPins } from '../storage/format-repo-pins';
 import { parseRepoPins } from '../storage/parse-repo-pins';
 import { parseScope } from '../storage/parse-secret-columns';
-import type { GrantRow } from '../storage/types';
+import type { GrantRow, RepoPin } from '../storage/types';
 import type { GrantDeps } from './create-grants';
 import { isSameGrantScope } from './is-same-grant-scope';
 import type { PinnedGrant, RepoPinOutcome, SeenRepo } from './types';

@@ -569,7 +569,6 @@
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"
           ],
-          "daemon-secrets": ["services/daemon/src/services/secrets-and-grants/**"],
           "daemon-secret-files": [
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
           ],
@@ -584,11 +583,6 @@
             "services/daemon/src/services/secrets-and-grants/create-token-secrets.ts",
             "services/daemon/src/services/secrets-and-grants/storage/open-secret-tables.ts",
             "services/daemon/src/services/secrets-and-grants/tables.json"
-          ],
-          "daemon-secret-inputs": [
-            "services/daemon/src/platform/db/{open-database,types,with-imp-transaction}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,ticker,write-file-durably}.ts"
           ],
           "daemon-network-policy": ["services/daemon/src/services/network-policy/**"],
           "daemon-network-policy-entries": [
@@ -1573,7 +1567,7 @@
               "services/daemon/src/services/images/**",
               "services/daemon/src/services/programs/**",
               "services/daemon/src/services/network-policy/**",
-              "services/daemon/src/services/secrets-and-grants/**",
+              "services/daemon/src/services/secrets-and-grants/**/*.test.ts",
               "services/daemon/src/services/wake-proxy/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
@@ -1638,19 +1632,6 @@
               "daemon-file-hold-contract"
             ],
             "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
-          },
-          {
-            "name": "daemon-secrets-dependencies",
-            "from": ["daemon-secrets"],
-            "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-secrets",
-              "daemon-secret-inputs",
-              "daemon-part-contracts",
-              "daemon-copy-part-contract",
-              "daemon-standalone-access-tables"
-            ],
-            "reason": "Secrets and grants reads its rows through the platform tables, and keeps its values in files of its own. The composition root passes the calls to a provider in."
           },
           {
             "name": "daemon-network-policy-dependencies",
@@ -1882,7 +1863,7 @@
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,wire-program-opener}.ts",
               "services/daemon/src/drivers/session-logs/**",
               "services/daemon/src/impd/create-impd-imps.ts",

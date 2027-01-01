@@ -5,7 +5,7 @@ import type { Refused } from '../../../core/tables/refused';
 import type { ImpID, Trx } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
 import type { WritableImp } from '../../../core/write-imp/imp';
-import type { RepoPin } from '../../../platform/db/types';
+import type { RepoPin } from '../storage/types';
 import type { GrantBinding } from './pick-scope-for-grant';
 import type { ScopedGrant } from './scoped-grant-schema';
 

@@ -44,7 +44,7 @@ async function setupTest() {
   };
 
   const listNames = async (id: ImpID): Promise<string[]> => {
-    const rules = await listGrantedRules(database.db, id);
+    const rules = await listGrantedRules(core.secretTables, id);
 
     return rules.map((granted) => granted.secretName);
   };

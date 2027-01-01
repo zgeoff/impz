@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
-import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../../platform/db/list-imps';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
@@ -39,8 +38,6 @@ test.each([
         rules: [],
       },
     );
-
-    invariant(secret, 'The fixture owns the registry secret.');
 
     const token = buildMockTokenRecord({
       id: 'runner',

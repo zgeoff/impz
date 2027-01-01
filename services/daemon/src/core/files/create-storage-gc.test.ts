@@ -10,11 +10,11 @@ import invariant from 'tiny-invariant';
 import { runChecked } from '../../platform/process/run-checked';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { createImage } from '../../services/images/storage/create-image';
-import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { openSecretFiles } from '../../test-utils/secrets/open-secret-files';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
@@ -465,7 +465,7 @@ test('it finishes a ZFS collection while a transaction that started after its li
 test('it leaves the secret values kept aside out of a GC that does not ask for them', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.dataDir);
+  const files = openSecretFiles(ctx.dataDir);
 
   files.write('late.b2', 'npm_LATE');
   files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
@@ -481,7 +481,7 @@ test('it leaves the secret values kept aside out of a GC that does not ask for t
 test('it lists the secret values kept aside when asked', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.dataDir);
+  const files = openSecretFiles(ctx.dataDir);
 
   files.write('late.b2', 'npm_LATE');
 
@@ -507,7 +507,7 @@ test('it lists the secret values kept aside when asked', async () => {
 test('it only lists the secret values kept aside when asked for orphans alone', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.dataDir);
+  const files = openSecretFiles(ctx.dataDir);
 
   files.write('late.b2', 'npm_LATE');
 
@@ -528,7 +528,7 @@ test('it only lists the secret values kept aside when asked for orphans alone', 
 test('it lists the secret values kept aside as dropped in a dry run told to remove them', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.dataDir);
+  const files = openSecretFiles(ctx.dataDir);
 
   files.write('late.b2', 'npm_LATE');
 
@@ -550,7 +550,7 @@ test('it lists the secret values kept aside as dropped in a dry run told to remo
 test('it removes the secret values kept aside when told to with orphans', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.dataDir);
+  const files = openSecretFiles(ctx.dataDir);
 
   files.write('late.b2', 'npm_LATE');
 

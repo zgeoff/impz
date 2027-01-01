@@ -12,9 +12,9 @@ import { resolveAccessTables } from '../services/access/storage/resolve-access-t
 import type { AccessTables } from '../services/access/storage/types';
 import { createImagesHostPart } from '../services/images/create-images-host-part';
 import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
-import { resolveSecretTables } from '../services/secrets-and-grants/storage/resolve-secret-tables';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
 import type { ImpdStorage } from './create-impd-storage';
+import { openStandaloneSecretTables } from './open-standalone-secret-tables';
 
 interface BackupPartsDeps {
   readonly db: ImpDatabase;
@@ -47,7 +47,7 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
 
     // A backup of version 1 keeps its secrets and tokens only in its copy of the database.
     readCopiedParts: async (copy: ImpDatabase): Promise<Readonly<Record<string, Json>>> => {
-      const secretTables = await resolveSecretTables(copy);
+      const secretTables = await openStandaloneSecretTables(copy);
       const accessTables = await resolveAccessTables(copy);
 
       const secrets = createSecretsHostPart(secretTables);

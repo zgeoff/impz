@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
@@ -11,8 +12,9 @@ import { readCopiedGrants } from './read-copied-grants';
 async function setupTest() {
   const database = await createTestDatabase();
   const imp = await createImp(database.db, buildMockNewImp({ name: 'dev' }));
+  const storage = await openStandaloneSecretTables(database.db);
 
-  return { ...database, impID: imp.id };
+  return { ...database, storage, impID: imp.id };
 }
 
 test('it reads the grants by secret name, the filtered ones apart from the open ones', async () => {
@@ -25,7 +27,7 @@ test('it reads the grants by secret name, the filtered ones apart from the open 
   await seedGrant(ctx, 'dev', 'npm', { filter: { methods: ['GET'] } });
   await seedGrant(ctx, 'dev', 'alpha');
 
-  const copied = await readCopiedGrants(ctx.db, ctx.impID);
+  const copied = await readCopiedGrants(ctx.storage, ctx.impID);
 
   expect(copied).toStrictEqual({
     grants: ['alpha', 'zeta'],
@@ -51,7 +53,7 @@ test('it reads a scoped grant with the binding of its secret and the repo IDs it
     repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
   });
 
-  const copied = await readCopiedGrants(ctx.db, ctx.impID);
+  const copied = await readCopiedGrants(ctx.storage, ctx.impID);
 
   expect(copied).toStrictEqual({
     grants: [],
@@ -85,7 +87,7 @@ test('it reads no grant of a secret that was rebound', async () => {
   });
 
   await upsertSecret(
-    ctx.db,
+    ctx.storage,
     {
       name: 'app',
       kind: 'github-app',
@@ -96,7 +98,7 @@ test('it reads no grant of a secret that was rebound', async () => {
     true,
   );
 
-  const copied = await readCopiedGrants(ctx.db, ctx.impID);
+  const copied = await readCopiedGrants(ctx.storage, ctx.impID);
 
   expect(copied).toStrictEqual({ grants: [], filteredGrants: [], scopedGrants: [] });
 });

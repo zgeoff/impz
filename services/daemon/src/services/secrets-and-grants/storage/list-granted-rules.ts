@@ -8,15 +8,15 @@ import {
   parseRules,
   parseScope,
 } from './parse-secret-columns';
-import type { GrantedRule, SecretTableSource } from './types';
+import type { GrantedRule, SecretTables } from './types';
 
 // each host that a live grant of the imp serves
 export async function listGrantedRules(
-  source: SecretTableSource,
+  storage: SecretTables,
   impID: string,
   trx?: Trx,
 ): Promise<GrantedRule[]> {
-  const live = await listLiveGrants(source, impID, trx);
+  const live = await listLiveGrants(storage, impID, trx);
 
   return live.flatMap((entry) =>
     parseRules(entry.secret.rules).map((rule) => ({

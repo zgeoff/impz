@@ -34,7 +34,6 @@ import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
 import { readImageByName } from '../../services/images/storage/create-image';
-import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -54,6 +53,7 @@ import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-use
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { listGrants } from '../../test-utils/secrets/list-grants';
+import { readStoredSecret } from '../../test-utils/secrets/read-stored-secret';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { seedUncheckedGrant } from '../../test-utils/secrets/seed-unchecked-grant';
@@ -4455,7 +4455,7 @@ test('#restoreBackup grants a restored imp against the secret as it is now', asy
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
   const back = await readImpByName(ctx.db, 'back');
-  const secret = await readSecret(ctx.db, 'gh');
+  const secret = await readStoredSecret(ctx.db, 'gh');
 
   invariant(back);
   invariant(secret);
@@ -5327,7 +5327,7 @@ test('#runBackup keeps a secret that is bound anew during the run as the old gra
 
   await seedGrant(ctx, 'dev', 'api');
 
-  const before = await readSecret(ctx.db, 'api');
+  const before = await readStoredSecret(ctx.db, 'api');
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');

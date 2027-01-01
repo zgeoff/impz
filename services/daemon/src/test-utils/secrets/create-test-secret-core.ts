@@ -5,6 +5,7 @@ import { openTableCatalog } from '../../core/tables/open-table-catalog';
 import type { ImpID, Trx } from '../../core/tables/types';
 import { createImpWriter } from '../../core/write-imp/create-imp-writer';
 import { readCoreImp } from '../../core/write-imp/read-core-imp';
+import { buildImpdLog } from '../../impd/build-impd-log';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { createGrants } from '../../services/secrets-and-grants/grants/create-grants';
 import { openSecretTables } from '../../services/secrets-and-grants/storage/open-secret-tables';
@@ -38,6 +39,7 @@ export async function createTestSecretCore(db: ImpDatabase) {
     imps: { readImp, writeImp: writer.writeImp },
     onWritten: () => {},
     onApplied: () => Promise.resolve(),
+    log: buildImpdLog('broker'),
   });
 
   return {

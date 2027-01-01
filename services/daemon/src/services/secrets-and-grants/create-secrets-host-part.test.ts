@@ -2,18 +2,18 @@ import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../core/tables/refused';
 import type { Json } from '../../core/tables/types';
+import { openStandaloneSecretTables } from '../../impd/open-standalone-secret-tables';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { createSecretsHostPart } from './create-secrets-host-part';
 import { listSecrets } from './storage/list-secrets';
 import { readSecret } from './storage/read-secret';
-import { resolveSecretTables } from './storage/resolve-secret-tables';
 
 async function setupTest() {
   const host = await createTestDatabase();
   const source = await createTestDatabase();
-  const hostTables = await resolveSecretTables(host.db);
-  const sourceTables = await resolveSecretTables(source.db);
+  const hostTables = await openStandaloneSecretTables(host.db);
+  const sourceTables = await openStandaloneSecretTables(source.db);
 
   const part = createSecretsHostPart(hostTables);
   const sourcePart = createSecretsHostPart(sourceTables);
@@ -23,6 +23,7 @@ async function setupTest() {
 
   return {
     db: host.db,
+    hostTables,
     source,
     part,
     restoreValue,
@@ -48,10 +49,8 @@ test('it brings back a secret with its generation and its value file', async () 
     valueFile: 'gh.0123456789abcdef',
   });
 
-  invariant(secret);
-
   const report = await ctx.restore();
-  const here = await readSecret(ctx.db, 'gh');
+  const here = await readSecret(ctx.hostTables, 'gh');
 
   expect(report).toStrictEqual({ restored: ['gh'], left: [] });
   expect(here).toStrictEqual(secret);
@@ -74,10 +73,8 @@ test('it keeps this host’s own secret under a name the backup has', async () =
     valueFile: 'gh.here',
   });
 
-  invariant(own);
-
   const report = await ctx.restore();
-  const here = await readSecret(ctx.db, 'gh');
+  const here = await readSecret(ctx.hostTables, 'gh');
 
   expect(report).toStrictEqual({ restored: [], left: [] });
   expect(here).toStrictEqual(own);
@@ -99,7 +96,7 @@ test('it keeps the first of two secrets of one name', async () => {
   };
 
   const report = await ctx.restoreValue([secret, { ...secret, generation: 'second' }]);
-  const kept = await readSecret(ctx.db, 'gh');
+  const kept = await readSecret(ctx.hostTables, 'gh');
 
   expect(report).toStrictEqual({ restored: ['gh'], left: [] });
   expect(kept?.generation).toBe('first');
@@ -125,7 +122,7 @@ test('it leaves out a secret of a kind it does not know, and brings back the oth
     secret,
   ]);
 
-  const here = await listSecrets(ctx.db);
+  const here = await listSecrets(ctx.hostTables);
 
   expect({ report, names: here.map((each) => each.name) }).toStrictEqual({
     report: {
@@ -154,7 +151,7 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   });
 
   const report = await ctx.restore();
-  const here = await readSecret(ctx.db, 'gh');
+  const here = await readSecret(ctx.hostTables, 'gh');
 
   expect(report).toStrictEqual({
     restored: ['npm'],

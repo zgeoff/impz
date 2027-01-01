@@ -4,11 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SECRET_PRESETS } from '@impz/api';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
+import { buildImpdLog } from '../../../impd/build-impd-log';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
 import { formatOAuthState } from '../oauth/parse-oauth-state';
-import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
+import { buildValueFile } from '../secrets/secret-files';
 import { parseGithubAppFile } from './github-app-file';
 import { rewriteGithubAppFiles } from './rewrite-github-app-files';
 
@@ -18,12 +21,14 @@ async function setupTest() {
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
   const testDatabase = await createTestDatabase();
+  const storage = await openStandaloneSecretTables(testDatabase.db);
 
-  const files = createSecretFiles(dataDir);
+  const files = openSecretFiles(dataDir);
 
   return {
     db: testDatabase.db,
     files,
+    deps: { storage, files, log: buildImpdLog('broker') },
     createGithubAppSecret: async (name: string, content: string) => {
       const valueFile = buildValueFile(name);
 
@@ -61,7 +66,7 @@ test('it rewrites a value file that holds an installation token as the key and t
     }),
   );
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   const text = ctx.files.read(valueFile) ?? '';
 
@@ -95,7 +100,7 @@ test('it rewrites a value file whose last refresh failed after a good one as a f
     }),
   );
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   expect(parseGithubAppFile(ctx.files.read(valueFile) ?? '')).toMatchObject({
     status: 'failed',
@@ -118,7 +123,7 @@ test('it leaves a value file that is already in the new format as it is', async 
 
   const valueFile = await ctx.createGithubAppSecret('app', content);
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   expect(ctx.files.read(valueFile)).toBe(content);
 });
@@ -150,7 +155,7 @@ test('it leaves the value file of an oauth secret alone', async () => {
     valueFile,
   });
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   expect(ctx.files.read(valueFile)).toBe(content);
 });
@@ -177,7 +182,7 @@ test('it rewrites a file kept aside that holds a private key and an installation
 
   const kept = ctx.files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   const text = await readFile(join(kept.directory ?? '', 'app.0123'), 'utf8');
 
@@ -212,7 +217,7 @@ test.each([
 
   ctx.files.write('orphan.0123', content);
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   expect(ctx.files.read('orphan.0123')).toBe(content);
 });
@@ -223,7 +228,7 @@ test('it skips a github-app secret whose value file is missing', async () => {
 
   ctx.files.remove(valueFile);
 
-  await rewriteGithubAppFiles(ctx.db, ctx.files);
+  await rewriteGithubAppFiles(ctx.deps);
 
   expect(ctx.files.read(valueFile)).toBeNull();
 });
