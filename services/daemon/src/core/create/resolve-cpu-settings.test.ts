@@ -253,7 +253,7 @@ test('it counts a cold boot for a wake as a wake', async () => {
   expect(cold.resources?.wakeCount).toBe(1);
 });
 
-test('it shows RAM but no CPU share from the first sampler pass', async () => {
+test('it shows RAM but no sample until the first pass over the VMs', async () => {
   const stub = buildStubCpuCgroups();
 
   const ctx = await setupTest({ cgroups: stub.cgroups });
@@ -262,15 +262,39 @@ test('it shows RAM but no CPU share from the first sampler pass', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const first = await ctx.client.imps.get({ name: 'dev' });
+  const started = await ctx.client.imps.get({ name: 'dev' });
 
-  invariant(first.resources?.sample);
+  invariant(started.resources);
 
-  expect(first.ramMib).toBe(300);
-  expect(first.resources.sample.cpuPercent).toBeUndefined();
+  expect(started.ramMib).toBe(300);
+  expect(started.resources.sample).toBeUndefined();
 });
 
-test('it shows the CPU share and the throttled time after a second sampler pass', async () => {
+test('it shows no CPU share after the first pass over the VMs', async () => {
+  const stub = buildStubCpuCgroups();
+
+  const ctx = await setupTest({
+    cgroups: stub.cgroups,
+    frozenClockMs: Date.parse('2026-10-02T12:00:00Z'),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.tickers.fire('telemetry.resources');
+
+  const first = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(first.resources?.sample).toStrictEqual({
+    measuredAt: new Date('2026-10-02T12:00:00Z'),
+    cpuThrottledMs: 0,
+    netRxBytes: 0,
+    netTxBytes: 0,
+  });
+});
+
+test('it shows the CPU share and the throttled time after a second pass over the VMs', async () => {
   const stub = buildStubCpuCgroups();
 
   const ctx = await setupTest({
@@ -282,12 +306,12 @@ test('it shows the CPU share and the throttled time after a second sampler pass'
 
   const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.get({ name: 'dev' });
+  await ctx.tickers.fire('telemetry.resources');
 
   ctx.advance(5000);
   stub.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 2_000_000 });
 
-  await ctx.imps.sampleResources();
+  await ctx.tickers.fire('telemetry.resources');
 
   const second = await ctx.client.imps.get({ name: 'dev' });
 

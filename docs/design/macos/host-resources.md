@@ -12,7 +12,7 @@ sleep accounting.
 ```mermaid
 flowchart LR
   governor["RAM governor"] --> adapter["macOS resource readers"]
-  sampler["Resource sampler"] --> adapter
+  usage["Usage of each VM"] --> adapter
   idle["Idle loop"] --> adapter
   adapter -->|VM handle| helper["imp-vz stats"]
   adapter --> host["macOS host readings"]
@@ -65,8 +65,7 @@ interface VzGroup {
   guests. Read those charges from the group records, including unresolved groups. Keep each charge
   through teardown until the runner verifies that the guest has exited.
 - Limit each stats request to 1 s. Treat omitted guest figures and failed requests as missing
-  readings. Return `null` for an unavailable RAM or CPU reading and for each missing sampler memory
-  field.
+  readings. Return `null` for an unavailable RAM or CPU reading and for each missing memory field.
 - If the guest process may still be alive and impd lacks a verified RAM reading, use configured RAM
   for admission and budget enforcement, even after helper exit. Report that charge as reserved RAM.
 - If any CPU or memory field is missing, skip the sample and keep the last successful sample and

@@ -10,6 +10,6 @@ behaviour.
 
 - When claims move into the core, use the common claim and visibility checks for builders and moves.
 - When the core supplies cumulative CPU time for a VM, replace the host counter adapter without
-  consuming the resource sampler’s interval.
+  consuming the interval that telemetry measures.
 - When the [imps API](../features/imps-api.md) takes over presentation, have it call the registered
   guest activity provider with the original VM in responses, snapshots and replay.

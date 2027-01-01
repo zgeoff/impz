@@ -7,15 +7,7 @@ import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ApiPart, Gauge } from '../../api/types';
 import { METER_SCOPE } from './constants';
-
-// what one running imp used since the last look at it
-interface ImpUse {
-  readonly intervalMs: number;
-  readonly cpuPercent: number;
-  readonly throttledUsec: number;
-  readonly netRxBytes: number;
-  readonly netTxBytes: number;
-}
+import type { PassListener, VMUse } from './types';
 
 interface RamReading {
   readonly usedMib: number;
@@ -35,7 +27,7 @@ export interface MetricsDeps {
   // "imps" is null until impd has looked at a disk
   readonly readDiskUse: () => Promise<{ readonly imps: ImpDisks | null }>;
   readonly listParts: () => readonly Pick<ApiPart, 'name' | 'listGauges'>[];
-  readonly subscribeResources: (listener: (uses: readonly ImpUse[]) => void) => () => void;
+  readonly followPasses: (listener: PassListener) => () => void;
   readonly logFailure: (error: unknown) => void;
 }
 
@@ -64,16 +56,16 @@ export function startMetrics(deps: MetricsDeps): () => void {
 
   const lastPass = { cores: 0 };
 
-  const handlePass = (uses: readonly ImpUse[]): void => {
+  const handlePass = (uses: readonly VMUse[]): void => {
     let cores = 0;
 
     for (const use of uses) {
       cores += use.cpuPercent / 100;
 
       cpuUtilization.record(use.cpuPercent);
-      cpuThrottled.add(use.throttledUsec / 1_000_000);
-      networkIo.add(use.netRxBytes, { direction: 'rx' });
-      networkIo.add(use.netTxBytes, { direction: 'tx' });
+      cpuThrottled.add(use.throttledMs / 1000);
+      networkIo.add(use.receivedBytes, { direction: 'rx' });
+      networkIo.add(use.sentBytes, { direction: 'tx' });
       awakeTime.add(use.intervalMs / 1000);
     }
 
@@ -117,10 +109,10 @@ export function startMetrics(deps: MetricsDeps): () => void {
     meter.addBatchObservableCallback(each.observe, each.instruments);
   }
 
-  const unsubscribeResources = deps.subscribeResources(handlePass);
+  const unfollowPasses = deps.followPasses(handlePass);
 
   return () => {
-    unsubscribeResources();
+    unfollowPasses();
 
     for (const each of observed) {
       meter.removeBatchObservableCallback(each.observe, each.instruments);

@@ -231,7 +231,7 @@ test('it shows the network use and awake time of the running imp', async () => {
 
   harness.advance(200 * 60_000);
 
-  await harness.tickers.fire('resources');
+  await harness.tickers.fire('telemetry.resources');
   await dashboardImpd.logIn();
 
   const rendered = renderApp(`/imps/${web.id}`);

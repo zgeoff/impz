@@ -6,7 +6,7 @@ import type { ApiPart } from './types';
 
 type ImpFieldSource = Pick<
   ImpRecord,
-  'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'
+  'id' | 'state' | 'vmId' | 'wakeCount' | 'awakeMs' | 'sleptAt' | 'sleepVMID'
 >;
 
 export function collectImpFieldPresenters(
@@ -36,6 +36,7 @@ export function collectImpFieldPresenters(
             state: imp.state,
             vmID: imp.vmId,
             wakeCount: imp.wakeCount,
+            awakeMs: imp.awakeMs,
             sleptAt: imp.sleptAt,
             sleepVMID: imp.sleepVMID,
           });

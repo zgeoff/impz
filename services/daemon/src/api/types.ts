@@ -249,6 +249,9 @@ export interface ImpFieldSnapshot {
   readonly state: ImpView['state'];
   readonly vmID: string | null;
   readonly wakeCount: number;
+
+  // up to now
+  readonly awakeMs: number;
   readonly sleptAt: Date | null;
   readonly sleepVMID: string | null | undefined;
 }

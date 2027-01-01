@@ -4,7 +4,6 @@ import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readShares } from '../../platform/process/read-shares';
 import { readBootStatus } from './boot-status';
-import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
 
@@ -44,7 +43,10 @@ export function createImpPresenter(
   fieldPresenters: readonly {
     readonly name: string;
     readonly present: (
-      imp: Pick<ImpRecord, 'id' | 'state' | 'vmId' | 'wakeCount' | 'sleptAt' | 'sleepVMID'>,
+      imp: Pick<
+        ImpRecord,
+        'id' | 'state' | 'vmId' | 'wakeCount' | 'awakeMs' | 'sleptAt' | 'sleepVMID'
+      >,
     ) => Promise<object>;
   }[],
 ): ImpPresenter {
@@ -125,32 +127,24 @@ export function createImpPresenter(
     }
 
     api.cpu = imp.cpu;
-    api.resources = buildAccounting(imp, atMs);
+    api.resources = { wakeCount: imp.wakeCount, awakeMs: countAwakeMs(imp, atMs) };
 
     return api;
   };
 
-  const readUsage = async (imp: ImpRecord): Promise<Partial<Imp>> => {
-    const handle = findImpHandle(imp);
-
-    if (imp.state !== 'running' || handle === null) {
+  const readMemory = async (imp: ImpRecord): Promise<Partial<Imp>> => {
+    if (imp.state !== 'running' || imp.vmId === null) {
       return {};
     }
 
-    const sample = await context.resources.readSample({
-      impId: imp.id,
-      handle,
-      tap: context.findUsageInterface(imp),
-    });
+    const memory = await context.usage.readMemory(imp.vmId);
 
     const pluggedMib = context.pluggedSizes.read(imp.id);
-    const { ramMib, rssMib, ...measurement } = sample;
 
     return {
-      ...(ramMib !== null && { ramMib }),
-      ...(rssMib !== null && { rssMib }),
+      ...(memory.ramMib !== null && { ramMib: memory.ramMib }),
+      ...(memory.rssMib !== null && { rssMib: memory.rssMib }),
       ...(pluggedMib !== undefined && { pluggedMib }),
-      resources: { ...buildAccounting(imp, context.now()), sample: measurement },
     };
   };
 
@@ -167,10 +161,15 @@ export function createImpPresenter(
     }
 
     const shares = await readShares(context.clock, [
-      { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
+      { name: 'resources', read: () => Promise.all(imps.map((imp) => readMemory(imp))) },
       ...fieldPresenters.map((provider) => ({
         name: provider.name,
-        read: () => Promise.all(imps.map((imp) => provider.present(imp))),
+        read: () =>
+          Promise.all(
+            imps.map((imp) =>
+              provider.present({ ...imp, awakeMs: countAwakeMs(imp, context.now()) }),
+            ),
+          ),
       })),
       { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
     ]);
@@ -240,8 +239,8 @@ export function createImpPresenter(
   };
 }
 
-function buildAccounting(imp: ImpRecord, atMs: number) {
+function countAwakeMs(imp: ImpRecord, atMs: number): number {
   const awakeForMs = imp.awakeSince === null ? 0 : Math.max(0, atMs - imp.awakeSince.getTime());
 
-  return { wakeCount: imp.wakeCount, awakeMs: imp.awakeMs + awakeForMs };
+  return imp.awakeMs + awakeForMs;
 }

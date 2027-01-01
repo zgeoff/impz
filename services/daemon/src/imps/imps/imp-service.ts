@@ -20,6 +20,7 @@ import type {
 import type { WakeDependencies } from '../../core/life/vms/types';
 import { isRefused } from '../../core/tables/refused';
 import type { HeldRecord } from '../../core/turns/types';
+import type { VMUsageReader } from '../../core/usage/create-vm-usage';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -27,7 +28,6 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { TryResult } from '../../platform/process/keyed-mutex';
-import type { ResourceDelta } from '../../vm/host/resource-delta';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
@@ -49,7 +49,6 @@ import { createImpRuntime } from './imp-runtime';
 import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
-import { readRunningImpUsage } from './read-running-imp-usage';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly encodeClaim: (claim: Claim) => ImpClaimColumns;
@@ -60,8 +59,6 @@ export interface ImpServiceDeps extends ServiceDeps {
   };
   readonly storedStops: StoredStops;
 }
-
-type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 
 interface CallerTurn {
   readonly signal?: AbortSignal;
@@ -123,8 +120,7 @@ export type ImpService = ImpCommands &
     readonly toApi: ImpCheckpointHooks['toApi'];
 
     readonly lookAtVMs: () => Promise<void>;
-    readonly sampleResources: () => Promise<void>;
-    readonly subscribeResources: (listener: ResourceListener) => () => void;
+    readonly readUsage: VMUsageReader['readUsage'];
     readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
 
     readonly readRebootReason: () => string | null;
@@ -184,9 +180,6 @@ export function createImpService(
   const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
   const presenter = createImpPresenter(context, deps.impParts.fieldPresenters);
   const events = context.db.log;
-
-  const resourceListeners = new Set<ResourceListener>();
-
   const removals = connectRemovals(buildRemovalSteps(context));
 
   const commands = createImpCommands({
@@ -295,26 +288,13 @@ export function createImpService(
     },
     events,
     lookAtVMs: () => lookAtRunningVMs(context),
-    sampleResources: async () => {
-      const deltas = await readRunningImpUsage(context);
-
-      for (const listener of resourceListeners) {
-        listener(deltas);
-      }
-    },
+    readUsage: context.usage.readUsage,
     readCpuHost: () => ({
       hostCpus: context.host.hostCpus,
       limitsEnforced: context.host.cgroups?.isEnforced ?? false,
     }),
     readRebootReason: () => (context.kernelOops.isOopsed() ? 'a kernel oops' : null),
     wakeDependencies: createWakeDependencies(context),
-    subscribeResources: (listener) => {
-      resourceListeners.add(listener);
-
-      return () => {
-        resourceListeners.delete(listener);
-      };
-    },
     probeAgent: context.vms.probeAgent,
     startRestart: (imp) => {
       invariant(creates);

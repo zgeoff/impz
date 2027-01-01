@@ -1,16 +1,14 @@
 # Finishing telemetry
 
-Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) take the samples itself,
-and read the core's own events. Maintain current behaviour only in that `DESIGN.md`, which also has
-the "Done when" list with the tests to write.
+Have [telemetry](../../../services/daemon/src/features/telemetry/DESIGN.md) read the core's own
+events. Maintain current behaviour only in that `DESIGN.md`, which also has the "Done when" list
+with the tests to write.
 
 ## What changes
 
 | Today                                                                           | After this work                                                                       |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | The composition root turns the rows that the API reads into the export's events | The export reads the core's own events, once the core logs each fact of an imp's life |
-| `imps/imps/resource-sampler.ts` looks at each VM                                | The feature's own loop does. Delete that file                                         |
-| The sampler's looks also find dead VMs and faults of the host's kernel          | Each part that acts on one reads the host itself, which the import check proves       |
 
 ## The code
 
@@ -87,43 +85,6 @@ export interface ImpResources {
 - The composition root makes the collector before anything else and closes it last, as
   [start and stop](../core/start-and-stop.md) says.
 
-## Looking at each VM
-
-```ts
-const lookAt = async (imp: Imp) => {
-  const now = imp.vmID === null ? null : await deps.imps.readUsage(imp.vmID);
-
-  if (now === null || imp.vmID === null) {
-    seen.delete(imp.id);
-
-    return;
-  }
-
-  const last = seen.get(imp.id);
-  const atMs = deps.nowMs();
-
-  // the first look at a VM only sets where to count from
-  const delta = last?.vmID === imp.vmID ? readDelta(last.usage, now, atMs - last.atMs) : null;
-
-  seen.set(imp.id, { vmID: imp.vmID, atMs, usage: now, cpuPercent: delta?.cpuPercent ?? null });
-
-  if (delta !== null) {
-    countDelta(delta);
-  }
-};
-```
-
-- The loop runs it every 5 seconds, for every imp of `listImps('all')` that runs, since a hidden
-  helper uses the host's CPU too. It takes no turn and counts as no use. It forgets each imp that is
-  no longer in the list.
-- [`VmCounters`](../contract/core/imps.ts) counts from the start of the VM, so an imp's totals
-  survive a restart of impd. The exported counters go on from the first look, and never jump by what
-  an adopted VM had used before.
-- Only this loop looks, and it never overlaps itself, so no late answer about an earlier VM replaces
-  the numbers of a later one. `impFields.read` leaves `sample` out when the `vmID` it saw isn't the
-  imp's.
-- A count that is lower than the last is a new count, and its whole value is new.
-
 ## The two event bodies that it reads
 
 The core logs each fact of an imp's life under a word of its own, such as `woke`, with an
@@ -162,8 +123,8 @@ impd's log.
 
 ## Tests that keep today's behaviour
 
-- A slow look never replaces a later VM's numbers: "#readVmUsage leaves a later boot alone when a
-  look at an earlier boot finishes after it started counting".
+- A slow look never replaces a later VM's numbers: "#readUsage leaves a later boot alone when a look
+  at an earlier boot finishes after it started counting".
 - An adopted VM's earlier use isn't exported as new: "it keeps an imp's totals over a restart of
   impd".
 

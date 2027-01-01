@@ -86,7 +86,7 @@ function ResourceDetails(props: CpuPanelProps) {
   return (
     <dl className={styles['details']}>
       <dt>CPU now</dt>
-      <dd>{sample === undefined ? 'not awake' : formatCpuUse(imp)}</dd>
+      <dd>{imp.state === 'running' ? formatCpuUse(imp) : 'not awake'}</dd>
       {sample !== undefined && (
         <>
           <dt>Throttled</dt>

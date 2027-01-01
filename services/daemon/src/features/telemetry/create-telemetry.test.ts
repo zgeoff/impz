@@ -43,11 +43,11 @@ async function setupTest() {
     await harness.client.checkpoints.create({ name, label: 'before' });
     await harness.client.imps.sleep({ name });
     await harness.client.imps.wake({ name });
-    await harness.tickers.fire('resources');
+    await harness.tickers.fire('telemetry.resources');
 
     harness.advance(5000);
 
-    await harness.tickers.fire('resources');
+    await harness.tickers.fire('telemetry.resources');
     await harness.client.checkpoints.restore({ name, checkpoint: 'before' });
 
     return imp;
@@ -248,22 +248,25 @@ test("it keeps an imp's totals over a restart of impd", async () => {
 
   await createReadyImp(ctx.client, { name: 'cedar' });
 
+  await ctx.tickers.fire('telemetry.resources');
+
   ctx.advance(5000);
 
   ctx.traffic.rxBytes = 9100;
 
-  await ctx.tickers.fire('resources');
+  await ctx.tickers.fire('telemetry.resources');
 
   // the imp goes on while impd is down
   ctx.traffic.rxBytes = 9700;
 
   await ctx.restartImpd();
+  await ctx.tickers.fire('telemetry.resources');
 
   ctx.advance(5000);
 
   ctx.traffic.rxBytes = 9750;
 
-  await ctx.tickers.fire('resources');
+  await ctx.tickers.fire('telemetry.resources');
 
   const imp = await ctx.client.imps.get({ name: 'cedar' });
   const exported = await ctx.readPoints('imp.network.io');
@@ -359,11 +362,11 @@ test('it shows what an imp uses while no endpoint is set', async () => {
 
   await createReadyImp(ctx.client, { name: 'cedar' });
 
-  await ctx.tickers.fire('resources');
+  await ctx.tickers.fire('telemetry.resources');
 
   ctx.advance(5000);
 
-  await ctx.tickers.fire('resources');
+  await ctx.tickers.fire('telemetry.resources');
 
   const imp = await ctx.client.imps.get({ name: 'cedar' });
 
