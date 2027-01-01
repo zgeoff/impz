@@ -11,10 +11,14 @@ function setupTest() {
   const request: OpenCall = {
     from: {
       listener: 'api',
+      path: '/rpc/system/info',
+      host: null,
+      hasAuthorization: false,
       bearer: null,
       sessionCookies: [],
       takesCookies: true,
       isSameOrigin: true,
+      isAmbientOrigin: true,
       isSecure: false,
       peerAddress: '127.0.0.1',
       inProcess: null,

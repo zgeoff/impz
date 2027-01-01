@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { readRequestFacts } from '../../api/read-request-facts';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readCaller } from './read-caller';
 
@@ -7,14 +8,16 @@ test('it asks only the ways in for the listener', async () => {
   const principal = buildMockPrincipal({ kind: 'service' });
   const service = mock(() => Promise.resolve({ kind: 'principal', principal } as const));
 
-  const answer = await readCaller(new Request('https://imp.test/mcp'), {
+  const request = readRequestFacts(new Request('https://imp.test/mcp'), {
     listener: 'public',
-    inProcess: null,
-    waysIn: [
-      { on: ['api'], authenticate: api },
-      { on: ['public'], authenticate: service },
-    ],
+    peerAddress: null,
+    takesCookies: false,
   });
+
+  const answer = await readCaller(request, [
+    { on: ['api'], authenticate: api },
+    { on: ['public'], authenticate: service },
+  ]);
 
   expect({
     answer,
@@ -28,14 +31,16 @@ test('it never tries a way in after a bearer refusal', async () => {
   const bearer = mock(() => Promise.resolve(refusal));
   const fallback = mock(() => Promise.resolve({ kind: 'absent' } as const));
 
-  const answer = await readCaller(new Request('https://imp.test/rpc'), {
+  const request = readRequestFacts(new Request('https://imp.test/rpc'), {
     listener: 'api',
-    inProcess: null,
-    waysIn: [
-      { on: ['api'], authenticate: bearer },
-      { on: ['api'], authenticate: fallback },
-    ],
+    peerAddress: null,
+    takesCookies: false,
   });
+
+  const answer = await readCaller(request, [
+    { on: ['api'], authenticate: bearer },
+    { on: ['api'], authenticate: fallback },
+  ]);
 
   expect({ answer, fallbackCalls: fallback.mock.calls.length }).toStrictEqual({
     answer: refusal,
@@ -47,11 +52,14 @@ test('it trusts an in-process caller before asking any way in', async () => {
   const principal = buildMockPrincipal({ kind: 'oauth' });
   const bearer = mock(() => Promise.resolve({ kind: 'absent' } as const));
 
-  const answer = await readCaller(new Request('https://imp.test/rpc'), {
+  const request = readRequestFacts(new Request('https://imp.test/rpc'), {
     listener: 'api',
-    inProcess: principal,
-    waysIn: [{ on: ['api'], authenticate: bearer }],
+    peerAddress: null,
+    takesCookies: false,
+    inProcess: { principal, ended: new AbortController().signal },
   });
+
+  const answer = await readCaller(request, [{ on: ['api'], authenticate: bearer }]);
 
   expect({ answer, bearerCalls: bearer.mock.calls.length }).toStrictEqual({
     answer: { kind: 'principal', principal },
@@ -64,15 +72,17 @@ test('it moves on from an absent answer to the next way in', async () => {
   const refused = mock(() => Promise.resolve({ kind: 'refused', message: 'no' } as const));
   const unasked = mock(() => Promise.resolve({ kind: 'absent' } as const));
 
-  const answer = await readCaller(new Request('http://imp:7070/'), {
+  const request = readRequestFacts(new Request('http://imp:7070/'), {
     listener: 'api',
-    inProcess: null,
-    waysIn: [
-      { on: ['api'], authenticate: absent },
-      { on: ['api'], authenticate: refused },
-      { on: ['api'], authenticate: unasked },
-    ],
+    peerAddress: null,
+    takesCookies: false,
   });
+
+  const answer = await readCaller(request, [
+    { on: ['api'], authenticate: absent },
+    { on: ['api'], authenticate: refused },
+    { on: ['api'], authenticate: unasked },
+  ]);
 
   expect({
     answer,

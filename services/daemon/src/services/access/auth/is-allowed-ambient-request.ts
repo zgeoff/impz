@@ -1,4 +1,5 @@
-import { isAllowedOrigin } from '../../../platform/http/is-allowed-origin';
+import type { RequestFacts } from '../../../api/types';
+import { findHostName } from '../../../platform/http/find-host-name';
 import type { TailscaleStatus } from './tailscale-status';
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -33,29 +34,18 @@ export function createKnownHosts(deps: Readonly<KnownHostsDeps>): KnownHosts {
   };
 }
 
-export function isAllowedAmbientRequest(request: Request, hosts: ReadonlySet<string>): boolean {
+export function isAllowedAmbientRequest(
+  request: Readonly<Pick<RequestFacts, 'host' | 'isAmbientOrigin'>>,
+  hosts: ReadonlySet<string>,
+): boolean {
   // a browser on a tailnet machine carries its identity on any page's request,
   // like a cookie, so the request must name a known host (DNS rebinding) and
   // come from impd's own origin, not an imp's port
-  const host = findHostName(request.headers.get('host'));
-
-  return host !== null && hosts.has(host) && isAllowedOrigin(request, { kind: 'ambient' });
+  return request.host !== null && hosts.has(request.host) && request.isAmbientOrigin;
 }
 
 function readAddressHost(ip: string): string | null {
   const host = ip.includes(':') ? `[${ip}]` : ip;
 
   return findHostName(host);
-}
-
-function findHostName(header: string | null): string | null {
-  if (header === null || header === '') {
-    return null;
-  }
-
-  try {
-    return new URL(`http://${header}`).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
 }

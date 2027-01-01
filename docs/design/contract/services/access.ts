@@ -17,9 +17,6 @@ export interface WayIn {
   // null: the request tries no credential of this kind, so the next way in is asked. Refused: it
   // tried one and failed, and nobody else is asked.
   readonly findPrincipal: (request: RequestFacts) => Promise<Principal | Refused | null>;
-
-  // the principal with the rights that its rows hold in this transaction
-  readonly readLive: (trx: Trx, principal: Principal) => Promise<Principal | Refused>;
 }
 
 export interface ImpNeed {

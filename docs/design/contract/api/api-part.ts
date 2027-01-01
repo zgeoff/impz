@@ -9,6 +9,13 @@ import type { Caller } from '../services/types';
 // what a way in may read of a request; the API server fills it, and a client can set none of it
 export interface RequestFacts {
   readonly listener: 'api' | 'public';
+  readonly path: string;
+
+  // what the Host header names, in lower case and with no port; null when it names none
+  readonly host: string | null;
+
+  // true for a header of any scheme, so a way in can tell a malformed one from none
+  readonly hasAuthorization: boolean;
   readonly bearer: string | null;
 
   // each one of that name: a browser may send two
@@ -17,6 +24,9 @@ export interface RequestFacts {
   // false for a path that no browser page calls
   readonly takesCookies: boolean;
   readonly isSameOrigin: boolean;
+
+  // Also true for a client that is no browser, and for an address that the user typed.
+  readonly isAmbientOrigin: boolean;
 
   // The browser's side of the request is HTTPS, so a cookie set on the answer may be Secure. A client
   // can claim it, so it decides nothing else.

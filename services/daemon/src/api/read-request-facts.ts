@@ -1,3 +1,4 @@
+import { findHostName } from '../platform/http/find-host-name';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import { readSessionCookies } from '../platform/http/session-cookie';
 import type { Caller, RequestFacts } from './types';
@@ -9,8 +10,10 @@ interface RequestSource {
   readonly inProcess?: Caller;
 }
 
+// RFC 9110 reads the scheme in any case.
+const BEARER_PATTERN = /^Bearer (?<token>.+)$/iu;
+
 export function readRequestFacts(request: Request, source: Readonly<RequestSource>): RequestFacts {
-  const isSameOrigin = isAllowedOrigin(request, { kind: 'same-origin' });
   const authorization = request.headers.get('authorization');
 
   const takesCookies =
@@ -20,10 +23,14 @@ export function readRequestFacts(request: Request, source: Readonly<RequestSourc
 
   return Object.freeze({
     listener: source.listener,
-    bearer: authorization?.match(/^Bearer (?<token>.+)$/iu)?.groups?.['token'] ?? null,
+    path: new URL(request.url).pathname,
+    host: findHostName(request.headers.get('host')),
+    hasAuthorization: authorization !== null,
+    bearer: authorization?.match(BEARER_PATTERN)?.groups?.['token'] ?? null,
     sessionCookies: Object.freeze(cookies),
     takesCookies,
-    isSameOrigin,
+    isSameOrigin: isAllowedOrigin(request, { kind: 'same-origin' }),
+    isAmbientOrigin: isAllowedOrigin(request, { kind: 'ambient' }),
     isSecure: isSecureRequest(request),
     peerAddress: source.peerAddress ?? '',
     inProcess: source.inProcess ?? null,

@@ -87,6 +87,13 @@ export interface Principal {
   // each ID whose removal ends this caller
   readonly endedBy: readonly string[];
   readonly expiresAtMs: number | null;
+
+  // The ID in "endedBy" that is neither a token's nor an SSH key's, such as a dashboard session's.
+  // The way in that made the principal says whether it still holds, in the transaction of a write.
+  readonly ownCredential?: {
+    readonly id: string;
+    readonly readLive: (trx: Trx) => Promise<boolean>;
+  };
 }
 
 export interface Caller {

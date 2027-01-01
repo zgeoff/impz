@@ -69,10 +69,14 @@ test('it tells a call where its request came from', async () => {
   expect(seen).toStrictEqual([
     {
       listener: 'api',
+      path: '/rpc/auth/logout',
+      host: null,
+      hasAuthorization: false,
       bearer: null,
       sessionCookies: ['value'],
       takesCookies: true,
       isSameOrigin: true,
+      isAmbientOrigin: true,
       isSecure: true,
       peerAddress: '100.101.102.103',
       inProcess: null,

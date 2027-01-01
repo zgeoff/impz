@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { readRequestFacts } from '../../../api/read-request-facts';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
@@ -38,7 +39,17 @@ async function setupTest() {
 
   invariant(server);
 
-  return { oauth, server, logs: captureImpdLogs() };
+  return {
+    oauth,
+    server,
+    logs: captureImpdLogs(),
+    readFacts: (headers: Readonly<Record<string, string>>) =>
+      readRequestFacts(new Request('https://imp.example/mcp', { headers }), {
+        listener: 'public',
+        peerAddress: null,
+        takesCookies: false,
+      }),
+  };
 }
 
 test.each(['Bearer', 'bearer'])(
@@ -47,14 +58,8 @@ test.each(['Bearer', 'bearer'])(
     const ctx = await setupTest();
     const grant = await seedOAuthGrant(ctx.server, { scope: 'read', imps: ['dev-*'] });
 
-    const answer = await createOAuthWayIn(ctx.oauth)({
-      listener: 'public',
-      peer: null,
-      cookie: false,
-    }).authenticate(
-      new Request('https://imp.example/mcp', {
-        headers: { authorization: `${scheme} ${grant.accessToken}` },
-      }),
+    const answer = await createOAuthWayIn(ctx.oauth).authenticate(
+      ctx.readFacts({ authorization: `${scheme} ${grant.accessToken}` }),
     );
 
     expect(answer).toMatchObject({
@@ -77,10 +82,8 @@ test('it refuses a token whose grant went after the token was checked', async ()
     },
   });
 
-  const answer = await wayIn({ listener: 'public', peer: null, cookie: false }).authenticate(
-    new Request('https://imp.example/mcp', {
-      headers: { authorization: `Bearer ${grant.accessToken}` },
-    }),
+  const answer = await wayIn.authenticate(
+    ctx.readFacts({ authorization: `Bearer ${grant.accessToken}` }),
   );
 
   expect(answer).toStrictEqual({
@@ -92,12 +95,8 @@ test('it refuses a token whose grant went after the token was checked', async ()
 test('it refuses an unknown token, and logs that without the token', async () => {
   const ctx = await setupTest();
 
-  const answer = await createOAuthWayIn(ctx.oauth)({
-    listener: 'public',
-    peer: null,
-    cookie: false,
-  }).authenticate(
-    new Request('https://imp.example/mcp', { headers: { authorization: 'Bearer some-token' } }),
+  const answer = await createOAuthWayIn(ctx.oauth).authenticate(
+    ctx.readFacts({ authorization: 'Bearer some-token' }),
   );
 
   expect({ answer, logs: ctx.logs }).toStrictEqual({
@@ -109,12 +108,8 @@ test('it refuses an unknown token, and logs that without the token', async () =>
 test('it refuses an authorization header with no bearer token, and logs that', async () => {
   const ctx = await setupTest();
 
-  const answer = await createOAuthWayIn(ctx.oauth)({
-    listener: 'public',
-    peer: null,
-    cookie: false,
-  }).authenticate(
-    new Request('https://imp.example/mcp', { headers: { authorization: 'Basic dXNlcg==' } }),
+  const answer = await createOAuthWayIn(ctx.oauth).authenticate(
+    ctx.readFacts({ authorization: 'Basic dXNlcg==' }),
   );
 
   expect({ answer, logs: ctx.logs }).toStrictEqual({
@@ -125,12 +120,7 @@ test('it refuses an authorization header with no bearer token, and logs that', a
 
 test('it stands aside for a request with no authorization header, and logs that', async () => {
   const ctx = await setupTest();
-
-  const answer = await createOAuthWayIn(ctx.oauth)({
-    listener: 'public',
-    peer: null,
-    cookie: false,
-  }).authenticate(new Request('https://imp.example/mcp'));
+  const answer = await createOAuthWayIn(ctx.oauth).authenticate(ctx.readFacts({}));
 
   expect({ answer, logs: ctx.logs }).toStrictEqual({
     answer: { kind: 'absent' },
@@ -141,13 +131,10 @@ test('it stands aside for a request with no authorization header, and logs that'
 test('it stands aside on an impd with no public address', async () => {
   const ctx = await setupTest();
 
-  const answer = await createOAuthWayIn({ server: null, readCaller: ctx.oauth.readCaller })({
-    listener: 'public',
-    peer: null,
-    cookie: false,
-  }).authenticate(
-    new Request('https://imp.example/mcp', { headers: { authorization: 'Bearer some-token' } }),
-  );
+  const answer = await createOAuthWayIn({
+    server: null,
+    readCaller: ctx.oauth.readCaller,
+  }).authenticate(ctx.readFacts({ authorization: 'Bearer some-token' }));
 
   expect(answer).toStrictEqual({ kind: 'absent' });
 });

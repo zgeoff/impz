@@ -38,8 +38,8 @@ export function createAccess(deps: AccessDeps): Access {
     requireLiveCredential(queries, principal, now());
 
   return {
-    findCaller: async (request, options) => {
-      const answer = await authenticate(request, deps.sources, options);
+    findCaller: async (request) => {
+      const answer = await authenticate(request, deps.sources);
 
       return answer.kind === 'principal' ? answer.principal : null;
     },

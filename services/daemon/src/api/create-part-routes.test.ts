@@ -38,10 +38,11 @@ function setupTest() {
     }
   };
 
-  // the one credential of these tests
+  const liveTokens = new Set(['known']);
+
   const legacy = {
-    readCaller: (request: Request) => {
-      const known = request.headers.get('authorization') === 'Bearer known' ? caller : null;
+    readCaller: (from: RequestFacts) => {
+      const known = liveTokens.has(from.bearer ?? '') ? caller : null;
 
       return Promise.resolve(known);
     },
@@ -154,6 +155,7 @@ function setupTest() {
     socketURL,
     readReply,
     legacy,
+    liveTokens,
   };
 }
 
@@ -217,11 +219,15 @@ test('it delivers a wildcard upload with API-only browser facts and an unread bo
   expect(ctx.calls).toStrictEqual([
     {
       listener: 'api',
+      path: '/charts/north/three',
+      host: '127.0.0.1',
+      hasAuthorization: true,
       bearer: 'outer',
       peerAddress: 'forwarded',
       sessionCookies: ['one', 'two'],
       takesCookies: true,
       isSameOrigin: true,
+      isAmbientOrigin: true,
       isSecure: false,
       inProcess: null,
     },
@@ -314,7 +320,7 @@ test('it asks again for the caller that a public route found', async () => {
 
   const before = await probe();
 
-  request.headers.delete('authorization');
+  ctx.liveTokens.delete('known');
 
   const after = await probe();
 

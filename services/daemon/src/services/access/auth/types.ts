@@ -1,5 +1,4 @@
-import type { Principal } from '../../../api/types';
-import type { CallerOptions } from '../types';
+import type { Principal, RequestFacts } from '../../../api/types';
 import type { TailnetIdentities } from './create-tailnet-identities';
 import type { KnownHosts } from './is-allowed-ambient-request';
 import type { TokenStore } from './token-store';
@@ -11,13 +10,11 @@ export type AuthAnswer =
   | { readonly kind: 'refused'; readonly message: string }
   | { readonly kind: 'principal'; readonly principal: Principal };
 
-export interface Authenticator {
-  readonly on: readonly ('api' | 'public')[];
-  readonly authenticate: (request: Request) => Promise<AuthAnswer>;
+// One kind of credential. A feature adds the ones that it owns, such as the dashboard's session.
+export interface WayIn {
+  readonly on: readonly RequestFacts['listener'][];
+  readonly authenticate: (request: RequestFacts) => Promise<AuthAnswer>;
 }
-
-// a way in that a feature adds, such as the dashboard's session
-export type WayIn = (options: Readonly<CallerOptions>) => Authenticator;
 
 export interface CallerSources {
   readonly tokens: Pick<TokenStore, 'authenticate'>;

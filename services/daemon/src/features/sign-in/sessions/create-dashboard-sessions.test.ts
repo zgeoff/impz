@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { readRequestFacts } from '../../../api/read-request-facts';
 import { createRevocations } from '../../../services/access/auth/revocations';
 import { loadTokenStore } from '../../../services/access/auth/token-store';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -19,7 +20,18 @@ async function setupTest() {
     isFileKey: () => false,
   });
 
-  return { tokens, revocations: createRevocations() };
+  return {
+    tokens,
+    revocations: createRevocations(),
+    readFacts: (headers: Readonly<Record<string, string>>, takesCookies = true) =>
+      readRequestFacts(
+        new Request('http://imp:7070/rpc/imps/list', {
+          method: 'POST',
+          headers: { host: 'imp:7070', ...headers },
+        }),
+        { listener: 'api', peerAddress: null, takesCookies },
+      ),
+  };
 }
 
 test('it takes a same-origin session as its token, with the token’s scope and the session’s expiry', async () => {
@@ -39,14 +51,10 @@ test('it takes a same-origin session as its token, with the token’s scope and 
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 })}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=${buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 })}`,
     }),
   );
 
@@ -94,14 +102,10 @@ test('it takes the live session behind an ended one', async () => {
     ctx.revocations.revoke(session.id);
   }
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${ended}; imp_session=${live}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=${ended}; imp_session=${live}`,
     }),
   );
 
@@ -140,14 +144,10 @@ test('it takes the session of a root login as root, from the page that logged in
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${sessions.buildSession('root')}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=${sessions.buildSession('root')}`,
     }),
   );
 
@@ -167,14 +167,10 @@ test('it takes no session at its expiry', async () => {
     now: () => 1_800_000_060_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId: 'root', expiresAt: 1_800_000_060_000 })}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=${buildSessionValue('root-secret', { tokenId: 'root', expiresAt: 1_800_000_060_000 })}`,
     }),
   );
 
@@ -200,14 +196,10 @@ test('it takes no session whose token was removed', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 })}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=${buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 })}`,
     }),
   );
 
@@ -224,14 +216,10 @@ test('it takes no v1 session from before named tokens', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: 'imp_session=v1.1800000060000.c2lnbmF0dXJl',
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: 'imp_session=v1.1800000060000.c2lnbmF0dXJl',
     }),
   );
 
@@ -248,14 +236,10 @@ test('it finds the real session behind a bad one an imp planted first', async ()
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-origin',
-        cookie: `imp_session=planted; imp_session=${sessions.buildSession('root')}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-origin',
+      cookie: `imp_session=planted; imp_session=${sessions.buildSession('root')}`,
     }),
   );
 
@@ -272,14 +256,10 @@ test('it takes no session from another port of the same host', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: true }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
-        'sec-fetch-site': 'same-site',
-        cookie: `imp_session=${sessions.buildSession('root')}`,
-      },
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts({
+      'sec-fetch-site': 'same-site',
+      cookie: `imp_session=${sessions.buildSession('root')}`,
     }),
   );
 
@@ -296,15 +276,14 @@ test('it takes no session on a route where cookies do not count', async () => {
     now: () => 1_800_000_000_000,
   });
 
-  const answer = await sessions.wayIn({ listener: 'api', peer: null, cookie: false }).authenticate(
-    new Request('http://imp:7070/rpc/imps/list', {
-      method: 'POST',
-      headers: {
-        host: 'imp:7070',
+  const answer = await sessions.wayIn.authenticate(
+    ctx.readFacts(
+      {
         'sec-fetch-site': 'same-origin',
         cookie: `imp_session=${sessions.buildSession('root')}`,
       },
-    }),
+      false,
+    ),
   );
 
   expect(answer).toStrictEqual({ kind: 'absent' });

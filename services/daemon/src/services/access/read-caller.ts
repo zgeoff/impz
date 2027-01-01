@@ -1,22 +1,16 @@
-import type { Principal } from '../../api/types';
-import type { AuthAnswer, Authenticator } from './auth/types';
-
-interface CallerLookup {
-  readonly listener: Authenticator['on'][number];
-  readonly inProcess: Principal | null;
-  readonly waysIn: readonly Authenticator[];
-}
+import type { RequestFacts } from '../../api/types';
+import type { AuthAnswer, WayIn } from './auth/types';
 
 export async function readCaller(
-  request: Request,
-  lookup: Readonly<CallerLookup>,
+  request: RequestFacts,
+  waysIn: readonly WayIn[],
 ): Promise<AuthAnswer> {
-  if (lookup.inProcess !== null) {
-    return { kind: 'principal', principal: lookup.inProcess };
+  if (request.inProcess !== null) {
+    return { kind: 'principal', principal: request.inProcess.principal };
   }
 
-  for (const way of lookup.waysIn) {
-    if (!way.on.includes(lookup.listener)) {
+  for (const way of waysIn) {
+    if (!way.on.includes(request.listener)) {
       continue;
     }
 
