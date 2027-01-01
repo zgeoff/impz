@@ -42,10 +42,12 @@ import type {
 } from './types';
 
 export async function runRestore(
-  deps: RestoreDeps,
+  given: RestoreDeps,
   input: RestoreInput,
   signal?: AbortSignal,
 ): Promise<BackupRestore> {
+  const deps: RestoreDeps = { ...given, restic: toCancellable(given.restic, signal) };
+
   // read once: the restore awaits below, and a caller must not change what it decided on
   const requested = input.name;
   const all = input.all;
@@ -138,11 +140,6 @@ export async function runRestore(
   const wasPublic: string[] = [];
   const failed: FailedImp[] = [...work.failed];
 
-  const restic: RestoredImpDeps['restic'] = {
-    restore: (snapshotID, directory, folder) =>
-      deps.restic.restore(snapshotID, directory, folder, signal),
-  };
-
   const readImage: RestoredImpDeps['readImage'] = (image) =>
     readRestoredImage(deps.db, image, deps.now().getTime());
 
@@ -151,20 +148,21 @@ export async function runRestore(
     const parts =
       all === true ? await readSavedParts(deps, { point, base, manifest, workDir }) : null;
 
+    signal?.throwIfAborted();
+
     if (all === true) {
       deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
     }
 
-    const host = await runHostPartsRestore(restic, {
+    const host = await runHostPartsRestore(deps.restic, {
       point,
       base,
       manifest,
       imps: work.missing,
       parts,
+      signal,
     });
 
-    // a cancel during an image's download reads as a failure of that image
-    signal?.throwIfAborted();
     failed.push(...host.failed);
 
     for (const imp of work.missing) {
@@ -174,10 +172,7 @@ export async function runRestore(
       const createImp = async () => {
         const target = { name, image: await readTargetImage(readImage, imp) };
 
-        return createRestoredImp(
-          { ...deps, restic, readImage },
-          { point, base, imp, target, workDir },
-        );
+        return createRestoredImp({ ...deps, readImage }, { point, base, imp, target, workDir });
       };
 
       const created = await toSettledResult(createImp());
@@ -239,6 +234,33 @@ export async function runRestore(
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
+}
+
+// The restic of one restore: a cancel ends the download under way, and no other one starts.
+function toCancellable(
+  restic: RestoreDeps['restic'],
+  signal: AbortSignal | undefined,
+): RestoreDeps['restic'] {
+  return {
+    unlock: restic.unlock,
+    listSnapshots: () =>
+      Promise.try(() => {
+        signal?.throwIfAborted();
+
+        return restic.listSnapshots();
+      }),
+    dump: (snapshotID, path) =>
+      Promise.try(() => {
+        signal?.throwIfAborted();
+
+        return restic.dump(snapshotID, path);
+      }),
+    restore: async (snapshotID, directory, folder) => {
+      signal?.throwIfAborted();
+
+      await restic.restore(snapshotID, directory, folder, signal);
+    },
+  };
 }
 
 // The plain name the snapshots of the imp that a reference names are tagged with; none for an ID of

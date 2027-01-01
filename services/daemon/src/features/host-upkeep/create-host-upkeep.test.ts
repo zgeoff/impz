@@ -580,12 +580,31 @@ test('it answers a clean-up with its operation before the work ends', async () =
 
   expect({ answer, ended }).toStrictEqual({
     answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
-    ended: expect.objectContaining({
+    ended: {
+      id: answer.operationID ?? '',
       kind: 'host.clean-up',
-      state: 'succeeded',
       impId: null,
+      parentId: null,
+      principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
+      retryKey: null,
+      state: 'succeeded',
+      currentStep: null,
+      steps: [
+        {
+          name: 'clean',
+          state: 'succeeded',
+          startedAt: expect.toBeValidDate(),
+          endedAt: expect.toBeValidDate(),
+        },
+      ],
       result: { dryRun: false, dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
-    }),
+      error: null,
+      cancelRequested: false,
+      revision: expect.toBeNumber(),
+      createdAt: expect.toBeValidDate(),
+      startedAt: expect.toBeValidDate(),
+      endedAt: expect.toBeValidDate(),
+    },
   });
 });
 
@@ -601,12 +620,14 @@ test('it answers a clean-up with its report when the work ends within the wait',
       dryRun: false,
       dropped: [],
       kept: [
-        expect.objectContaining({
+        {
           kind: 'imp',
           id: 'lost',
           location: lost.directory,
+          bytes: expect.toBeNumber(),
           createdAt: expect.toBeValidDate(),
-        }),
+          snapshots: [],
+        },
       ],
     },
     error: null,
@@ -632,13 +653,19 @@ test('it finds the result of a clean-up that a restart cut', async () => {
 
   const ended = await waitForOperation(ctx.client, cut.operationID ?? '');
 
-  expect({ isThereAtTheCut, isLeft: existsSync(lost.disk), ended }).toStrictEqual({
+  expect({
+    isThereAtTheCut,
+    isLeft: existsSync(lost.disk),
+    ended: [ended.kind, ended.state, ended.error, ended.result],
+  }).toStrictEqual({
     isThereAtTheCut: true,
     isLeft: false,
-    ended: expect.objectContaining({
-      state: 'succeeded',
-      result: { dryRun: false, dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
-    }),
+    ended: [
+      'host.clean-up',
+      'succeeded',
+      null,
+      { dryRun: false, dropped: [{ kind: 'imp', id: 'lost' }], kept: [] },
+    ],
   });
 });
 

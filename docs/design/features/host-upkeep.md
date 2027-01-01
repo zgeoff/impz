@@ -169,7 +169,12 @@ const cleanUp = (by: HostCheck, request: CleanUp, startedBy: Owner) =>
 - A dry run removes nothing. The input `orphans` is `removesUnknown`: without it, a file or a disk
   that no row names is only listed. `removeSecretFiles` is `removesSecretFiles`, for the value files
   that the secrets service has set aside.
-- One clean-up runs at a time, and the next one waits. It waits for no backup, build or move.
+- One clean-up runs at a time, the hourly one included, and the next one waits. It waits for no
+  backup, build or move.
+- The right is checked in the commit that stores the clean-up. To stop one that waits for its turn,
+  cancel its operation.
+- A clean-up that runs again after a restart reports what the second run removed, and leaves out
+  what the cut run removed before it.
 - Every hour the loop `gc` calls `files.sweep` itself, for what a cut left behind. It stores no
   operation, and never removes what no row names.
 

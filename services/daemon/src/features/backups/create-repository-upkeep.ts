@@ -41,6 +41,8 @@ export function createRepositoryUpkeep(deps: RepositoryUpkeepDeps): RepositoryUp
 
     await deps.restic.unlock();
 
+    signal?.throwIfAborted();
+
     try {
       await deps.restic.check(subset, signal);
 

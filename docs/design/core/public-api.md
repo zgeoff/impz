@@ -458,7 +458,9 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `features/backups/create-backups.test.ts`, and
       `it answers a clean-up with its operation before the work ends` and
       `it answers a clean-up with its report when the work ends within the wait` in
-      `features/host-upkeep/create-host-upkeep.test.ts`
+      `features/host-upkeep/create-host-upkeep.test.ts`. A removal of a checkpoint stores none:
+      `#checkpoints.remove is done when it answers, and has no operation` in
+      `features/checkpoints/create-checkpoints.test.ts`
 - [x] A restore goes on when its caller leaves, and a build ends with its caller:
       `it leaves a caller’s restore under its own turn when the request disconnects` in
       `features/checkpoints/create-checkpoints.test.ts` and

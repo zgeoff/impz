@@ -80,7 +80,7 @@ export function createHostWork(
 
     await sources.operations.run(id);
 
-    return readEnd(sources.db, id);
+    return requireEnd(sources.db, id);
   };
 
   return {
@@ -99,7 +99,7 @@ export function createHostWork(
   };
 }
 
-async function readEnd(
+async function requireEnd(
   db: ImpDatabase,
   id: string,
 ): Promise<{ readonly result: unknown } | Refused> {

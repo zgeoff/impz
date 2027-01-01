@@ -22,6 +22,9 @@ interface HostPartsRestoreOptions {
   // the parts without files, in a restore of the whole host; null in a restore of one imp, which
   // brings back only the image of that imp
   readonly parts: readonly SavedPart[] | null;
+
+  // once it is aborted, nothing more is brought back
+  readonly signal: AbortSignal | undefined;
 }
 
 interface RestoredHostParts {
@@ -50,10 +53,11 @@ export async function runHostPartsRestore(
 
   const failed = await runImagesRestore(options, writeFiles);
 
+  // a cancel during an image's download reads as a failure of that image
+  options.signal?.throwIfAborted();
+
   const access =
-    options.parts === null
-      ? null
-      : await runAccessRestore(options.parts, options.point, writeFiles);
+    options.parts === null ? null : await runAccessRestore(options.parts, options, writeFiles);
 
   return { failed, access };
 }
@@ -98,7 +102,7 @@ async function runImagesRestore(
 
 async function runAccessRestore(
   parts: readonly SavedPart[],
-  point: Pick<ResticSnapshot, 'id'>,
+  options: Pick<HostPartsRestoreOptions, 'point' | 'signal'>,
   writeFiles: FetchFiles,
 ): Promise<RestoredAccess> {
   if (parts.length === 0) {
@@ -120,6 +124,8 @@ async function runAccessRestore(
   const left: Left[] = [];
 
   for (const part of parts) {
+    options.signal?.throwIfAborted();
+
     const report = await part.saved.restore(writeFiles);
 
     restored.set(part.name, report.restored);
@@ -132,7 +138,7 @@ async function runAccessRestore(
   getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {
     tokens: String(tokens.length),
     secrets: String(secrets.length),
-    id: point.id,
+    id: options.point.id,
   });
 
   return {

@@ -1,6 +1,5 @@
 import { defineOperation } from '@impz/durable';
 import type { DurableTransaction, JsonValue } from '@impz/durable';
-import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 
@@ -19,7 +18,6 @@ type Clean = (ask: CleanUpAsk, signal: AbortSignal) => Promise<JsonValue>;
 // Stored with what its caller asked for, so a clean-up that a restart cut runs again, and its report
 // is there for whoever asks later.
 export function createCleanUpOperation() {
-  const turns = buildKeyedMutex();
   const storage: { clean: Clean | null } = { clean: null };
 
   const definition = defineOperation<CleanUpAsk, DurableTransaction>({
@@ -31,14 +29,11 @@ export function createCleanUpOperation() {
     steps: {
       clean: {
         onRestart: 'rerun',
-        run: (ctx) =>
-          turns.runExclusive('clean-up', async () => {
-            ctx.signal.throwIfAborted();
+        run: async (ctx) => {
+          invariant(storage.clean, 'A clean-up runs once the storage is open.');
 
-            invariant(storage.clean, 'A clean-up runs once the storage is open.');
-
-            return { result: await storage.clean(ctx.params, ctx.signal) };
-          }),
+          return { result: await storage.clean(ctx.params, ctx.signal) };
+        },
       },
     },
   });

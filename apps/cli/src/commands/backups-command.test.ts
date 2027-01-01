@@ -109,6 +109,57 @@ impz: some of the backup was not restored; fix the causes above, then run it aga
   });
 });
 
+test.each([
+  {
+    format: 'human',
+    args: ['--human'],
+    stdout: 'NAME      ID\nshop/web  0199aa00-0000-7000-8000-000000000001\n',
+  },
+  {
+    format: 'JSON',
+    args: [],
+    stdout:
+      '{"imps":[{"id":"0199aa00-0000-7000-8000-000000000001","name":"web","project":"shop"}],"skippedGrants":[]}\n',
+  },
+])(
+  'it prints the imps that a restore brought back from its report alone with $format output',
+  async (row) => {
+    const stack = new AsyncDisposableStack();
+
+    onTestFinished(() => stack.disposeAsync());
+
+    const paths: string[] = [];
+
+    const impd = startStubImpdRelease(stack, (request) => {
+      paths.push(new URL(request.url).pathname);
+
+      return Promise.resolve(
+        Response.json({
+          json: {
+            operationID: 'op-1',
+            state: 'succeeded',
+            result: {
+              imps: [{ id: '0199aa00-0000-7000-8000-000000000001', name: 'web', project: 'shop' }],
+              skippedGrants: [],
+            },
+            error: null,
+          },
+        }),
+      );
+    });
+
+    const result = await runCLIInProcess({
+      args: ['backups', 'restore', 'web', ...row.args],
+      env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+    });
+
+    expect({ result, paths }).toStrictEqual({
+      result: { code: 0, stdout: row.stdout, stderr: '' },
+      paths: ['/rpc/backups/restore'],
+    });
+  },
+);
+
 test('it says that one imp came back without its image, and exits 0', async () => {
   const stack = new AsyncDisposableStack();
 
@@ -215,7 +266,7 @@ test('it names the tokens and secrets that a restore brought back from the datab
   ]);
 
   expect(result).toStrictEqual({
-    stdout: 'NAME  STATE  IMAGE  VCPUS  MEMORY  RAM  DISK  USED  CPU  SESSIONS  IP  URL  NOTE\n',
+    stdout: 'NAME  ID\n',
     stderr:
       'impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings\n' +
       'impz: tokens restored: ci-deploy, laptop\n' +

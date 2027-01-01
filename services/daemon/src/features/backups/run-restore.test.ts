@@ -692,6 +692,36 @@ test('#restoreBackup that is cancelled keeps the imps that are back, and restore
   }).toStrictEqual({ kept: ['one'], again: ['two'], failed: [] });
 });
 
+test('#restoreBackup that is cancelled during the download of an image brings no secret back', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const controller = new AbortController();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = () => {
+    controller.abort(new Error('cancelled'));
+
+    return Promise.resolve();
+  };
+
+  const cut = backups.restoreBackup(
+    { all: true },
+    { requireLive: () => Promise.resolve(), signal: controller.signal },
+  );
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  const secrets = await ctx.fresh.client.secrets.list();
+
+  expect({ secrets, downloads: backups.stub.restores }).toStrictEqual({
+    secrets: [],
+    downloads: [expect.toStartWith('images/')],
+  });
+});
+
 test('#restoreBackup restores every imp when an image fails, and says which image is not here', async () => {
   const ctx = await setupTest();
 

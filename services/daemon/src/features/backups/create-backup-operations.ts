@@ -1,6 +1,5 @@
 import { OperationStepError, defineOperation } from '@impz/durable';
 import type { DurableTransaction, JsonValue, OperationDefinition } from '@impz/durable';
-import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { ImpdError } from '../../platform/errors/impd-error';
 
@@ -16,7 +15,7 @@ export type BackupWorkName = 'run' | 'restore' | 'check';
 const INTERRUPTIONS = {
   run: 'impd stopped before the backup ended. The next one runs on its schedule.',
   restore:
-    'impd stopped before the restore ended, and the imps that came back stay; run the same restore again.',
+    'impd stopped before the restore ended, and the imps that came back stay. Run a restore of every imp again, and it brings back the rest. Run a restore of one imp again only if the imp is not here.',
   check: 'impd stopped before the check ended; run it again.',
 } as const satisfies Readonly<Record<BackupWorkName, string>>;
 
@@ -35,7 +34,10 @@ export function createBackupOperations(newID: () => string) {
           run: async (ctx) => {
             const work = underWay.get(ctx.params.key);
 
-            invariant(work, `The call that asked for the ${name} is gone.`);
+            // a restart can also fall between the storing of the work and its first step
+            if (work === undefined) {
+              throw new OperationStepError('INTERRUPTED', INTERRUPTIONS[name]);
+            }
 
             return { result: await runCoded(() => work(ctx.signal)) };
           },

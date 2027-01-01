@@ -1,5 +1,6 @@
 import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { printSweep } from '../../vm/storage/print-sweep';
@@ -42,6 +43,9 @@ export interface StorageGcService {
 export function createStorageGc(deps: StorageGcDeps): StorageGcService {
   const hourly: { lastKept: string | null } = { lastKept: null };
 
+  // one at a time, the hourly ones too
+  const turns = buildKeyedMutex();
+
   const sweep = async (options: ManualGcOptions, isScheduled: boolean) => {
     const result = await deps.storage.dropUnnamed(
       () => readLiveStorage(deps.db, deps.publishingKeys),
@@ -64,43 +68,49 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
     return result;
   };
 
-  return {
-    runGc: async (options, signal) => {
-      const swept: Swept[] = [];
-      const failed: NonNullable<StorageGc['failed']>[number][] = [];
+  const runCleaners = async (
+    options: ManualGcOptions,
+    signal: AbortSignal | undefined,
+  ): Promise<StorageGc> => {
+    const swept: Swept[] = [];
+    const failed: NonNullable<StorageGc['failed']>[number][] = [];
 
-      const runCleaner = async (name: CleanerName, clean: () => Promise<Swept> | Swept) => {
-        signal?.throwIfAborted();
+    const runCleaner = async (name: CleanerName, clean: () => Promise<Swept> | Swept) => {
+      signal?.throwIfAborted();
 
-        try {
-          const cleaned = await clean();
+      try {
+        const cleaned = await clean();
 
-          swept.push(cleaned);
-        } catch (error) {
-          const message = getErrorMessage(error);
+        swept.push(cleaned);
+      } catch (error) {
+        const message = getErrorMessage(error);
 
-          getImpdLogger('gc').error('could not clean up the {name}: {message}', { name, message });
+        getImpdLogger('gc').error('could not clean up the {name}: {message}', { name, message });
 
-          failed.push({ name, error: message });
-        }
-      };
-
-      await runCleaner('files', () => sweep(options, false));
-
-      if (options.isSecretFiles === true || options.isRemoveSecretFiles === true) {
-        await runCleaner('secrets', () => removeSecretFiles(deps, options));
+        failed.push({ name, error: message });
       }
+    };
 
-      return {
-        dryRun: options.isDryRun,
-        dropped: swept.flatMap((each) => each.dropped),
-        kept: swept.flatMap((each) => each.kept),
-        ...(failed.length > 0 && { failed }),
-      };
-    },
-    runScheduled: async () => {
-      await sweep({ isDryRun: false, isOrphans: false }, true);
-    },
+    await runCleaner('files', () => sweep(options, false));
+
+    if (options.isSecretFiles === true || options.isRemoveSecretFiles === true) {
+      await runCleaner('secrets', () => removeSecretFiles(deps, options));
+    }
+
+    return {
+      dryRun: options.isDryRun,
+      dropped: swept.flatMap((each) => each.dropped),
+      kept: swept.flatMap((each) => each.kept),
+      ...(failed.length > 0 && { failed }),
+    };
+  };
+
+  return {
+    runGc: (options, signal) => turns.runExclusive('gc', () => runCleaners(options, signal)),
+    runScheduled: () =>
+      turns.runExclusive('gc', async () => {
+        await sweep({ isDryRun: false, isOrphans: false }, true);
+      }),
   };
 }
 

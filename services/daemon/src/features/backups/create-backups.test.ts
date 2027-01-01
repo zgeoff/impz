@@ -3,15 +3,18 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForOperation } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { createBackups } from './create-backups';
 
 async function setupTest() {
@@ -56,8 +59,12 @@ async function setupTest() {
     return { ...part, loop, afterImps: part.afterImps, listWarnings: part.listWarnings };
   };
 
-  const startHostWithBackups = (intervalS: number) =>
+  const startHostWithBackups = (
+    intervalS: number,
+    options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'wrapDatabase'> = {},
+  ) =>
     startTestImpd(stack, {
+      ...options,
       frozenClockMs: Date.UTC(2026, 9, 2),
       boundaries: { runCommand: createStubResticCommand(restic.restic) },
       env: {
@@ -243,12 +250,38 @@ test('#run answers with its operation before the backup ends, and the backup is 
 
   expect({ answer, ended }).toStrictEqual({
     answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
-    ended: expect.objectContaining({
+    ended: {
+      id: answer.operationID ?? '',
       kind: 'backup.run',
-      state: 'succeeded',
       impId: null,
-      result: expect.objectContaining({ snapshotId: 'snap2', imps: ['dev'] }),
-    }),
+      parentId: null,
+      principal: { iss: expect.toStartWith('host:'), sub: 'token:root' },
+      retryKey: null,
+      state: 'succeeded',
+      currentStep: null,
+      steps: [
+        {
+          name: 'run',
+          state: 'succeeded',
+          startedAt: expect.toBeValidDate(),
+          endedAt: expect.toBeValidDate(),
+        },
+      ],
+      result: {
+        snapshotId: 'snap2',
+        imps: ['dev'],
+        skipped: [],
+        excluded: [],
+        dataAddedBytes: 10,
+        durationMs: expect.toBeNumber(),
+      },
+      error: null,
+      cancelRequested: false,
+      revision: expect.toBeNumber(),
+      createdAt: expect.toBeValidDate(),
+      startedAt: expect.toBeValidDate(),
+      endedAt: expect.toBeValidDate(),
+    },
   });
 });
 
@@ -291,9 +324,24 @@ test('#restore answers with its operation before the imp is back, and the imp co
   const ended = await waitForOperation(caller, answer.operationID ?? '');
   const imps = await listImps(fresh.db);
 
-  expect({ answer, ended, imps: imps.map((imp) => imp.name) }).toStrictEqual({
+  expect({
+    answer,
+    ended: [ended.kind, ended.state, ended.error, ended.result],
+    imps: imps.map((imp) => imp.name),
+  }).toStrictEqual({
     answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
-    ended: expect.objectContaining({ kind: 'backup.restore', state: 'succeeded' }),
+    ended: [
+      'backup.restore',
+      'succeeded',
+      null,
+      {
+        imps: [{ id: imps[0]?.id ?? '', name: 'dev', project: null }],
+        skippedGrants: [],
+        notRestorable: [],
+        loweredCpuLimits: [],
+        wasPublic: [],
+      },
+    ],
     imps: ['dev'],
   });
 });
@@ -337,9 +385,12 @@ test('#check answers with its operation before the check ends', async () => {
 
   const ended = await waitForOperation(caller, answer.operationID ?? '');
 
-  expect({ answer, ended: [ended.kind, ended.state] }).toStrictEqual({
+  expect({
+    answer,
+    ended: [ended.kind, ended.state, ended.error, ended.result],
+  }).toStrictEqual({
     answer: { operationID: expect.any(String), state: 'running', result: null, error: null },
-    ended: ['backup.check', 'succeeded'],
+    ended: ['backup.check', 'succeeded', null, null],
   });
 });
 
@@ -460,9 +511,45 @@ test('it says what to do about a restore that a restart cut, and the same restor
       {
         code: 'INTERRUPTED',
         message:
-          'impd stopped before the restore ended, and the imps that came back stay; run the same restore again.',
+          'impd stopped before the restore ended, and the imps that came back stay. Run a restore of every imp again, and it brings back the rest. Run a restore of one imp again only if the imp is not here.',
       },
     ],
     again: ['dev'],
+  });
+});
+
+test('it says the same when the restart falls before the stored restore has begun', async () => {
+  const ctx = await setupTest();
+
+  await ctx.startBackedUpHost();
+
+  const killer = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'backup.restore', name: 'restore', state: 'queued' },
+  });
+
+  const fresh = await ctx.startHostWithBackups(3600, { wrapDatabase: killer.wrap });
+
+  const asked = fresh.client.backups.restore({ name: 'dev' });
+
+  ignoreRejection(asked, 'no answer comes from an impd that has stopped');
+
+  await killer.stopped;
+
+  await fresh.restartImpd();
+
+  const [stored] = await readOperationsOfKind(fresh.db, 'backup.restore');
+
+  invariant(stored);
+
+  const ended = await toSettledResult(waitForOperation(fresh.client, stored.id));
+
+  expect(ended).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'INTERRUPTED',
+      message: expect.toStartWith('impd stopped before the restore ended'),
+    }),
   });
 });

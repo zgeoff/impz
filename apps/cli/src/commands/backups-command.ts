@@ -1,4 +1,4 @@
-import { BackupRunSchema, parseStoredBackupRestore } from '@impz/api';
+import { BackupRunSchema, formatImpRef, parseStoredBackupRestore } from '@impz/api';
 import { waitForChangeEnd, waitForReport } from '@impz/client/internal';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { RefusedError } from '../cli/refused-error';
@@ -6,8 +6,7 @@ import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { WAIT_SECONDS } from '../operations/constants';
 import { waitWithProgress } from '../operations/wait-with-progress';
-import { formatImps } from '../output/format-imps';
-import { formatBackupRun, formatBackupStatus } from '../output/format-table';
+import { formatBackupRun, formatBackupStatus, formatTable } from '../output/format-table';
 
 // a time without a zone reads as UTC, never as this machine's zone, so it
 // names the same moment on every machine
@@ -154,12 +153,11 @@ const restoreCommand = defineCommand({
         }
       }
 
-      const imps = result.imps.length === 0 ? [] : await client.imps.list();
-
-      const restoredIDs = new Set(result.imps.map((imp) => imp.id));
-
-      impz.print({ ...result, imps: imps.filter((imp) => restoredIDs.has(imp.id)) }, (restored) =>
-        formatImps(restored.imps),
+      impz.print(result, (restored) =>
+        formatTable(
+          ['NAME', 'ID'],
+          restored.imps.map((imp) => [formatImpRef(imp), imp.id]),
+        ),
       );
 
       const failed = result.failed ?? [];

@@ -599,6 +599,39 @@ test('it names a cleaner that fails, and still runs the other one', async () => 
   });
 });
 
+test('it starts the hourly pass only once a clean-up that runs has ended', async () => {
+  const ctx = await setupTest();
+
+  const held = Promise.withResolvers<void>();
+  const steps: string[] = [];
+
+  const gc = createStorageGc({
+    db: ctx.db,
+    storage: {
+      dropUnnamed: async (_readLive, options) => {
+        const name = options.isOrphans ? 'manual' : 'hourly';
+
+        steps.push(`${name} starts`);
+
+        await held.promise;
+
+        steps.push(`${name} ends`);
+
+        return { dropped: [], kept: [] };
+      },
+    },
+    publishingKeys: new Set(),
+  });
+
+  const passes = [gc.runGc({ isDryRun: false, isOrphans: true }), gc.runScheduled()];
+
+  held.resolve();
+
+  await Promise.all(passes);
+
+  expect(steps).toStrictEqual(['manual starts', 'manual ends', 'hourly starts', 'hourly ends']);
+});
+
 test('it starts no cleaner once it is cancelled', async () => {
   const ctx = await setupTest();
 

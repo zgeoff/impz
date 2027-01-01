@@ -5646,6 +5646,61 @@ test('#checkBackups that is cancelled reports no damage', async () => {
   }).toStrictEqual({ lastCheck: null, alarms: [] });
 });
 
+test('#checkBackups that is cancelled while it unlocks the repository reads nothing back', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      unlock: () => {
+        controller.abort(new Error('cancelled'));
+
+        return Promise.resolve();
+      },
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  const cut = backups.checkBackups('100%', {
+    requireLive: () => Promise.resolve(),
+    signal: controller.signal,
+  });
+
+  await expect(cut).rejects.toThrow('cancelled');
+
+  expect(ctx.restic.calls).toStrictEqual([]);
+});
+
+test('#restoreBackup that is cancelled while it unlocks the repository looks for no backup', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.restic.restic,
+      unlock: () => {
+        controller.abort(new Error('cancelled'));
+
+        return Promise.resolve();
+      },
+      listSnapshots: () => Promise.reject(new Error('it listed the backups')),
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  const cut = backups.restoreBackup(
+    { name: 'dev' },
+    { requireLive: () => Promise.resolve(), signal: controller.signal },
+  );
+
+  await expect(cut).rejects.toThrow('cancelled');
+});
+
 test('#runBackup refuses a caller whose guard fails once it holds the backup lock, and freezes nothing', async () => {
   const ctx = await setupTest();
 
