@@ -8,8 +8,7 @@ import {
   formatImpRef,
   pickServiceAddresses,
 } from '@impz/api';
-import { requireFeatures } from '@impz/client';
-import { waitForChangeEnd } from '@impz/client/internal';
+import { ORPCError, requireFeatures } from '@impz/client';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
@@ -174,8 +173,9 @@ export const IMP_TOOLS: readonly Tool[] = [
         };
       }
 
-      // throws the failure of a removal that ended
-      await waitForChangeEnd(context.client, removed);
+      if (removed.error !== null) {
+        throw new ORPCError(removed.error.code, { message: removed.error.message });
+      }
 
       return { text: `Destroyed ${input.imp}.` };
     },
