@@ -5,6 +5,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -1192,7 +1193,7 @@ test('it takes the name of an imp away before the host that takes the imp hears 
     source: {
       env: { IMP_TAILNET_NAMES: '1', IMP_TAILSCALE_NODE: '1' },
       boundaries: {
-        runCommand: tailscale.run,
+        runCommand: createStubBindMounts(tailscale.run),
         readTailscale: () =>
           Promise.resolve({
             state: 'Running',
