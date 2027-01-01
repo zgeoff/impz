@@ -29,7 +29,8 @@ export function checkProcedureTargets(
   schemas: TargetSchemas,
 ): void {
   const access = procedure.rules.access;
-  const targets = access.on === 'imp' || access.on === 'grant' ? access.fields : [];
+  const named = access.on === 'imp' || access.on === 'grant' ? access.fields : [];
+  const targets = access.on === 'create' ? ['name'] : named;
   const filter = access.on === 'any' ? access.filter : undefined;
 
   const declared = new Set([...targets, ...(filter === undefined ? [] : [filter])]);
@@ -53,7 +54,7 @@ export function checkProcedureTargets(
     }
 
     const placement =
-      (path === 'imps.create' || path === 'imps.fork') &&
+      (access.on === 'create' || path === 'imps.fork') &&
       field === 'name' &&
       schema === schemas.NameSchema;
 

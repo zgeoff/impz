@@ -30,7 +30,7 @@ export const impsContract = {
   // returns once the imp is recorded, and impd goes on with the disk and the boot
   create: base
     .errors({ FILES_MISSING: IMP_ERRORS.FILES_MISSING })
-    .meta(ACCESS.manageImp)
+    .meta(ACCESS.createImp)
     .input(ImpCreateInputSchema)
     .output(OperationSchema),
 

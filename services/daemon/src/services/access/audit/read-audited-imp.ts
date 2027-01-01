@@ -11,9 +11,6 @@ interface AuditedImpRead {
   readonly failure: { readonly reason: unknown } | null;
 }
 
-// a procedure that makes an imp names a new one, which no existing imp is read for
-const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
-
 // The imp a call names, read before it runs. A new name is never read: it names the imp the call
 // makes, in its source's project for a fork. A read that failed leaves the names the call spelled,
 // with no ID.
@@ -21,9 +18,10 @@ export async function readAuditedImp(
   call: Omit<CallAccessRequest, 'onClaimedImp'>,
   readImp: CallAccessReaders['readImp'],
 ): Promise<AuditedImpRead> {
-  const isNew = NEW_NAME_PROCEDURES.has(call.procedure);
+  const isFork = call.procedure === 'imps.fork';
+  const isNew = isFork || call.access?.on === 'create';
   const named = findImpName(call.procedure, call.input, call.access);
-  const source = call.procedure === 'imps.fork' ? findField(call.input, 'source') : null;
+  const source = isFork ? findField(call.input, 'source') : null;
   const text = isNew ? source : named;
   const ref = text === null ? null : parseImpRef(text);
   const reading = ref === null ? Promise.resolve(undefined) : readImp(ref);

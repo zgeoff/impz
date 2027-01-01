@@ -25,6 +25,7 @@ export function collectProcedureLimits(
       deadlineMs: null,
       liftsIdle:
         access?.on === 'imp' ||
+        access?.on === 'create' ||
         access?.on === 'grant' ||
         (access?.on === 'any' && access.filter !== undefined),
     });
@@ -44,6 +45,7 @@ export function collectProcedureLimits(
           liftsIdle:
             (deadlineMs !== null && deadlineMs > 25_000) ||
             access.on === 'imp' ||
+            access.on === 'create' ||
             access.on === 'grant' ||
             (access.on === 'any' && access.filter !== undefined) ||
             FIXED_WAITS.has(path) ||

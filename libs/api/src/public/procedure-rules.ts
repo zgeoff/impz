@@ -41,6 +41,12 @@ interface ImpAccess extends AuditedAccess {
   readonly isCopied?: true;
 }
 
+// A call that makes an imp, in the place that its `project` and `labels` name.
+interface CreateAccess extends AuditedAccess {
+  readonly on: 'create';
+  readonly scope: 'manage';
+}
+
 interface GrantAccess {
   readonly audit?: false;
   readonly on: 'grant';
@@ -56,6 +62,7 @@ export type ProcedureAccess =
   | AnyAccess
   | FilteredListAccess
   | ImpAccess
+  | CreateAccess
   | GrantAccess;
 
 interface WithinSeconds {
