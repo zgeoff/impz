@@ -17,7 +17,7 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   };
 
   const publicExposure: NonNullable<Imp['public']> = { auth: 'token' };
-  const cpu: NonNullable<Imp['cpu']> = { limit: null, weight: 100 };
+  const cpu: Imp['cpu'] = { limit: null, weight: 100 };
 
   const inner: NonNullable<Imp['inner']> = {
     up: true,
@@ -37,11 +37,11 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
     name: faker.helpers.fromRegExp(/[a-z][a-z0-9-]{2,12}/u),
     image: faker.helpers.fromRegExp(/[a-z][a-z0-9-]{2,12}/u),
     state: 'running',
-    kind: 'user',
     vcpus: faker.number.int({ min: 1, max: 32 }),
     memoryMib: faker.number.int({ min: 128, max: 16_384 }),
     maxMemoryMib: faker.number.int({ min: 16_384, max: 65_536 }),
     pluggedMib: faker.number.int({ min: 0, max: 4096 }),
+    backup: true,
     diskMib: faker.number.int({ min: 1024, max: 65_536 }),
     diskUsage,
     ip: faker.internet.ipv4(),

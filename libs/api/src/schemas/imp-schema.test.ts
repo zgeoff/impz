@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ImpKindSchema, ImpSchema, ImpStateSchema } from './imp-schema';
+import { ImpSchema, ImpStateSchema } from './imp-schema';
 
 test.each(['creating', 'running', 'sleeping', 'stopped', 'error'])(
   '#ImpStateSchema accepts the %s state',
@@ -10,16 +10,6 @@ test.each(['creating', 'running', 'sleeping', 'stopped', 'error'])(
 
 test('#ImpStateSchema rejects the unknown state paused', () => {
   const result = ImpStateSchema.safeParse('paused');
-
-  expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
-});
-
-test.each(['user', 'builder'])('#ImpKindSchema accepts the %s kind', (input) => {
-  expect(ImpKindSchema.safeParse(input).data).toBe(input);
-});
-
-test('#ImpKindSchema rejects the unknown kind system', () => {
-  const result = ImpKindSchema.safeParse('system');
 
   expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
 });
@@ -38,6 +28,9 @@ test('#ImpSchema accepts an imp without its optional fields', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   } as const;
@@ -59,10 +52,11 @@ test('#ImpSchema accepts an imp with every optional field', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    kind: 'user',
-    maxMemoryMib: 4096,
     pluggedMib: 0,
     diskUsage: { bytes: 1024, isUpperBound: true },
     public: { auth: 'token' },
@@ -76,7 +70,6 @@ test('#ImpSchema accepts an imp with every optional field', () => {
     nextBootReason: 'the CPU changed',
     agentSilentSince: new Date('2026-01-02T04:05:06.000Z'),
     outdated: ['kernel', 'agent'],
-    cpu: { limit: 1.5, weight: 100 },
     resources: {
       wakeCount: 3,
       awakeMs: 60_000,
@@ -108,6 +101,9 @@ test('#ImpSchema rejects a name that is not a valid name', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -132,6 +128,9 @@ test('#ImpSchema rejects an image that is not a valid name', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -156,33 +155,14 @@ test('#ImpSchema rejects a state outside the state list', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['state'], code: 'invalid_value' });
-});
-
-test('#ImpSchema rejects a kind outside the kind list', () => {
-  const result = ImpSchema.safeParse({
-    id: 'imp-1',
-    name: 'dev',
-    image: 'base',
-    state: 'running',
-    vcpus: 2,
-    memoryMib: 1024,
-    diskMib: 4096,
-    ip: '10.0.0.2',
-    slot: 1,
-    port: 7001,
-    httpPort: 8080,
-    url: 'https://dev.example.com',
-    createdAt: new Date('2026-01-02T03:04:05.000Z'),
-    lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    kind: 'system',
-  });
-
-  expect(result.error?.issues).toPartiallyContain({ path: ['kind'], code: 'invalid_value' });
 });
 
 test('#ImpSchema rejects zero vcpus', () => {
@@ -199,6 +179,9 @@ test('#ImpSchema rejects zero vcpus', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -220,6 +203,9 @@ test('#ImpSchema rejects a fractional vcpu count', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -241,6 +227,9 @@ test('#ImpSchema rejects zero memory', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -262,9 +251,11 @@ test('#ImpSchema rejects a zero memory ceiling', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 0,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    maxMemoryMib: 0,
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['maxMemoryMib'], code: 'too_small' });
@@ -284,6 +275,9 @@ test('#ImpSchema rejects negative plugged memory', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     pluggedMib: -1,
@@ -306,6 +300,9 @@ test('#ImpSchema rejects a zero disk size', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -327,6 +324,9 @@ test('#ImpSchema rejects an ip that is not IPv4', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -348,6 +348,9 @@ test('#ImpSchema rejects a negative slot', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -369,6 +372,9 @@ test('#ImpSchema rejects a zero port', () => {
     port: 0,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -390,6 +396,9 @@ test('#ImpSchema rejects a zero HTTP port', () => {
     port: 7001,
     httpPort: 0,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -411,6 +420,9 @@ test('#ImpSchema rejects a url that is not a URL', () => {
     port: 7001,
     httpPort: 8080,
     url: 'dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
   });
@@ -432,6 +444,9 @@ test('#ImpSchema rejects a public auth outside the auth list', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     public: { auth: 'password' },
@@ -457,6 +472,9 @@ test('#ImpSchema rejects negative RAM', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     ramMib: -1,
@@ -479,6 +497,9 @@ test('#ImpSchema rejects negative resident memory', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     rssMib: -1,
@@ -501,6 +522,9 @@ test('#ImpSchema rejects a negative session count', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     sessions: -1,
@@ -523,6 +547,9 @@ test('#ImpSchema rejects an outdated part outside the part list', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     outdated: ['bios'],
@@ -545,9 +572,11 @@ test('#ImpSchema rejects a zero CPU limit', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 0, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    cpu: { limit: 0, weight: 100 },
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['cpu', 'limit'], code: 'too_small' });
@@ -567,9 +596,11 @@ test('#ImpSchema rejects a fractional CPU weight', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: null, weight: 1.5 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    cpu: { limit: null, weight: 1.5 },
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -592,6 +623,9 @@ test('#ImpSchema rejects a move state outside the state list', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     move: 'paused',
@@ -614,6 +648,9 @@ test('#ImpSchema rejects a negative exclusive disk usage', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     diskUsage: { bytes: -1, isUpperBound: false },
@@ -639,6 +676,9 @@ test('#ImpSchema rejects a negative wake count', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     resources: { wakeCount: -1, awakeMs: 0 },
@@ -664,6 +704,9 @@ test('#ImpSchema rejects a negative CPU percent in a sample', () => {
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     resources: {
@@ -705,6 +748,9 @@ test.each([
     port: 7001,
     httpPort: 8080,
     url: 'https://dev.example.com',
+    maxMemoryMib: 4096,
+    backup: true,
+    cpu: { limit: 1.5, weight: 100 },
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
     ...row.extra,

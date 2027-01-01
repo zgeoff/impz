@@ -385,7 +385,7 @@ test('it sets the CPU limit of the imp in the project, not the imp that shares i
     ctx.client.imps.get({ name: plain.id }),
   ]);
 
-  expect([changed.cpu?.limit, untouched.cpu?.limit]).toStrictEqual([0.5, null]);
+  expect([changed.cpu.limit, untouched.cpu.limit]).toStrictEqual([0.5, null]);
 
   expect([stub.readGroup(shop.id)?.cpu.limit, stub.readGroup(plain.id)?.cpu.limit]).toStrictEqual([
     0.5,

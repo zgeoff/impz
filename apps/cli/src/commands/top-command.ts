@@ -44,7 +44,7 @@ export function formatTop(imps: readonly Imp[]): string {
         imp.name,
         imp.state,
         formatCpuUse(imp),
-        String(imp.cpu?.weight ?? '-'),
+        String(imp.cpu.weight),
         sample === undefined ? '-' : formatDuration(sample.cpuThrottledMs),
         imp.ramMib === undefined ? '-' : `${String(imp.ramMib)} MiB`,
         formatDiskUse(imp),

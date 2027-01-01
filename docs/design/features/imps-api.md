@@ -327,7 +327,7 @@ The tests are in `create-imps-api.test.ts`, but for the ones that the builder wr
 | an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                           | `it gives every new imp an identity` in `create-impd-templates.test.ts`                                         |
 | the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words  | `it says why the next wake of a sleeping imp is cold, and nothing keeps it awake`                               |
 | the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound         | `#imps.get shows what an imp's disk takes`                                                                      |
-| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them      | the builder writes "it lists no helper"                                                                         |
+| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them      | `#imps.list lists no helper` in `surface/create-router.test.ts`                                                 |
 | `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                 | `it lists the addresses that each part gives`                                                                   |
 
 ## Builder decides
@@ -380,7 +380,9 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `it grows the filesystem of a new disk on the host before the first boot` in
       `core/life/grow/create-resizes.test.ts`
 - [ ] "it makes the imp from newer files when its image is replaced meanwhile"
-- [ ] "it names no imp that the caller can't see when a name is taken"
+- [x] "it names no imp that the caller can't see when a name is taken":
+      `#imps.create refuses a taken name without naming an imp that the caller cannot see` in
+      `features/imps-api/create-imps-api.test.ts`
 - [ ] "it gives a field for each one of the imp's schema", with every part in the list
 - [x] It explains why an imp is awake, by a lease, an open connection and its CPU:
       `it explains that a lease keeps an imp awake` in `features/leases/create-leases.test.ts`, and

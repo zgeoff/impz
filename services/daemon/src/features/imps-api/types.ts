@@ -1,7 +1,6 @@
 import type {
   ImpAddress,
   ImpAttributes,
-  ImpKind,
   Imp as ImpView,
   Operation,
   UpdateResult,
@@ -42,7 +41,6 @@ interface CreatedImp {
 
 // An imp at the moment of its read, when `awakeMs` also counts the time since its last wake.
 export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy' | 'uses'> {
-  readonly kind: ImpKind;
   readonly ip: string;
 
   // the VM whose memory a sleeping imp has: undefined where only the saved memory can tell, and null

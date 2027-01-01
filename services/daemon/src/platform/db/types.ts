@@ -6,6 +6,9 @@ declare const claimToken: unique symbol;
 
 export type ClaimToken = string & { readonly [claimToken]: true };
 
+// `builder` marks an imp that builds an image, which no client sees.
+export type ImpKind = 'user' | 'builder';
+
 // A check that a write runs first in its own transaction, with that transaction's queries.
 export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
 

@@ -141,14 +141,14 @@ test('it creates an imp with a max of 4 × its memory', async () => {
   expect(created).toMatchObject({ memoryMib: 256, maxMemoryMib: 1024 });
 });
 
-test('it creates an imp with no max when the create asks for none', async () => {
+test('it creates an imp whose max is its memory when the create asks for none', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const created = await createReadyImp(ctx.client, { name: 'plain', memoryMib: 256 });
 
-  expect(created).not.toHaveProperty('maxMemoryMib');
+  expect(created.maxMemoryMib).toBe(256);
 });
 
 test('it forks an imp with the max of its source', async () => {

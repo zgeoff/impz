@@ -1116,6 +1116,30 @@ test('#imps.update refuses a move into a project that holds the name, and change
   ]);
 });
 
+test('#imps.create refuses a taken name without naming an imp that the caller cannot see', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await createReadyImp(ctx.client, { name: 'pr-142--shop', image: 'base-1' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'shop',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const caller = ctx.buildClient(made.secret);
+
+  await expect(
+    caller.imps.create({ name: 'pr-142', project: 'shop', image: 'base-1' }),
+  ).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message:
+      'imp shop/pr-142 would share its host label with another imp; choose another name or project',
+    data: { kind: 'imp', name: 'shop/pr-142' },
+  });
+});
+
 test('#imps.update refuses a move that takes the host label of another imp, and changes nothing', async () => {
   const ctx = await setupTest();
 

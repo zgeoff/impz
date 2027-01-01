@@ -23,8 +23,8 @@ export function CpuPanel(props: CpuPanelProps) {
   const impd = useImpd();
   const refresh = useRefresh();
   const imp = props.imp;
-  const limit = imp.cpu?.limit ?? null;
-  const weight = imp.cpu?.weight ?? 100;
+  const limit = imp.cpu.limit;
+  const weight = imp.cpu.weight;
 
   const update = useMutation({
     mutationFn: async (change: CpuChange) => {

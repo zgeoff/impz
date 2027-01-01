@@ -46,7 +46,6 @@ test('it shows each field that the stored imp holds', async () => {
         wakes: 3,
         awakeMs: 45_000,
       }),
-      kind: 'user',
       ip: '10.66.0.30',
       sleepVMID: 'v_1',
     },
@@ -61,7 +60,6 @@ test('it shows each field that the stored imp holds', async () => {
       labels: { tier: 'front' },
       image: 'node',
       state: 'sleeping',
-      kind: 'user',
       vcpus: 2,
       memoryMib: 512,
       maxMemoryMib: 2048,
@@ -98,7 +96,6 @@ test('it shows now as the last request of an imp whose proxied request opens dur
   const [shown] = await views.readViews([
     {
       ...buildMockCoreImp({ id: 'imp-web', lastRequestAtMs: 100_000 }),
-      kind: 'user',
       ip: '10.66.0.30',
       sleepVMID: null,
     },
@@ -113,7 +110,6 @@ test('it leaves out a hold that has ended', async () => {
   const [shown] = await views.readViews([
     {
       ...buildMockCoreImp({ awakeUntilMs: 500_000 }),
-      kind: 'user',
       ip: '10.66.0.30',
       sleepVMID: null,
     },
@@ -129,8 +125,8 @@ test('it gives each imp its own measured fields, and names the shares that are l
   });
 
   const shown = await views.readViews([
-    { ...buildMockCoreImp(), kind: 'user', ip: '10.66.0.30', sleepVMID: null },
-    { ...buildMockCoreImp(), kind: 'user', ip: '10.66.0.34', sleepVMID: null },
+    { ...buildMockCoreImp(), ip: '10.66.0.30', sleepVMID: null },
+    { ...buildMockCoreImp(), ip: '10.66.0.34', sleepVMID: null },
   ]);
 
   expect(shown.map((imp) => ({ ramMib: imp.ramMib, missing: imp.missing }))).toStrictEqual([

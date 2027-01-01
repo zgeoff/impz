@@ -1,8 +1,8 @@
 // Written by kysely-codegen from the migrated database: run
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
-import type { MoveSendStep, SendOutcome, SendPhase } from "./types";
-import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpKind, ImpState, Scope } from "@impz/api";
+import type { ImpKind, MoveSendStep, SendOutcome, SendPhase } from "./types";
+import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImpState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>

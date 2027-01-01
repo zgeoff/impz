@@ -14,7 +14,7 @@ test('#formatImpInfo shows an awake imp’s container with its restarts and last
 
   const { move, agentSilentSince, public: exposure, coldBootReason, outdated, ...quiet } = imp;
 
-  expect(formatImpInfo({ ...quiet, kind: 'user' }).split('\n')).toStrictEqual([
+  expect(formatImpInfo(quiet).split('\n')).toStrictEqual([
     'name        web',
     'state       running',
     'image       base',
