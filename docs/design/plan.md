@@ -405,7 +405,7 @@ In 12.2, give each new move a claim, and convert builder kinds in one migration.
 [open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a move mark,
 an open ticket, an open move start or a staged imp, make it stop impd's start and name the row.
 Check counts by owner. Match each builder to the imp ID, owner, token and recovery state of its
-claim. Stop using the old columns. Step 18 drops `kind`, and keeps the move marks for
+claim. Stop using the old columns. In step 18, drop `kind` and keep the move marks for
 `restore-db.sh`.
 
 Give 12.2 all remaining mark readers and writers. Include the receiving commit in `core/state` and
@@ -560,7 +560,7 @@ Build from [route](./route.md).
 
 | Piece                     | Outcome                                                                                                                                                                                                | Files it owns                                                              | Waits for | Size   | Finished when                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | --------- | ------ | ------------------------------------------------------------------------------ |
-| 18.2 Delete the old forms | The unread columns and tables and the list of old paths go, and the upgrade converts what a host holds. The records that `restore-db.sh` reads and the old stage names [stay](./route.md#18-clear-out) | `libs/api`, `platform/db/migrations`, `.oxlintrc.json` (list of old paths) | 17.29     | medium | The list of old paths is gone, and the upgrade test from `v9.0.0-rc.16` passes |
+| 18.2 Delete the old forms | The unread columns and tables and the list of old paths go, and the upgrade converts what a host holds. The old stage names and the records that `restore-db.sh` reads [stay](./route.md#18-clear-out) | `libs/api`, `platform/db/migrations`, `.oxlintrc.json` (list of old paths) | 17.29     | medium | The list of old paths is gone, and the upgrade test from `v9.0.0-rc.16` passes |
 
 ## Before you assign a piece
 

@@ -47,10 +47,10 @@ The refusal names each imp, its open work and how to settle it on the release th
 - In the change that drops a kind, add it to the one list that both checks read. Delete the kind's
   steps too, so v9 has no code that finishes such work.
 - Every other kind of open work [goes on after the upgrade](./core/life.md#parked-work).
-- A disk stage with the name that restores had before `imp.restore` goes on too. When the old
-  release was killed after it destroyed the disk on ZFS and before it renamed the stage, the stage
-  is the only copy of the disk. v9 finishes that rename at its start, and clears every other such
-  stage.
+- A disk stage with the name that restores had before `imp.restore` doesn't stop the upgrade. When
+  the old release was killed on ZFS after it destroyed the disk and before it renamed the stage, the
+  stage is the only copy of the disk. v9 finishes that rename at its start, and clears every other
+  stage with an old name.
 - An impd refuses a database that a newer one has migrated, before it changes anything.
 - Never delete the readers of older backups, because a backup may be the last copy. Its copy of the
   database is optional, and no restore of an imp needs it.
@@ -249,8 +249,8 @@ pass before the release, and who decides, in the tracking issue that [the plan](
 ### 8. Checkpoint restore as stored work
 
 - **Builds:** [`imp.restore`](./core/life.md#a-restore-killed-anywhere). Stages carry the name of
-  their work, and a swap proves that the disk in place is the one that was staged. A stage with the
-  old name [goes on after the upgrade](#work-that-is-still-open).
+  their work, and a swap proves that the disk in place is the one that was staged. v9 still
+  [settles a stage with the old name](#work-that-is-still-open) at its start.
 - **Deletes:** `restoreImpDisk`, its halt callback and the restore branch of
   `checkpoint-service.ts`.
 - **You notice:** a restore that was cut goes on. One whose swap failed leaves the imp running on
@@ -296,7 +296,7 @@ pass before the release, and who decides, in the tracking issue that [the plan](
 - **Migrates:** the builder kind to a claim of images. No move is
   [open during an upgrade](#work-that-is-still-open), so the migration converts none. When it finds
   a move mark, an open ticket or a staged imp, it stops the start and names the row. The marks stay
-  in their old columns. impd never reads them, and `restore-db.sh` does.
+  in their old columns. impd never reads them, but `restore-db.sh` does.
 - **Deletes:** `move-transitions.ts`, `isMove`, `destroyStagedImp`, `is-staged-for.ts`, each check
   of the mark or the kind outside its owner, and the storage gate.
 - **You notice:** clean-up no longer waits for a backup.
@@ -393,7 +393,7 @@ upgrade, and moves stay off until every host runs this release, so no code reads
 - **Deletes:** the unread columns and tables, the old import zones and the list of old paths.
 - **Keeps:** the marks, tickets, outcomes and handovers of old moves, and their triggers.
   `restore-db.sh` reads them to refuse a database copy that would run one imp on two hosts. The old
-  stage names stay as well, because such a stage can be
+  stage names stay as well, because a stage with an old name can be
   [the only copy of a disk](#work-that-is-still-open).
 - **Migrates:** the upgrade converts what a host holds, and [refuses](#work-that-is-still-open) what
   is still open.
