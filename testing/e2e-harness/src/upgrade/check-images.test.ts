@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { checkImages } from './check-images';
+import { checkImages, removeAlias } from './check-images';
 
 function setupTest() {
   const saved = new Database(':memory:');
@@ -59,6 +59,18 @@ test('it accepts a host that went back to its saved database', () => {
   expect(() => {
     checkImages(ctx.saved, ctx.saved);
   }).not.toThrow();
+});
+
+test.each(['saved', 'current'] as const)('it removes an alias from the %s database', (host) => {
+  const before = setupTest();
+  const ctx = setupTest();
+  const isRemoved = removeAlias(ctx[host], 'stable');
+
+  expect(isRemoved).toBeTrue();
+
+  expect(() => {
+    checkImages(before[host], ctx[host]);
+  }).toThrow('Lost alias stable of web');
 });
 
 test('it accepts the lost holds of an imp that is gone', () => {
