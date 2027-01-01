@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -7,10 +7,9 @@ import { createBackgroundWork, toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { buildTargetCaller } from '../../impd/build-target-caller';
 import { readImpWorkIds } from '../../impd/read-imp-work-ids';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
-import { buildMockPrincipal } from '../../test-utils/services/build-mock-principal';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readImpByName, updateImpActivity } from '../rows/list-imps';
 import { listColdBoots } from '../state/list-cold-boots';
@@ -39,8 +38,7 @@ test.each(
 
   await ctx.createTestImage('ubuntu');
 
-  const caller = buildTargetCaller(buildMockPrincipal({ kind: 'tailnet', revokedBy: [] }));
-  const target = { kind: 'name', name: 'reed', caller } as const;
+  const check = mock<Check>(() => Promise.resolve(null));
   const options = { mode: row.mode, countAs: 'exec' } as const;
 
   const missing = {
@@ -49,10 +47,13 @@ test.each(
     data: { kind: 'imp', name: 'reed' },
   };
 
-  await expect(ctx.imps.openGuest(target, options)).rejects.toMatchObject(missing);
+  await expect(
+    ctx.imps.openGuest({ id: 'imp_gone', by: check, reference: 'reed' }, options),
+  ).rejects.toMatchObject(missing);
 
   const imp = await createReadyImp(ctx.client, { name: 'reed' });
 
+  const ask = { id: imp.id, by: check, reference: 'reed' } as const;
   const core = ctx.impd.tableCore;
   const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
 
@@ -79,9 +80,9 @@ test.each(
 
   const expected = row.isHidden ? missing : refusal;
 
-  await expect(ctx.imps.openGuest(target, options)).rejects.toMatchObject(expected);
+  await expect(ctx.imps.openGuest(ask, options)).rejects.toMatchObject(expected);
 
-  await expect(ctx.imps.openGuest({ kind: 'name', name: 'reed' }, options)).rejects.toMatchObject(
+  await expect(ctx.imps.openGuest({ id: imp.id, by: 'impd' }, options)).rejects.toMatchObject(
     refusal,
   );
 
@@ -89,7 +90,7 @@ test.each(
 });
 
 test.each(['now', 'wait', 'wake'] as const)(
-  'it refuses a use of a running guest in %s mode when the target’s check refuses the imp as it is now',
+  'it refuses a use of a running guest in %s mode when the caller’s check refuses the imp as it is now',
   async (mode) => {
     const ctx = await setupTest();
 
@@ -99,8 +100,7 @@ test.each(['now', 'wait', 'wake'] as const)(
 
     const open = ctx.imps.openGuest(
       {
-        kind: 'resolved',
-        imp: { id: imp.id, name: 'old-name', project: null },
+        id: imp.id,
         by: (_trx, current) =>
           Promise.resolve(buildRefused('FORBIDDEN', 'Not for you.', { labels: current.labels })),
       },
@@ -139,11 +139,7 @@ test.each([
 
     const open = toSettledResult(
       ctx.imps.openGuest(
-        {
-          kind: 'resolved',
-          imp: { id: imp.id, name: 'reed', project: null },
-          by: () => Promise.resolve(answer.refusal),
-        },
+        { id: imp.id, by: () => Promise.resolve(answer.refusal) },
         { mode: 'wake', countAs: 'exec' },
       ),
     );
@@ -169,7 +165,7 @@ test.each([
   },
 );
 
-test('it answers NOT_FOUND for a hidden claimed guest to a target with a check', async () => {
+test('it answers NOT_FOUND for a hidden claimed guest to a caller with a check', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -195,11 +191,7 @@ test('it answers NOT_FOUND for a hidden claimed guest to a target with a check',
   });
 
   const open = ctx.imps.openGuest(
-    {
-      kind: 'resolved',
-      imp: { id: imp.id, name: 'reed', project: null },
-      by: () => Promise.resolve(null),
-    },
+    { id: imp.id, by: () => Promise.resolve(null) },
     { mode: 'wake', countAs: 'exec' },
   );
 
@@ -248,7 +240,7 @@ test.each(['wait', 'wake'] as const)(
 
     await entered.promise;
 
-    const open = ctx.imps.openGuest({ kind: 'name', name: 'reed' }, { mode, countAs: 'exec' });
+    const open = ctx.imps.openGuest({ id: imp.id, by: 'impd' }, { mode, countAs: 'exec' });
     const result = expect(open).rejects.toMatchObject({ code: 'MOVING' });
 
     await waitFor(() => {
@@ -296,7 +288,7 @@ test('it refuses a removal-only claim while the owner is booting a stopped imp',
   });
 
   const boot = ctx.imps.openGuest(
-    { kind: 'name', name: imp.name },
+    { id: imp.id, by: 'impd' },
     { mode: 'wake', countAs: 'exec', token },
   );
 
@@ -470,14 +462,14 @@ test('it counts a tunnel as a tunnel, not an exec, from before its wake', async 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const gate = ctx.fake.hold('boot');
 
   ctx.fake.queue('boot', 'fail');
 
   const opening = ctx.imps.openGuest(
-    { kind: 'name', name: 'dev' },
+    { id: imp.id, by: 'impd' },
     { countAs: 'tunnel', mode: 'wake' },
   );
 
@@ -501,12 +493,10 @@ test.each(['now', 'wait', 'wake'] as const)(
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
-    const opening = ctx.imps.openGuest(
-      { kind: 'name', name: 'imp-build-x' },
-      { countAs: 'ssh', mode },
-    );
+    const builder = await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
+
+    const opening = ctx.imps.openGuest({ id: builder.id, by: 'impd' }, { countAs: 'ssh', mode });
 
     await expect(opening).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
@@ -516,23 +506,21 @@ test.each(['now', 'wait', 'wake'] as const)(
   },
 );
 
-test('it refuses a caller whose credential is gone in now mode, as a follow does on each reopen', async () => {
+test('it refuses a caller whose check refuses in now mode, as a follow does on each reopen', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  const caller = buildTargetCaller(
-    buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] }),
-  );
+  const refused = buildRefused('FORBIDDEN', 'Not any more.');
 
   const reading = ctx.imps.openGuest(
-    { kind: 'name', name: 'dev', caller },
+    { id: imp.id, by: () => Promise.resolve(refused) },
     { countAs: null, mode: 'now' },
   );
 
-  await expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(reading).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it stamps the activity and the cold boot of a created imp with the clock', async () => {
@@ -555,12 +543,13 @@ test('it stamps the activity of a recorded request with the clock', async () => 
   const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
 
   ctx.advance(30_000);
 
   const guest = await ctx.imps.openGuest(
-    { kind: 'name', name: 'dev' },
+    { id: created.id, by: 'impd' },
     { countAs: 'proxy', mode: 'wake', isRequest: true },
   );
 
@@ -578,13 +567,12 @@ test('it stamps the activity and the boot of a wake with the clock', async () =>
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
   await seedImpBeforeColdBoots(ctx, created.id);
 
   ctx.advance(60_000);
 
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
   const boots = await listColdBoots(ctx.db, created.id);
@@ -626,13 +614,14 @@ test('it refuses a use of a sleeping imp in wait mode, and leaves it asleep', as
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
   invariant(imp);
 
-  const opening = ctx.imps.openGuest({ kind: 'resolved', imp }, { countAs: 'ssh', mode: 'wait' });
+  const opening = ctx.imps.openGuest({ id: imp.id, by: 'impd' }, { countAs: 'ssh', mode: 'wait' });
 
   await expect(opening).rejects.toMatchObject({ code: 'INVALID_STATE' });
 
@@ -652,7 +641,7 @@ test('#openGuest counts a request before reading its resolved target and blocks 
   invariant(imp);
 
   const opening = ctx.imps.openGuest(
-    { kind: 'resolved', imp },
+    { id: imp.id, by: 'impd' },
     {
       countAs: 'proxy',
       mode: 'wake',
@@ -700,7 +689,7 @@ test('#openGuest wakes the guest again when an idle sleep got there first', asyn
   await gate.reached;
 
   const opening = ctx.imps.openGuest(
-    { kind: 'resolved', imp },
+    { id: imp.id, by: 'impd' },
     {
       countAs: 'proxy',
       isRequest: true,
@@ -739,9 +728,9 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
 
   invariant(imp);
 
-  const target = { kind: 'resolved', imp } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  const first = await ctx.imps.openGuest(target, { countAs: 'exec', mode: 'wake' });
+  const first = await ctx.imps.openGuest(ask, { countAs: 'exec', mode: 'wake' });
 
   onTestFinished(first.end);
 
@@ -751,7 +740,7 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
     gate.resolve();
   });
 
-  const held = ctx.imps.withImp(target, () => gate.promise);
+  const held = ctx.imps.withImp(ask, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
@@ -759,7 +748,7 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
 
   const controller = new AbortController();
 
-  const opening = ctx.imps.openGuest(target, {
+  const opening = ctx.imps.openGuest(ask, {
     countAs: 'exec',
     mode: 'wait',
     signal: controller.signal,
@@ -797,15 +786,15 @@ test('#openGuest releases a use with its VM and ignores a duplicate close after 
 
   invariant(imp);
 
-  const target = { kind: 'resolved', imp } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  const first = await ctx.imps.openGuest(target, { countAs: 'ssh', mode: 'wake' });
+  const first = await ctx.imps.openGuest(ask, { countAs: 'ssh', mode: 'wake' });
 
-  await ctx.imps.stopImp(target);
+  await ctx.imps.stopImp(ask);
 
   const afterStop = ctx.imps.tracker.count(imp.id);
 
-  const next = await ctx.imps.openGuest(target, { countAs: 'ssh', mode: 'wake' });
+  const next = await ctx.imps.openGuest(ask, { countAs: 'ssh', mode: 'wake' });
 
   onTestFinished(next.end);
 
@@ -827,9 +816,9 @@ test('#openGuest releases a disconnected request without stopping its boot', asy
 
   invariant(imp);
 
-  const target = { kind: 'resolved', imp } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  await ctx.imps.stopImp(target);
+  await ctx.imps.stopImp(ask);
 
   const gate = ctx.fake.hold('boot');
 
@@ -837,7 +826,7 @@ test('#openGuest releases a disconnected request without stopping its boot', asy
 
   const controller = new AbortController();
 
-  const opening = ctx.imps.openGuest(target, {
+  const opening = ctx.imps.openGuest(ask, {
     countAs: 'proxy',
     mode: 'wake',
     isRequest: true,
@@ -873,7 +862,7 @@ test('#openGuest stamps the end of a request once and keeps it across a late idl
   ctx.advance(1000);
 
   const guest = await ctx.imps.openGuest(
-    { kind: 'resolved', imp },
+    { id: imp.id, by: 'impd' },
     {
       mode: 'wake',
       countAs: 'proxy',
@@ -907,7 +896,7 @@ test('#openGuest stamps the end of a request once and keeps it across a late idl
   expect(refusal).toStrictEqual(buildRefused('BUSY', 'It was in use when it was due to sleep.'));
 });
 
-test('#openGuest releases the count after a revoked credential fails its check', async () => {
+test('#openGuest releases the count after the caller’s check refuses', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -917,16 +906,14 @@ test('#openGuest releases the count after a revoked credential fails its check',
 
   invariant(imp);
 
-  const caller = buildTargetCaller(
-    buildMockPrincipal({ credentialId: 'removed', revokedBy: ['removed'] }),
-  );
+  const refused = buildRefused('FORBIDDEN', 'Not any more.');
 
   const opening = ctx.imps.openGuest(
-    { kind: 'resolved', imp, caller },
+    { id: imp.id, by: () => Promise.resolve(refused) },
     { countAs: 'ssh', mode: 'wake' },
   );
 
-  await expect(opening).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(opening).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
@@ -941,10 +928,10 @@ test('#openGuest never queues an uncounted observation behind a busy turn', asyn
 
   invariant(imp);
 
-  const target = { kind: 'resolved', imp } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  const found = await ctx.imps.withImp(target, () =>
-    ctx.imps.openGuest(target, { countAs: null, mode: 'now' }),
+  const found = await ctx.imps.withImp(ask, () =>
+    ctx.imps.openGuest(ask, { countAs: null, mode: 'now' }),
   );
 
   expect(found.imp.id).toBe(imp.id);
@@ -959,13 +946,13 @@ test('#openGuest releases the old VM’s uses on a completed sleep', async () =>
 
   const imp = await ctx.imps.createImp({ name: 'frost' });
 
-  const target = { kind: 'name', name: imp.name } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  const guest = await ctx.imps.openGuest(target, { mode: 'wake', countAs: 'ssh' });
+  const guest = await ctx.imps.openGuest(ask, { mode: 'wake', countAs: 'ssh' });
 
   onTestFinished(guest.end);
 
-  await ctx.imps.sleepImp(target);
+  await ctx.imps.sleepImp(ask);
 
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
@@ -977,12 +964,12 @@ test('#openGuest records no activity when a busy guest declines a now request', 
 
   const imp = await ctx.imps.createImp({ name: 'dock' });
 
-  const target = { kind: 'name', name: imp.name } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
   ctx.advance(10_000);
 
-  const rejected = await ctx.imps.withImp(target, () =>
-    ctx.imps.openGuest(target, { mode: 'now', countAs: 'proxy', isRequest: true }),
+  const rejected = await ctx.imps.withImp(ask, () =>
+    ctx.imps.openGuest(ask, { mode: 'now', countAs: 'proxy', isRequest: true }),
   );
 
   const after = await readImpByName(ctx.db, imp.name);
@@ -993,13 +980,13 @@ test('#openGuest records no activity when a busy guest declines a now request', 
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
 
-test('#openGuest refuses to read a name inside a transaction before it can wait on its own database', async () => {
+test('#openGuest refuses to read an imp inside a transaction before it can wait on its own database', async () => {
   const ctx = await setupTest();
 
   const transactions = createTransactions(ctx.db);
 
   const open = transactions.transact(() =>
-    ctx.imps.openGuest({ kind: 'name', name: 'missing' }, { countAs: 'exec', mode: 'wake' }),
+    ctx.imps.openGuest({ id: 'imp_missing', by: 'impd' }, { countAs: 'exec', mode: 'wake' }),
   );
 
   await expect(open).rejects.toThrow('would wait');
@@ -1018,7 +1005,7 @@ test('#openGuest refuses a nonblocking read of a free guest inside a transaction
   const transactions = createTransactions(ctx.db);
 
   const open = transactions.transact(() =>
-    ctx.imps.openGuest({ kind: 'resolved', imp }, { countAs: 'proxy', mode: 'now' }),
+    ctx.imps.openGuest({ id: imp.id, by: 'impd' }, { countAs: 'proxy', mode: 'now' }),
   );
 
   await expect(open).rejects.toThrow('would wait');

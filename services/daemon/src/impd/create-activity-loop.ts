@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { isGuestExpected } from '../core/claims/is-guest-expected';
@@ -59,7 +60,9 @@ export function createActivityLoop(
     waitForRepair: (repair, remainingMs) =>
       requireWithin(repair, remainingMs, () => new Error('guest activity deadline expired')),
     openGuest: async (imp) => {
-      const guest = await imps.openGuest({ kind: 'resolved', imp }, { countAs: null, mode: 'now' });
+      const ask = { id: imp.id, by: 'impd', reference: formatImpRef(imp) } as const;
+
+      const guest = await imps.openGuest(ask, { countAs: null, mode: 'now' });
 
       const vmID = guest.imp.state === 'running' ? guest.imp.vmId : null;
 

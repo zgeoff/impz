@@ -16,7 +16,7 @@ import { readImpById } from '../core/rows/list-imps';
 import type { ImpRecord } from '../core/rows/list-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk } from '../core/write-imp/ask';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
@@ -26,7 +26,6 @@ import { isImpVisible } from '../services/access/principal/is-imp-visible';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
 import { toImpOwner } from '../services/access/principal/to-imp-owner';
 import type { NetworkService } from '../services/network-policy/network-service';
-import { buildTargetCaller } from './build-target-caller';
 import type { ImageService } from './create-image-service';
 import type { ImpsAPIDeps } from './create-parts';
 import { makeSourceReader } from './make-source-reader';
@@ -38,20 +37,20 @@ import type { WiredImpViews } from './wire-imp-views';
 type Commands = ImpsAPIDeps['commands'];
 
 // the same commands on the stored imp that a call names
-interface TargetCommands {
+interface CoreCommands {
   readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
-  readonly readImp: (target: CheckedTarget) => Promise<ImpRecord>;
-  readonly startImp: (target: CheckedTarget) => Promise<ImpRecord>;
-  readonly wakeImp: (target: CheckedTarget, restartError?: boolean) => Promise<ImpRecord>;
-  readonly stopImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
-  readonly sleepImp: (target: CheckedTarget, isForced: boolean) => Promise<ImpRecord>;
+  readonly readImp: (ask: Pick<CallAsk, 'id' | 'reference'>) => Promise<ImpRecord>;
+  readonly startImp: (ask: CallAsk) => Promise<ImpRecord>;
+  readonly wakeImp: (ask: CallAsk, restartError?: boolean) => Promise<ImpRecord>;
+  readonly stopImp: (ask: CallAsk, isForced: boolean) => Promise<ImpRecord>;
+  readonly sleepImp: (ask: CallAsk, isForced: boolean) => Promise<ImpRecord>;
   readonly updateImp: (
-    target: CheckedTarget,
+    ask: CallAsk,
     change: Parameters<Commands['updateImp']>[1],
   ) => Promise<{ readonly imp: ImpRecord; readonly warning?: string }>;
-  readonly resizeDisk: (target: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
+  readonly resizeDisk: (ask: CallAsk, diskMib: number) => Promise<ImpRecord>;
   readonly destroyImp: (
-    target: CheckedTarget,
+    ask: CallAsk,
     options: Readonly<{ id: string | undefined }>,
   ) => ReturnType<Commands['removeImp']>;
 
@@ -93,7 +92,7 @@ export interface ImpsAPIWiring {
   readonly governed: Pick<CallerCreateDeps, 'creates' | 'operations'> & {
     readonly beginner: Pick<ImpsAPIDeps, 'begin'>;
   };
-  readonly imps: TargetCommands;
+  readonly imps: CoreCommands;
   readonly views: Pick<WiredImpViews, 'toSeenImp' | 'readBaseViews'>;
   readonly storedImages: CallerCreateDeps['images'];
   readonly networks: CallerCreateDeps['networks'];
@@ -168,8 +167,7 @@ export function wireImpsAPIDeps(
 
         return listed.map((imp) => wiring.views.toSeenImp(imp));
       },
-      readImp: (ask) =>
-        readSeen(imps.readImp({ kind: 'resolved', imp: ask.call.imp, reference: ask.reference })),
+      readImp: (ask) => readSeen(imps.readImp({ id: ask.call.imp.id, reference: ask.reference })),
       createImp: makeCallerCreate({
         ...wiring.governed,
         db: core.db,
@@ -179,17 +177,17 @@ export function wireImpsAPIDeps(
         networks: wiring.networks,
         toSeenImp: wiring.views.toSeenImp,
       }),
-      startImp: (ask) => readSeen(imps.startImp(toTarget(ask))),
-      wakeImp: (ask, restartError) => readSeen(imps.wakeImp(toTarget(ask), restartError)),
-      stopImp: (ask, isForced) => readSeen(imps.stopImp(toTarget(ask), isForced)),
-      sleepImp: (ask, isForced) => readSeen(imps.sleepImp(toTarget(ask), isForced)),
+      startImp: (ask) => readSeen(imps.startImp(toCallAsk(ask))),
+      wakeImp: (ask, restartError) => readSeen(imps.wakeImp(toCallAsk(ask), restartError)),
+      stopImp: (ask, isForced) => readSeen(imps.stopImp(toCallAsk(ask), isForced)),
+      sleepImp: (ask, isForced) => readSeen(imps.sleepImp(toCallAsk(ask), isForced)),
       updateImp: async (ask, change) => {
-        const updated = await imps.updateImp(toTarget(ask), change);
+        const updated = await imps.updateImp(toCallAsk(ask), change);
 
         return { ...updated, imp: wiring.views.toSeenImp(updated.imp) };
       },
-      resizeDisk: (ask, diskMib) => readSeen(imps.resizeDisk(toTarget(ask), diskMib)),
-      removeImp: (ask, id) => imps.destroyImp(toTarget(ask), { id }),
+      resizeDisk: (ask, diskMib) => readSeen(imps.resizeDisk(toCallAsk(ask), diskMib)),
+      removeImp: (ask, id) => imps.destroyImp(toCallAsk(ask), { id }),
     },
   };
 }
@@ -378,12 +376,11 @@ async function readTarget(db: ImpDatabase, create: Operation): Promise<ImpRecord
 
 type ImpAsk = Parameters<Commands['startImp']>[0];
 
-function toTarget(ask: ImpAsk): CheckedTarget {
+function toCallAsk(ask: ImpAsk): CallAsk {
   return {
-    kind: 'resolved',
-    imp: ask.call.imp,
-    reference: ask.reference,
-    caller: buildTargetCaller(ask.call.caller.principal),
+    id: ask.call.imp.id,
     by: ask.call.by,
+    reference: ask.reference,
+    callerID: ask.call.caller.principal.id,
   };
 }

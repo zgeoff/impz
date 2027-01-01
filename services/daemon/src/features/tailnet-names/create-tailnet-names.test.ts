@@ -1410,7 +1410,7 @@ test('it keeps the service of an imp while another job holds the imp’s lock', 
     gate.resolve(null);
   });
 
-  const holding = ctx.imps.withImp({ kind: 'name', name: 'box' }, () => gate.promise);
+  const holding = ctx.imps.withImp({ id: box.id, by: 'impd' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(box.id)).toBeTrue();

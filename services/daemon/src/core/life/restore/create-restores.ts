@@ -9,7 +9,7 @@ import { readImpById } from '../../rows/list-imps';
 import type { ImpRecord } from '../../rows/list-imps';
 import { withImpTransaction } from '../../rows/with-imp-transaction';
 import type { HeldRecord } from '../../turns/types';
-import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
+import type { CallAsk, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { ChildVmOps } from '../boot/types';
@@ -39,7 +39,7 @@ export interface Restores {
   readonly startRestore: (
     imp: HeldRecord,
     checkpoint: RestoreSource,
-    target: CheckedTarget,
+    ask: CallAsk,
   ) => Promise<ImpRecord>;
 
   // goes on with a restore that was cut, under its imp's turn
@@ -51,11 +51,11 @@ export function createRestores(deps: RestoresDeps): Restores {
   const resumedCalls = { ...calls, ...buildChildBoot(deps, deps.ops, true) };
 
   return {
-    startRestore: async (imp, checkpoint, target) => {
+    startRestore: async (imp, checkpoint, ask) => {
       invariant(imp.state !== 'creating');
 
       const identity = checkpoint.identity;
-      const caller = buildWorkCaller(deps, target, imp);
+      const caller = buildWorkCaller(deps, ask, imp);
 
       const input = {
         params: {

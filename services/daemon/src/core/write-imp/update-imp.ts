@@ -8,13 +8,13 @@ import { requireProjectImpName } from '../create/require-project-imp-name';
 import { resolveCpuSettings } from '../create/resolve-cpu-settings';
 import { ImpClashError } from '../rows/imp-clash-error';
 import type { CpuSettings, ImpRecord } from '../rows/list-imps';
-import { formatImpTarget } from '../rows/read-imp-by-target';
 import { updateImpSettings } from '../rows/update-imp-settings';
 import { buildInvalidStateError } from '../state/build-invalid-state-error';
 import type { ImpID } from '../tables/types';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import { toHeldRecord } from '../turns/to-held-record';
-import type { CheckedTarget, RequireCheck } from './ask';
+import type { CallAsk, RequireCheck } from './ask';
+import { formatAskedImp } from './format-asked-imp';
 import { resolveImpBecomes } from './resolve-imp-becomes';
 import { toImpAttributes } from './to-imp-attributes';
 
@@ -49,18 +49,18 @@ interface UpdateImpParts {
   readonly turns: Pick<ImpTurns, 'withImp'>;
 }
 
-// Changes an imp's settings, project and labels under its turn. The target's check decides on the
+// Changes an imp's settings, project and labels under its turn. The caller's check decides on the
 // imp as it is and as the change leaves it: once the call has the turn, and again in the
 // transaction that writes the settings.
 export function updateImp(
   parts: UpdateImpParts,
-  target: CheckedTarget,
+  ask: CallAsk,
   change: ImpUpdate,
 ): Promise<UpdatedImp> {
   const context = parts.context;
 
   return parts.turns.withImp(
-    target,
+    ask,
     async (imp) => {
       const becomes = resolveImpBecomes(toImpAttributes(imp), change);
       const vcpus = change.vcpus ?? imp.vcpus;
@@ -76,7 +76,7 @@ export function updateImp(
         requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
       }
 
-      const by = target.by;
+      const by = ask.by;
 
       const updated = await updateImpSettings(context.db, imp.id, {
         cpu,
@@ -84,9 +84,9 @@ export function updateImp(
         httpPort: change.httpPort ?? imp.httpPort,
         ...(change.project !== undefined && { project: becomes.project }),
         ...(change.labels !== undefined && { labels: becomes.labels }),
-        ...(by !== undefined && {
+        ...(by !== 'impd' && {
           check: (trx) =>
-            context.requireCheck(toTagged<ImpID>(imp.id), by, formatImpTarget(target), trx),
+            context.requireCheck(toTagged<ImpID>(imp.id), by, formatAskedImp(ask, imp), trx),
         }),
       }).catch((error: unknown) => {
         throw error instanceof ImpClashError

@@ -410,7 +410,7 @@ test('#restoreBackup leaves an imp as it is when it has been used since the cut-
 
   await revokeGrant(ctx.fresh, 'one', 'gh');
 
-  await ctx.fresh.imps.startImp({ kind: 'name', name: 'one' });
+  await ctx.fresh.imps.startImp({ id: seeded.one.id, by: 'impd' });
 
   writeFileSync(buildImpPaths(ctx.fresh.dataDir, seeded.one.id).disk, 'work done since');
 
@@ -602,7 +602,7 @@ test('#restoreBackup finds an imp that the newest backup skipped in an older one
     release.resolve();
   });
 
-  const holding = ctx.source.imps.withImp({ kind: 'name', name: 'one' }, () => release.promise);
+  const holding = ctx.source.imps.withImp({ id: seeded.one.id, by: 'impd' }, () => release.promise);
 
   await waitFor(() => {
     expect(ctx.source.imps.isImpBusy(seeded.one.id)).toBeTrue();

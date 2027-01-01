@@ -12,6 +12,7 @@ import invariant from 'tiny-invariant';
 import { appendCapturedCheckpoint } from '../../features/checkpoints/append-captured-checkpoint';
 import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
+import { readAskByName } from '../../test-utils/core/read-ask-by-name';
 import { listCheckpoints } from '../../test-utils/features/list-checkpoints';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -121,7 +122,9 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
       capture: async (name: string, label: string) => {
         const id = `cp-${label}`;
 
-        await harness.imps.withImp({ kind: 'name', name }, (imp) =>
+        const ask = await readAskByName(harness.db, name);
+
+        await harness.imps.withImp(ask, (imp) =>
           synced(imp, {
             kind: 'checkpoint',
             id,
@@ -132,8 +135,10 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
 
         return id;
       },
-      captureBackup: (name: string, onWarning?: CaptureDiskRequest['onWarning']) =>
-        harness.imps.withImp({ kind: 'name', name }, (imp) =>
+      captureBackup: async (name: string, onWarning?: CaptureDiskRequest['onWarning']) => {
+        const ask = await readAskByName(harness.db, name);
+
+        return harness.imps.withImp(ask, (imp) =>
           synced(imp, {
             kind: 'backup',
             id: 'bk-ash',
@@ -144,7 +149,8 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
             ],
             ...(onWarning !== undefined && { onWarning }),
           }),
-        ),
+        );
+      },
     };
   };
 
@@ -557,9 +563,9 @@ test('it thaws after a failed freeze without attempting a copy', async () => {
 
   const imp = await createReadyImp(ctx.client, { name: 'ash' });
 
-  const target = { kind: 'name', name: imp.name } as const;
-
-  await ctx.imps.withImp(target, (held) => sendFreeze(ctx.imps.dialImp(held), 10_000));
+  await ctx.imps.withImp({ id: imp.id, by: 'impd' }, (held) =>
+    sendFreeze(ctx.imps.dialImp(held), 10_000),
+  );
 
   const seen = ctx.requests.length;
 

@@ -46,7 +46,7 @@ async function setupTest() {
     advance: harness.advance,
     followGuest,
     openExec: () =>
-      harness.imps.openGuest({ kind: 'name', name: 'cedar' }, { countAs: 'exec', mode: 'wake' }),
+      harness.imps.openGuest({ id: imp.id, by: 'impd' }, { countAs: 'exec', mode: 'wake' }),
   };
 }
 

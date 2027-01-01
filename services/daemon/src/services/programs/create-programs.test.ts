@@ -134,7 +134,7 @@ test('it counts an exec before its wake and drops it when the wake fails', async
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.stopImp({ id: imp.id, by: 'impd' });
 
   const gate = ctx.fake.hold('boot');
 
@@ -266,7 +266,7 @@ test('it starts nothing and leaves the imp asleep when an attach has wake disabl
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+  await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
   const agent = await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
@@ -448,7 +448,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
 
   first.close();
 
-  await ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
+  await ctx.imps.withImp({ id: imp.id, by: 'impd' }, async (locked) => {
     const halted = await ctx.imps.haltImp(locked, 'asked');
 
     await ctx.imps.requireRunningImp(halted);
@@ -508,7 +508,7 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
 
   await reached;
 
-  const locked = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => {
+  const locked = ctx.imps.withImp({ id: imp.id, by: 'impd' }, () => {
     order.push('lifecycle');
 
     return Promise.resolve();
@@ -792,7 +792,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
     stopGate.resolve();
   });
 
-  const stopping = ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
+  const stopping = ctx.imps.withImp({ id: imp.id, by: 'impd' }, async (locked) => {
     await stopGate.promise;
 
     await ctx.imps.haltImp(locked, 'asked');

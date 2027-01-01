@@ -358,8 +358,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 - A part's deps name single calls, such as `Pick<Imps, 'openGuest'>`, never the whole `Core`.
 - A part reads no clock, environment or network by itself. Each is a function in its deps.
 - A part knows an imp as `Imp`, asks for it with an `Ask` and returns a `Refused`. No part uses the
-  older `ImpRecord` or `ImpTarget`, or throws an error to refuse. Each of the three goes with its
-  last user.
+  older `ImpRecord`, or throws an error to refuse. Each of the two goes with its last user.
 - A part imports its own files, and what the core and the services offer. The lint rule has no
   exceptions for a part whose folder has come off the old code.
 - A hook takes no turn and starts no wake. The core calls it while the imp is held.

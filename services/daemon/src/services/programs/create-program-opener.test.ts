@@ -14,6 +14,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ImpID } from '../../core/tables/types';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/services/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -279,7 +280,7 @@ test.each([
       project: null,
     });
 
-    await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+    await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
     const after = await ctx.imps.createImp({ name: 'dev' });
 
@@ -316,7 +317,7 @@ test('it fails an attach on an imp read before its name moved to another imp as 
     project: null,
   });
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const after = await ctx.imps.createImp({ name: 'dev' });
 

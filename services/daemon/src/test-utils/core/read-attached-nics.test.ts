@@ -37,8 +37,10 @@ test('#readAttachedNics leaves out an imp with no VM', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
   const nics = await readAttachedNics(ctx);
 

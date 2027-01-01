@@ -19,6 +19,7 @@ import { buildStagedArtifactId } from '../../vm/storage/build-staged-artifact-id
 import type { LiveStorage, StorageBackend } from '../../vm/storage/storage-backend';
 import { toStageKey } from '../../vm/storage/to-stage-key';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
+import { withNamedImp } from '../core/with-named-imp';
 import { seedLegacyZfsCheckpoint } from '../vm/seed-legacy-zfs-checkpoint';
 import { CAPTURE_ID, CHECKPOINT_ID, DISK_ID, FILES_ID, LIVE, WORK_ID } from './constants';
 import { createDiskFixture } from './create-disk-fixture';
@@ -592,7 +593,7 @@ export const diskContract = {
     await expect(storage.readPartState(key, 'disk')).resolves.toBe('present');
     await expect(storage.readPartState(toStageKey(WORK_ID), 'disk')).resolves.toBe('present');
 
-    await daemon.impd.imps.destroyImp({ kind: 'name', name: 'reed' });
+    await withNamedImp(daemon.db, 'reed', daemon.impd.imps.destroyImp);
 
     expect(retention.removals).toStrictEqual([[{ id: CHECKPOINT_ID, key, isPinned: true }]]);
 

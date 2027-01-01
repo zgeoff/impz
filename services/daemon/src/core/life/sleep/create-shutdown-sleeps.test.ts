@@ -3,6 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { waitForOutcome } from '../../../test-utils/core/wait-for-outcome';
+import { withNamedImp } from '../../../test-utils/core/with-named-imp';
 import { readImpByName } from '../../rows/list-imps';
 import type { ImpID } from '../../tables/types';
 
@@ -45,10 +46,10 @@ test('it waits for a boot under way and sleeps that imp when impd stops', async 
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const gate = ctx.fake.hold('boot');
-  const starting = ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  const starting = withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   await gate.reached;
 
@@ -71,10 +72,12 @@ test('it refuses a boot once impd is stopping', async () => {
   const ctx = await setupTest();
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
+
   await ctx.imps.sleepAllImps();
 
-  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(withNamedImp(ctx.db, 'dev', ctx.imps.startImp)).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: 'impd is stopping',
   });

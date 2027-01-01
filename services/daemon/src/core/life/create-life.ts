@@ -12,7 +12,6 @@ import type { AgentDial, VmDriver } from '../drivers/vm/types';
 import { CREATE_KIND, GROW_KIND, RESTART_KIND, RESTORE_KIND } from '../events/constants';
 import type { ImpEventLog } from '../events/create-imp-event-log';
 import type { ImpRecord } from '../rows/list-imps';
-import type { ImpTarget } from '../rows/read-imp-by-target';
 import type { ServicePorts } from '../rows/service-ports-schema';
 import type { ImpClaimColumns } from '../rows/to-imp-claim';
 import { isRefused } from '../tables/refused';
@@ -25,6 +24,7 @@ import { createGuestOpener } from '../uses/create-guest-opener';
 import type { OpenImpGuest } from '../uses/create-guest-opener';
 import type { UseTracker } from '../uses/create-use-tracker';
 import { dialImpAgent } from '../uses/dial-imp-agent';
+import type { CallAsk } from '../write-imp/ask';
 import type { Claim, ClaimToken } from '../write-imp/claim';
 import { createImpReads } from '../write-imp/create-imp-reads';
 import type { ImpReads } from '../write-imp/create-imp-reads';
@@ -97,7 +97,7 @@ interface MoveTurn {
 // The imp's turn, for the work that another part of impd does on an imp
 interface ImpWork {
   readonly withImp: <T>(
-    name: ImpTarget,
+    ask: CallAsk,
     action: (imp: HeldRecord) => Promise<T>,
     options?: CallerTurn,
   ) => Promise<T>;
@@ -194,10 +194,7 @@ export interface Imps
   ) => void;
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp is stopped.
-  readonly updateImp: (
-    name: Parameters<typeof updateImp>[1],
-    change: ImpUpdate,
-  ) => Promise<UpdatedImp>;
+  readonly updateImp: (ask: CallAsk, change: ImpUpdate) => Promise<UpdatedImp>;
 }
 
 // The whole life of every imp: its create, its starts, sleeps and wakes, its changes and its end
@@ -269,7 +266,7 @@ export function createLife(context: Readonly<LifeDeps>): Imps {
     requireFreeName: (name, project, servicePorts) => {
       requireFreeName(context.config.https, name, project, servicePorts);
     },
-    updateImp: (name, change) => updateImp({ context, turns }, name, change),
+    updateImp: (ask, change) => updateImp({ context, turns }, ask, change),
     stopImp: stops.stopImp,
     destroyImp: removals.destroyImp,
     destroyImpId: removals.destroyImpId,

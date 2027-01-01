@@ -15,7 +15,7 @@ import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk } from '../core/write-imp/ask';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { isImpdError } from '../platform/errors/impd-error';
@@ -62,10 +62,7 @@ export interface ForkHost {
   };
   readonly files: ForkDeps['files'];
   readonly hold: ForkDeps['hold'];
-  readonly withImp: <T>(
-    target: CheckedTarget,
-    work: (held: HeldRecord) => Promise<T>,
-  ) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
 
   // Refuses while an address of a service changes, and keeps each as it is while the hold is open
   readonly holdServicePorts: ((id: string, hold: DisposableStack) => Promise<ServicePorts>) | null;
@@ -164,9 +161,9 @@ export function buildForkDeps(
     begin: host.begin,
     runApart: host.runApart,
     withSource: (call, work) => {
-      const source = { kind: 'resolved' as const, imp: call.imp, reference: call.reference };
+      const ask = { id: call.imp.id, by: call.by, reference: call.reference };
 
-      return host.withImp({ ...source, by: call.by }, async (held) => {
+      return host.withImp(ask, async (held) => {
         using portsHold = new DisposableStack();
 
         return await work({

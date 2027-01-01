@@ -25,7 +25,7 @@ export function makeBuilderExec(deps: BuilderExecDeps) {
     token: ClaimToken,
   ): Promise<ExecStream> => {
     const guest = await deps.openGuest(
-      { kind: 'resolved', imp: builder },
+      { id: builder.id, by: 'impd', reference: builder.name },
       { countAs: 'exec', mode: 'wake', token },
     );
 

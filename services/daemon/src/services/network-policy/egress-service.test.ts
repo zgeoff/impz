@@ -17,6 +17,7 @@ import { readImpByName } from '../../core/rows/list-imps';
 import { buildRefused } from '../../core/tables/refused';
 import { resolveIpv6Plan } from '../../drivers/network/resolve-ipv6-plan';
 import type { ImpdDeps } from '../../impd/impd-deps';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildStubNft } from '../../test-utils/drivers/build-stub-nft';
 import { startStubBrokerGuestSocket } from '../../test-utils/features/start-stub-broker-guest-socket';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
@@ -205,7 +206,7 @@ test('it takes a destroyed imp out of the table while its row still holds the sl
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
   const held = ctx.nft.hold((script) => script.startsWith('table') && !script.includes('slot0'));
-  const destroyed = ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+  const destroyed = withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
 
   await held.reached;
 
@@ -578,7 +579,7 @@ test("it drops the answer of an old box's lookup that returns after a new box ho
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'old' });
+  await withNamedImp(ctx.db, 'old', ctx.impd.imps.destroyImp);
 
   await waitFor(async () => {
     const leases = await listSlotLeases(ctx.db);
@@ -1285,7 +1286,8 @@ test('it builds the table again for a public imp once the routes are back', asyn
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'pub', policy: { mode: 'public', allow: [] } });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'pub' });
+
+  await withNamedImp(ctx.db, 'pub', ctx.impd.imps.stopImp);
 
   routes.failUplinks('ip -4 route show default exited 1');
 
@@ -1466,7 +1468,8 @@ test('it applies a table that failed at the start on the next pass of the timer'
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
   ctx.nft.refuse({ reason: 'table busy' });
 
@@ -1484,7 +1487,7 @@ test('it applies a table that failed at the start on the next pass of the timer'
     expect(restarted.egress.isEnforced()).toBeTrue();
   });
 
-  const started = await restarted.imps.startImp({ kind: 'name', name: 'dev' });
+  const started = await withNamedImp(ctx.db, 'dev', restarted.imps.startImp);
 
   expect({ durationMs: pass.durationMs, state: started.state }).toStrictEqual({
     durationMs: 30_000,
@@ -1567,7 +1570,8 @@ test('it changes a policy while the imp boots', async () => {
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev' });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
   ctx.fake.hooks.onUp = async () => {
     reached.resolve();
@@ -1575,7 +1579,7 @@ test('it changes a policy while the imp boots', async () => {
     await booted.promise;
   };
 
-  const starting = ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+  const starting = withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp);
 
   await reached.promise;
 
@@ -1599,11 +1603,12 @@ test('it starts an imp from the table in force, without writing it again', async
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
   const before = ctx.nft.scripts.length;
 
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp);
 
   expect(ctx.nft.scripts).toHaveLength(before);
 });
@@ -1638,8 +1643,7 @@ test('it writes the rules of an imp whose lease was missing at the start on the 
 
   invariant(lease !== null);
 
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
-
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
   await removeSlotLease(ctx.db, lease.leaseId);
 
   await ctx.impd.egress.refreshTable();
@@ -1660,7 +1664,8 @@ test('it refuses to start an imp while nobody knows which table is in force', as
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
   const before = ctx.nft.scripts.length;
 
@@ -1672,7 +1677,7 @@ test('it refuses to start an imp while nobody knows which table is in force', as
     ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'open', allow: [] } }),
   ).rejects.toMatchObject({ code: 'POLICY_NOT_IN_FORCE' });
 
-  await expect(ctx.impd.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp)).rejects.toMatchObject({
     code: 'POLICY_NOT_IN_FORCE',
   });
 });
@@ -1819,13 +1824,14 @@ test('it refuses to boot an imp whose policy is none without nft', async () => {
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'shut', policy: { mode: 'none', allow: [] } });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'shut' });
+
+  await withNamedImp(ctx.db, 'shut', ctx.impd.imps.stopImp);
 
   ctx.nft.refuse({ reason: 'nft is not installed' });
 
   const restarted = await ctx.restartImpd();
 
-  await expect(restarted.imps.startImp({ kind: 'name', name: 'shut' })).rejects.toMatchObject({
+  await expect(withNamedImp(ctx.db, 'shut', restarted.imps.startImp)).rejects.toMatchObject({
     code: 'POLICY_NOT_IN_FORCE',
     message: 'impd cannot enforce a none egress policy here: nft exited 1: nft is not installed',
   });

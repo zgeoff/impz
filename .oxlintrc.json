@@ -318,7 +318,7 @@
           // without the write of an imp's settings, which only the core's writer makes
           "daemon-core-rows": [
             "services/daemon/src/core/errors/**",
-            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
+            "services/daemon/src/core/rows/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,observe-imp-writes,read-address-refusal,read-imp-by-ref,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,types,with-imp-transaction}.ts"
           ],
           "daemon-core-data": [
             "services/daemon/src/core/{claims,errors,rows,tables,write-imp,events,definition,state}/**",
@@ -351,8 +351,8 @@
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
           ],
-          "daemon-target-check": [
-            "services/daemon/src/core/write-imp/{ask,build-work-caller,require-target-caller}.ts"
+          "daemon-ask-check": [
+            "services/daemon/src/core/write-imp/{ask,build-work-caller,format-asked-imp,require-ask-allowed}.ts"
           ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
@@ -401,7 +401,7 @@
           ],
           "daemon-turn-reads": [
             "services/daemon/src/core/errors/build-not-found-error.ts",
-            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types}.ts",
+            "services/daemon/src/core/rows/{list-imps,types}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
@@ -416,7 +416,7 @@
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
             "services/daemon/src/core/errors/build-not-found-error.ts",
-            "services/daemon/src/core/rows/{list-imps,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/core/rows/{list-imps,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
@@ -550,7 +550,7 @@
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
             "services/daemon/src/core/errors/build-not-found-error.ts",
             "services/daemon/src/core/events/append-imp-event.ts",
-            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,read-imp-by-target,types,with-imp-transaction}.ts",
+            "services/daemon/src/core/rows/{list-imps,observe-imp-writes,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/db/{open-database,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts"
           ],
@@ -1037,7 +1037,7 @@
               "daemon-claim-checks",
               "daemon-turn-entry",
               "daemon-held-record",
-              "daemon-target-check",
+              "daemon-ask-check",
               "daemon-turn-reads",
               "daemon-use-dependencies",
               "daemon-vm-contract"
@@ -1060,7 +1060,7 @@
               "daemon-core-repair",
               "daemon-claim-checks",
               "daemon-memory-input",
-              "daemon-target-check"
+              "daemon-ask-check"
             ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
           },
@@ -1136,7 +1136,7 @@
               "daemon-state-input",
               "daemon-stop-dependencies",
               "daemon-claim-contract",
-              "daemon-target-check",
+              "daemon-ask-check",
               "daemon-turn-entry",
               "daemon-vm-contract"
             ],
@@ -1157,7 +1157,7 @@
               "daemon-claim-checks",
               "daemon-disk-contract",
               "daemon-held-record",
-              "daemon-target-check",
+              "daemon-ask-check",
               "daemon-turn-entry",
               "daemon-vm-contract"
             ],
@@ -1177,7 +1177,7 @@
               "daemon-held-record",
               "daemon-stop-input",
               "daemon-state-input",
-              "daemon-target-check",
+              "daemon-ask-check",
               "daemon-turn-entry",
               "daemon-vm-contract"
             ],
@@ -1428,7 +1428,7 @@
               "daemon-driver-types",
               "daemon-state-input",
               "daemon-held-record",
-              "daemon-target-check"
+              "daemon-ask-check"
             ],
             "reason": "Pass the VM and artifact services to the restore under the held turn."
           },

@@ -52,6 +52,7 @@ import { getStubPid } from '../test-utils/core/get-stub-pid';
 import { readAttachedNics } from '../test-utils/core/read-attached-nics';
 import { readBrokenInvariants } from '../test-utils/core/read-broken-invariants';
 import { waitForOutcome } from '../test-utils/core/wait-for-outcome';
+import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { startStubBrokerGuestSocket } from '../test-utils/features/start-stub-broker-guest-socket';
 import { startBuilderImpd } from '../test-utils/impd/start-builder-impd';
 import { buildKillPoints } from '../test-utils/platform/build-kill-points';
@@ -393,7 +394,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
 
   await ctx.restartImpd();
 
-  const slept = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  const slept = await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   expect(slept.state).toBe('sleeping');
   expect(ctx.fake.boots).toHaveLength(1);
@@ -3310,7 +3311,7 @@ test('it refuses a call that waits behind a restore that a stop of impd cuts', a
   await reached.promise;
 
   const work = mock(() => Promise.resolve());
-  const waiting = toSettledResult(ctx.imps.withImp({ kind: 'name', name: 'garden' }, work));
+  const waiting = toSettledResult(ctx.imps.withImp({ id: imp.id, by: 'impd' }, work));
 
   await waitFor(() => {
     expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);

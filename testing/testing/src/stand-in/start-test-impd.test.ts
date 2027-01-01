@@ -537,11 +537,12 @@ test('it moves a frozen clock by the pauses of a young guest wait', async () => 
   });
 
   await harness.createTestImage('ubuntu');
-  await harness.imps.createImp({ name: 'dev' });
+
+  const imp = await harness.imps.createImp({ name: 'dev' });
 
   harness.fake.setGuestUptime(100);
 
-  await harness.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await harness.imps.sleepImp({ id: imp.id, by: 'impd' });
 
   expect(harness.now()).toBe(1_000_200);
 });

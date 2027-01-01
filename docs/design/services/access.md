@@ -193,14 +193,14 @@ commit that stored it.
 
 ## Today's behaviour
 
-| Behaviour                                            | Here                                                   | Held by                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| a removed token can't finish a waiting call          | kept                                                   | `#withImp refuses a caller whose token was removed before its turn, and runs no action`                  |
-| impd repairs a dead imp before it refuses the caller | kept                                                   | `#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a removed caller` |
-| a wrong bearer never falls through                   | kept                                                   | `#authenticate refuses a wrong bearer token, even with a valid session beside it`                        |
-| a late connection of a revoked ID ends               | kept                                                   | `#revoke aborts every signal asked for after it, as for a socket that authenticated before`              |
-| a lost secret leaves the token's imps only           | kept                                                   | `it revokes a secret taken off the list on the token’s imps only`                                        |
-| an imp relabelled during a call                      | changed: judged again; a fork still answers `CONFLICT` | `#imps.update uses the placement after waiting when the caller’s project still matches`                  |
+| Behaviour                                            | Here                                                   | Held by                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| a removed token can't finish a waiting call          | kept                                                   | `it refuses a $call whose token was removed while it waited for the imp, and changes nothing`                 |
+| impd repairs a dead imp before it refuses the caller | kept                                                   | `#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a caller by its check` |
+| a wrong bearer never falls through                   | kept                                                   | `#authenticate refuses a wrong bearer token, even with a valid session beside it`                             |
+| a late connection of a revoked ID ends               | kept                                                   | `#revoke aborts every signal asked for after it, as for a socket that authenticated before`                   |
+| a lost secret leaves the token's imps only           | kept                                                   | `it revokes a secret taken off the list on the token’s imps only`                                             |
+| an imp relabelled during a call                      | changed: judged again; a fork still answers `CONFLICT` | `#imps.update uses the placement after waiting when the caller’s project still matches`                       |
 
 ## What holds each boundary
 

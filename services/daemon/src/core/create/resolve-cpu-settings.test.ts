@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { getStubPid } from '../../test-utils/core/get-stub-pid';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -358,13 +359,13 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   invariant(running);
   writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   rmSync(groupDir, { recursive: true, force: true });
   mkdirSync(join(groupDir, 'cpu.weight'), { recursive: true });
   writeFileSync(join(groupDir, 'cgroup.procs'), '');
 
-  await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toStrictEqual(
+  await expect(withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp)).rejects.toStrictEqual(
     new NoJailCgroupError(),
   );
 
@@ -410,7 +411,8 @@ test('it leaves the other imps running when a wake is refused for its cgroup', a
   invariant(running);
   writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
+
   await ctx.imps.createImp({ name: 'other', memoryMib: 720 });
 
   rmSync(groupDir, { recursive: true, force: true });
@@ -419,7 +421,7 @@ test('it leaves the other imps running when a wake is refused for its cgroup', a
 
   ctx.advance(30_000);
 
-  const [refused] = await Promise.allSettled([ctx.imps.wakeImp({ kind: 'name', name: 'dev' })]);
+  const [refused] = await Promise.allSettled([withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp)]);
   const other = await readImpByName(ctx.db, 'other');
 
   expect({ refused: refused.status, other: other?.state }).toStrictEqual({
@@ -453,17 +455,17 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
   invariant(running);
   writeFileSync(join(groupDir, 'cgroup.procs'), String(getStubPid(ctx.fake, running)));
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   rmSync(groupDir, { recursive: true, force: true });
   mkdirSync(join(groupDir, 'cpu.weight'), { recursive: true });
   writeFileSync(join(groupDir, 'cgroup.procs'), '');
 
-  const [refused] = await Promise.allSettled([ctx.imps.wakeImp({ kind: 'name', name: 'dev' })]);
+  const [refused] = await Promise.allSettled([withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp)]);
 
   rmSync(groupDir, { recursive: true });
 
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const woken = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   expect(refused).toStrictEqual({
     status: 'rejected',

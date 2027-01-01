@@ -8,9 +8,9 @@ import { updateImpActivity, updateImpRequest } from '../rows/list-imps';
 import type { ImpRecord } from '../rows/list-imps';
 import type { ImpTurns } from '../turns/create-imp-turns';
 import type { HeldRecord } from '../turns/types';
-import type { CheckedTarget, RequireCheck } from '../write-imp/ask';
+import type { CallAsk, RequireCheck } from '../write-imp/ask';
 import type { ClaimToken } from '../write-imp/claim';
-import { requireTargetCaller } from '../write-imp/require-target-caller';
+import { requireAskAllowed } from '../write-imp/require-ask-allowed';
 import type { UseTracker } from './create-use-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import { openGuest } from './open-guest';
@@ -65,20 +65,17 @@ type OpenedGuest = (FoundGuest & { readonly available: true }) | AwayGuest;
 // Opens a guest, and counts the use from before the first wait, so that an idle sleep which comes
 // later sees it and gives up.
 export type OpenImpGuest = (
-  target: Readonly<CheckedTarget>,
+  ask: Readonly<CallAsk>,
   use: Readonly<GuestUse>,
 ) => Promise<OpenedGuest>;
 
 export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest {
   const turns = deps.turns;
 
-  return async (named, use) => {
+  return async (ask, use) => {
     turns.requireOutsideTransaction();
 
-    // The boundary resolves a name once. All reads after the use is counted go by that ID.
-    const resolved = named.kind === 'resolved' ? named.imp : await turns.findImp(named);
-    const target = { ...named, kind: 'resolved', imp: resolved } as const;
-    const id = target.imp.id;
+    const id = ask.id;
     const countAs = use.countAs;
     const write = use.isRequest === true ? updateImpRequest : updateImpActivity;
 
@@ -103,14 +100,14 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
       reserve: () => (countAs === null ? undefined : deps.tracker.reserve(id, countAs, stamp)),
       observe: () => turns.observeTurn(id, use.mode),
       read: async () => {
-        const found = await turns.findImp(target);
+        const found = await turns.findImp(ask);
 
         const vmId = found.state === 'running' ? found.vmId : null;
 
         const isRunning =
           vmId === null ? false : await deps.vms.probeVm(buildFirecrackerHandle(vmId));
 
-        await requireTargetCaller(deps, target, found);
+        await requireAskAllowed(deps, ask, found);
 
         return { imp: found, isRunning };
       },
@@ -119,7 +116,7 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
         const started = performance.now();
 
         return turns.withImp(
-          target,
+          ask,
           async (imp) => {
             use.signal?.throwIfAborted();
 
@@ -137,7 +134,7 @@ export function createGuestOpener(deps: Readonly<GuestOpenerDeps>): OpenImpGuest
 
             const wokeMs = Math.round(performance.now() - started);
 
-            await requireTargetCaller(deps, target, running);
+            await requireAskAllowed(deps, ask, running);
 
             bind(running);
 

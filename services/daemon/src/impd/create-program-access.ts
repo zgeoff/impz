@@ -3,7 +3,6 @@ import type { Caller } from '../api/types';
 import { toRefused } from '../core/fits/to-refused';
 import { withRefusal } from '../core/fits/with-refusal';
 import type { ImpRecord } from '../core/rows/list-imps';
-import type { CheckedTarget } from '../core/write-imp/ask';
 import { createProgramOpener } from '../services/programs/create-program-opener';
 import type { OpenProgram, ProgramGuests } from '../services/programs/types';
 import { createClientAccess } from './create-client-access';
@@ -43,12 +42,6 @@ export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAcces
   const buildGuests = (caller: Caller | null): ProgramGuests => ({
     openGuest: (ask, how) => openGuest(caller, ask, how),
     withImp: (ask, work) => {
-      const target: CheckedTarget = {
-        kind: 'resolved',
-        imp: { id: ask.id, name: ask.id, project: null },
-        ...(ask.by !== 'impd' && { by: ask.by }),
-      };
-
       const workOn = (imp: Pick<ImpRecord, 'state' | 'vmId'>) => {
         const vmID = imp.state === 'running' ? imp.vmId : null;
 
@@ -56,7 +49,12 @@ export function createProgramAccess(core: ProgramAccessCore, parts: ProgramAcces
       };
 
       return withRefusal(
-        () => runtime.withImp(target, workOn, toExactOptional({ signal: ask.signal })),
+        () =>
+          runtime.withImp(
+            { id: ask.id, by: ask.by, reference: ask.id },
+            workOn,
+            toExactOptional({ signal: ask.signal }),
+          ),
         (failure) => showError(caller, failure),
       );
     },

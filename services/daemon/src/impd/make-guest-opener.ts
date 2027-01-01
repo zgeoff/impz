@@ -6,7 +6,7 @@ import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
 import type { OpenGuest, UseRequest } from '../core/uses/types';
-import type { Ask, CheckedTarget } from '../core/write-imp/ask';
+import type { Ask } from '../core/write-imp/ask';
 import { toCallerError } from './to-caller-error';
 
 interface OpenerDeps {
@@ -27,14 +27,11 @@ type OpenGuestFor = (
 // impd's own work has none.
 export function makeGuestOpener(deps: OpenerDeps): OpenGuestFor {
   return async (caller, ask, how) => {
-    const target: CheckedTarget = {
-      kind: 'resolved',
-      imp: { id: ask.id, name: ask.id, project: null },
-      ...(ask.by !== 'impd' && { by: ask.by }),
-    };
-
     const opened = await toSettledResult(
-      deps.openGuest(target, { ...how, ...(ask.signal !== undefined && { signal: ask.signal }) }),
+      deps.openGuest(
+        { id: ask.id, by: ask.by, reference: ask.id },
+        { ...how, ...(ask.signal !== undefined && { signal: ask.signal }) },
+      ),
     );
 
     if (opened.status === 'rejected') {

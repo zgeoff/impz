@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { withNamedImp } from '../../../test-utils/core/with-named-imp';
 import { buildStubMounts } from '../../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../../test-utils/vm/build-stub-uid-processes';
 import { createJails } from '../../../vm/backends/firecracker/create-jails';
@@ -52,7 +53,7 @@ test('it removes the tap an imp booted with when it destroys the imp', async () 
 
   invariant(booted !== undefined);
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   expect(ctx.removedTaps).toStrictEqual([booted]);
 });
@@ -64,13 +65,13 @@ test('it removes the jail of a stopped imp that holds no VM when it destroys the
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const jail = join(ctx.chrootBase, 'firecracker', created.id);
 
   mkdirSync(join(jail, 'root'), { recursive: true });
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   expect(existsSync(jail)).toBeFalse();
 });
@@ -85,7 +86,8 @@ test('it destroys an imp without waiting for a part that is slow to let its slot
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const held = await listSlotLeases(ctx.db);
 
@@ -154,7 +156,7 @@ test('it removes the imp once a create under way when its destroy was issued has
 
   invariant(found);
 
-  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  const destroying = withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   await waitFor(() => {
     expect(ctx.imps.countTurnQueue(found.id)).toBe(2);
@@ -187,7 +189,7 @@ test('it removes a running imp whose VM takes long to exit on the first call', a
   // scans in which a process that still runs counts as surviving its kills.
   ctx.processes.exitSlowly(4242, 200);
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const left = await readImpByName(ctx.db, 'dev');
 
@@ -206,7 +208,7 @@ test('it lists the imps while a removal waits for its VM to exit', async () => {
   ctx.processes.exitSlowly(4242, 200);
 
   const pause = ctx.processes.holdPause(100);
-  const removing = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  const removing = withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const first = await Promise.race([
     pause.reached.then(() => 'waiting'),

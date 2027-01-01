@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
 import type { Config } from '../config';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
@@ -7,14 +8,13 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildCheckpointStore } from './build-checkpoint-store';
 import { buildImpdLog } from './build-impd-log';
-import { buildTargetCaller } from './build-target-caller';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
@@ -34,16 +34,9 @@ interface CheckpointHost {
   readonly now: () => number;
   readonly files: CheckpointDeps['files'];
   readonly begin: CheckpointDeps['begin'];
-  readonly withImp: <T>(
-    target: CheckedTarget,
-    work: (held: HeldRecord) => Promise<T>,
-  ) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
   readonly captureDisk: ReturnType<typeof createSyncedDiskCapture>;
-  readonly startRestore: (
-    imp: HeldRecord,
-    source: RestoreSource,
-    target: CheckedTarget,
-  ) => Promise<unknown>;
+  readonly startRestore: (imp: HeldRecord, source: RestoreSource, ask: CallAsk) => Promise<unknown>;
   readonly storage: Pick<StorageBackend, 'readPartState'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
 
@@ -79,14 +72,14 @@ export function buildCheckpointDeps(
     withImp: (call, work) => {
       const principal = call.caller.principal;
 
-      const target = {
-        kind: 'resolved' as const,
-        imp: call.imp,
-        caller: buildTargetCaller(principal),
+      const ask = {
+        id: call.imp.id,
         by: call.by,
+        reference: formatImpRef(call.imp),
+        callerID: principal.id,
       };
 
-      return host.withImp(target, (held) =>
+      return host.withImp(ask, (held) =>
         work({
           imp: { ...held, vmID: held.vmId },
           capture: (request) =>
@@ -98,7 +91,7 @@ export function buildCheckpointDeps(
                 principal: formatOperationPrincipal(principal.id),
               }),
             ),
-          restore: (checkpoint) => refuseCancelled(host.startRestore(held, checkpoint, target)),
+          restore: (checkpoint) => refuseCancelled(host.startRestore(held, checkpoint, ask)),
         }),
       );
     },

@@ -5,7 +5,7 @@ import type { ImpRecord } from '../../rows/list-imps';
 import { buildInvalidStateError } from '../../state/build-invalid-state-error';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { HeldRecord } from '../../turns/types';
-import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
+import type { CallAsk, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import type { createGrowOperation } from './create-grow-operation';
 import { fitGuestDisk } from './fit-guest-disk';
@@ -21,7 +21,7 @@ interface ResizeDeps extends StoppedDiskFit, Omit<GrowCalls, 'fitGuest' | 'fitHo
 }
 
 export interface Resizes {
-  readonly resizeDisk: (target: CheckedTarget, diskMib: number) => Promise<ImpRecord>;
+  readonly resizeDisk: (ask: CallAsk, diskMib: number) => Promise<ImpRecord>;
 
   // goes on with a growth that a restart cut, under its imp's turn
   readonly resumeGrow: (imp: HeldRecord, operationID: string) => Promise<void>;
@@ -39,8 +39,8 @@ export function createResizes(deps: ResizeDeps): Resizes {
   };
 
   return {
-    resizeDisk: (target, diskMib) =>
-      deps.turns.withImp(target, async (imp) => {
+    resizeDisk: (ask, diskMib) =>
+      deps.turns.withImp(ask, async (imp) => {
         const diskBytes = getTargetBytes(imp, diskMib);
 
         if (diskBytes === imp.diskBytes) {
@@ -50,7 +50,7 @@ export function createResizes(deps: ResizeDeps): Resizes {
         // The disk is sparse. Only admission checks the reserve, never replay.
         await deps.diskBudget.requireRoom(0);
 
-        return deps.grows.start(imp, diskBytes, buildWorkCaller(deps, target, imp), calls);
+        return deps.grows.start(imp, diskBytes, buildWorkCaller(deps, ask, imp), calls);
       }),
     resumeGrow: (imp, operationID) => deps.grows.runHeld(imp, operationID, calls),
   };

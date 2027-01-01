@@ -1,6 +1,5 @@
 import type { PrincipalId } from '@impz/api';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import type { ImpTarget } from '../rows/read-imp-by-target';
 import type { Refused } from '../tables/refused';
 import type { ImpID, Stop, Trx } from '../tables/types';
 import type { ClaimToken } from './claim';
@@ -28,9 +27,19 @@ export type RequireCheck = (
   within?: ImpTransaction,
 ) => Promise<void>;
 
-// An imp whose guest a call opens. The check runs after each wait: once the call has the imp's turn,
-// and again once the guest has started. A start that fails ends the call with its own error.
-export type CheckedTarget = ImpTarget & { readonly by?: Check };
+// The imp that a call acts on. Only its ID finds it, so a name that is used again never leads to
+// another imp. The check runs after each wait: once the call has the imp's turn, and again once a
+// guest that it opens has started. A start that fails ends the call with its own error.
+export interface CallAsk extends Pick<Ask, 'by'> {
+  readonly id: string;
+
+  // What the caller called the imp, for an error to say. Left out, an error says the name that the
+  // call last read, or the ID when the call never found the imp.
+  readonly reference?: string;
+
+  // the caller that stored work names; needed only by a call that stores work
+  readonly callerID?: PrincipalId;
+}
 
 // On whose word stored work starts. Call the check in the transaction that stores the work, so that
 // no change of the imp or of the caller's rights lands between the two. It throws a refusal.

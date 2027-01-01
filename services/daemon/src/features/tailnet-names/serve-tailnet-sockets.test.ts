@@ -7,6 +7,7 @@ import { buildImpdLog } from '../../impd/build-impd-log';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { seedLoopbackImp } from '../../test-utils/core/seed-loopback-imp';
 import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { startStubHeaderEcho } from '../../test-utils/services/start-stub-header-echo';
@@ -99,7 +100,8 @@ test('it wakes an asleep imp on a request to its socket', async () => {
 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'box' });
+  await withNamedImp(ctx.db, 'box', ctx.impd.imps.sleepImp);
+
   await ctx.syncSockets();
 
   const response = await fetch('http://localhost/', {
@@ -169,8 +171,7 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
 
   const oldPath = ctx.socketPath(old.id, 'box');
 
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
-
+  await withNamedImp(ctx.db, 'box', ctx.impd.imps.destroyImp);
   await waitForFreeSlots(ctx.db);
 
   const taker = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
@@ -204,8 +205,8 @@ test('it answers 404 on the old socket of a destroyed imp before a sync runs', a
   const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
   await ctx.syncSockets();
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
 
+  await withNamedImp(ctx.db, 'box', ctx.impd.imps.destroyImp);
   await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
   const response = await fetch('http://localhost/', { unix: ctx.socketPath(old.id, 'box') });
@@ -303,7 +304,7 @@ test('it answers 404 on the old name’s socket once an update moves the imp to 
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
   await ctx.syncSockets();
-  await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
+  await ctx.impd.imps.updateImp({ id: imp.id, by: 'impd' }, { project: 'shop' });
 
   const response = await fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') });
 
@@ -315,7 +316,7 @@ test('it closes the old name’s socket and serves the new one once an update mo
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
   await ctx.syncSockets();
-  await ctx.impd.imps.updateImp({ kind: 'resolved', imp }, { project: 'shop' });
+  await ctx.impd.imps.updateImp({ id: imp.id, by: 'impd' }, { project: 'shop' });
   await ctx.syncSockets();
 
   expect(ctx.sockets.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'box--shop'));

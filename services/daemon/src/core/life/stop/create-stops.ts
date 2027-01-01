@@ -3,7 +3,7 @@ import type { ImpRecord } from '../../rows/list-imps';
 import { buildInvalidStateError } from '../../state/build-invalid-state-error';
 import { requireTransition } from '../../state/require-transition';
 import type { ImpTurns } from '../../turns/create-imp-turns';
-import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
+import type { CallAsk, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import type { StoredStops } from './create-stored-stops';
 
@@ -15,15 +15,15 @@ interface StopDeps {
 }
 
 export interface Stops {
-  readonly stopImp: (name: CheckedTarget, force?: boolean) => Promise<ImpRecord>;
+  readonly stopImp: (ask: CallAsk, force?: boolean) => Promise<ImpRecord>;
 }
 
 export function createStops(deps: StopDeps): Stops {
   return {
-    stopImp: (name, force = false) => {
+    stopImp: (ask, force = false) => {
       const how = force ? 'forced' : 'asked';
 
-      return deps.turns.withImp(name, async (imp) => {
+      return deps.turns.withImp(ask, async (imp) => {
         if (imp.state === 'stopped') {
           return imp;
         }
@@ -35,7 +35,7 @@ export function createStops(deps: StopDeps): Stops {
         requireTransition(imp.state, 'stopped', 'stop');
 
         const stopped = await deps.storedStops.stop(imp, how, {
-          caller: buildWorkCaller(deps, name, imp),
+          caller: buildWorkCaller(deps, ask, imp),
         });
 
         return stopped;

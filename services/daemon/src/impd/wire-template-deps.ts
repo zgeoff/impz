@@ -1,13 +1,13 @@
+import { formatImpRef } from '@impz/api';
 import type { GuestArch } from '@impz/api';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { HeldRecord } from '../core/turns/types';
 import type { Captures } from '../core/types';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { toApiImage } from '../services/images/to-api-image';
 import type { Images } from '../services/images/types';
-import { buildTargetCaller } from './build-target-caller';
 import type { TemplateDeps } from './create-parts';
 import type { ImageRecord } from './images/image-record';
 import { requireHostManager } from './require-host-manager';
@@ -22,7 +22,7 @@ interface TemplateSources {
   readonly db: ImpDatabase;
   readonly imps: {
     readonly withImp: <T>(
-      source: CheckedTarget,
+      ask: CallAsk,
       work: (imp: HeldRecord) => Promise<T>,
       options: TurnOptions,
     ) => Promise<T>;
@@ -46,15 +46,13 @@ export function wireTemplateDeps(sources: Readonly<TemplateSources>): TemplateDe
     withSource: (call, signal, work) => {
       const principal = call.caller.principal;
 
-      const target = {
-        kind: 'resolved' as const,
-        imp: call.imp,
-        caller: buildTargetCaller(principal),
-        by: call.by,
-      };
-
       return sources.imps.withImp(
-        target,
+        {
+          id: call.imp.id,
+          by: call.by,
+          reference: formatImpRef(call.imp),
+          callerID: principal.id,
+        },
         (imp) =>
           work({
             imp,

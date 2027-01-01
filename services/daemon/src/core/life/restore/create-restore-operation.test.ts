@@ -73,15 +73,14 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   await harness.createTestImage('cedar');
 
-  const target = { kind: 'name', name: 'larch' } as const;
+  const imp = await harness.imps.createImp({ name: 'larch', image: 'cedar' });
 
-  const imp = await harness.imps.createImp({ name: target.name, image: 'cedar' });
-
+  const ask = { id: imp.id, by: 'impd' } as const;
   const disk = harness.storage.resolveImpPaths(imp.id).disk;
 
   await Bun.write(disk, 'winter');
 
-  const checkpoint = await harness.client.checkpoints.create({ name: target.name, label: 'saved' });
+  const checkpoint = await harness.client.checkpoints.create({ name: 'larch', label: 'saved' });
   const stored = await readCheckpointById(harness.db, checkpoint.id);
 
   invariant(stored);
@@ -123,7 +122,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
       checkpoint,
       stage,
       id,
-      target,
+      ask,
       readImp: () => readImpById(harness.db, imp.id),
       waitForEnd: (state: 'failed' | 'succeeded' | 'cancelled') =>
         waitFor(async () => {
@@ -176,11 +175,11 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   return {
     harness,
-    target,
+    ask,
     queue,
     startPaused,
     failDisk,
-    waitForTurn: () => harness.imps.withImp(target, () => Promise.resolve()),
+    waitForTurn: () => harness.imps.withImp(ask, () => Promise.resolve()),
 
     // the restore has the turn, and one call waits behind it
     waitForQueue: () =>
@@ -200,11 +199,11 @@ test.each(['running', 'sleeping', 'stopped'] as const)(
     const setup = await setupTest();
 
     if (before === 'sleeping') {
-      await setup.harness.imps.sleepImp(setup.target);
+      await setup.harness.imps.sleepImp(setup.ask);
     }
 
     if (before === 'stopped') {
-      await setup.harness.imps.stopImp(setup.target);
+      await setup.harness.imps.stopImp(setup.ask);
     }
 
     const ctx = await setup.queue(before);
@@ -295,7 +294,7 @@ test.each(['swap', 'undo'] as const)(
       oopsBootId: '018d1322-8907-7ab9-b1ec-000001dcce63',
     });
 
-    await expect(ctx.harness.imps.startImp(ctx.target)).rejects.toMatchObject({
+    await expect(ctx.harness.imps.startImp(ctx.ask)).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
     });
   },
@@ -335,15 +334,14 @@ test.each(['running', 'sleeping'] as const)(
     });
 
     const harness = setup.harness;
-    const target = { kind: 'name', name: 'larch' } as const;
 
     if (before === 'sleeping') {
-      await harness.imps.sleepImp(target);
+      await harness.imps.sleepImp(setup.ask);
     }
 
     setup.release();
 
-    await harness.client.checkpoints.restore({ name: target.name, checkpoint: 'saved' });
+    await harness.client.checkpoints.restore({ name: 'larch', checkpoint: 'saved' });
 
     const expected = before === 'running' ? 'stopped during halt' : 'stopped during swap';
 
@@ -394,7 +392,7 @@ test('it opens while a restore goes on: the API answers, and a call on that imp 
 
   const listed = await client.imps.list();
 
-  const stopping = client.imps.stop({ name: ctx.target.name, waitSeconds: 25 });
+  const stopping = client.imps.stop({ name: 'larch', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(ctx.harness.imps.countTurnQueue(ctx.imp.id)).toBe(2);
@@ -482,7 +480,7 @@ test.each([
   const drops = setup.failDisk(row.swap, row.failedDrops);
 
   const restoring = toSettledResult(
-    setup.harness.client.checkpoints.restore({ name: setup.target.name, checkpoint: 'saved' }),
+    setup.harness.client.checkpoints.restore({ name: 'larch', checkpoint: 'saved' }),
   );
 
   await setup.reached;
@@ -496,12 +494,12 @@ test.each([
   const answers = [
     await restoring,
     await waiting,
-    await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
+    await toSettledResult(setup.harness.client.imps.start({ name: 'larch' })),
   ];
 
   const failed = drops.count;
 
-  await setup.harness.client.imps.remove({ name: setup.target.name });
+  await setup.harness.client.imps.remove({ name: 'larch' });
 
   const left = await setup.harness.client.imps.list();
 
@@ -533,12 +531,12 @@ test.each([
 
     const answers = [
       await waiting,
-      await toSettledResult(setup.harness.client.imps.start({ name: setup.target.name })),
+      await toSettledResult(setup.harness.client.imps.start({ name: 'larch' })),
     ];
 
     const failed = drops.count;
 
-    await setup.harness.client.imps.remove({ name: setup.target.name });
+    await setup.harness.client.imps.remove({ name: 'larch' });
 
     const left = await setup.harness.client.imps.list();
 
@@ -632,7 +630,7 @@ test('it abandons a parked restore and drops its stage on removal', async () => 
     expect(ctx.runner.readParked(ctx.id)).not.toBeNull();
   });
 
-  await ctx.harness.imps.destroyImp(ctx.target);
+  await ctx.harness.imps.destroyImp(ctx.ask);
   await ctx.waitForEnd('failed');
 
   const imp = await ctx.readImp();
@@ -828,7 +826,7 @@ test('it keeps both errors if the old disk cannot boot after an unchanged swap',
 test('it keeps sleeping memory when the disk swap leaves the old disk in place', async () => {
   const setup = await setupTest();
 
-  await setup.harness.imps.sleepImp(setup.target);
+  await setup.harness.imps.sleepImp(setup.ask);
 
   const ctx = await setup.queue('sleeping');
   const memory = await readSleepMeta(ctx.harness.db, ctx.imp.id);
@@ -878,7 +876,7 @@ test('it leaves the disk and the VM alone when a VM survives the halt', async ()
   expect(boots).toBeEmpty();
 
   await expect(
-    ctx.harness.client.checkpoints.restore({ name: ctx.target.name, checkpoint: 'saved' }),
+    ctx.harness.client.checkpoints.restore({ name: 'larch', checkpoint: 'saved' }),
   ).rejects.toMatchObject({ code: 'VM_ALIVE' });
 });
 
@@ -960,7 +958,7 @@ test('it parks the restore behind a surviving template guest, then boots once wh
   expect(before).toBeEmpty();
   expect(ctx.runner.listParked().find((work) => work.id === ctx.id)?.canRetry).toBe(false);
 
-  await expect(harness.imps.stopImp(ctx.target)).rejects.toMatchObject({
+  await expect(harness.imps.stopImp(ctx.ask)).rejects.toMatchObject({
     code: 'PARKED',
     data: {
       operationID: ctx.id,
@@ -999,7 +997,7 @@ test('it keeps the disk and sleep tag together across a rollback of the swap com
 
   const setup = await setupTest({ wrapDatabase: killer.wrap });
 
-  await setup.harness.imps.sleepImp(setup.target);
+  await setup.harness.imps.sleepImp(setup.ask);
 
   const ctx = await setup.queue('sleeping');
 
@@ -1152,7 +1150,7 @@ test('it counts elapsed time since the durable start once in the swap event', as
 test('it marks the sleeping memory before the disk moves', async () => {
   const setup = await setupTest();
 
-  await setup.harness.imps.sleepImp(setup.target);
+  await setup.harness.imps.sleepImp(setup.ask);
 
   const ctx = await setup.queue('sleeping');
 
@@ -1268,7 +1266,7 @@ test('it protects a restore whose next runner transaction fails until retry', as
     expect(ctx.runner.readParked(ctx.id)).not.toBeNull();
   });
 
-  await expect(ctx.harness.imps.stopImp(ctx.target)).rejects.toMatchObject({ code: 'PARKED' });
+  await expect(ctx.harness.imps.stopImp(ctx.ask)).rejects.toMatchObject({ code: 'PARKED' });
 
   ctx.harness.advance(60_000);
 
@@ -1410,7 +1408,7 @@ test('it never wakes old memory over the replacement disk after restoring a pre-
 
   const setup = await setupTest({ wrapDatabase: (db) => prior.db ?? db });
 
-  await setup.harness.imps.sleepImp(setup.target);
+  await setup.harness.imps.sleepImp(setup.ask);
 
   const bytes = setup.harness.db.sqlite.serialize();
 
@@ -1604,7 +1602,7 @@ test('it keeps an abandoned restore child charged and out of the sweep until rem
 
   expect(before.vmId).not.toBe(params.vmId);
 
-  await Promise.race([cut.stopped, harness.client.imps.remove({ name: ctx.target.name })]);
+  await Promise.race([cut.stopped, harness.client.imps.remove({ name: 'larch' })]);
 
   expect(existsSync(ctx.stage)).toBeTrue();
 

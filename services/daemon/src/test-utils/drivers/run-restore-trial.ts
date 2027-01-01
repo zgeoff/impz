@@ -136,7 +136,7 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
   });
 
   const waitForTurn = () =>
-    harness.imps.withImp({ kind: 'name', name: 'pond' }, () => Promise.resolve());
+    harness.imps.withImp({ id: seed.imp, by: 'impd' }, () => Promise.resolve());
 
   if (variant === 'parked') {
     await waitFor(() => {

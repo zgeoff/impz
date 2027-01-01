@@ -12,6 +12,7 @@ import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
 import { waitForFreeSlots } from '../../test-utils/core/wait-for-free-slots';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
@@ -1124,9 +1125,9 @@ test('it retries pending disk growth on the first wake of a memory fork', async 
 
   ctx.fake.queue('grow', 'fail');
 
-  await expect(ctx.impd.imps.resizeDisk({ kind: 'name', name: 'dev' }, 8)).rejects.toThrow(
-    'the disk grew',
-  );
+  await expect(
+    withNamedImp(ctx.db, 'dev', (ask) => ctx.impd.imps.resizeDisk(ask, 8)),
+  ).rejects.toThrow('the disk grew');
 
   const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 

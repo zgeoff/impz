@@ -132,7 +132,7 @@ test('it starts to count again for an imp whose turn is taken as the wait ends',
   ctx.advance(11_000);
   ctx.fake.queue('agentReady', 'fail', 'fail');
 
-  await ctx.impd.imps.withImp({ kind: 'resolved', imp: created }, async () => {
+  await ctx.impd.imps.withImp({ id: created.id, by: 'impd' }, async () => {
     ctx.watchdog.follow({ ...created, vmID: created.vmId }, { kind: 'silent' });
 
     await ctx.watchdog.settle();
@@ -443,7 +443,7 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     const before = await ctx.readKept(created.id);
 
-    const removing = ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+    const removing = ctx.impd.imps.destroyImp({ id: created.id, by: 'impd' });
 
     ignoreRejection(removing, 'the restarted impd finishes the removal');
 

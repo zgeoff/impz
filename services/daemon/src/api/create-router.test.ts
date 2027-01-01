@@ -29,6 +29,7 @@ import { removeTokenRecord } from '../services/access/storage/list-token-records
 import { PEER_HEADER } from '../services/wake-proxy/forwarded-peers';
 import { tryExecSocket } from '../test-utils/api/try-exec-socket';
 import { tryImpdSocket } from '../test-utils/api/try-impd-socket';
+import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { buildMockNewImage } from '../test-utils/services/build-mock-new-image';
@@ -1644,7 +1645,9 @@ test('#checkpoints.unpinKept refuses a credential that was removed after the acc
   invariant(checkpoint);
 
   await ctx.client.checkpoints.pin({ name: 'plot-7', checkpoint: checkpoint.id });
-  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'plot-7' });
+
+  await withNamedImp(ctx.db, 'plot-7', ctx.impd.imps.destroyImp);
+
   await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
 
   const token = await ctx.db

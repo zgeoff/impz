@@ -22,6 +22,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
 import { seedLoopbackImp } from '../test-utils/core/seed-loopback-imp';
+import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { startStubHeaderEcho } from '../test-utils/services/start-stub-header-echo';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -366,9 +367,9 @@ test('it shows no inner container from before a sleep once the imp wakes', async
 
   agent.close();
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
-  const awake = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const awake = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
   const shown = await ctx.imps.toApi(awake);
 
   expect(before.inner).toStrictEqual({ up: false, restarts: 3 });
