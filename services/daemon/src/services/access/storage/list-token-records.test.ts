@@ -123,9 +123,10 @@ test('#updateTokenRecord reads the caller first in the transaction that writes t
     },
   });
 
-  expect(log.readWriteTransaction('tokens').slice(0, 2)).toStrictEqual([
+  expect(log.readWriteTransaction('tokens').slice(0, 3)).toStrictEqual([
     'begin',
     expect.stringMatching(/from "token_ssh_keys"/u),
+    expect.stringMatching(/^select \* from "tokens" where "id" is/u),
   ]);
 });
 
