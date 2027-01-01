@@ -393,8 +393,8 @@ Each line is a test of this feature, on the test daemon unless it says more.
       `#imps.create refuses a taken name without naming an imp that the caller cannot see` in
       `features/imps-api/create-imps-api.test.ts`
 - ~~"it gives a field for each one of the imp's schema", with every part in the list.~~ Struck,
-  because the server already refuses an answer that lacks a required field of the schema, and an
-  optional field shows only on an imp that has it.
+  because an optional field shows only on an imp that has it, so no one imp has them all. The part
+  that adds a field tests it.
 - [x] It explains why an imp is awake, by a lease, an open connection and its CPU:
       `it explains that a lease keeps an imp awake` in `features/leases/create-leases.test.ts`, and
       `it explains that an open connection keeps an imp awake` and

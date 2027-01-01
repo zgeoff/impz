@@ -381,15 +381,14 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `it discards a presenter’s entire share for $issue` in
       `api/collect-imp-field-presenters.test.ts`
 - [x] Removing `public.ts` fails discovery: `it refuses a %s folder without a declaration` in
-      `scripts/generate/read-part-folders.test.ts`
-- ~~Skipping a service, feature, nested procedure, error or field fails the independent comparison
-  even after regeneration.~~ Struck, because impd doesn't start when a part has a handler, a code of
-  a hook or a claim, or a field that the contract lacks.
+      `scripts/generate/read-part-folders.test.ts`. Skipping a service, feature, nested procedure,
+      error or field fails the independent comparison even after regeneration:
+      `it leaves no part, procedure, error or imp field of the sources out of the contract` in
+      `scripts/generate/generate-public-api.test.ts`
 - [x] Source and generated inputs reject `hold` for acquire and renew and accept it for release:
-      `it refuses a lease with the label hold`, `it refuses to renew a hold by label` and
-      `it returns the joined imp after setting a hold and lets the caller release the hold by label`
-      in `features/leases/create-leases.test.ts`. Dropping the refinement or substituting another
-      schema in the output fails CI: `it leaves stale %s unchanged in check mode` in
+      `it takes the label hold in the %s for a release alone` in `features/leases/public.test.ts`.
+      Dropping the refinement or substituting another schema in the output fails CI:
+      `it reproduces all committed modules from the full daemon in an empty directory` in
       `scripts/generate/generate-public-api.test.ts`
 - [x] The complete acquire and hold handlers type-check without assertions, which the type check and
       the lint rule against assertions prove. Returning a partial imp fails compilation:
@@ -400,14 +399,15 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
 - ~~The same fails in the test daemon.~~ Struck, because no part of the daemon gives such a refusal.
   The test above puts a part that does behind the same server code.
 - [x] A read, a successful ticket and a lease list leave no audit row:
-      `it skips audit on success for %j` in `surface/create-implementer.test.ts` and
+      `it skips audit on success for %j` in `surface/create-implementer.test.ts`,
+      `it audits an exec ticket that it refuses up front, and none that it gives` in
+      `features/commands/create-commands.test.ts` and
       `it records the imp for a release and leaves the filtered list out of the audit log` in
       `features/leases/public.test.ts`. A refused ticket leaves one, whether access failed up front
-      or the credential expired in the handler:
-      `it audits a refusal when a ticket target is missing even for a wide grant` and
-      `it audits a handler refusal after a credential expires` in
-      `surface/create-implementer.test.ts`. A lease acquisition leaves one on success and one on
-      refusal:
+      or the credential expired in the handler: the same ticket test and
+      `it audits an exec ticket that it refuses because the token went during the call` in
+      `features/commands/create-commands.test.ts`. A lease acquisition leaves one on success and one
+      on refusal:
       `it leaves one audit row for a lease that it gives and one for a lease that it refuses` in
       `features/leases/public.test.ts`
 - [x] Editing a sibling schema changes the generated contract:

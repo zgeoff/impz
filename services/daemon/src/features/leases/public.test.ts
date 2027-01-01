@@ -1,5 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { ImpSchema, PROCEDURE_LIMITS, buildProtocolSchema, callerContract } from '@impz/api';
+import {
+  ImpSchema,
+  PROCEDURE_LIMITS,
+  buildProtocolSchema,
+  callerContract,
+  publicParts,
+} from '@impz/api';
 import { readErrorStatus } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -243,13 +249,43 @@ test('it leaves one audit row for a lease that it gives and one for a lease that
     ctx.client.leases.acquire({ name: 'oak', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-  await waitFor(async () => {
+  await ctx.client.leases.release({ name: 'pine', label: 'job' });
+
+  const rows = await waitFor(async () => {
     const calls = await ctx.client.audit.calls({});
 
-    const seen = calls.filter((call) => call.procedure === 'leases.acquire');
+    // the release came last, so its row means that the rows before it are in
+    expect(calls.map((call) => call.procedure)).toContain('leases.release');
 
-    expect(seen.map((call) => call.outcome)).toIncludeSameMembers(['ok', 'NOT_FOUND']);
+    return calls;
   });
+
+  const acquired = rows.filter((call) => call.procedure === 'leases.acquire');
+
+  expect(acquired.map((call) => call.outcome)).toIncludeSameMembers(['ok', 'NOT_FOUND']);
+});
+
+test.each([
+  ['source', PUBLIC],
+  ['generated contract', publicParts.leases],
+])('it takes the label hold in the %s for a release alone', (_title, part) => {
+  const inputs = {
+    acquire: part.procedures.leases.acquire.input,
+    renew: part.procedures.leases.renew.input,
+  };
+
+  const release = part.procedures.leases.release.input;
+
+  const takes = (label: string) => ({
+    acquire: inputs.acquire.safeParse({ name: 'dev', label, ttlSeconds: 60 }).success,
+    renew: inputs.renew.safeParse({ name: 'dev', label, ttlSeconds: 60 }).success,
+    release: release.safeParse({ name: 'dev', label }).success,
+  });
+
+  expect([takes('work'), takes('hold')]).toStrictEqual([
+    { acquire: true, renew: true, release: true },
+    { acquire: false, renew: false, release: true },
+  ]);
 });
 
 test('it records the imp for a release and leaves the filtered list out of the audit log', async () => {

@@ -157,6 +157,7 @@ test.each([
     },
     reason: /orchard.*GROWING/u,
   },
+  { title: 'missing hook', patch: { hookCodes: {} }, reason: /orchard.*stop/u },
   {
     title: 'surplus hook',
     patch: { hookCodes: { stop: ['OCCUPIED'], restart: ['OCCUPIED'] } },

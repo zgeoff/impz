@@ -9,6 +9,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
+import { Procedure, call as callProcedure } from '@orpc/server';
+import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { z } from 'zod';
@@ -17,7 +19,9 @@ import { buildRefused, isRefused } from '../../core/tables/refused';
 import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
 import { readImpByName } from '../../platform/db/list-imps';
 import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { removeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -1145,6 +1149,83 @@ test('it refuses an exec ticket for an imp that does not exist', async () => {
   await expect(ctx.client.exec.ticket({ name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
+});
+
+test('it audits an exec ticket that it refuses up front, and none that it gives', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.exec.ticket({ name: 'dev' });
+
+  await expect(ctx.client.exec.ticket({ name: 'nope' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const rows = await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 100, null);
+
+    // the stop came last, so its row means that the rows before it are in
+    expect(calls.map((call) => call.procedure)).toContain('imps.stop');
+
+    return calls;
+  });
+
+  const tickets = rows.filter((row) => row.procedure === 'exec.ticket');
+
+  expect(tickets.map((row) => row.outcome)).toStrictEqual(['NOT_FOUND']);
+});
+
+test('it audits an exec ticket that it refuses because the token went during the call', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
+
+  const token = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'ci')
+    .executeTakeFirstOrThrow();
+
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
+    () => removeTokenRecord(ctx.db, token.id),
+  );
+
+  const node = ['exec', 'ticket'].reduce<unknown>(
+    (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
+    ctx.impd.api.router,
+  );
+
+  invariant(node instanceof Procedure, 'exec.ticket is no procedure');
+
+  const asking = callProcedure(
+    node,
+    { name: 'dev' },
+    { context: { principal: removed, ends: null }, path: ['exec', 'ticket'] },
+  );
+
+  await expect(asking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const outcomes = await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 100, null);
+
+    const tickets = calls.filter((call) => call.procedure === 'exec.ticket');
+
+    expect(tickets).not.toBeEmpty();
+
+    return tickets.map((call) => call.outcome);
+  });
+
+  expect(outcomes).toStrictEqual(['UNAUTHORIZED']);
 });
 
 test('it refuses exec tickets and file calls on an image builder', async () => {
