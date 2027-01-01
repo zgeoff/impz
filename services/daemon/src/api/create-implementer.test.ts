@@ -9,8 +9,6 @@ import { toSettledResult } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { createProcedureRegistry } from '../api/create-procedure-registry';
-import type { ApiPart, Call, ShowRefusal } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
 import { createImpdTables } from '../impd/create-impd-tables';
@@ -27,6 +25,8 @@ import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { updateImpMove } from '../test-utils/platform/seed-move-claim';
 import { createImplementer } from './create-implementer';
+import { createProcedureRegistry } from './create-procedure-registry';
+import type { ApiPart, Call, ShowRefusal } from './types';
 
 interface TargetInput {
   readonly target: string;

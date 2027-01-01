@@ -4,18 +4,17 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
-import { buildHealth } from '../api/build-health';
-import { createOpenCallHandler } from '../api/create-open-call-handler';
-import { createPartRoutes } from '../api/create-part-routes';
-import { readRequestFacts } from '../api/read-request-facts';
-import type { Principal } from '../api/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { redeemPeerAddress } from '../services/wake-proxy/forwarded-peers';
 import type { ForwardedPeers } from '../services/wake-proxy/forwarded-peers';
-import type { StorageBackend } from '../vm/storage/storage-backend';
+import { buildHealth } from './build-health';
+import { createOpenCallHandler } from './create-open-call-handler';
+import { createPartRoutes } from './create-part-routes';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { isLongRpcPath } from './is-long-rpc-path';
+import { readRequestFacts } from './read-request-facts';
+import type { Principal } from './types';
 import { withInternalErrors } from './with-internal-errors';
 import { withRetryAfter } from './with-retry-after';
 
@@ -27,7 +26,7 @@ const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends RouterDeps {
   readonly imps: { readonly readRebootReason: () => string | null };
-  readonly storage: Pick<StorageBackend, 'readWarnings'>;
+  readonly storage: { readonly readWarnings: () => readonly string[] };
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly logRpcFailure?: (failure: unknown) => void;

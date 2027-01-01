@@ -1,9 +1,9 @@
-import type { ImageEvictionConfig } from './imps/imps-config';
+import type { EvictionMarks } from './services/images/types';
 
 export function parseImageEvictionConfig(
   highPercent: number | undefined,
   lowPercent: number | undefined,
-): ImageEvictionConfig | null {
+): EvictionMarks | null {
   if (highPercent === undefined && lowPercent === undefined) {
     return null;
   }

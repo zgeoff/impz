@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintSecret } from '../platform/secrets/mint-secret';
+import { mintSecret } from '../../../platform/secrets/mint-secret';
 
 export function token(dataDir: string): string {
   const path = join(dataDir, 'token');

@@ -2,7 +2,7 @@ import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { isBackupCapture } from '../../core/capture/read-open-captures';
-import type { NewImpEgress } from '../../core/create/types';
+import type { NewImpDeps, NewImpEgress } from '../../core/create/types';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { deriveSlotAddress } from '../../core/drivers/network/derive-slot-address';
 import type { SlotAddress } from '../../core/drivers/network/derive-slot-address';
@@ -37,7 +37,7 @@ import { createSleepMemory } from '../../core/life/saved-memory/create-sleep-mem
 import type { SleepMemory } from '../../core/life/saved-memory/types';
 import type { MemorySaves, SleepsDependencies } from '../../core/life/sleep/types';
 import { RESTORE_BOOT_KIND } from '../../core/life/start/boot-params';
-import type { Boots } from '../../core/life/start/types';
+import type { Boots, StartDependencies } from '../../core/life/start/types';
 import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import { createVMUsage } from '../../core/usage/create-vm-usage';
@@ -59,9 +59,17 @@ import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
-import type { ImpsConfig } from '../imps-config';
+import type { VmConfig } from '../../vm/vm-config';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
+
+type ImpSettings = VmConfig &
+  NewImpDeps['config'] &
+  StartDependencies['config'] &
+  SleepsDependencies['config'] & {
+    readonly wakeReserveMib: number;
+    readonly diskReserveBytes: number | null;
+  };
 
 const NO_EGRESS: NewImpEgress = {
   requirePolicy: () => {},
@@ -85,7 +93,7 @@ export interface ImpServiceDeps {
   readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
   readonly usageStarts: UsageStarts;
   readonly featureKinds?: readonly string[];
-  readonly config: ImpsConfig;
+  readonly config: ImpSettings;
   readonly db: ImpDatabase;
   readonly operations: Pick<
     OperationRunner<ImpTransaction>,
@@ -155,7 +163,7 @@ export interface ImpHost {
 
   // whether a stop of impd left work on this imp open
   readonly isCut: (id: string) => boolean;
-  readonly config: ImpsConfig;
+  readonly config: ImpSettings;
   readonly db: ImpDatabase;
   readonly requireCheck: RequireCheck;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;

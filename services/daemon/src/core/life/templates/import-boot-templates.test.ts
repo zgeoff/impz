@@ -1,18 +1,18 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBootTemplates } from '../../core/files/artifacts/read-boot-templates';
-import { createDiskBudget } from '../../core/files/disk-budget';
-import { createBootTemplates } from '../../core/life/templates/boot-templates';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
-import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
-import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
-import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { seedLegacyTemplateFolder } from '../../test-utils/vm/seed-legacy-template-folder';
-import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
-import { TEMPLATE_WORK } from '../../vm/backends/firecracker/template-work';
-import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { buildMockHostIdentity } from '../../../test-utils/vm/build-mock-host-identity';
+import { buildStubTemplateVm } from '../../../test-utils/vm/build-stub-template-vm';
+import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
+import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
+import { seedLegacyTemplateFolder } from '../../../test-utils/vm/seed-legacy-template-folder';
+import { buildTemplateKey } from '../../../vm/backends/firecracker/build-template-key';
+import { TEMPLATE_WORK } from '../../../vm/backends/firecracker/template-work';
+import { buildTemplatesDir } from '../../../vm/storage/build-imp-paths';
+import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
+import { createDiskBudget } from '../../files/disk-budget';
+import { createBootTemplates } from './boot-templates';
 import { importBootTemplates } from './import-boot-templates';
 
 async function setupTest() {

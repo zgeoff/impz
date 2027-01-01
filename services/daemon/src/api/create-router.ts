@@ -1,9 +1,9 @@
 import { callerContract, procedureOwners, publicParts } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
-import { createProcedureRegistry } from '../api/create-procedure-registry';
-import type { PartAccess } from '../api/types';
 import type { Access } from '../services/access/types';
 import { createImplementer } from './create-implementer';
+import { createProcedureRegistry } from './create-procedure-registry';
+import type { PartAccess } from './types';
 
 export interface RouterDeps {
   readonly apiParts: PartAccess;

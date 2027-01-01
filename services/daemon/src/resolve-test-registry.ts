@@ -1,4 +1,4 @@
-import type { TestRegistryConfig } from './imps/imps-config';
+import type { Config } from './config';
 import { getImpdLogger } from './platform/process/get-impd-logger';
 import type { BuilderTestRegistry } from './services/images/types';
 
@@ -10,7 +10,7 @@ export interface TestRegistryBoundaries {
 // The address comes from impd's own resolver, where the e2e host names the registry; a
 // builder's resolver drops a private answer, so impd hands the builder this address.
 export async function resolveTestRegistry(
-  config: TestRegistryConfig | null,
+  config: Config['build']['testRegistry'],
   deps: Readonly<TestRegistryBoundaries>,
 ): Promise<BuilderTestRegistry | null> {
   if (config === null) {

@@ -88,13 +88,13 @@ const procedures = {
 };
 ```
 
-The server hands each procedure a [`Call`](../contract/api/call.ts): the imp's ID, the caller's
-rights as a `Check`, a signal, and `answer`, which turns stored work into the answer below. A call
-on a grant also gets `byGrant`. One whose `access` names an image gets a check of that image, and
-one that names no imp gets a check of the host. A call whose access is `none`, such as a login, has
-no caller, and gets an `OpenCall`: what the request says of itself, and a way to set a cookie. A
-feature whose answer has an imp takes it from `call.showImp`, which gives the view that `imps.get`
-gives this caller. An answer may hold a `Date`: the client gets it as a `Date`.
+The server hands each procedure a [`Call`](../../../services/daemon/src/api/types.ts): the imp's ID,
+the caller's rights as a `Check`, a signal, and `answer`, which turns stored work into the answer
+below. A call on a grant also gets `byGrant`. One whose `access` names an image gets a check of that
+image, and one that names no imp gets a check of the host. A call whose access is `none`, such as a
+login, has no caller, and gets an `OpenCall`: what the request says of itself, and a way to set a
+cookie. A feature whose answer has an imp takes it from `call.showImp`, which gives the view that
+`imps.get` gives this caller. An answer may hold a `Date`: the client gets it as a `Date`.
 
 The API server does the rest for every procedure, in this order:
 
@@ -124,9 +124,9 @@ schema's parsed input and the call type for its access rule. Require the factory
 satisfy this type before widening it to `ApiPart`.
 
 - Declare a whole imp by reference. After joining the fields, use the joined schema's output type as
-  `ImpView` in [each call type](../contract/api/call.ts). Generate the bound aliases used in these
-  sketches, such as `Call` for `Call<ImpView>`. Validate the view before `showImp` returns it. For
-  stored work, `answer` keeps the result type of the supplied function.
+  `ImpView` in [each call type](../../../services/daemon/src/api/types.ts). Generate the bound
+  aliases used in these sketches, such as `Call` for `Call<ImpView>`. Validate the view before
+  `showImp` returns it. For stored work, `answer` keeps the result type of the supplied function.
 - Require `Promise<Output | Refused>` for the handler, with the exact output type for its path. The
   core can refuse with a code from any part. Before sending a refusal, check its code against this
   path's declared and shared codes. After tailoring it to the caller, require the same code and
@@ -154,7 +154,7 @@ entry. A mismatch stops startup and names the owner and the offending path, code
 ### What a part gives the server
 
 The server reads `procedures`, `routes` and `refusals` from each part of the feature list. Their
-types are in [`contract/api/api-part.ts`](../contract/api/api-part.ts). A refusal in `refusals` is
+types are in [`api/types.ts`](../../../services/daemon/src/api/types.ts). A refusal in `refusals` is
 written again for one caller: leases names the holders that this caller may see.
 
 - A route has either `handle`, which answers a request, or `accept`, which gets a WebSocket as a
@@ -223,7 +223,7 @@ const stopped = await client.imps.stop({ name: 'web', waitSeconds: 10 });
 // { operationID: '…', state: 'succeeded', result: { name: 'web', state: 'stopped' }, error: null }
 ```
 
-The type is [`Changed`](../contract/api/changed.ts).
+The type is [`Changed`](../../../services/daemon/src/api/types.ts).
 
 - Without `waitSeconds` the call answers as soon as the work is stored. With it, the call waits up
   to 25 seconds for the end, so a caller in a hurry needs no second request.
@@ -422,7 +422,7 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
 - [x] "it refuses each call on a claimed imp that says so" walks the whole contract:
       `it refuses each call on a claimed imp that says so` in `surface/create-router.test.ts`
 - [x] A silent call with a limit in hours may answer late, for every such call:
-      `it lets a silent call answer late for every hour limit` in `surface/create-app.test.ts`
+      `it lets a silent call answer late for every hour limit` in `api/create-app.test.ts`
 - [x] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for a start, a wake, a sleep and a stop:
       `it answers a $action with its operation before the work ends` and

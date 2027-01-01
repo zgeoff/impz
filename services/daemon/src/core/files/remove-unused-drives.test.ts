@@ -9,9 +9,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { writeArtifactHold } from '../../core/files/artifacts/write-artifact-hold';
-import { buildSleepTag } from '../../core/files/build-sleep-tag';
-import { WAKE_KIND } from '../../core/life/load/wake-params';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -30,6 +27,9 @@ import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
+import { WAKE_KIND } from '../life/load/wake-params';
+import { writeArtifactHold } from './artifacts/write-artifact-hold';
+import { buildSleepTag } from './build-sleep-tag';
 import { removeUnusedDrives } from './remove-unused-drives';
 
 async function setupTest(options: Pick<TestImpdOptions, 'cgroups'> = {}) {

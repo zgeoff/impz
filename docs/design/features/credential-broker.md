@@ -91,11 +91,13 @@ export interface CredentialBroker extends Feature, ApiPart {
 }
 ```
 
-`Completed`, `OutgoingRequest` and `Tunnel` are in the contracts of
-[secrets and grants](../contract/services/secrets-and-grants.ts) and
-[network policy](../contract/services/network-policy.ts). Those services never learn of the broker,
-which registers with `onNarrowed` and `followGrants` while it is made. The
-[programs service](../services/programs.md) gets `prepareGuest` with `addSetUp`.
+`Completed` and `OutgoingRequest` are types of
+[secrets and grants](../../../services/daemon/src/services/secrets-and-grants/credentials/types.ts),
+and the
+[network policy](../../../services/daemon/src/services/network-policy/create-tunnel-rules.ts) has
+the rules for a tunnel. Those services never learn of the broker, which registers with `onNarrowed`
+and `followGrants` while it is made. The [programs service](../services/programs.md) gets
+`prepareGuest` with `addSetUp`.
 
 ## Setting up a guest
 

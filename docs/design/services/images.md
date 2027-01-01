@@ -13,9 +13,9 @@ const image = await images.findImage('web-base');
 // or refused: NOT_FOUND "no image web-base"
 ```
 
-The types are in [`contract/services/images.ts`](../contract/services/images.ts). `findImage` only
-reads. `recordUse` runs in the `also` of the create that uses the image, so the use commits with the
-imp or not at all.
+The types are in [`types.ts`](../../../services/daemon/src/services/images/types.ts). `findImage`
+only reads. `recordUse` runs in the `also` of the create that uses the image, so the use commits
+with the imp or not at all.
 
 | Who uses it                                            | For what                                                                     |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------- |

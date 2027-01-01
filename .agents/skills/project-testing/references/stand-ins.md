@@ -38,9 +38,10 @@ Choose the kind by the boundary that the code under test reaches:
   replaces the VM runner, which starts and drives each Firecracker, under every impd test above the
   VM layer. Script each VM step to succeed, fail, die or hang. A hung step blocks until the test
   lets it go. Before you inspect a hung step, wait until the fake's `countHungCalls()` rises.
-- **Guest agent stand-ins**, the `start-stub-*-agent` files, listen on an imp's vsock socket and
-  speak the agent protocol. Pick the one for the protocol area the test drives, such as exec,
-  sessions, attach, services or dial. They write each answer through the generated schemas in
+- **The guest agent stand-in**,
+  [`startTestGuest`](../../../../testing/testing/src/stand-in/vm/start-test-guest.ts), listens on an
+  imp's vsock socket and speaks the agent protocol. Pass it a handler for each thing the test
+  drives, such as exec or dial. It writes each answer through the generated schemas in
   `@impz/agent-protocol`, as the Go agent does. Write plain JSON only for an older agent's answer
   that leaves out a field the schema always writes.
 - **Command fakes** answer a CLI that impd spawns, such as `zfs`, `nft`, `tailscale`, `restic` or

@@ -25,9 +25,9 @@ const grant = await memory.ask(
 // a MemoryGrant, or { kind: 'refused', code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { budget: 'whole', … } }
 ```
 
-The types are in [`host-memory.ts`](../contract/core/inside/host-memory.ts), and nothing outside the
-core sees them. Call `grant.end()` only if the VM never launched or the plug is known not to have
-taken effect.
+The types are in [`core/host-memory/`](../../../services/daemon/src/core/host-memory/), and nothing
+outside the core sees them. Call `grant.end()` only if the VM never launched or the plug is known
+not to have taken effect.
 
 | Asked for                         | `nowMib`                                                             | May others sleep?                 | Place in the queue |
 | --------------------------------- | -------------------------------------------------------------------- | --------------------------------- | ------------------ |

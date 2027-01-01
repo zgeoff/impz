@@ -86,8 +86,8 @@ decideImpChange(imp, {
 ```
 
 `ImpStatus`, the facts and the function are in
-[`decide-imp-change.ts`](../contract/core/inside/decide-imp-change.ts), and no feature can name
-them.
+[`core/state/`](../../../services/daemon/src/core/state/decide-imp-change.ts), and no feature can
+name them.
 
 A fact is something that has happened. `decideImpChange` is pure. A fact that doesn't fit gives
 `null`, and then the writer stores nothing and logs no event:
@@ -220,7 +220,8 @@ const checkpointsPart = definePart({
 });
 ```
 
-The type is [`Part`](../contract/core/part.ts).
+The function is
+[`defineCopyPart`](../../../services/daemon/src/core/definition/define-copy-part.ts).
 
 - `drop` and `refuse` act only on a value other than `initial`. What is dropped comes back in
   `CreatedImp.left`, and the caller passes it on.

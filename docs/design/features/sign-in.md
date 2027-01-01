@@ -238,8 +238,8 @@ All but the first two need `manage` on the host, and work with no public address
 | `auth.passkey.enroll`                         | a token to use once, and the page's address, `null` with no public address                 |
 
 The first two have the access rule `none`, so the server hands them an
-[`OpenCall`](../contract/api/call.ts): the origin and the cookies of the request, and a way to set a
-cookie on the answer.
+[`OpenCall`](../../../services/daemon/src/api/types.ts): the origin and the cookies of the request,
+and a way to set a cookie on the answer.
 
 ## Start, background work and stop
 

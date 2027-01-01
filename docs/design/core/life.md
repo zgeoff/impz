@@ -38,11 +38,11 @@ const resume: OperationStep<WakeContext, ImpFact> = {
 };
 ```
 
-The type is [`OperationStep`](../contract/core/inside/operation-step.ts). A step keeps all that it
-has today: the stored parameters, undo records that commit before the effect they describe, one of
-three restart rules (`rerun`, `fail`, or `unknown` with a `resolve`), and a write that commits with
-its start. Two kinds are new. A `final` step answers `done`, `failed`, `unchanged` or `unsettled`.
-An `after` step has no undo.
+The type is [`OperationStepDefinition`](../../../libs/durable/src/operations/define-operation.ts). A
+step keeps all that it has today: the stored parameters, undo records that commit before the effect
+they describe, one of three restart rules (`rerun`, `fail`, or `unknown` with a `resolve`), and a
+write that commits with its start. Two kinds are new. A `final` step answers `done`, `failed`,
+`unchanged` or `unsettled`. An `after` step has no undo.
 
 The library knows nothing of imps, so each of these writes has a type of the caller's. The core
 turns a fact into the write with [one function](./the-imp.md#the-status-of-an-imp).
@@ -58,9 +58,9 @@ turns a fact into the write with [one function](./the-imp.md#the-status-of-an-im
 5. **A step after the final one, an unsettled one and an undo run again** when they throw: three
    times, a second apart. Then the work is parked.
 6. **Work that this impd doesn't know is parked.** It never ends by itself as failed. A new
-   function, [`decideRecovery`](../contract/core/inside/operation-step.ts), parks a stored kind that
-   is unknown, and one whose list of steps differs in any way from the stored list: a step more, a
-   step less, or two that changed places.
+   function, [`decideRecovery`](../../../libs/durable/src/operations/decide-recovery.ts), parks a
+   stored kind that is unknown, and one whose list of steps differs in any way from the stored list:
+   a step more, a step less, or two that changed places.
 7. **A child ends before its parent goes on.** A boot inside a restore is stored work of its own,
    and recovery runs it first. Work on different imps recovers side by side.
 

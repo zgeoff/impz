@@ -1,10 +1,10 @@
+import { createApp } from '../api/create-app';
+import type { AppDeps } from '../api/create-app';
 import type { PartAccess } from '../api/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { CallerSources } from '../services/access/auth/types';
 import { readSecretGeneration } from '../services/secrets-and-grants/storage/read-secret';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
-import { createApp } from '../surface/create-app';
-import type { AppDeps } from '../surface/create-app';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
 import { createAccess } from './create-parts';

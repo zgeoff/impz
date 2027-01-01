@@ -35,8 +35,6 @@ Find what each step changes, migrates and deletes, and the way back, in [the rou
 - **Keep `DESIGN.md` with the feature.** When you move a feature, write its `DESIGN.md` by hand from
   the original design page. Describe current behaviour in `DESIGN.md`, and take the "Done when" list
   along with its open lines. Keep any other migration work on the original page.
-- **Take the contract with you.** When a type from [`contract/`](./contract/) exists in impd, delete
-  its file there, and point the pages at the code.
 - **Fix the page first.** When the code shows a page to be wrong, fix it in a change of its own, and
   check each piece that builds from it.
 
@@ -191,10 +189,10 @@ Build from [the-imp](./core/the-imp.md), [life](./core/life.md).
 | 7.3b VM               | Wrap Firecracker behind `VmDriver`                                                                         | `core/drivers/vm`, `drivers/vm`, `vm/runtime`, `vm/backends/firecracker` (VM processes)                                                     | 7.3a, 7.4a    | medium | `listVMs` finds a VM whose launch was interrupted. Nothing boots on a surviving VM's disk.      |
 | 7.4b Host             | Wrap Linux readings and limits behind `HostDriver`                                                         | `core/drivers/host`, `drivers/host`, `vm/host`, `vm/backends/firecracker` (cgroups and readings), `imps/imps` (sampling and kernel faults)  | 7.4a, 5.2     | medium | The driver returns no reading for a reused process ID and reports any failure to apply a limit. |
 
-For each [driver](./core/drivers.md), declare the full [contract](./contract/core/) in the core.
-Wire existing operations through the driver without changing behaviour. In the adapter's type,
-include only the calls it implements. Never fill a gap with a stub, a cast or a claim that the
-backend lacks a capability.
+For each [driver](./core/drivers.md), declare its full contract in `core/drivers/`. Wire existing
+operations through the driver without changing behaviour. In the adapter's type, include only the
+calls it implements. Never fill a gap with a stub, a cast or a claim that the backend lacks a
+capability.
 
 - In 7.3a, check that the disk adapter receives every live name and pin before removal. Include
   older checkpoints, images, templates, move replay disks and open work. Verify that each survives

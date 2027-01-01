@@ -30,7 +30,7 @@ export interface SessionTap {
   readonly close: () => void;
 }
 
-interface SessionLogLimits {
+export interface SessionLogLimits {
   readonly generationMaxBytes: number;
   readonly impMaxBytes: number;
   readonly impMaxLive: number;

@@ -7,7 +7,7 @@ import { checkNetnsSettings } from './check-netns-settings';
 import { countSlots, parseSubnet } from './core/drivers/network/derive-slot-address';
 import { parseIpv6Setting } from './core/drivers/network/parse-ipv6-setting';
 import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
-import type { PriorityRam } from './core/host-memory/types';
+import type { HostMemoryConfig, PriorityRam } from './core/host-memory/types';
 import { loadBackupConfig } from './features/backups/backup-config';
 import {
   HttpsEnvSchema,
@@ -20,8 +20,14 @@ import {
   readIdleSleepConfig,
 } from './features/idle-sleep/read-idle-sleep-config';
 import type { IdleSleepSettings } from './features/idle-sleep/read-idle-sleep-config';
+import {
+  BUILD_IMAGE_PATTERN,
+  DEFAULT_BUILD_IMAGE,
+} from './features/image-builds/default-build-image';
+import { parseTestRegistry } from './features/image-builds/parse-test-registry';
 import { MovesEnvSchema, readMovesConfig } from './features/moves/read-moves-config';
 import type { MovesConfig } from './features/moves/read-moves-config';
+import type { SessionLogLimits } from './features/sessions/types';
 import {
   PublicMcpEnvSchema,
   parsePublicMcpConfig,
@@ -34,18 +40,13 @@ import {
 import { WatchdogEnvSchema, readWatchdogConfig } from './features/watchdog/read-watchdog-config';
 import type { WatchdogSettings } from './features/watchdog/read-watchdog-config';
 import { checkPublicPorts } from './impd/check-public-ports';
-import {
-  BUILD_IMAGE_PATTERN,
-  DEFAULT_BUILD_IMAGE,
-} from './imps/docker-contract/default-build-image';
-import type { ImpsConfig, TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
 import { isTailnetOverlap } from './is-tailnet-overlap';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import { readNetnsInstance } from './read-netns-instance';
 import { parseTailnetRules } from './services/access/auth/parse-tailnet-rules';
-import type { KsmConfig } from './vm/vm-config';
+import type { KsmConfig, VmConfig } from './vm/vm-config';
 
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 
@@ -218,8 +219,47 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
+interface BuildConfig {
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number | null;
+  readonly diskBytes: number;
+  readonly imageMaxBytes: number;
+  readonly imageMaxFiles: number;
+  readonly image: string;
+  readonly testRegistry: ReturnType<typeof parseTestRegistry>;
+}
+
 export interface Config
-  extends ImpsConfig, IdleSleepSettings, WatchdogSettings, ReturnType<typeof readSshConfig> {
+  extends
+    VmConfig,
+    HostMemoryConfig,
+    IdleSleepSettings,
+    WatchdogSettings,
+    ReturnType<typeof readSshConfig> {
+  readonly sessionLog: SessionLogLimits;
+  readonly proxyPort: number;
+  readonly bootReservePercent: number;
+  readonly wakeReserveMib: number;
+
+  // a guest slept too young loses its clock on the next wake
+  readonly sleepMinGuestUptimeMs: number;
+  readonly bootTemplates: boolean;
+  readonly memoryForks: boolean;
+  readonly defaultVcpus: number;
+  readonly defaultMemoryMib: number;
+  readonly defaultDiskBytes: number;
+  readonly diskReserveBytes: number | null;
+  readonly buildContextMaxBytes: number;
+  readonly build: BuildConfig;
+  readonly imageEviction: ReturnType<typeof parseImageEvictionConfig>;
+  readonly defaultImage: string;
+
+  // a node with no key is still on the tailnet when the entrypoint started tailscaled from
+  // saved node state after bootstrap blanked the spent key
+  readonly tailscaleEnabled: boolean;
+
+  // Tailscale gives the node another name while an older node holds this one
+  readonly tailscaleHostname: string;
   readonly apiPort: number;
   readonly brokerPort: number;
   readonly dashboardDir: string | null;
@@ -485,36 +525,6 @@ function parseBuildMaxMemoryMib(parsed: z.infer<typeof EnvSchema>): number | nul
   }
 
   return maxMemoryMib;
-}
-
-function parseTestRegistry(parsed: z.infer<typeof EnvSchema>): TestRegistryConfig | null {
-  const registry = parsed.IMP_BUILD_TEST_REGISTRY;
-  const caPath = parsed.IMP_BUILD_TEST_REGISTRY_CA;
-
-  if (registry === undefined && caPath === undefined) {
-    return null;
-  }
-
-  if (parsed.IMP_E2E !== '1') {
-    throw new Error(
-      'IMP_BUILD_TEST_REGISTRY opens a private address to builders, and only an e2e host may set it',
-    );
-  }
-
-  if (registry === undefined || caPath === undefined) {
-    throw new Error(
-      'IMP_BUILD_TEST_REGISTRY and IMP_BUILD_TEST_REGISTRY_CA go together; set both or neither',
-    );
-  }
-
-  const colon = registry.lastIndexOf(':');
-  const port = Number(registry.slice(colon + 1));
-
-  if (port < 1 || port > 65_535) {
-    throw new Error(`IMP_BUILD_TEST_REGISTRY has no valid port: ${registry}`);
-  }
-
-  return { name: registry.slice(0, colon), port, caPath };
 }
 
 function parseKsmConfig(
