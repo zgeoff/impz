@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { open } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -5,16 +6,20 @@ import { ignoreRejection, pick, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { openHostDatabase } from '../../impd/open-host-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { runSql } from '../platform/run-sql';
 import { runWithStack } from '../platform/run-with-stack';
 import { listGrants } from '../secrets/list-grants';
 import { runArtifactRetention } from '../vm/run-artifact-retention';
+import { captureHost } from './capture-host';
+import { createHostCopy } from './create-host-copy';
 import { createKillableHost } from './create-killable-host';
 import type { Deaths } from './create-killable-host';
 import { createMoveHosts, createUbuntuImage } from './create-move-hosts';
 import type { MoveHosts, PeerHook } from './create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from './read-move-leftovers';
+import type { CapturedHost } from './types';
 
 type Side = 'source' | 'target';
 
@@ -36,12 +41,9 @@ export interface MoveTrialInput extends Deaths {
   readonly settleMs?: number;
 }
 
-export interface MoveTrial {
+interface MoveTrial {
   // the point of each death, and null when the move ended first
   readonly deaths: readonly [string | null, string | null];
-
-  // how many points the impd that started after the first death passed
-  readonly pointsAfterDeath: number;
 
   // the host that has the imp
   readonly endedAt: Side;
@@ -69,12 +71,17 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
     const isSource = input.victim === 'source';
     const sendCall: PeerHook = (request, forward) => victim.sendCall(() => forward(request));
     const answerCall: PeerHook = (request, forward) => victim.answerCall(() => forward(request));
+    const capturedState = input.state === 'sleeping' ? 'sleeping' : 'stopped';
+
+    const captured = await readCapturedMove(capturedState);
+
+    const wanted = { imp: captured.imp, state: input.state };
 
     const hosts = await createMoveHosts(stack, {
       isShared: true,
-      isGrantsKept: true,
-      source: isSource ? killable : own,
-      target: isSource ? own : killable,
+      isTrusted: true,
+      source: { ...(isSource ? killable : own), ...createHostCopy(stack, captured.source) },
+      target: { ...(isSource ? own : killable), ...createHostCopy(stack, captured.target) },
       hook: isSource ? sendCall : answerCall,
       targetHook: async (request, forward) => {
         if (new URL(request.url).pathname === '/move/set/index') {
@@ -85,7 +92,9 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
       },
     });
 
-    const imp = await seedMovingImp(hosts, input.state);
+    if (input.state === 'running') {
+      await hosts.source.client.imps.start({ name: 'dev' });
+    }
 
     if (input.givenUpAt !== undefined) {
       const giver = hosts[input.givenUpAt];
@@ -130,6 +139,7 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
         return isRefused ? [`the move was refused: ${String(sent.reason)}`, ...waited] : waited;
       },
       goOn: waitForEnd,
+      onEnd: () => readRest(hosts, wanted),
       onDeath: async (count) => {
         seen.push(...(await readClash(hosts, `at death ${String(count)}`)));
 
@@ -139,17 +149,14 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
       },
     });
 
-    const died = victim.readDeaths();
+    const deaths = victim.readDeaths();
 
     const endedAt = await readEndingHost(hosts);
+    const end = await readEnd(hosts, endedAt, wanted);
 
-    const state = input.state === 'sleeping' ? 'sleeping' : 'stopped';
+    const wrong = [...seen, ...late, ...end];
 
-    // an imp whose move ended before it began is as its owner left it
-    const states = endedAt === 'source' ? [input.state, state] : [state];
-    const wrong = [...seen, ...late, ...(await readEnd(hosts, endedAt, { imp, states }))];
-
-    if (endedAt === 'source' && input.givenUpAt === undefined && died.deaths[0] === null) {
+    if (endedAt === 'source' && input.givenUpAt === undefined && deaths[0] === null) {
       wrong.push('the imp never left the source');
     }
 
@@ -158,12 +165,51 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
 
     victim.unwind();
 
-    return { ...died, endedAt, wrong };
+    return { deaths, endedAt, wrong };
+  });
+}
+
+type CapturedState = 'stopped' | 'sleeping';
+
+interface CapturedMove extends Readonly<Record<Side, CapturedHost>> {
+  // the ID of the imp
+  readonly imp: string;
+}
+
+// Two hosts and their imp take longer to make than a move, so each process makes them once.
+const CAPTURED = new Map<CapturedState, Promise<CapturedMove>>();
+
+function readCapturedMove(state: CapturedState): Promise<CapturedMove> {
+  const captured = CAPTURED.get(state) ?? captureMove(state);
+
+  CAPTURED.set(state, captured);
+
+  return captured;
+}
+
+function captureMove(state: CapturedState): Promise<CapturedMove> {
+  return runWithStack(async (stack) => {
+    const records = { source: new Database(':memory:'), target: new Database(':memory:') };
+
+    const hosts = await createMoveHosts(stack, {
+      isShared: true,
+      isGrantsKept: true,
+      source: { openDatabase: (now) => openHostDatabase(records.source, now) },
+      target: { openDatabase: (now) => openHostDatabase(records.target, now) },
+    });
+
+    const imp = await seedMovingImp(hosts, state);
+
+    return {
+      imp,
+      source: captureHost(hosts.source.dataDir, records.source),
+      target: captureHost(hosts.target.dataDir, records.target),
+    };
   });
 }
 
 // An imp with two checkpoints, a grant and settings of its own, whose disk says what it holds
-async function seedMovingImp(hosts: MoveHosts, state: MoveTrialInput['state']): Promise<string> {
+async function seedMovingImp(hosts: MoveHosts, state: CapturedState): Promise<string> {
   const source = hosts.source;
 
   for (const host of [source, hosts.target]) {
@@ -194,11 +240,8 @@ async function seedMovingImp(hosts: MoveHosts, state: MoveTrialInput['state']): 
 
   await writeLetter(disk, 'C');
 
-  if (state !== 'stopped') {
-    await source.client.imps.start({ name: 'dev' });
-  }
-
   if (state === 'sleeping') {
+    await source.client.imps.start({ name: 'dev' });
     await source.client.imps.sleep({ name: 'dev' });
   }
 
@@ -244,6 +287,77 @@ async function readWorkingTickets(hosts: MoveHosts): Promise<z.infer<typeof Open
   return OpenTicketsSchema.parse([...sending, ...receiving]);
 }
 
+interface Wanted {
+  readonly imp: string;
+
+  // the state of the imp when the move began
+  readonly state: MoveTrialInput['state'];
+}
+
+// Reads what both hosts hold once the tickets have ended, and changes nothing, because a second
+// death may follow
+async function readRest(hosts: MoveHosts, wanted: Wanted): Promise<string[]> {
+  const endedAt = await readEndingHost(hosts);
+
+  const host = hosts[endedAt];
+  const other = hosts[endedAt === 'source' ? 'target' : 'source'];
+
+  // an imp that runs is stopped to move, unless its move ended before it began
+  const moved = wanted.state === 'running' ? 'stopped' : wanted.state;
+  const states: readonly string[] = endedAt === 'source' ? [wanted.state, moved] : [moved];
+
+  const found = await toSettledResult(host.client.imps.get({ name: 'dev' }));
+
+  if (found.status === 'rejected') {
+    return [`the ${endedAt} lost the imp: ${String(found.reason)}`];
+  }
+
+  const imp = found.value;
+
+  const letter = await readLetter(host, imp.id);
+  const checkpoints = await host.client.checkpoints.list({ name: 'dev' });
+  const grants = await listGrants(host, 'dev');
+  const others = await other.client.imps.list();
+  const left = await readMoveLeftovers(host);
+  const leftAtOther = await readMoveLeftovers(other);
+
+  const rest = {
+    imp: pick(imp, ['id', 'labels', 'vcpus']),
+    hasState: states.includes(imp.state),
+    grants: grants.map((grant) => grant.secret),
+    checkpoints: checkpoints.map((checkpoint) => String(checkpoint.label)).toSorted(),
+    letter,
+    others: others.length,
+    left,
+    leftAtOther,
+  };
+
+  const whole = {
+    imp: { id: wanted.imp, labels: { tier: 'green' }, vcpus: 3 },
+    hasState: true,
+    grants: ['gh'],
+    checkpoints: ['v1', 'v2'],
+    letter: 'C',
+    others: 0,
+    left: NOTHING_LEFT,
+    leftAtOther: NOTHING_LEFT,
+  };
+
+  return Bun.deepEquals(rest, whole)
+    ? []
+    : [`the ${endedAt} has the imp ${imp.state}, with ${JSON.stringify(rest)}`];
+}
+
+async function readEndingHost(hosts: MoveHosts): Promise<Side> {
+  const rows = await runSql(hosts.source.db, `SELECT id FROM send_tickets WHERE phase = 'removed'`);
+
+  return rows.length > 0 ? 'target' : 'source';
+}
+
+function readLetter(host: TestImpd, imp: string): Promise<string> {
+  return Bun.file(host.storage.resolveImpPaths(imp).disk).slice(0, 1).text();
+}
+
 // Reads the records at a death. Two hosts may never both have a usable imp, and when neither has
 // one, a ticket must still bring it.
 async function readClash(hosts: MoveHosts, when: string): Promise<string[]> {
@@ -270,44 +384,19 @@ async function readUsable(host: TestImpd): Promise<boolean> {
   return rows.length > 0;
 }
 
-async function readEndingHost(hosts: MoveHosts): Promise<Side> {
-  const rows = await runSql(hosts.source.db, `SELECT id FROM send_tickets WHERE phase = 'removed'`);
-
-  return rows.length > 0 ? 'target' : 'source';
-}
-
-interface Wanted {
-  readonly imp: string;
-  readonly states: readonly string[];
-}
-
 // Uses the imp as a client of the host that has it does
 async function readEnd(hosts: MoveHosts, endedAt: Side, wanted: Wanted): Promise<string[]> {
-  const host = hosts[endedAt];
-  const other = hosts[endedAt === 'source' ? 'target' : 'source'];
+  // what nothing holds goes as it does on a host, and must take its files with it
+  await runArtifactRetention(hosts.source);
+  await runArtifactRetention(hosts.target);
 
-  const found = await toSettledResult(host.client.imps.get({ name: 'dev' }));
+  const wrong = await readRest(hosts, wanted);
 
-  if (found.status === 'rejected') {
-    return [`the ${endedAt} lost the imp: ${String(found.reason)}`];
+  if (wrong.length > 0) {
+    return wrong;
   }
 
-  const imp = found.value;
-  const disk = host.storage.resolveImpPaths(imp.id).disk;
-  const readLetter = () => Bun.file(disk).slice(0, 1).text();
-
-  const letter = await readLetter();
-  const checkpoints = await host.client.checkpoints.list({ name: 'dev' });
-  const grants = await listGrants(host, 'dev');
-  const others = await other.client.imps.list();
-
-  // what nothing holds goes as it does on a host, and must take its files with it
-  await runArtifactRetention(host);
-  await runArtifactRetention(other);
-
-  const left = await readMoveLeftovers(host);
-  const leftAtOther = await readMoveLeftovers(other);
-
+  const host = hosts[endedAt];
   const loads = host.fake.loads.length;
 
   const started = await toSettledResult(host.client.imps.start({ name: 'dev' }));
@@ -321,33 +410,10 @@ async function readEnd(hosts: MoveHosts, endedAt: Side, wanted: Wanted): Promise
   await host.client.imps.stop({ name: 'dev', force: true });
   await host.client.checkpoints.restore({ name: 'dev', checkpoint: 'v1' });
 
-  const end = {
-    imp: pick(imp, ['id', 'labels', 'vcpus']),
-    hasState: wanted.states.includes(imp.state),
-    grants: grants.map((grant) => grant.secret),
-    checkpoints: checkpoints.map((checkpoint) => String(checkpoint.label)).toSorted(),
-    letter,
-    isWokenFromMemory,
-    restored: await readLetter(),
-    others: others.length,
-    left,
-    leftAtOther,
-  };
-
-  const whole = {
-    imp: { id: wanted.imp, labels: { tier: 'green' }, vcpus: 3 },
-    hasState: true,
-    grants: ['gh'],
-    checkpoints: ['v1', 'v2'],
-    letter: 'C',
-    isWokenFromMemory: imp.state === 'sleeping',
-    restored: 'A',
-    others: 0,
-    left: NOTHING_LEFT,
-    leftAtOther: NOTHING_LEFT,
-  };
+  const end = { isWokenFromMemory, restored: await readLetter(host, wanted.imp) };
+  const whole = { isWokenFromMemory: wanted.state === 'sleeping', restored: 'A' };
 
   return Bun.deepEquals(end, whole)
     ? []
-    : [`the ${endedAt} has the imp ${imp.state}, with ${JSON.stringify(end)}`];
+    : [`the ${endedAt} uses the imp, with ${JSON.stringify(end)}`];
 }

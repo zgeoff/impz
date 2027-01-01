@@ -24,7 +24,7 @@ export default defineRig({
         'services/daemon/src/core/capture/create-memory-capture.test.ts',
         'services/daemon/src/core/capture/create-paused-capture.test.ts',
         'services/daemon/src/features/forks/create-forks.test.ts',
-        'services/daemon/src/features/moves/tickets/create-{receiver,sender}.test.ts',
+        'services/daemon/src/features/moves/tickets/{create-receiver,create-sender,make-abort-offer}.test.ts',
         'services/daemon/src/impd/impd-startup-steps.test.ts',
         'services/daemon/src/imps/imps/imp-vm-ops.test.ts',
       ],

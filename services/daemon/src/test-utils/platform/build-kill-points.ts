@@ -36,6 +36,13 @@ export function buildKillPoints(stopAt: StopAt) {
     }
   };
 
+  const stop = () => {
+    controller.abort();
+    interrupted.reject(rollback);
+
+    finish();
+  };
+
   const pass = (point: KillPoint, writes: readonly CompiledQuery[] = []) => {
     if (!state.armed || controller.signal.aborted) {
       return;
@@ -44,10 +51,7 @@ export function buildKillPoints(stopAt: StopAt) {
     trace.push(point);
 
     if (typeof stopAt === 'number' ? trace.length === stopAt : stopAt(point, writes)) {
-      controller.abort();
-      interrupted.reject(rollback);
-
-      finish();
+      stop();
     }
   };
 
@@ -181,6 +185,9 @@ export function buildKillPoints(stopAt: StopAt) {
     disarm: () => {
       state.armed = false;
     },
+
+    // kills the program between two points
+    stop,
     stopped: stopped.promise,
     hasStopped: () => controller.signal.aborted,
     unwind: () => {
