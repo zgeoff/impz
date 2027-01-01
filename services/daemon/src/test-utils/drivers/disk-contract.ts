@@ -560,6 +560,15 @@ export const diskContract = {
     const first = await caller.system.gc({ orphans: true, waitSeconds: 25 });
     const second = await caller.system.gc({ orphans: true, waitSeconds: 25 });
 
+    const cleaned: typeof first = {
+      operationID: expect.any(String),
+      state: 'succeeded',
+      result: { dryRun: false, dropped: [], kept: [] },
+      error: null,
+    };
+
+    expect([first, second]).toStrictEqual([cleaned, cleaned]);
+
     expect(retention.sweeps).toStrictEqual([
       ...retention.starts.map((live) => toLiveDuring(live, first.operationID)),
       ...retention.starts.map((live) => toLiveDuring(live, second.operationID)),
