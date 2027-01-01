@@ -8,8 +8,7 @@ import type { RunningVm } from '../../drivers/vm/types';
 import type { ObservedImpFact } from '../../state/types';
 import type { HeldRecord } from '../../turns/types';
 import type { Fallback } from '../load/types';
-import type { BootIdentity } from './boot-identity-schema';
-import { readBootIdentity } from './read-boot-identity';
+import type { BootIdentity } from '../saved-memory/boot-identity-schema';
 
 export interface ColdBootRecord {
   readonly cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>;
@@ -59,23 +58,7 @@ export function writeBootIdentity(
   };
 }
 
-// Writes what `change` returns in place of the identity that the last boot left. It writes nothing
-// for an imp with no identity, or when `change` returns null.
-export async function updateBootIdentity(
-  imp: HeldRecord,
-  paths: ImpPaths,
-  change: (booted: BootIdentity) => BootIdentity | null,
-): Promise<void> {
-  const booted = await readBootIdentity(paths);
-
-  const changed = booted === null ? null : change(booted);
-
-  if (changed !== null) {
-    writeIdentity(imp, paths, changed);
-  }
-}
-
-function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: BootIdentity): void {
+export function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: BootIdentity): void {
   try {
     writeVmIdentity(paths, identity);
   } catch (error) {

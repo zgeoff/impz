@@ -6,7 +6,7 @@ import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmDriver } from '../../drivers/vm/types';
 import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
-import { BootIdentitySchema } from '../boot/boot-identity-schema';
+import { BootIdentitySchema } from './boot-identity-schema';
 import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface NewImpMemoryDeps {

@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BootIdentity } from '../../core/life/boot/boot-identity-schema';
+import type { BootIdentity } from '../../core/life/saved-memory/boot-identity-schema';
 import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';

@@ -415,7 +415,6 @@
           "daemon-core-saved-memory": ["services/daemon/src/core/life/saved-memory/**"],
           "daemon-saved-memory-dependencies": [
             "services/daemon/src/core/files/build-sleep-tag.ts",
-            "services/daemon/src/core/life/boot/boot-identity-schema.ts",
             "services/daemon/src/vm/agent-client/{has-agent-name-forms,seen-session}.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,storage-backend}.ts",
@@ -443,7 +442,7 @@
           "daemon-core-load": ["services/daemon/src/core/life/load/**"],
           "daemon-load-dependencies": [
             "services/daemon/src/vm/agent-client/build-agent-outdated-error.ts",
-            "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
+            "services/daemon/src/vm/runtime/find-survivor.ts",
             "services/daemon/src/core/files/build-sleep-tag.ts",
             "services/daemon/src/core/files/artifacts/{read-tagged-artifact,remove-hold}.ts"
           ],
