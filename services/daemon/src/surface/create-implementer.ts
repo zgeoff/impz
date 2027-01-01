@@ -76,11 +76,12 @@ function createAccessMiddleware(
     };
 
     const onClaimedImp = part?.declaration.rules.onClaimedImp ?? pickClaimRule(meta);
-    const isMoveShown = part === undefined && onClaimedImp === 'refused';
+    const isInputParsed = part !== undefined;
+    const isMoveShown = !isInputParsed && onClaimedImp === 'refused';
 
     try {
       const result = await deps.access.runCall(
-        { ...viewer, procedure, meta, input, onClaimedImp, isMoveShown },
+        { ...viewer, procedure, meta, input, onClaimedImp, isMoveShown, isInputParsed },
         (admitted) => options.next({ context: admitted }),
       );
 
