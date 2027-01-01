@@ -54,14 +54,19 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
     createStorage: (dataDir) => {
       starts.count += 1;
 
+      const life = readLife();
+
       const storage = createXfsBackend({
         dataDir,
         run: runCommand,
         now: Date.now,
-        cloneFile: copyFile,
-      });
+        cloneFile: async (source, target) => {
+          // a point with a part of the copy on the disk
+          await life?.wrapCall('cloneFile', () => copyStart(source, target));
 
-      const life = readLife();
+          await copyFile(source, target);
+        },
+      });
 
       return life === undefined ? storage : wrapWrites(storage, life);
     },
@@ -153,25 +158,30 @@ function claimPorts(stack: Readonly<AsyncDisposableStack>): Record<string, strin
   };
 }
 
+// Copies the first half of a file
+async function copyStart(source: string, target: string): Promise<void> {
+  const file = Bun.file(source);
+
+  await Bun.write(target, file.slice(0, Math.ceil(file.size / 2)));
+}
+
 function wrapWrites(storage: StorageBackend, life: KillPoints): StorageBackend {
+  // a death in a copy or a read that a write waits for leaves the write waiting, so it ends here too
+  const wrapWrite = <T>(method: string, write: () => Promise<T>): Promise<T> =>
+    life.wrapCall(method, (dead) => Promise.race([write(), waitForDeath(dead)]));
+
   return {
     ...storage,
     openArtifactTree: (...args) =>
-      life.wrapCall('openArtifactTree', () => storage.openArtifactTree(...args)),
-
-    // a death in a read that this write waits for leaves the write waiting, so it ends here too
+      wrapWrite('openArtifactTree', () => storage.openArtifactTree(...args)),
     writeArtifactTree: (...args) =>
-      life.wrapCall('writeArtifactTree', (dead) =>
-        Promise.race([storage.writeArtifactTree(...args), waitForDeath(dead)]),
-      ),
-    renameArtifact: (...args) =>
-      life.wrapCall('renameArtifact', () => storage.renameArtifact(...args)),
-    removeArtifact: (...args) =>
-      life.wrapCall('removeArtifact', () => storage.removeArtifact(...args)),
-    createImpDisk: (...args) =>
-      life.wrapCall('createImpDisk', () => storage.createImpDisk(...args)),
-    removeImpDisk: (...args) =>
-      life.wrapCall('removeImpDisk', () => storage.removeImpDisk(...args)),
+      wrapWrite('writeArtifactTree', () => storage.writeArtifactTree(...args)),
+    captureArtifactDisk: (...args) =>
+      wrapWrite('captureArtifactDisk', () => storage.captureArtifactDisk(...args)),
+    renameArtifact: (...args) => wrapWrite('renameArtifact', () => storage.renameArtifact(...args)),
+    removeArtifact: (...args) => wrapWrite('removeArtifact', () => storage.removeArtifact(...args)),
+    createImpDisk: (...args) => wrapWrite('createImpDisk', () => storage.createImpDisk(...args)),
+    removeImpDisk: (...args) => wrapWrite('removeImpDisk', () => storage.removeImpDisk(...args)),
   };
 }
 

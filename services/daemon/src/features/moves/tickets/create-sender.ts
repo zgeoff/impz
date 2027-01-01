@@ -202,11 +202,20 @@ export function createSender(deps: SenderParts) {
       return isRefused(done) ? await endBegun(ticket, done) : done;
     } catch (error) {
       // the next start gives the claim back, from the ticket
-      if (!deps.stopping.aborted) {
-        await endBegun(ticket, buildRefused('MOVE_FAILED', getErrorMessage(error)));
+      if (deps.stopping.aborted) {
+        throw error;
       }
 
-      throw error;
+      const failed = buildRefused('MOVE_FAILED', getErrorMessage(error));
+
+      const ended = await endBegun(ticket, failed);
+
+      if (ended === failed) {
+        throw error;
+      }
+
+      // an abort that came first took what the work still read, and has its own reason
+      return ended;
     }
   };
 

@@ -131,11 +131,24 @@ export function createSendSteps(deps: SendStepsDeps) {
     }
   };
 
-  const writeAbort = async (ticket: string, why: Pick<Refused, 'code' | 'message'>) => {
+  const isExpired = (row: SendTicket, nowMs: number): boolean => {
+    const isUnread = nowMs - (row.readAtMs ?? row.changedAtMs) > UNREAD_LIMIT_MS;
+
+    return nowMs - row.createdAtMs > OFFER_LIMIT_MS || (isUnread && !deps.isRead(row.id));
+  };
+
+  // `isDue` decides on the ticket as it is in the write
+  const writeAbort = async (
+    ticket: string,
+    why: Pick<Refused, 'code' | 'message'>,
+    isDue: (row: SendTicket, atMs: number) => boolean = () => true,
+  ) => {
     const aborted = await deps.transact(async (trx, atMs) => {
       const row = await readSendTicket(deps.tables, ticket, trx);
 
-      return row?.phase === 'offered' ? deps.abortOffer(trx, row, why, atMs) : null;
+      return row?.phase === 'offered' && isDue(row, atMs)
+        ? deps.abortOffer(trx, row, why, atMs)
+        : null;
     });
 
     if (isRefused(aborted)) {
@@ -176,14 +189,13 @@ export function createSendSteps(deps: SendStepsDeps) {
   };
 
   const runOffer = async (row: SendTicket): Promise<StepResult> => {
-    const nowMs = deps.nowMs();
-    const isUnread = nowMs - (row.readAtMs ?? row.changedAtMs) > UNREAD_LIMIT_MS;
-
-    if (nowMs - row.createdAtMs > OFFER_LIMIT_MS || (isUnread && !deps.isRead(row.id))) {
-      await writeAbort(row.id, {
+    if (isExpired(row, deps.nowMs())) {
+      const why = {
         code: 'TIMEOUT',
         message: `the target did not take ${formatName(row)} in time, so it stays on this host`,
-      });
+      };
+
+      await writeAbort(row.id, why, isExpired);
 
       return 'rest';
     }

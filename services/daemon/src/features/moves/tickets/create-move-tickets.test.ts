@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
-import { open } from 'node:fs/promises';
+import { copyFile, open } from 'node:fs/promises';
+import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../../platform/db/list-cold-boots';
@@ -13,9 +15,11 @@ import {
 import type { MoveHostsOptions, PeerHook } from '../../../test-utils/imp-ops/create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from '../../../test-utils/imp-ops/read-move-leftovers';
 import { runMoveTrial } from '../../../test-utils/imp-ops/run-move-trial';
+import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { buildStubZfsStorage } from '../../../test-utils/vm/build-stub-zfs-storage';
+import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 
 async function setupTest(options: MoveHostsOptions = {}) {
   // what each host does when it sees a call or a read, which a test may set later
@@ -297,6 +301,136 @@ test('it gives an offer up that nobody reads for 30 minutes, and frees the imp',
     why: status.why?.code,
     left: await readMoveLeftovers(ctx.source),
   }).toStrictEqual({ phase: 'aborted', why: 'TIMEOUT', left: NOTHING_LEFT });
+});
+
+test('it keeps an offer that the target reads again just as the source gives it up', async () => {
+  const gate = buildQueryGate('send_tickets');
+  const boundaries = { moves: { pickWaitMs: () => 5 } };
+
+  const ctx = await setupTest({
+    source: { boundaries, wrapDatabase: gate.wrap },
+    target: { boundaries },
+  });
+
+  await ctx.createStopped();
+
+  ctx.hooks.onTargetCall = () => Promise.reject(new Error('the connection was refused'));
+
+  // the target hears of the move, and the source goes on asking because no answer reaches it
+  ctx.hooks.onSourceCall = async (request, forward) => {
+    const answer = await forward(request);
+
+    if (request.url.endsWith('/move/open')) {
+      throw new Error('the connection was cut');
+    }
+
+    return answer;
+  };
+
+  ignoreRejection(ctx.runMove('dev'), 'the test reads how the move ends from its ticket');
+
+  await waitFor(async () => {
+    const arriving = await ctx.target.client.moves.list();
+
+    expect(arriving).toHaveLength(1);
+  });
+
+  const [move] = await ctx.source.client.moves.list();
+
+  invariant(move, 'the move is open');
+
+  ctx.source.advance(31 * 60_000);
+  ctx.target.advance(31 * 60_000);
+  gate.arm(move.ticket);
+
+  await gate.reached;
+
+  const read = Promise.withResolvers<undefined>();
+
+  ctx.hooks.onTargetCall = async (request, forward) => {
+    ctx.hooks.onTargetCall = () => Promise.reject(new Error('the connection was refused'));
+
+    const answer = await forward(request);
+
+    read.resolve(undefined);
+
+    return answer;
+  };
+
+  await read.promise;
+
+  gate.release();
+
+  const seen = await ctx.source.client.moves.status({ ticket: move.ticket });
+
+  ctx.hooks.onTargetCall = (request, forward) => forward(request);
+
+  await ctx.waitForEnd(move.ticket);
+
+  const ended = await ctx.source.client.moves.status({ ticket: move.ticket });
+
+  expect([seen.phase, ended.phase]).toStrictEqual(['offered', 'removed']);
+});
+
+test('it answers that a sleeping imp was given up while the source read its files', async () => {
+  const steps = {
+    onRename: () => {},
+    onOpen: () => Promise.resolve(),
+  };
+
+  const ctx = await setupTest({
+    isShared: true,
+    source: {
+      createStorage: (dataDir) => {
+        const storage = createXfsBackend({
+          dataDir,
+          run: runCommand,
+          now: Date.now,
+          cloneFile: copyFile,
+        });
+
+        return {
+          ...storage,
+          renameArtifact: async (...args) => {
+            await storage.renameArtifact(...args);
+
+            steps.onRename();
+          },
+          openPart: async (...args) => {
+            await steps.onOpen();
+
+            return storage.openPart(...args);
+          },
+        };
+      },
+    },
+  });
+
+  const imp = await ctx.createStopped();
+
+  await ctx.source.client.imps.start({ name: 'dev' });
+  await ctx.source.client.imps.sleep({ name: 'dev' });
+
+  // the first file that the source opens once it has saved the disk, before it reads the memory
+  steps.onRename = () => {
+    steps.onOpen = async () => {
+      steps.onOpen = () => Promise.resolve();
+
+      await ctx.source.client.moves.abort({ id: imp.id });
+    };
+  };
+
+  await expect(ctx.runMove('dev')).rejects.toThrow('somebody gave the move up');
+
+  const status = await ctx.source.client.moves.status({ id: imp.id });
+  const left = await ctx.source.client.imps.get({ name: 'dev' });
+
+  expect({
+    phase: status.phase,
+    why: status.why?.code,
+    state: left.state,
+    kept: await readMoveLeftovers(ctx.source),
+  }).toStrictEqual({ phase: 'aborted', why: 'ABORTED', state: 'sleeping', kept: NOTHING_LEFT });
 });
 
 test('it ends a move under way after both hosts turn their settings off', async () => {

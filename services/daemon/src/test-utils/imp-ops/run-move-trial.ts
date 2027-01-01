@@ -9,6 +9,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { runSql } from '../platform/run-sql';
 import { runWithStack } from '../platform/run-with-stack';
 import { listGrants } from '../secrets/list-grants';
+import { runArtifactRetention } from '../vm/run-artifact-retention';
 import { createKillableHost } from './create-killable-host';
 import type { Deaths } from './create-killable-host';
 import { createMoveHosts, createUbuntuImage } from './create-move-hosts';
@@ -294,6 +295,11 @@ async function readEnd(hosts: MoveHosts, endedAt: Side, wanted: Wanted): Promise
   const checkpoints = await host.client.checkpoints.list({ name: 'dev' });
   const grants = await listGrants(host, 'dev');
   const others = await other.client.imps.list();
+
+  // what nothing holds goes as it does on a host, and must take its files with it
+  await runArtifactRetention(host);
+  await runArtifactRetention(other);
+
   const left = await readMoveLeftovers(host);
   const leftAtOther = await readMoveLeftovers(other);
 
