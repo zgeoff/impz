@@ -1,4 +1,5 @@
 import type { Principal } from '../../api/types';
+import { isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import { readAccessCheck } from './read-access-check';
 import type { CallAccessReaders, CallAccessRequest, ResolvedImps } from './types';
@@ -12,5 +13,5 @@ export async function readCallAccess(
 ): Promise<ResolvedImps | Refused> {
   const check = await readAccessCheck(call, deps);
 
-  return check(call.principal, deps.now());
+  return isRefused(check) ? check : check(call.principal, deps.now());
 }

@@ -2,7 +2,6 @@ import { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import { createApp } from '../api/create-app';
-import { readErrorCode } from '../api/read-error-code';
 import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
@@ -66,6 +65,7 @@ import { createTailnetAccess } from './create-tailnet-access';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { ImpdDeps } from './impd-deps';
 import { addBrokerSetUp } from './programs/add-broker-set-up';
+import { readImpdErrorCode } from './read-impd-error-code';
 import { requireAnswer } from './require-answer';
 import { requireLiveCredential } from './require-live-credential';
 import { requireRegisteredParts } from './require-registered-parts';
@@ -497,7 +497,7 @@ export function createParts(
       },
       revocations: access.revocations,
       audit,
-      readErrorCode,
+      readErrorCode: readImpdErrorCode,
       readCredential: tables.readCredential,
       readImp: tables.imps.readImpByRef,
       readSecretGeneration: async (name) => {

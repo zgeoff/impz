@@ -26,11 +26,11 @@ type AccessCheck = (principal: Readonly<Principal>, now: number) => ResolvedImps
 export async function readAccessCheck(
   call: CallAccessRequest,
   deps: CallAccessReaders,
-): Promise<AccessCheck> {
+): Promise<AccessCheck | Refused> {
   const access = call.access;
 
   if (access === null) {
-    return () => buildRefused('FORBIDDEN', 'this call has no access rule');
+    return buildRefused('FORBIDDEN', 'this call has no access rule');
   }
 
   const read = await readCallTargets(call.procedure, access, call.input, deps);

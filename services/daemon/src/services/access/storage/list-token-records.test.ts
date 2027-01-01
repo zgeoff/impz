@@ -110,21 +110,22 @@ test('#updateTokenRecord reads the caller first in the transaction that writes t
 
   await writeTokenRecord(ctx.storage, token, []);
 
-  const caller = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.storage, caller, []);
-
   const log = buildStatementLog(ctx.db);
 
   await updateTokenRecord(ctx.storage, token.id, {
     imageRefPrefix: 'registry.example.test/team',
-    by: makeTokenCheck(ctx.storage, caller.id),
+
+    // a read of another table than the token's own, so the two can't be taken for each other
+    by: async (trx) => {
+      await ctx.storage.tables.select(trx).from('token_ssh_keys').list();
+
+      return null;
+    },
   });
 
-  expect(log.readWriteTransaction('tokens').slice(0, 3)).toStrictEqual([
+  expect(log.readWriteTransaction('tokens').slice(0, 2)).toStrictEqual([
     'begin',
-    expect.stringMatching(/^select \* from "tokens" where "id" is/u),
-    expect.stringMatching(/^select \* from "tokens" where "id" is/u),
+    expect.stringMatching(/from "token_ssh_keys"/u),
   ]);
 });
 

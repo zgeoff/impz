@@ -354,8 +354,6 @@
           "daemon-target-check": [
             "services/daemon/src/core/write-imp/{ask,build-work-caller,require-target-caller}.ts"
           ],
-          // the imp as an update leaves it, which the access check and the write both read
-          "daemon-imp-change": ["services/daemon/src/core/write-imp/resolve-imp-becomes.ts"],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,build-invalid-state-error,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
@@ -567,13 +565,6 @@
             "services/daemon/src/core/state/update-locked-imp-state.ts"
           ],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
-          "daemon-file-hold-contract": [
-            "services/daemon/src/core/files/types.ts",
-            "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
-          ],
-          "daemon-exec-budget-refusal": [
-            "services/daemon/src/core/host-memory/ram-budget-error.ts"
-          ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
           "daemon-images-contract": [
             "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
@@ -664,7 +655,6 @@
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts",
             "services/daemon/src/features/watchdog/read-watchdog-config.ts"
           ],
-          "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-decision": [
             "services/daemon/src/services/access/principal/decide.ts",
             "services/daemon/src/services/access/{build-imps-target,find-field,make-credential-check,read-placement}.ts"

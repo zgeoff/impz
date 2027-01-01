@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
+import { ORPCError } from '@orpc/server';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createTestAccess } from '../../test-utils/identity/create-test-access';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
@@ -81,6 +82,40 @@ test('it records a destroy whose read of the imp failed once, by the project and
     }),
     failure,
   );
+});
+
+test('it refuses a call with no access rule before it looks at the credential', async () => {
+  const ctx = await setupTest();
+
+  const gone = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const answer = await ctx.runCall({ ...ctx.removal, principal: gone, meta: {}, input: {} }, () =>
+    Promise.reject(new Error('the handler ran')),
+  );
+
+  expect(answer).toMatchObject({
+    code: 'FORBIDDEN',
+    message: 'this call has no access rule',
+  });
+});
+
+test('it leaves no row of a call that audits its refusals when a remote service refused it', async () => {
+  const ctx = await setupTest();
+
+  const remote = new ORPCError('FORBIDDEN');
+
+  const calling = ctx.runCall(
+    {
+      ...ctx.creation,
+      meta: { access: { on: 'host', scope: 'read', audit: 'refusals' } },
+      input: {},
+    },
+    () => Promise.reject(remote),
+  );
+
+  await expect(calling).rejects.toBe(remote);
+
+  expect(ctx.record).not.toHaveBeenCalled();
 });
 
 test('it records a successful create against the imp its handler names, not an imp that the new name reads as', async () => {

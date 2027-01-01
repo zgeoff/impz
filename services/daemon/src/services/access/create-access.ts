@@ -1,3 +1,4 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { CredentialQueries } from '../../api/types';
 import type { ApiAudit } from './audit/api-audit';
 import { authenticate } from './auth/authenticate';
@@ -19,7 +20,7 @@ interface AccessDeps extends CallAccessReaders, Pick<CredentialReads, 'readCrede
   readonly sources: Readonly<CallerSources>;
   readonly revocations: Pick<Revocations, 'readSignal' | 'isRevoked'>;
   readonly audit: Pick<ApiAudit, 'record'>;
-  readonly readErrorCode: (failure: unknown) => string;
+  readonly readErrorCode: (failure: unknown) => string | null;
 }
 
 export function createAccess(deps: AccessDeps): Access {
@@ -49,11 +50,17 @@ export function createAccess(deps: AccessDeps): Access {
           access: findDeclaredAccess(request.meta),
           readCredential: deps.readCredential,
           readLive: async () => {
-            const live = await request.readLive();
+            const live = await toSettledResult(request.readLive());
 
-            return isCallerLive(deps.revocations, request.principal)
-              ? live
-              : buildCredentialGoneRefusal();
+            if (!isCallerLive(deps.revocations, request.principal)) {
+              return buildCredentialGoneRefusal();
+            }
+
+            if (live.status === 'rejected') {
+              throw live.reason;
+            }
+
+            return live.value;
           },
           now,
         },

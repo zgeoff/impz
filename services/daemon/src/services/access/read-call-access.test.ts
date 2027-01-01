@@ -88,7 +88,7 @@ test('it lets a manage caller with patterns expose an imp inside them', async ()
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
   const outcome = ctx.run('imps.expose', caller, { name: 'dev-a' });
 
-  await expect(outcome).toResolve();
+  await expect(outcome).resolves.toHaveProperty('name');
 });
 
 test('it refuses an exec caller an expose of an imp it sees', async () => {
@@ -108,7 +108,7 @@ test.each([['networks.join'], ['networks.leave']])(
     const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
     const outcome = ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' });
 
-    await expect(outcome).toResolve();
+    await expect(outcome).resolves.toHaveProperty('name');
   },
 );
 
@@ -175,7 +175,7 @@ test('it lets a caller with no imp limit create an imp with no name', async () =
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
   const outcome = ctx.run('imps.create', caller, {});
 
-  await expect(outcome).toResolve();
+  await expect(outcome).resolves.toStrictEqual({});
 });
 
 test('it returns the imp a project reference names, by the field that holds it', async () => {
@@ -245,7 +245,9 @@ test('it lets a caller with a grant on a project create an imp in it', async () 
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' })).toResolve();
+  const outcome = ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' });
+
+  await expect(outcome).resolves.toStrictEqual({});
 });
 
 test('it refuses a caller with a grant on a label a create with other labels', async () => {
@@ -278,7 +280,9 @@ test('it checks a fork that names no project in its source’s project', async (
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' })).toResolve();
+  const outcome = ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' });
+
+  await expect(outcome).resolves.toStrictEqual({ source });
 });
 
 test('it checks a fork that names a null project as one in no project, not in its source’s project', async () => {
@@ -339,9 +343,12 @@ test('it lets a caller with a grant on a project update an imp in it without mov
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  await expect(
-    ctx.run('imps.update', caller, { name: 'shop/pr-142', labels: { tier: 'web' } }),
-  ).toResolve();
+  const outcome = ctx.run('imps.update', caller, {
+    name: 'shop/pr-142',
+    labels: { tier: 'web' },
+  });
+
+  await expect(outcome).resolves.toHaveProperty('name');
 });
 
 test.each([

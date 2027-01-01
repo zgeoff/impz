@@ -24,7 +24,9 @@ import type {
 interface AccessCallDeps extends CallAccessReaders {
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly readLive: Access['readLive'];
-  readonly readErrorCode: (failure: unknown) => string;
+
+  // null for an error that impd didn't throw as a refusal
+  readonly readErrorCode: (failure: unknown) => string | null;
 }
 
 // Answers the refusal of a call that the caller may not make. What a call that ran threw, it throws
@@ -129,6 +131,10 @@ async function readAdmission(
 ): Promise<(LiveCredential & Pick<AdmittedCall, 'imps'>) | Refused> {
   const check = await readAccessCheck(call, readers);
 
+  if (isRefused(check)) {
+    return check;
+  }
+
   // the check and the handler decide at this one instant, so a credential that expires between
   // them stays allowed for the whole call
   const sight = { principal: call.principal, nowMs: call.nowMs };
@@ -146,6 +152,6 @@ async function readAdmission(
   return isRefused(imps) ? imps : { ...live, imps };
 }
 
-function isCredentialRefusal(code: string): boolean {
+function isCredentialRefusal(code: string | null): boolean {
   return code === 'UNAUTHORIZED' || code === 'FORBIDDEN';
 }

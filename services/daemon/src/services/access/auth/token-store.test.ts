@@ -860,13 +860,13 @@ test('#remove takes a token whose key authorized_keys no longer lists', async ()
 
   ctx.fileKeys.add(blob.toString('base64'));
 
-  await tokens.remove('a');
+  const listed = await tokens.remove('a');
 
   ctx.fileKeys.clear();
 
-  const refused = await tokens.remove('a');
+  const unlisted = await tokens.remove('a');
 
-  expect(refused).toBeNull();
+  expect([listed, unlisted]).toStrictEqual([expect.objectContaining({ code: 'CONFLICT' }), null]);
   expect(tokens.findSshKey(blob)).toBeNull();
 });
 
