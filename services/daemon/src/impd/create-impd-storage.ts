@@ -21,6 +21,7 @@ import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
 import { createTarStarter } from '../services/images/rootfs/create-tar-starter';
 import type { Builders, NewImage } from '../services/images/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
+import { buildCheckpointStore } from './build-checkpoint-store';
 import { createImageService } from './create-image-service';
 import type { ImageHolds, ImageService, ImageServiceDeps } from './create-image-service';
 import { createImpdCapture } from './create-impd-capture';
@@ -182,7 +183,7 @@ export function createImpdStorage(
     db: deps.db,
     storage,
     listCheckpointIDs: async (impID) => {
-      const checkpoints = await listCheckpoints(deps.db, impID);
+      const checkpoints = await listCheckpoints(buildCheckpointStore(deps.db), impID);
 
       return checkpoints.map((checkpoint) => checkpoint.id);
     },

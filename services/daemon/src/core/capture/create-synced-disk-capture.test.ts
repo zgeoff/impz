@@ -10,10 +10,11 @@ import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { appendCapturedCheckpoint } from '../../features/checkpoints/append-captured-checkpoint';
-import { listCheckpoints } from '../../features/checkpoints/checkpoint-record';
+import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import { createImpdOperations } from '../../impd/register-reconcilers';
 import { readImpById } from '../../platform/db/list-imps';
 import { writeToDiskAsync } from '../../platform/process/write-to-disk-async';
+import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
@@ -79,7 +80,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'createStorage'> = {}) {
         rename,
         remove: (key) => cut.wrapCall('discard-capture', () => removeDisk(key)),
       },
-      onPublished: appendCapturedCheckpoint,
+      onPublished: (trx, atMs, id) => appendCapturedCheckpoint(buildCheckpointStore(trx), atMs, id),
       isRoomFailure,
       findRunner: () => runner,
       findMemory: () => {

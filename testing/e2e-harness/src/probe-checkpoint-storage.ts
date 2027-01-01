@@ -28,7 +28,8 @@ export async function probeCheckpointStorage(
   const stored = await runImpdScript(
     [
       "const { readCheckpoint } = await load('features/checkpoints/checkpoint-record');",
-      `const checkpoint = await readCheckpoint(db, ${JSON.stringify(impId)}, ${JSON.stringify(checkpointId)});`,
+      "const { buildCheckpointStore } = await load('impd/build-checkpoint-store');",
+      `const checkpoint = await readCheckpoint(buildCheckpointStore(db), ${JSON.stringify(impId)}, ${JSON.stringify(checkpointId)});`,
       'if (checkpoint) console.log(checkpoint.storageKey);',
     ].join('\n'),
   );

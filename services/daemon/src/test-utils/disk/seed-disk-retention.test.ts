@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { listCheckpoints, listKeptCheckpoints } from '../../features/checkpoints/checkpoint-record';
+import { buildCheckpointStore } from '../../impd/build-checkpoint-store';
 import { CHECKPOINT_ID, DISK_ID, FILES_ID, IMAGE, TEMPLATE, WORK_ID } from './constants';
 import { createDiskFixture } from './create-disk-fixture';
 import { seedDiskRetention } from './seed-disk-retention';
@@ -8,13 +9,27 @@ test('it leaves the migrated checkpoint with a pin and no imp hold and retains a
   const ctx = await createDiskFixture('stand-in');
   const retention = await seedDiskRetention(ctx);
 
-  const db = retention.daemon.db;
+  const store = buildCheckpointStore(retention.daemon.db);
 
-  const kept = await listKeptCheckpoints(db, [CHECKPOINT_ID]);
+  const kept = await listKeptCheckpoints(store, [CHECKPOINT_ID]);
 
-  await expect(listCheckpoints(db, DISK_ID)).resolves.toStrictEqual([]);
+  await expect(listCheckpoints(store, DISK_ID)).resolves.toStrictEqual([]);
 
-  expect(kept.map((entry) => entry.checkpoint.id)).toStrictEqual([CHECKPOINT_ID]);
+  expect(kept).toStrictEqual([
+    {
+      checkpoint: {
+        id: CHECKPOINT_ID,
+        impId: DISK_ID,
+        label: null,
+        createdAt: expect.any(Date),
+        sizeBytes: 6,
+        diskBytes: 32 * 1024 ** 3,
+        storageKey: `${DISK_ID}/${CHECKPOINT_ID}`,
+      },
+      isPinned: true,
+      digest: null,
+    },
+  ]);
 
   expect(retention.starts).toStrictEqual([
     {

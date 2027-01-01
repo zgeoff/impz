@@ -2,9 +2,12 @@ import type { Config } from '../config';
 import type { Beginner } from '../core/events/create-beginner';
 import { createStorageGc } from '../core/files/create-storage-gc';
 import { trimImpLogs } from '../core/files/trim-imp-logs';
+import { appendCapturedCheckpoint as appendCaptured } from '../features/checkpoints/append-captured-checkpoint';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
 import type { ExposureStore } from '../features/public-exposure/create-exposure-store';
 import type { Imps } from '../imps/imps/imp-service';
+import type { ImpQueries } from '../platform/db/open-database';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import type { TokenStore } from '../services/access/auth/token-store';
@@ -15,6 +18,7 @@ import type { SecretTables } from '../services/secrets-and-grants/storage/types'
 import { readErrorCode } from '../surface/read-error-code';
 import { buildCheckpointDeps } from './build-checkpoint-deps';
 import type { CheckpointCore } from './build-checkpoint-deps';
+import { buildCheckpointStore, buildCopiedCheckpointStore } from './build-checkpoint-store';
 import { buildForkDeps } from './build-fork-deps';
 import type { ForkHost } from './build-fork-deps';
 import { createBackupParts } from './create-backup-parts';
@@ -24,8 +28,6 @@ import type { ImpdStorage } from './create-impd-storage';
 import { createImpdTemplates } from './create-impd-templates';
 import type { createTemplateOperation } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
-
-export { appendCapturedCheckpoint } from '../features/checkpoints/append-captured-checkpoint';
 
 export function createImpdServices(
   config: Config,
@@ -80,7 +82,8 @@ export function createImpdServices(
     holdServicePorts: parts.holdServicePorts,
     captureDisk: capture.captureDisk,
     capturePaused: capture.capturePaused,
-    readCheckpoint: checkpointCopies.findCheckpoint,
+    readCheckpoint: (queries, impID, ref) =>
+      checkpointCopies.findCheckpoint(buildCheckpointStore(queries), impID, ref),
     requireCreatable: work.creates.requireCreatable,
     runCreate: work.creates.runCreate,
     grants: parts.grantCopies,
@@ -132,7 +135,7 @@ export function createImpdServices(
       tokens: parts.tokens,
     }),
     grants: parts.grantCopies,
-    checkpoints: checkpointCopies,
+    checkpoints: { readCopied: readCopiedCheckpoints, writeCopied: writeCopiedCheckpoint },
     policies: parts.policies,
     readLeft: parts.exposures.readLeft,
     captureDisk: capture.captureDisk,
@@ -160,7 +163,28 @@ export function createImpdServices(
   };
 }
 
+function readCopiedCheckpoints(path: 'same' | 'kept', queries: ImpQueries, impID: string) {
+  return checkpointCopies.readCopied(path, buildCheckpointStore(queries), impID);
+}
+
+function writeCopiedCheckpoint(
+  trx: ImpTransaction,
+  impID: string,
+  checkpoint: Readonly<{ id: string; label: string | null }>,
+  atMs: number,
+): Promise<void> {
+  return checkpointCopies.writeCopied(buildCopiedCheckpointStore(trx), impID, checkpoint, atMs);
+}
+
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;
+
+export function appendCapturedCheckpoint(
+  trx: ImpTransaction,
+  atMs: number,
+  id: string,
+): Promise<void> {
+  return appendCaptured(buildCheckpointStore(trx), atMs, id);
+}
 
 export function createImpdAudit(deps: Readonly<ImpdDeps>, accessTables: AccessTables): ApiAudit {
   return createApiAudit({

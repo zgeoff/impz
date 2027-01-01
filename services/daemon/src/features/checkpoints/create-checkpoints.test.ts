@@ -26,10 +26,13 @@ import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { parseOperationPrincipal } from '../../core/events/parse-operation-principal';
+import { buildCopiedCheckpointStore } from '../../impd/build-checkpoint-store';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
+import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
+import { readCheckpointById } from '../../test-utils/imp-ops/read-checkpoint-by-id';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { seedCheckpointPin } from '../../test-utils/imp-ops/seed-checkpoint-pin';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -53,7 +56,6 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { diskDeadline } from '../../vm/storage/disk-deadline';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { checkpointCopies } from './checkpoint-copies';
-import { listCheckpoints, readCheckpointById } from './checkpoint-record';
 
 interface SetupOptions extends Pick<
   TestImpdOptions,
@@ -2145,7 +2147,7 @@ test.each([
 
   await withImpTransaction(ctx.db, (trx, atMs) =>
     checkpointCopies.writeCopied(
-      trx,
+      buildCopiedCheckpointStore(trx),
       copy.id,
       { id: imported.artifact.id, label: 'imported' },
       atMs,

@@ -5,9 +5,48 @@ import type { Files, Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Log, Trx } from '../../core/tables/types';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
-import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import type { CheckpointRecord } from './checkpoint-record';
+import type { CheckpointRecord, ToAPICheckpoint } from './checkpoint-record';
 import type { CheckpointPins } from './create-checkpoint-pins';
+
+interface CheckpointFiles {
+  readonly id: string;
+  readonly storageKey: string;
+}
+
+// The saved files of the host, as one connection reads and writes them. A holder is its prefix with
+// a key after it, which is the imp's ID for the files that an imp holds.
+export interface CheckpointStore {
+  // those that their imp holds, newest first
+  readonly listHeld: (
+    holderPrefix: string,
+    wanted: Readonly<{ id: string } | { impID: string }>,
+  ) => Promise<CheckpointRecord[]>;
+
+  // those of the IDs that their imp holds no longer, newest first
+  readonly listUnheld: (
+    holderPrefix: string,
+    ids: readonly string[],
+  ) => Promise<
+    readonly { readonly checkpoint: CheckpointRecord; readonly digest: string | null }[]
+  >;
+
+  // every one that a holder with the prefix keeps
+  readonly listFiles: (holderPrefix: string) => Promise<readonly CheckpointFiles[]>;
+  readonly listHolders: (holderPrefix: string) => Promise<readonly string[]>;
+  readonly readDigests: (ids: readonly string[]) => Promise<ReadonlyMap<string, string | null>>;
+  readonly listImpIDs: () => Promise<readonly string[]>;
+  readonly appendEvent: (
+    atMs: number,
+    ev: 'CheckpointAdded' | 'CheckpointRemoved',
+    checkpoint: CheckpointRecord,
+  ) => Promise<void>;
+}
+
+// the same, in the transaction that writes the row of an imp that arrives
+export interface CopiedCheckpointStore extends CheckpointStore {
+  // Makes the files the imp's, and holds them for it. It throws on a label that the holder uses.
+  readonly giveFiles: (id: string, impID: string, hold: Hold) => Promise<void>;
+}
 
 // 0 turns a limit off
 export interface CheckpointLimits {
@@ -42,8 +81,10 @@ export interface HeldImp {
 export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
 
 export interface CheckpointDeps {
-  readonly db: ImpDatabase;
-  readonly readQueries: (trx: Trx) => ImpQueries;
+  readonly store: CheckpointStore;
+
+  // what the open transaction reads
+  readonly openStore: (trx: Trx) => CheckpointStore;
   readonly transact: <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
@@ -63,12 +104,13 @@ export interface CheckpointDeps {
     work: (held: HeldImp) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
 
-  // writes rows that no part owns yet, in the same transaction
-  readonly writeLegacy: (
-    trx: Trx,
-    write: (db: ImpQueries, atMs: number) => Promise<void>,
-  ) => Promise<void>;
+  // in the same transaction
+  readonly appendRemoved: (trx: Trx, checkpoint: CheckpointRecord) => Promise<void>;
   readonly readDiskState: (storageKey: string) => Promise<'present' | 'missing' | 'unreadable'>;
+
+  // throws on a disk that it can't read
+  readonly probeDisk: (checkpoint: CheckpointRecord) => Promise<boolean>;
+  readonly toCheckpoint: ToAPICheckpoint;
 
   // refuses while the host's disk is short of its reserve
   readonly requireRoom: () => Promise<void>;

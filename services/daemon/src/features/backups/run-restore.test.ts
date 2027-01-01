@@ -31,6 +31,7 @@ import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backu
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createSampleRepository } from '../../test-utils/imp-ops/create-sample-repository';
+import { listCheckpoints } from '../../test-utils/imp-ops/list-checkpoints';
 import { runRestoreKillTrial } from '../../test-utils/imp-ops/run-restore-kill-trial';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { writeLegacySnapshot } from '../../test-utils/imp-ops/write-legacy-snapshot';
@@ -39,7 +40,6 @@ import { listGrants } from '../../test-utils/secrets/list-grants';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './create-backup-service';
 import { LegacyManifestSchema } from './legacy-manifest';

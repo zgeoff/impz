@@ -1,3 +1,4 @@
+import { toApiCheckpoint } from '../api/to-api-checkpoint';
 import type { Config } from '../config';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
@@ -8,10 +9,11 @@ import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { isImpdError } from '../platform/errors/impd-error';
+import { ImpdError, isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
+import { buildCheckpointStore } from './build-checkpoint-store';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
@@ -53,15 +55,22 @@ export function buildCheckpointDeps(
   core: CheckpointCore,
   host: CheckpointHost,
 ): CheckpointDeps {
+  const readDiskState = (storageKey: string) => host.storage.readPartState(storageKey, 'disk');
+
   return {
-    db: host.db,
-    readQueries: core.readLegacyQueries,
+    store: buildCheckpointStore(host.db),
+    openStore: (trx) => buildCheckpointStore(core.readLegacyQueries(trx)),
     transact: core.transact,
-    writeLegacy: (trx, write) =>
+    toCheckpoint: toApiCheckpoint,
+    appendRemoved: (trx, checkpoint) =>
       core.transactions.write(trx, async (active) => {
         active.markMutation();
 
-        await write(active.db, active.atMs);
+        await buildCheckpointStore(active.db).appendEvent(
+          active.atMs,
+          'CheckpointRemoved',
+          checkpoint,
+        );
       }),
     writeImp: core.imps.writeImp,
     files: host.files,
@@ -92,7 +101,18 @@ export function buildCheckpointDeps(
         }),
       );
     },
-    readDiskState: (storageKey) => host.storage.readPartState(storageKey, 'disk'),
+    readDiskState,
+    probeDisk: async (checkpoint) => {
+      const state = await readDiskState(checkpoint.storageKey);
+
+      if (state === 'unreadable') {
+        throw new ImpdError('INTERNAL_SERVER_ERROR', {
+          message: `Could not read the disk of checkpoint ${checkpoint.id}.`,
+        });
+      }
+
+      return state === 'present';
+    },
     requireRoom: () => host.diskBudget.requireRoom(0),
     runRetention: () => host.readRetention()(),
     limits: { maxCount: config.checkpointMaxCount, maxBytes: config.checkpointMaxBytes },

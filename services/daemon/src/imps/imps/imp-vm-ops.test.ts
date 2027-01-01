@@ -1118,7 +1118,7 @@ test.each([
 
     onTestFinished(() => poolStack.disposeAsync());
 
-    // Restore reads the "base" checkpoint inside its turn just before checking for a survivor.
+    // Restore reads the imp's checkpoints inside its turn just before checking for a survivor.
     // Waiting for the client response would let the next hold replace the VM first.
     const inspectRestore = new AsyncLocalStorage<() => Promise<void>>();
     const lookups = new WeakMap<object, () => Promise<void>>();
@@ -1135,7 +1135,7 @@ test.each([
                 if (
                   inspect !== undefined &&
                   args.node.kind === 'SelectQueryNode' &&
-                  JSON.stringify(args.node).includes('"base"')
+                  JSON.stringify(args.node).includes('"checkpoints:"')
                 ) {
                   lookups.set(args.queryId, inspect);
                 }
