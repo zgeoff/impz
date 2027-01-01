@@ -27,6 +27,7 @@ import { buildImpdLog } from './build-impd-log';
 import type { DatabaseCopy } from './create-parts';
 import { openStandaloneAccessTables } from './open-standalone-access-tables';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
+import { PRIVATE_TABLES } from './private-tables';
 import { readRestoredImage } from './read-restored-image';
 import { toBackupHostImp } from './to-backup-host-imp';
 import type { ImpdImages } from './types';
@@ -54,7 +55,8 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
     store: buildBackupStore({ db, transactions: deps.transactions }),
     database: {
       readBytes: () => readDatabaseBytes(db),
-      writeCopy: (path: string) => writeScrubbedCopy(db, path, deps.now),
+      writeCopy: (path: string) =>
+        writeScrubbedCopy(db, path, { now: deps.now, privateTables: PRIVATE_TABLES }),
       removePartialCopy,
     },
     readImage: (image: RestoredImage) => readRestoredImage(db, image, deps.now()),

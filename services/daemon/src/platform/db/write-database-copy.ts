@@ -16,7 +16,7 @@ import { removeLogID, writeInterruptedOperations } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { Kysely, sql } from 'kysely';
 import * as z from 'zod';
-import { buildConflictError } from '../errors/build-not-found-error';
+import { ImpdError } from '../errors/impd-error';
 import type { DiskRoom } from '../process/disk-room';
 import type { DB } from './db';
 import type { ImpQueries } from './open-database';
@@ -68,29 +68,40 @@ export function removePartialDatabaseCopies(dataDir: string): void {
   }
 }
 
-// For a copy that is kept or sent away: no ticket secret and no sign-in reaches it, and its open
+interface ScrubbedCopyOptions {
+  readonly now: () => number;
+
+  // no row of these tables reaches the copy
+  readonly privateTables: readonly (keyof DB)[];
+}
+
+// For a copy that is kept or sent away: no ticket secret and no private row reaches it, and its open
 // operations have failed, because an impd that opened it would finish them over what happened since.
 // It takes its place only once it is scrubbed and vacuumed.
 export async function writeScrubbedCopy(
   db: ImpQueries,
   path: string,
-  now: () => number,
+  options: ScrubbedCopyOptions,
 ): Promise<void> {
   const partial = `${path}${PARTIAL_SUFFIX}`;
 
   removePartialCopy(path);
 
   await writeConsistentCopy(db, partial);
-  await writeCopyInterruptions(partial, now());
+  await writeCopyInterruptions(partial, options.now());
 
   const copy = new Database(partial);
 
   try {
     copy.run('PRAGMA secure_delete = ON');
 
-    // each row holds the token of a sign-in that is open, and other tables point at the row
+    // other tables can point at a private row
     copy.run('PRAGMA foreign_keys = ON');
-    copy.run('DELETE FROM session');
+
+    for (const table of options.privateTables) {
+      copy.run(`DELETE FROM "${table}"`);
+    }
+
     copy.run('VACUUM');
   } finally {
     copy.close();
@@ -102,11 +113,10 @@ export async function writeScrubbedCopy(
   removePartialCopy(path);
 }
 
-export interface WriteDatabaseCopyOptions {
+export interface WriteDatabaseCopyOptions extends ScrubbedCopyOptions {
   readonly diskBudget: DiskRoom;
   readonly dataDir: string;
   readonly name: string;
-  readonly now: () => number;
 }
 
 export async function writeDatabaseCopy(
@@ -130,14 +140,17 @@ export async function writeDatabaseCopy(
       closeSync(openSync(path, 'wx', 0o600));
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
-        throw buildConflictError('database-copy', name);
+        throw new ImpdError('CONFLICT', {
+          message: `database-copy ${name} already exists`,
+          data: { kind: 'database-copy', name },
+        });
       }
 
       throw error;
     }
 
     try {
-      await writeScrubbedCopy(db, path, options.now);
+      await writeScrubbedCopy(db, path, options);
 
       const digest = createHash('sha256');
 

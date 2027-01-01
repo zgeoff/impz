@@ -19,6 +19,7 @@ import type { FitChecks } from './create-fit-checks';
 import type { ImpdStorage } from './create-impd-storage';
 import type { HostUpkeepDeps } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
+import { PRIVATE_TABLES } from './private-tables';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import type { ImpdImages, Part } from './types';
 
@@ -95,7 +96,13 @@ export function wireHostUpkeepDeps(
   const work: Work = {
     cleanUp: sources.cleanUp,
     writeDatabaseCopy: (name) =>
-      writeDatabaseCopy(deps.db, { diskBudget, dataDir: config.dataDir, name, now }),
+      writeDatabaseCopy(deps.db, {
+        diskBudget,
+        dataDir: config.dataDir,
+        name,
+        now,
+        privateTables: PRIVATE_TABLES,
+      }),
   };
 
   return {

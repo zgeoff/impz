@@ -24,6 +24,7 @@ import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/buil
 import { listApiCalls } from '../../test-utils/identity/list-api-calls';
 import { writeTokenRecord } from '../../test-utils/identity/write-token-record';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { seedOpenSignIn } from '../../test-utils/platform/seed-open-sign-in';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -473,6 +474,19 @@ test('it copies the rows the database holds', async () => {
   });
 
   expect(opened.query('SELECT name FROM imps').all()).toStrictEqual([{ name: 'dev' }]);
+});
+
+test('it keeps the token of an open sign-in out of the copy', async () => {
+  const ctx = await setupTest();
+
+  const token = 'sign-in-token-for-a-copy-test';
+
+  await seedOpenSignIn(ctx, token);
+
+  const copy = await ctx.client.system.copyDatabase({ name: 'before-upgrade' });
+  const bytes = await Bun.file(copy.path).arrayBuffer();
+
+  expect(Buffer.from(bytes).includes(token)).toBeFalse();
 });
 
 test('it records the copy in the API audit log', async () => {

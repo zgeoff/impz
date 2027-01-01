@@ -23,7 +23,7 @@ import { writeApiCall } from '../../test-utils/identity/write-api-call';
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
-import { seedOAuthUser } from '../../test-utils/platform/seed-oauth-user';
+import { seedOpenSignIn } from '../../test-utils/platform/seed-open-sign-in';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
@@ -72,6 +72,7 @@ test('#writeDatabaseCopy returns the copy’s path, size, schema version and int
 
   const copy = await writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'nightly',
     now: () => 1_800_000_000_000,
@@ -107,6 +108,7 @@ test('#writeDatabaseCopy makes the copy readable by its owner only', async () =>
 
   await writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'nightly',
     now: Date.now,
@@ -129,6 +131,7 @@ test('#writeDatabaseCopy makes an existing copies directory owner-only', async (
 
   await writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'mode',
     now: Date.now,
@@ -154,6 +157,7 @@ test('#writeDatabaseCopy takes a whole copy while writes run', async () => {
   const [copy] = await Promise.all([
     writeDatabaseCopy(ctx.db, {
       diskBudget: budget,
+      privateTables: [],
       dataDir: ctx.dataDir,
       name: 'busy',
       now: Date.now,
@@ -187,6 +191,7 @@ test('#writeDatabaseCopy holds a prefix of the writes that run meanwhile', async
   const [copy] = await Promise.all([
     writeDatabaseCopy(ctx.db, {
       diskBudget: budget,
+      privateTables: [],
       dataDir: ctx.dataDir,
       name: 'busy',
       now: Date.now,
@@ -220,6 +225,7 @@ test('#writeDatabaseCopy refuses a copy past the disk reserve, and leaves no fil
 
   const refused = writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'full',
     now: Date.now,
@@ -245,6 +251,7 @@ test('#writeDatabaseCopy refuses a name a copy already has, and keeps that copy'
 
   const refused = writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'nightly',
     now: Date.now,
@@ -274,6 +281,7 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
   const failed = ctx.db.transaction().execute((trx) =>
     writeDatabaseCopy(trx, {
       diskBudget: budget,
+      privateTables: [],
       dataDir: ctx.dataDir,
       name: 'nightly',
       now: Date.now,
@@ -288,7 +296,7 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
 });
 
-test('#writeDatabaseCopy keeps the token of an open sign-in out of the copy, and the sign-in in the live database', async () => {
+test('#writeDatabaseCopy keeps the rows of a private table out of the copy, and in the live database', async () => {
   const ctx = await setupTest();
 
   const budget = createDiskBudget({
@@ -299,17 +307,12 @@ test('#writeDatabaseCopy keeps the token of an open sign-in out of the copy, and
   });
 
   const token = 'sign-in-token-for-a-copy-test';
-  const at = '2026-10-01T00:00:00.000Z';
 
-  await seedOAuthUser(ctx, 'user-1');
-
-  await ctx.db
-    .insertInto('session')
-    .values({ id: 's-1', token, userId: 'user-1', expiresAt: at, createdAt: at, updatedAt: at })
-    .execute();
+  await seedOpenSignIn(ctx, token);
 
   const copy = await writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: ['session'],
     dataDir: ctx.dataDir,
     name: 'nightly',
     now: Date.now,
@@ -344,6 +347,7 @@ test('#writeDatabaseCopy fails the open operations in the copy, and leaves them 
 
   const copy = await writeDatabaseCopy(ctx.db, {
     diskBudget: budget,
+    privateTables: [],
     dataDir: ctx.dataDir,
     name: 'nightly',
     now: () => 1_800_000_001_000,
