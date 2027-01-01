@@ -20,7 +20,7 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../platform/db/list-imps';
+import { readImpByName } from '../core/rows/list-imps';
 import { seedLoopbackImp } from '../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../test-utils/network/start-stub-header-echo';
 import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';

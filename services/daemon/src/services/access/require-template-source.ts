@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { Principal } from '../../api/types';
+import { buildForbiddenError } from '../../core/errors/build-not-found-error';
 import { toImpAttributes } from '../../core/write-imp/to-imp-attributes';
-import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
 import { formatPrincipal } from './principal/format-principal';
 import { isImpVisible } from './principal/is-imp-visible';

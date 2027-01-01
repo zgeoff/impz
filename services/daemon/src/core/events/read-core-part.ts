@@ -1,9 +1,9 @@
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/open-database';
+import type { ImpRecord } from '../rows/list-imps';
 import type { Imp } from '../write-imp/imp';
 import { readColdBoots } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
+import type { ImpLogEntry } from './imp-log-entry';
 import { toCoreFact } from './to-core-fact';
 
 // what the core's view of an imp holds and the imp's row doesn't

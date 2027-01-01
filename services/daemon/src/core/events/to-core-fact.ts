@@ -1,9 +1,9 @@
 import { toTagged } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { ImpID } from '../tables/types';
 import type { CoreEvent } from './append-core-event';
+import type { ImpLogEntry } from './imp-log-entry';
 
 interface CoreFact {
   readonly event: Omit<CoreEvent, 'imp' | 'was'>;

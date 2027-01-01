@@ -1,9 +1,9 @@
 import { parseImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { readImpByRef } from '../../core/rows/read-imp-by-ref';
 import type { ImpID } from '../../core/tables/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 
 export async function requireTestImpID(db: ImpDatabase, reference: string): Promise<ImpID> {
   const ref = parseImpRef(reference);

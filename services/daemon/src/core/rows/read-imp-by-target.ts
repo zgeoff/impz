@@ -1,13 +1,13 @@
 import { formatImpRef } from '@impz/api';
 import type { PrincipalId } from '@impz/api';
 import { match } from 'ts-pattern';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
-import type { ImpDatabase, ImpQueries } from './open-database';
 
 // On whose word a service acts. Access decides what the caller may do, so all that is known here is
 // who it is, and whether its credential still holds.
-export interface TargetCaller {
+interface TargetCaller {
   readonly id: PrincipalId;
 
   // rejects once the credential is gone

@@ -1,6 +1,6 @@
 import type { Imp } from '@impz/api';
+import type { ImpRecord } from '@impz/daemon/host/core/imp-rows';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
-import type { ImpRecord } from '@impz/daemon/host/platform/db/list-imps';
 
 export type RunCreate = Impd['governed']['creates']['runCreate'];
 

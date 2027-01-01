@@ -1,5 +1,5 @@
-import { findAddressRefusal, formatAddressRefusal } from '../platform/db/find-address-refusal';
-import type { AddressedImp } from '../platform/db/find-address-refusal';
+import { findAddressRefusal, formatAddressRefusal } from '../core/rows/find-address-refusal';
+import type { AddressedImp } from '../core/rows/find-address-refusal';
 
 // Why an imp can't have its addresses beside the imps present, in the words that a caller reads, or
 // null when it can

@@ -1,5 +1,5 @@
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { requireHeldClaim } from '../../claims/require-held-claim';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import type { HeldRecord } from '../../turns/types';
 import { removeImpDisk } from './remove-imp-disk';
 import { removeImpRow } from './remove-imp-row';

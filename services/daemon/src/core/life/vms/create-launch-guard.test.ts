@@ -7,9 +7,9 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord, removeGroupRecord } from '../../../vm/backends/firecracker/group-record';
+import { readImpByName } from '../../rows/list-imps';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();

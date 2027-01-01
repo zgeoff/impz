@@ -17,7 +17,6 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
@@ -27,6 +26,7 @@ import { createImp } from '../../../test-utils/platform/create-imp';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
 import { growFilesystem } from '../../../vm/storage/grow-filesystem';
+import { readImpByName } from '../../rows/list-imps';
 
 async function setupTest(
   config: Readonly<{

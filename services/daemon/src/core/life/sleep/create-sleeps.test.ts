@@ -7,7 +7,6 @@ import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
@@ -19,6 +18,7 @@ import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { readImpByName } from '../../rows/list-imps';
 
 async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'wrapDatabase'> = {}) {
   const stack = new AsyncDisposableStack();

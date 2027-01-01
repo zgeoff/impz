@@ -9,9 +9,9 @@ import {
   PrincipalIdSchema,
 } from '@impz/api';
 import * as z from 'zod';
-import type { ImpRecord } from './list-imps';
-import { ServicePortsSchema } from './service-ports-schema';
-import { ClaimViewSchema } from './to-imp-claim';
+import type { ImpRecord } from '../rows/list-imps';
+import { ServicePortsSchema } from '../rows/service-ports-schema';
+import { ClaimViewSchema } from '../rows/to-imp-claim';
 
 // epoch milliseconds: z.iso.datetime refuses the six-digit year of a lease with no end
 const StoredDateSchema = z.codec(z.number(), z.date(), {
@@ -55,8 +55,6 @@ const StoredImpSchema = z.object({
   awakeSince: StoredDateSchema.nullable(),
   isIdentityResetPending: z.boolean(),
   isBackedUp: z.boolean(),
-  moveState: z.enum(['sending', 'receiving', 'moved']).nullable(),
-  moveTicketId: z.string().nullable().default(null),
   claim: ClaimViewSchema.optional(),
   owner: PrincipalIdSchema.nullable().default(null),
   project: z.string().nullable().default(null),

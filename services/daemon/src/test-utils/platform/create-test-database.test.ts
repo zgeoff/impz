@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 import { createImage, listImages } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { createTestDatabase } from './create-test-database';

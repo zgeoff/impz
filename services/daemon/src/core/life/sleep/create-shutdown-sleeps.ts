@@ -1,7 +1,7 @@
-import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { MemoryAdmission } from '../../host-memory/memory-admission';
+import { listImps } from '../../rows/list-imps';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { SleepAttempts } from './create-sleep-attempts';
 

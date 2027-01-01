@@ -1,4 +1,4 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { ImpRecord } from '../../rows/list-imps';
 import type { FoundVM, OperationVMs } from './types';
 
 // With `settle`, the row and the host agree.

@@ -1,4 +1,4 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { ColdBoot, Definition } from '../write-imp/imp';
 
 export function toImpDefinition(row: ImpRecord, coldBoots: readonly ColdBoot[]): Definition {

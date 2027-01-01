@@ -1,4 +1,4 @@
-import type { JoinedTransaction } from '../../../platform/db/with-imp-transaction';
+import type { JoinedTransaction } from '../../rows/with-imp-transaction';
 import type { StopWrite } from './types';
 
 const stoppedImps = new WeakMap<JoinedTransaction, string>();

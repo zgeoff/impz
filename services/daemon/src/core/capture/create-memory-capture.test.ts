@@ -11,8 +11,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
-import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -28,6 +26,8 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { isArrivalFinalKey } from '../drivers/disk/build-arrival-keys';
 import type { LoggedDatabase } from '../events/open-imp-database';
+import { readImpEventsAfter } from '../events/read-imp-events-after';
+import { readImpByName } from '../rows/list-imps';
 import { CAPTURE_KIND } from './read-open-captures';
 
 interface TestOptions {

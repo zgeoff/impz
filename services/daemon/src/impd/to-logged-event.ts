@@ -1,9 +1,9 @@
 import type { Imp } from '@impz/api';
 import { P, match } from 'ts-pattern';
 import { toApiCheckpoint } from '../api/to-api-checkpoint';
+import type { LoggedImpEvent } from '../core/events/imp-log-entry';
+import type { ImpRecord } from '../core/rows/list-imps';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
-import type { LoggedImpEvent } from '../platform/db/imp-log-entry';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { EventAndOperationDeps } from './create-parts';
 
 type EventPage = Awaited<ReturnType<EventAndOperationDeps['events']['readAfter']>>;

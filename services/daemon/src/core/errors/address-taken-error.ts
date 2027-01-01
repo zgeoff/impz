@@ -1,5 +1,5 @@
 import type { ImpAttributes } from '@impz/api';
-import { ImpdError } from './impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 
 interface AddressClash {
   // what the caller asked for that can't have the address

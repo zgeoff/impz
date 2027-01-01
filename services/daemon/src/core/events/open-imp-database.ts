@@ -1,10 +1,10 @@
 import type { Database } from 'bun:sqlite';
-import { createImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { DB } from '../../platform/db/db';
 import { openDatabase } from '../../platform/db/open-database';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { runMigrations } from '../../platform/db/run-migrations';
+import { createImpEventLog } from './create-imp-event-log';
+import type { ImpEventLog } from './create-imp-event-log';
 
 // a database with the log of what happened to its imps
 export type LoggedDatabase = ImpQueries & { readonly log: ImpEventLog };

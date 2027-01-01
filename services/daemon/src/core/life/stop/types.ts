@@ -1,7 +1,7 @@
 import type { Duplex } from 'node:stream';
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { PublicPart } from '@impz/api/public';
-import type { JoinedTransaction } from '../../../platform/db/with-imp-transaction';
+import type { JoinedTransaction } from '../../rows/with-imp-transaction';
 import type { Refused } from '../../tables/refused';
 
 export interface StopNotice {

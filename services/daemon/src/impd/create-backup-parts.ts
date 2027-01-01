@@ -3,10 +3,10 @@ import invariant from 'tiny-invariant';
 import type { HostPart } from '../core/definition/host-part';
 import type { LoggedDatabase, OpenLoggedDatabase } from '../core/events/open-imp-database';
 import type { Files } from '../core/files/types';
+import { listImps } from '../core/rows/list-imps';
 import type { Transactions } from '../core/tables/create-transactions';
 import { isRefused } from '../core/tables/refused';
 import type { Json } from '../core/tables/types';
-import { listImps } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import {
   readDatabaseBytes,

@@ -1,7 +1,7 @@
 import { defineReconciler, pruneEvents, pruneOperations } from '@impz/durable';
 import type { ReconcilerDefinition } from '@impz/durable';
-import type { ImpDatabase, ImpTransaction } from './open-database';
-import { withImpTransaction } from './with-imp-transaction';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 
 const PRUNE_INTERVAL_MS = 3_600_000;
 

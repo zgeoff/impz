@@ -6,6 +6,7 @@ import type { Config } from '../config';
 import { deriveGuestIp6 } from '../core/drivers/network/derive-guest-ip6';
 import type { Ipv6Plan } from '../core/drivers/network/types';
 import type { GuestNetwork } from '../core/life/leases/types';
+import { listImps } from '../core/rows/list-imps';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
 import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
 import {
@@ -17,7 +18,6 @@ import type { BrokerTables } from '../features/credential-broker/audit/types';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
-import { listImps } from '../platform/db/list-imps';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { startInterval } from '../platform/process/start-interval';
 import { startRealTimer } from '../platform/process/start-real-timer';

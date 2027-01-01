@@ -2,15 +2,15 @@ import { ImpStateSchema } from '@impz/api';
 import type { StoredEvent as StoredRow } from '@impz/durable';
 import { isRecord, toTagged } from '@zgeoff/std';
 import * as z from 'zod';
-import { ImpLogEntrySchema } from '../../platform/db/imp-log-entry';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { ClaimViewSchema } from '../../platform/db/to-imp-claim';
 import { toJsonValue } from '../../platform/db/to-json-value';
 import { DefinitionSchema } from '../definition/definition-schema';
+import type { ImpRecord } from '../rows/list-imps';
+import { ClaimViewSchema } from '../rows/to-imp-claim';
 import type { ImpID } from '../tables/types';
 import type { Imp } from '../write-imp/imp';
 import { buildCoreImp } from '../write-imp/read-core-imp';
 import type { StoredEvent } from './events';
+import { ImpLogEntrySchema } from './imp-log-entry';
 import { toCoreFact } from './to-core-fact';
 
 const IMP_PART_FIELDS = {

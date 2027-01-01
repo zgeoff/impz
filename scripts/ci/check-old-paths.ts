@@ -289,7 +289,7 @@ async function main(): Promise<void> {
 
     const inserts = countImpInserts(file, readFileSync(file, 'utf8'));
 
-    if (inserts > (isUnder(file, 'platform/db/list-imps.ts') ? 1 : 0)) {
+    if (inserts > (isUnder(file, 'core/rows/list-imps.ts') ? 1 : 0)) {
       failures.push(`${file}: make an imp through the one create, which holds the one insert.`);
     }
   }

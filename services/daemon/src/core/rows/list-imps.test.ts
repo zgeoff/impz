@@ -1,8 +1,5 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { sql } from 'kysely';
-import { listColdBoots } from '../../core/state/list-cold-boots';
-import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -11,8 +8,11 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { readNextBootCause } from '../../test-utils/platform/read-next-boot-cause';
 import { removeImp } from '../../test-utils/platform/remove-imp';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
+import { listColdBoots } from '../state/list-cold-boots';
+import { commitImpFact } from '../state/write-imp-fact';
 import {
   JAIL_UIDS,
   listImps,
@@ -84,8 +84,6 @@ test('#writeImpRow returns a creating imp with the defaults for what it leaves o
     awakeSince: null,
     isIdentityResetPending: false,
     isBackedUp: true,
-    moveState: null,
-    moveTicketId: null,
     owner: null,
     project: null,
     labels: {},
@@ -325,12 +323,15 @@ test('#writeImpRow throws when every jail uid is taken', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await sql`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ${JAIL_UIDS.count})
+  await runSql(
+    ctx.db,
+    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?)
     INSERT INTO imps (id, name, state, vcpus, memory_mib, slot, ip, created_at,
       last_active_at, jail_uid)
-    SELECT 'imp-' || i, 'imp-' || i, 'stopped', 1, 512, i, 'ip-' || i, 0, 0,
-      ${JAIL_UIDS.first} + i
-    FROM n`.execute(ctx.db);
+    SELECT 'imp-' || i, 'imp-' || i, 'stopped', 1, 512, i, 'ip-' || i, 0, 0, ? + i
+    FROM n`,
+    [JAIL_UIDS.count, JAIL_UIDS.first],
+  );
 
   await expect(
     createImp(
@@ -577,10 +578,11 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
     needsNewIdentity: false,
   });
 
-  await sql`
-    CREATE TRIGGER fail_point BEFORE INSERT ON events
-    BEGIN SELECT RAISE(ABORT, 'fail point'); END
-  `.execute(ctx.db);
+  await runSql(
+    ctx.db,
+    `CREATE TRIGGER fail_point BEFORE INSERT ON events
+    BEGIN SELECT RAISE(ABORT, 'fail point'); END`,
+  );
 
   const update = commitImpFact(ctx.db, imp, {
     kind: 'running',
@@ -607,8 +609,9 @@ test('#commitImpFact rolls back the kernel hold and VM end when its event fails'
   const running = await seedRunningImp(ctx);
   const head = await ctx.db.log.readHead();
 
-  await sql`CREATE TRIGGER fail_lost BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'lost event'); END`.execute(
+  await runSql(
     ctx.db,
+    "CREATE TRIGGER fail_lost BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'lost event'); END",
   );
 
   const change = commitImpFact(ctx.db, running, {

@@ -1,5 +1,5 @@
+import { ImpdError } from '../../platform/errors/impd-error';
 import { AddressTakenError } from '../errors/address-taken-error';
-import { ImpdError } from '../errors/impd-error';
 import { formatAddressRefusal } from './find-address-refusal';
 import type { AddressRefusal, AddressedImp } from './find-address-refusal';
 import type { ImpRecord } from './list-imps';

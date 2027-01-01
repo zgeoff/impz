@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
+import type { LoggedImpEvent } from '../../core/events/imp-log-entry';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
-import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 
 // every event the log holds after the seq, read as impd's own followers read it
 export async function readLoggedEvents(

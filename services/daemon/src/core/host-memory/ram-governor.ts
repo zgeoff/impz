@@ -1,9 +1,9 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostResources } from '../../vm/host/host-resources';
+import type { ImpEventLog } from '../events/create-imp-event-log';
+import type { ImpRecord } from '../rows/list-imps';
 import type { Refused } from '../tables/refused';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';

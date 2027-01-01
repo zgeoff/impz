@@ -5,7 +5,7 @@ import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { listImps } from '@impz/daemon/host/platform/db/list-imps';
+import { listImps } from '@impz/daemon/host/core/imp-rows';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';

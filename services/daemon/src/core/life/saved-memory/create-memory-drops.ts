@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import type { WriteWithFact } from '../../state/types';
 import type { SleepMemory } from './types';
 

@@ -1,6 +1,6 @@
-import { updateImpAddress } from '../../../platform/db/list-imps';
 import type { SlotAddress } from '../../drivers/network/derive-slot-address';
 import type { GuestLink, SlotLease } from '../../drivers/network/slot-lease';
+import { updateImpAddress } from '../../rows/list-imps';
 import type { HeldRecord } from '../../turns/types';
 import { pickColdBootSetup } from './pick-cold-boot-setup';
 import { pickTemplateSetup } from './pick-template-setup';

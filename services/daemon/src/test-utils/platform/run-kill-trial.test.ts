@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { stat, truncate } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { readLoggedEvents } from './read-logged-events';
 import { runKillTrial } from './run-kill-trial';

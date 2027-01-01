@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import type { ImpTransaction } from '../../platform/db/open-database';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -8,7 +9,6 @@ import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createEventLogPruner } from './create-event-log-pruner';
-import type { ImpTransaction } from './open-database';
 
 async function setupTest() {
   const database = await createTestDatabase();

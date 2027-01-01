@@ -6,8 +6,8 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../../core/definition/to-imp-definition';
+import { readImpById } from '../../../core/rows/list-imps';
 import { listColdBoots, writeUnknownBoot } from '../../../core/state/list-cold-boots';
-import { readImpById } from '../../../platform/db/list-imps';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,

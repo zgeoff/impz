@@ -1,7 +1,7 @@
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import type { CompiledQuery, KyselyPlugin } from 'kysely';
+import type { ImpEventLog } from '../../core/events/create-imp-event-log';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpTransaction } from '../../platform/db/open-database';
 
 type Boundary =

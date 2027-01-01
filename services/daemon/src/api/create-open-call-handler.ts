@@ -1,4 +1,4 @@
-import { buildForbiddenError } from '../platform/errors/build-not-found-error';
+import { buildForbiddenError } from '../core/errors/build-not-found-error';
 import { readRequestFacts } from './read-request-facts';
 import type { Caller, OpenCall } from './types';
 

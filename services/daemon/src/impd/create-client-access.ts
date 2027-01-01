@@ -5,11 +5,11 @@ import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
 import type { Check } from '../core/write-imp/ask';
-import { toMoveClaim } from '../platform/db/to-move-claim';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit, AuditedImp } from '../services/access/audit/api-audit';
 import { createCallerChecks } from '../services/access/create-caller-checks';
+import { isMoveClaim } from '../services/access/is-move-claim';
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 
 export interface ClientCore extends Pick<
@@ -42,7 +42,7 @@ export function createClientAccess(core: ClientCore, parts: ClientParts) {
 
       // The audit row names the imp that this finds, so a hidden one stays the caller's reference,
       // but for one that a move hides: the check of the open decides what its caller hears.
-      return imp === null || (imp.claim?.isHidden === true && toMoveClaim(imp.claim) === null)
+      return imp === null || (imp.claim?.isHidden === true && !isMoveClaim(imp.claim))
         ? null
         : { id: imp.id, name: imp.name, project: imp.project };
     },

@@ -1,11 +1,11 @@
 import { statSync } from 'node:fs';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { writeVmIdentity } from '../../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { VmDriver } from '../../drivers/vm/types';
 import type { ArtifactService } from '../../files/artifacts/types';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import type { ImpRecord } from '../../rows/list-imps';
 import { BootIdentitySchema } from './boot-identity-schema';
 import type { SleepMemory, SleepMemoryRecord } from './types';
 

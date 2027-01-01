@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
-import { readImpByName } from '../platform/db/list-imps';
+import { readImpByName } from '../core/rows/list-imps';
 import { loadTokenStore } from '../services/access/auth/token-store';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -104,13 +104,13 @@ test.each([
       token: token?.grantable.map((secret) => secret.name),
       grants: grants.map((grant) => grant.secret),
       audits: audits.length,
-      move: imp?.moveState,
+      claimed: imp?.claim?.refusal.code,
     }).toStrictEqual({
       signal: 'SIGKILL',
       token: names,
       grants: names,
       audits: row.audits,
-      move: 'sending',
+      claimed: 'MOVING',
     });
   } finally {
     await recovered.destroy();

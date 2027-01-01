@@ -1,7 +1,6 @@
-import type { Selectable } from 'kysely';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import type { DB } from './db';
+import type { TableRow } from '../../platform/db/table-row';
 
 const FeatureSchema = z.string().refine((feature) => feature.trim() !== '');
 
@@ -25,13 +24,13 @@ export const ClaimViewSchema = z.object({
 export type ClaimView = z.output<typeof ClaimViewSchema>;
 
 export type ImpClaimColumns = Pick<
-  Selectable<DB['imps']>,
+  TableRow<'imps'>,
   'claim_feature' | 'claim_key' | 'claim_owner_may' | 'claim_hidden' | 'claim_refusal'
 >;
 
 const keys = new WeakMap<object, { readonly feature: string; readonly key: string }>();
 
-export function toImpClaim(row: Readonly<Selectable<DB['imps']>>): ClaimView | undefined {
+export function toImpClaim(row: Readonly<TableRow<'imps'>>): ClaimView | undefined {
   if (
     row.claim_feature === null &&
     row.claim_key === null &&

@@ -5,7 +5,7 @@ import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { updateImpSettings } from './update-imp-settings';
+import { updateImpSettings } from '../rows/update-imp-settings';
 
 test('it writes an event no row describes, and the readers see it', async () => {
   const ctx = await createTestDatabase();

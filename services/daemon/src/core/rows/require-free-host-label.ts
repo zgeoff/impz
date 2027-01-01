@@ -1,7 +1,7 @@
+import type { ImpQueries } from '../../platform/db/open-database';
 import { buildAddressRefusalError } from './build-address-refusal-error';
 import type { AddressedImp } from './find-address-refusal';
 import { ImpClashError } from './imp-clash-error';
-import type { ImpQueries } from './open-database';
 import { readAddressRefusal } from './read-address-refusal';
 
 // Throws when the claimant's own address or one of its services' is too long or held by an imp

@@ -1,5 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../core/rows/list-imps';
 
 interface StubPids {
   readonly findStartedPid: (vmId: string) => number | null;

@@ -1,6 +1,6 @@
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import { listImps } from '../../core/rows/list-imps';
 import { buildSecretTools } from '../../impd/build-secret-tools';
-import { listImps } from '../../platform/db/list-imps';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
 import { createSecretsAndGrants } from '../../services/secrets-and-grants/create-secrets-and-grants';

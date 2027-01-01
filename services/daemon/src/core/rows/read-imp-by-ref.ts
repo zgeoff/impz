@@ -1,7 +1,7 @@
 import type { ImpRef } from '@impz/api';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
-import type { ImpQueries } from './open-database';
 import { toImpRecord } from './to-imp-record';
 
 // An ID reads by ID. A plain name reads the imp with no project, and never an imp of that name in a

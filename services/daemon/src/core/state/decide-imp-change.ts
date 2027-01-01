@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from './constants';
 import { requireTransition } from './require-transition';
 import type { ImpFact, ImpStateChange, KernelFault, WakeEnded } from './types';

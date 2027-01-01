@@ -1,10 +1,7 @@
 import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../api/types';
-import {
-  buildForbiddenError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import { buildForbiddenError, buildNotFoundError } from '../../core/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildImpsTarget } from './build-imps-target';
 import { buildNamedAttributes } from './build-named-attributes';

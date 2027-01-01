@@ -2,7 +2,6 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
-import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../../services/access/build-target-caller';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -12,6 +11,7 @@ import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { readImpById, readImpByName } from '../rows/list-imps';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -100,11 +100,15 @@ test("#withImpId runs the move's own call on a moving imp", async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.moveState), {
-    token: buildClaimToken('moves', 'leaving/seed'),
-  });
+  const seen = await ctx.turns.withImpId(
+    imp.id,
+    (locked) => Promise.resolve(locked?.claim?.refusal.code),
+    {
+      token: buildClaimToken('moves', 'leaving/seed'),
+    },
+  );
 
-  expect(seen).toBe('sending');
+  expect(seen).toBe('MOVING');
 });
 
 test('#withImpId runs on an imp that is not moving', async () => {

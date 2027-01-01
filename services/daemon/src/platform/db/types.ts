@@ -1,29 +1,14 @@
 import type { ExpressionBuilder, Updateable } from 'kysely';
-import type { DB } from './db';
-import type { ImpQueries } from './open-database';
 
-declare const claimToken: unique symbol;
+// A narrower view of a table, as one writer sees it
+export type TableUpdate<Columns> = Updateable<Columns>;
 
-export type ClaimToken = string & { readonly [claimToken]: true };
-
-// `builder` marks an imp that builds an image, which no client sees.
-export type ImpKind = 'user' | 'builder';
-
-// A check that a write runs first in its own transaction, with that transaction's queries.
-export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
+export type TableExpression<Database, Table extends keyof Database & string> = ExpressionBuilder<
+  Database,
+  Table
+>;
 
 // The values in the move tables of older releases, which keep the record of finished moves
 export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
 export type SendOutcome = 'moved' | 'aborted';
-
-type DiskColumn = 'disk_bytes' | 'disk_changed_at_ms' | 'disk_grow_pending';
-
-// Only writeImpFact opens this view of imps on its transaction.
-export type ImpFactDatabase = Omit<DB, 'imps'> & {
-  imps: Omit<DB['imps'], DiskColumn> & Record<DiskColumn, number>;
-};
-
-export type ImpUpdate = Updateable<ImpFactDatabase['imps']>;
-
-export type ImpExpression = ExpressionBuilder<ImpFactDatabase, 'imps'>;

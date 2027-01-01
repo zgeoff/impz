@@ -1,7 +1,7 @@
 import { faker } from '@faker-js/faker';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
+import type { ImpRecord } from '../../core/rows/list-imps';
 import { createImage } from '../../services/images/storage/create-image';
 import type { ImageRecord } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';

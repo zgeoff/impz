@@ -1,5 +1,5 @@
-import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { readImpById } from '../../rows/list-imps';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { StartHookCalls } from './types';

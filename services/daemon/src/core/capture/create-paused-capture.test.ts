@@ -9,7 +9,6 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
-import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/open-database';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForFreeSlots } from '../../test-utils/network/wait-for-free-slots';
@@ -26,6 +25,7 @@ import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { GUEST_LINK } from '../drivers/network/guest-link';
 import type { LoggedDatabase } from '../events/open-imp-database';
 import { listSleepKeys } from '../files/artifacts/list-sleep-keys';
+import { readImpByName } from '../rows/list-imps';
 import { CAPTURE_KIND } from './read-open-captures';
 
 interface TestOptions extends Pick<TestImpdOptions, 'openDatabase' | 'boundaries'> {

@@ -1,8 +1,8 @@
+import { listImps, readImpById } from '../core/rows/list-imps';
+import type { ImpRecord } from '../core/rows/list-imps';
+import { isInventoryBuilder } from '../core/rows/to-imp-claim';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
-import { listImps, readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { isInventoryBuilder } from '../platform/db/to-imp-claim';
 import type { PolicyGuest, PolicyGuests } from '../services/network-policy/types';
 
 // Tells the network policy which guests are here and where each sits on the host's network.

@@ -1,5 +1,5 @@
-import { removeIdentityReset } from '../../../platform/db/list-imps';
 import type { ImpTransaction } from '../../../platform/db/open-database';
+import { removeIdentityReset } from '../../rows/list-imps';
 import { writeUnknownBootRow } from '../../state/list-cold-boots';
 import { writeWakeRunning } from './write-wake-running';
 import type { WakeRunning } from './write-wake-running';

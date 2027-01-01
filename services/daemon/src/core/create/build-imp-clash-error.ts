@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
-import { ImpClashError } from '../../platform/db/imp-clash-error';
-import { AddressTakenError } from '../../platform/errors/address-taken-error';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import { AddressTakenError } from '../errors/address-taken-error';
+import { buildConflictError } from '../errors/build-not-found-error';
+import { ImpClashError } from '../rows/imp-clash-error';
 
 export function buildImpClashError(error: unknown, project: string | null, name: string) {
   const ref = formatImpRef({ project, name });

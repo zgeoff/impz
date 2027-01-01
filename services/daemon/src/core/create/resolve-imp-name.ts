@@ -1,7 +1,7 @@
 import { formatHostLabel } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readAddressRefusal } from '../../platform/db/read-address-refusal';
-import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import { readAddressRefusal } from '../rows/read-address-refusal';
+import type { ServicePorts } from '../rows/service-ports-schema';
 import { GENERATED_NAME_PREFIX } from './constants';
 import { findHttpsLabel } from './find-https-label';
 import type { HttpsHosts } from './find-https-label';

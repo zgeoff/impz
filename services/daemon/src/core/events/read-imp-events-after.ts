@@ -1,9 +1,9 @@
 import { readEventsAfter } from '@impz/durable';
 import type { EventLogPage, StoredEvent } from '@impz/durable';
-import { getImpdLogger } from '../process/get-impd-logger';
+import type { ImpQueries } from '../../platform/db/open-database';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { ImpLogEntrySchema } from './imp-log-entry';
 import type { LoggedImpEvent } from './imp-log-entry';
-import type { ImpQueries } from './open-database';
 
 const OPERATION_EVENT_PREFIX = 'operation.';
 

@@ -4,10 +4,10 @@ import invariant from 'tiny-invariant';
 import type { ImpFieldSnapshot } from '../api/types';
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../core/drivers/network/derive-slot-address';
+import type { ImpRecord } from '../core/rows/list-imps';
 import { buildCoreImp } from '../core/write-imp/read-core-imp';
 import { createBaseViews } from '../features/imps-api/create-base-views';
 import type { BaseViewDeps, SeenImp } from '../features/imps-api/types';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { readShares } from '../platform/process/read-shares';
 
 interface ImpViewSources {

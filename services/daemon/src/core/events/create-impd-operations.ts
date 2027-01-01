@@ -5,9 +5,9 @@ import type {
   OperationIdSource,
   OperationRunner,
 } from '@impz/durable';
-import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { commitImpWrites } from '../rows/observe-imp-writes';
 
 interface OperationRunnerDeps {
   readonly db: ImpDatabase;

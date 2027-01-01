@@ -1,8 +1,5 @@
 import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
-import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
-import type { ClaimToken } from '../../platform/db/types';
 import { buildClaimToken } from '../claims/build-claim-token';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
@@ -11,6 +8,9 @@ import type { LoggedDatabase } from '../events/open-imp-database';
 import { readCorePart } from '../events/read-core-part';
 import { createFiles } from '../files/create-files';
 import { createOpenHolds } from '../files/create-open-holds';
+import { ClaimViewSchema, toClaimKey } from '../rows/to-imp-claim';
+import type { ImpClaimColumns } from '../rows/to-imp-claim';
+import type { ClaimToken } from '../rows/types';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { Claim } from '../write-imp/claim';
 import { createImpWriter } from '../write-imp/create-imp-writer';

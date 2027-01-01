@@ -1,15 +1,15 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
-import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { readRegularFile } from '../../../vm/files/write-regular-file';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import { buildLegacySleepKey } from '../../../vm/storage/build-legacy-sleep-key';
 import { LEGACY_SLEEP_FILES } from '../../../vm/storage/constants';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import { listImps } from '../../rows/list-imps';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { SnapshotMetaSchema } from './snapshot-meta';
 
 interface ImportDeps {
@@ -46,7 +46,7 @@ export async function importSleepSnapshots(deps: Readonly<ImportDeps>): Promise<
 
     // a received memory that its sender has not committed yet lies in the same folder, on an imp
     // that is still stopped
-    const hasMemory = imp.state === 'sleeping' || imp.moveState === 'receiving';
+    const hasMemory = imp.state === 'sleeping' || imp.claim?.refusal.code === 'ARRIVING';
     const meta = hasMemory ? readWholeMeta(paths) : null;
 
     if (meta === null) {

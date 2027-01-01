@@ -1,7 +1,5 @@
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { VmDriver } from '../drivers/vm/types';
@@ -15,6 +13,8 @@ import type { ImpRemovalCalls } from '../life/remove/types';
 import { readDiskHeldArtifactIds } from '../life/restore/read-disk-held-artifact-ids';
 import { createNewImpMemory } from '../life/saved-memory/create-new-imp-memory';
 import type { SleepMemory } from '../life/saved-memory/types';
+import type { ImpRecord } from '../rows/list-imps';
+import type { ImpClaimColumns } from '../rows/to-imp-claim';
 import type { Claim } from '../write-imp/claim';
 import { createImpCreation } from './create-imp-creation';
 import { prepareNewImp, requireCreatable } from './prepare-new-imp';

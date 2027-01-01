@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
-import { sql } from 'kysely';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { captureImpBefore, observeImpWrites } from './observe-imp-writes';
 import {
   joinImpTransaction,
@@ -49,33 +49,33 @@ test('it stamps a transaction with the time it got the database, not the time it
 test('it rolls back only a failed optional write and keeps successful writes in the outer transaction', async () => {
   const ctx = await setupTest();
 
-  await sql`create temp table notes (label text)`.execute(ctx.db);
+  await runSql(ctx.db, 'create temp table notes (label text)');
 
   await withImpTransaction(ctx.db, async (trx) => {
     await withImpSavepoint(trx, async (inner) => {
       await joinImpTransaction(ctx.db, inner, (conn) =>
-        sql`insert into notes values ('keep')`.execute(conn),
+        runSql(conn, "insert into notes values ('keep')"),
       );
     });
 
     await expect(
       withImpSavepoint(trx, async (inner) => {
         await joinImpTransaction(ctx.db, inner, (conn) =>
-          sql`insert into notes values ('partial')`.execute(conn),
+          runSql(conn, "insert into notes values ('partial')"),
         );
 
         throw new Error('hook failed');
       }),
     ).rejects.toThrow('hook failed');
 
-    await sql`insert into notes values ('stop')`.execute(trx);
+    await runSql(trx, "insert into notes values ('stop')");
   });
 
   await expect(
     withImpTransaction(ctx.db, async (trx) => {
       await withImpSavepoint(trx, async (inner) => {
         await joinImpTransaction(ctx.db, inner, (conn) =>
-          sql`insert into notes values ('retry')`.execute(conn),
+          runSql(conn, "insert into notes values ('retry')"),
         );
       });
 
@@ -83,9 +83,9 @@ test('it rolls back only a failed optional write and keeps successful writes in 
     }),
   ).rejects.toThrow('halt failed');
 
-  const result = await sql`select label from notes order by label`.execute(ctx.db);
+  const rows = await runSql(ctx.db, 'select label from notes order by label');
 
-  expect(result.rows).toStrictEqual([{ label: 'keep' }, { label: 'stop' }]);
+  expect(rows).toStrictEqual([{ label: 'keep' }, { label: 'stop' }]);
 });
 
 test('it revokes a failed hook before detached work can run under the next writer', async () => {
@@ -122,7 +122,7 @@ test('it revokes a failed hook before detached work can run under the next write
 test('it rolls back an unfinished joined write before allowing the next hook', async () => {
   const ctx = await setupTest();
 
-  await sql`create temp table notes (label text)`.execute(ctx.db);
+  await runSql(ctx.db, 'create temp table notes (label text)');
 
   const detached = Promise.withResolvers<unknown>();
 
@@ -130,7 +130,7 @@ test('it rolls back an unfinished joined write before allowing the next hook', a
     const first = withImpSavepoint(trx, (joined) => {
       detached.resolve(
         joinImpTransaction(ctx.db, joined, (conn) =>
-          sql`insert into notes values ('late')`.execute(conn),
+          runSql(conn, "insert into notes values ('late')"),
         ),
       );
 
@@ -143,14 +143,14 @@ test('it rolls back an unfinished joined write before allowing the next hook', a
 
     await withImpSavepoint(trx, async (joined) => {
       await joinImpTransaction(ctx.db, joined, (conn) =>
-        sql`insert into notes values ('next')`.execute(conn),
+        runSql(conn, "insert into notes values ('next')"),
       );
     });
   });
 
-  const rows = await sql`select label from notes`.execute(ctx.db);
+  const rows = await runSql(ctx.db, 'select label from notes');
 
-  expect(rows.rows).toStrictEqual([{ label: 'next' }]);
+  expect(rows).toStrictEqual([{ label: 'next' }]);
 });
 
 test('it discards imp observations registered only inside a failed savepoint', async () => {

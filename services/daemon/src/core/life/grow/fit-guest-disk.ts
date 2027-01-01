@@ -1,11 +1,11 @@
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { findImpHandle } from '../../drivers/vm/find-imp-handle';
 import type { VmDriver } from '../../drivers/vm/types';
+import type { ImpRecord } from '../../rows/list-imps';
 
 // Grows the filesystem of a running guest to the size of its disk
 export async function fitGuestDisk(

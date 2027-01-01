@@ -1,4 +1,3 @@
-import { listImps } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { HostResources } from '../vm/host/host-resources';
 import { NO_MEMORY_LIMIT } from '../vm/host/memory-limit';
@@ -17,6 +16,7 @@ import { createRamGovernor } from './host-memory/ram-governor';
 import type { MemoryDeps, RamGovernor } from './host-memory/ram-governor';
 import type { PriorityRam } from './host-memory/types';
 import type { Imps } from './life/create-life';
+import { listImps } from './rows/list-imps';
 
 export interface MemorySettings {
   readonly dataDir: string;

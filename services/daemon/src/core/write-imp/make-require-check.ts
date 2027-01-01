@@ -1,6 +1,6 @@
-import { withImpSavepoint } from '../../platform/db/with-imp-transaction';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildNotFoundError } from '../errors/build-not-found-error';
+import { withImpSavepoint } from '../rows/with-imp-transaction';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
 import type { ImpID, Trx } from '../tables/types';

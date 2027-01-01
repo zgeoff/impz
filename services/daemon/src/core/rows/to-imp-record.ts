@@ -1,17 +1,12 @@
 import { LabelsSchema } from '@impz/api';
-import type { Selectable } from 'kysely';
-import type { DB } from './db';
+import type { TableRow } from '../../platform/db/table-row';
 import type { ImpRecord } from './list-imps';
 import { parseServicePorts } from './service-ports-schema';
 import { isInventoryBuilder, toImpClaim } from './to-imp-claim';
 import { toImpOwner } from './to-imp-owner';
-import { toMoveClaim, toMoveState } from './to-move-claim';
 
-type ImpRow = Selectable<DB['imps']>;
-
-export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
+export function toImpRecord(row: Readonly<TableRow<'imps'>>): ImpRecord {
   const claim = toImpClaim(row);
-  const move = toMoveClaim(claim);
 
   return {
     id: row.id,
@@ -46,8 +41,6 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     awakeSince: toDate(row.awake_since),
     isIdentityResetPending: row.identity_reset_pending === 1,
     isBackedUp: row.backup !== 0,
-    moveState: toMoveState(claim),
-    moveTicketId: move?.phase === 'arriving' ? move.identity : null,
     ...(claim !== undefined && { claim }),
     jailUid: row.jail_uid,
     owner: toImpOwner(row.owner_iss, row.owner_sub),

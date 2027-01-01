@@ -1,7 +1,7 @@
+import type { ImpQueries } from '../../platform/db/open-database';
 import { findAddressRefusal } from './find-address-refusal';
 import type { AddressRefusal, AddressedImp } from './find-address-refusal';
 import type { ImpRecord } from './list-imps';
-import type { ImpQueries } from './open-database';
 import { parseServicePorts } from './service-ports-schema';
 import { toImpRecord } from './to-imp-record';
 

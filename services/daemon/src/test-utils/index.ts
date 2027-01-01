@@ -45,7 +45,7 @@ export { createImage, readImageByName } from '../services/images/storage/create-
 export { updateImagePin } from '../services/images/update-image-pin';
 export { buildImageStorage } from '../impd/build-image-storage';
 export { writeApiCall } from './identity/write-api-call';
-export { readImpByName } from '../platform/db/list-imps';
+export { readImpByName } from '../core/rows/list-imps';
 export { createImp } from './platform/create-imp';
 export { updateImpMove } from './platform/seed-move-claim';
 export { REGISTERED_MIGRATIONS as MIGRATIONS } from '../impd/registered-migrations';

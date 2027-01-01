@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { listImps } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../services/access/auth/require-live-credential';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -12,6 +11,7 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { listImps } from '../rows/list-imps';
 import { createImpInFreeSlot } from './create-imp-in-free-slot';
 
 async function setupTest() {

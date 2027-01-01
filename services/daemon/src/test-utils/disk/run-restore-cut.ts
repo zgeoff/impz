@@ -4,7 +4,7 @@ import { runCommand } from '@impz/process-bun';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { buildImpVmPaths } from '../../vm/storage/vm-paths';
 import { buildKillPoints } from '../platform/build-kill-points';

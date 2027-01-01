@@ -3,7 +3,7 @@ import type { Principal } from '../../../api/types';
 import {
   buildForbiddenError,
   buildNotFoundError,
-} from '../../../platform/errors/build-not-found-error';
+} from '../../../core/errors/build-not-found-error';
 import { buildNamedAttributes } from '../build-named-attributes';
 import { decide } from '../principal/decide';
 import type { CheckedImp } from '../types';

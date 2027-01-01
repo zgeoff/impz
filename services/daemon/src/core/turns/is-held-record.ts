@@ -1,4 +1,4 @@
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import { HOLD, recordTurns } from './constants';
 import type { HeldRecord } from './types';
 

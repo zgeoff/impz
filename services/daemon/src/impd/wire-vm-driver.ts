@@ -1,6 +1,6 @@
 import type { Config } from '../config';
+import { TEMPLATE_BUILD_UID } from '../core/rows/list-imps';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
-import { TEMPLATE_BUILD_UID } from '../platform/db/list-imps';
 import { createTemplateBuilder } from '../vm/backends/firecracker/create-template-builder';
 import type { TemplateBuilderDeps } from '../vm/backends/firecracker/create-template-builder';
 import type { VmRuntimeDeps } from '../vm/runtime/create-vm-runtime';

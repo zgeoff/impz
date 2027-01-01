@@ -1,10 +1,10 @@
 import { readOpenOperations } from '@impz/durable';
 import { match } from 'ts-pattern';
-import { listImps } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { readOpenCreateImps } from '../../create/read-open-create-imps';
 import type { AdoptedVm } from '../../drivers/vm/types';
+import { listImps } from '../../rows/list-imps';
+import type { ImpRecord } from '../../rows/list-imps';
 import type { HeldRecord } from '../../turns/types';
 import { checkReboot } from '../boot/check-reboot';
 import { measureImpDisk } from '../grow/measure-imp-disk';

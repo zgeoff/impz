@@ -4,8 +4,8 @@ import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { listImps } from '../../core/rows/list-imps';
 import type { Impd } from '../../impd/create-impd';
-import { listImps } from '../../platform/db/list-imps';
 import { createTestImpdPool } from './create-test-impd-pool';
 
 function setupTest() {

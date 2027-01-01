@@ -1,6 +1,6 @@
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { listImps } from '../rows/list-imps';
 import { collectSharedLabels } from './collect-shared-labels';
 
 // Rows from before impd refused a shared label can still hold one. The host serves none of them at

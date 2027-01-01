@@ -8,7 +8,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
@@ -16,6 +15,7 @@ import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { listSlotLeases } from '../life/leases/list-slot-leases';
+import { listImps, readImpByName } from '../rows/list-imps';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();

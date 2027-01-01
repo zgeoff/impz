@@ -8,8 +8,8 @@ import {
 import type { JsonValue, Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
+import type { ImpRecord } from '../../core/rows/list-imps';
 import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';

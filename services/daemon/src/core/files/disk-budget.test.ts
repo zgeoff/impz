@@ -5,9 +5,9 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { readImpByName } from '../rows/list-imps';
 import { createDiskBudget } from './disk-budget';
 
 function setupTest() {

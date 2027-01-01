@@ -1,14 +1,13 @@
 import type { ImpState, PrincipalId } from '@impz/api';
-import { appendImpChange } from './append-imp-change';
-import { appendImpEvent } from './append-imp-event';
+import type { ImpDatabase, ImpQueries, ImpTransaction } from '../../platform/db/open-database';
+import { appendImpChange } from '../events/append-imp-change';
+import { appendImpEvent } from '../events/append-imp-event';
 import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
-import type { ImpDatabase, ImpQueries, ImpTransaction } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import type { ClaimView, ImpClaimColumns } from './to-imp-claim';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
-import type { MoveState } from './to-move-claim';
 import type { ImpKind } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 
@@ -67,10 +66,6 @@ export interface ImpRecord {
 
   readonly isBackedUp: boolean;
 
-  readonly moveState: MoveState | null;
-
-  // the move ticket whose receive created this staged imp; null once it is committed
-  readonly moveTicketId: string | null;
   readonly claim?: ClaimView | undefined;
 
   // null for an imp made before owners, or by impd itself

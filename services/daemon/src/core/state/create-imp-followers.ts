@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
-import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { copyClaimKey } from '../../platform/db/to-imp-claim';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { observeImpWrites } from '../rows/observe-imp-writes';
+import { copyClaimKey } from '../rows/to-imp-claim';
 import type { Imp } from '../write-imp/imp';
 import { readImpSnapshot } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';

@@ -1,12 +1,12 @@
 import type { ImpChangeReason, ImpEventDetail } from '@impz/api';
 import invariant from 'tiny-invariant';
-import { appendImpChange } from '../../platform/db/append-imp-change';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../rows/list-imps';
 import type { Transactions } from '../tables/create-transactions';
 import type { ImpID, Trx } from '../tables/types';
 import { readCoreImp } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import { appendCoreEvent } from './append-core-event';
+import { appendImpChange } from './append-imp-change';
 import type { Events } from './events';
 import { makeReadEvents } from './make-read-events';
 import { toCoreEvent } from './to-core-event';

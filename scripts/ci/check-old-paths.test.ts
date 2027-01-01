@@ -548,6 +548,7 @@ test('it permits imp disk updates in the writer and migrations and initial value
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.daemon, 'core/state'));
+  mkdirSync(join(ctx.daemon, 'core/rows'));
   mkdirSync(join(ctx.daemon, 'platform/db/migrations'), { recursive: true });
 
   writeFileSync(
@@ -561,7 +562,7 @@ test('it permits imp disk updates in the writer and migrations and initial value
   );
 
   writeFileSync(
-    join(ctx.daemon, 'platform/db/list-imps.ts'),
+    join(ctx.daemon, 'core/rows/list-imps.ts'),
     'await sql`INSERT INTO imps (disk_bytes, disk_grow_pending, disk_changed_at_ms) VALUES (1, 0, 1)`.execute(db);\n' +
       'await sql`UPDATE parcels SET disk_bytes = 1`.execute(db);',
   );
@@ -578,13 +579,13 @@ test.each([
   { file: 'core/copy.ts', source: 'db.run(\'insert or replace into "imps" (id) values (1)\');' },
   { file: 'core/copy.ts', source: 'sql`REPLACE INTO "main"."imps" VALUES (1)`.execute(db);' },
   {
-    file: 'platform/db/list-imps.ts',
+    file: 'core/rows/list-imps.ts',
     source: "trx.insertInto('imps').values(row);\ntrx.insertInto('imps').values(other);",
   },
 ])('it refuses a second insert into imps: $source in $file', async (row) => {
   const ctx = await setupTest();
 
-  mkdirSync(join(ctx.daemon, 'platform/db'), { recursive: true });
+  mkdirSync(join(ctx.daemon, 'core/rows'), { recursive: true });
   writeFileSync(join(ctx.daemon, row.file), row.source);
 
   const result = await ctx.runCheck();
@@ -598,10 +599,10 @@ test.each([
 test('it permits the one insert into imps, a comment about it, and an insert into another table', async () => {
   const ctx = await setupTest();
 
-  mkdirSync(join(ctx.daemon, 'platform/db'), { recursive: true });
+  mkdirSync(join(ctx.daemon, 'core/rows'), { recursive: true });
 
   writeFileSync(
-    join(ctx.daemon, 'platform/db/list-imps.ts'),
+    join(ctx.daemon, 'core/rows/list-imps.ts'),
     "// the one insert into imps\ntrx.insertInto('imps').values(row);\ntrx.insertInto('imps_seen').values(row);\ntrx.run('REPLACE INTO \"imps-seen\" VALUES (1)');",
   );
 

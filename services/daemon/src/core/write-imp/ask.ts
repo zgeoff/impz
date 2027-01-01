@@ -1,6 +1,6 @@
 import type { PrincipalId } from '@impz/api';
 import type { ImpTransaction } from '../../platform/db/open-database';
-import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../rows/read-imp-by-target';
 import type { Refused } from '../tables/refused';
 import type { ImpID, Stop, Trx } from '../tables/types';
 import type { ClaimToken } from './claim';

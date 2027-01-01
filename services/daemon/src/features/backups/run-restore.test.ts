@@ -17,9 +17,9 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { listImps, readImpByName } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { listImps, readImpByName } from '../../core/rows/list-imps';
+import type { ImpRecord } from '../../core/rows/list-imps';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import {
   createImage,
   listImages,

@@ -1,13 +1,13 @@
 import { createReconcilerRunner, defineReconciler } from '@impz/durable';
 import type { OperationRunner, ReconcilerDefinition, ReconcilerRunner } from '@impz/durable';
-import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
-import { commitImpWrites } from '../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpTransaction } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import { createEventLogPruner } from './events/create-event-log-pruner';
 import type { ArtifactSealer } from './files/artifacts/create-artifact-sealer';
 import { createLeaseReleaser } from './life/leases/create-lease-releaser';
 import type { SlotLeases } from './life/leases/create-slot-leases';
+import { commitImpWrites } from './rows/observe-imp-writes';
 import type { CoreReconcilers } from './types';
 
 interface ReconcilerDeps {

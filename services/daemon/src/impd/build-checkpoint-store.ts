@@ -1,12 +1,12 @@
 import invariant from 'tiny-invariant';
+import { buildConflictError } from '../core/errors/build-not-found-error';
+import { appendImpEvent } from '../core/events/append-imp-event';
+import type { LoggedCheckpoint } from '../core/events/imp-log-entry';
 import { writeArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import type { ArtifactHold } from '../core/files/artifacts/write-artifact-hold';
 import { buildCheckpointReader } from '../core/files/build-checkpoint-reader';
-import { appendImpEvent } from '../platform/db/append-imp-event';
-import type { LoggedCheckpoint } from '../platform/db/imp-log-entry';
-import { readImpById } from '../platform/db/list-imps';
+import { readImpById } from '../core/rows/list-imps';
 import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
-import { buildConflictError } from '../platform/errors/build-not-found-error';
 
 // The rows that checkpoints reads and writes through one connection
 export function buildCheckpointStore(db: ImpQueries) {

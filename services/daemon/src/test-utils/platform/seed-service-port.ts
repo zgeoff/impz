@@ -1,10 +1,10 @@
-import { appendImpChange } from '../../platform/db/append-imp-change';
-import { captureImpBefore } from '../../platform/db/observe-imp-writes';
+import { appendImpChange } from '../../core/events/append-imp-change';
+import { captureImpBefore } from '../../core/rows/observe-imp-writes';
+import { requireFreeHostLabel } from '../../core/rows/require-free-host-label';
+import type { ServicePorts } from '../../core/rows/service-ports-schema';
+import { toImpRecord } from '../../core/rows/to-imp-record';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { requireFreeHostLabel } from '../../platform/db/require-free-host-label';
-import type { ServicePorts } from '../../platform/db/service-ports-schema';
-import { toImpRecord } from '../../platform/db/to-imp-record';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 
 interface ServicePortChange {
   readonly service: string;

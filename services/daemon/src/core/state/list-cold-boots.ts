@@ -1,7 +1,7 @@
 import { ColdBootCauseSchema } from '@impz/api';
 import type { ColdBoot, ColdBootCause } from '@impz/api';
-import { captureImpBefore, commitImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpQueries, ImpTransaction } from '../../platform/db/open-database';
+import { captureImpBefore, commitImpWrites } from '../rows/observe-imp-writes';
 
 const KEPT_BOOTS = 4;
 

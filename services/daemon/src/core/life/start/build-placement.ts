@@ -1,5 +1,5 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { VmPlacement } from '../../drivers/vm/types';
+import type { ImpRecord } from '../../rows/list-imps';
 
 export function buildPlacement(
   imp: Pick<ImpRecord, 'id' | 'slot' | 'cpu' | 'memoryMib' | 'jailUid'>,

@@ -1,5 +1,5 @@
-import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
+import type { ImpEventLog } from '../../core/events/create-imp-event-log';
+import type { ImpLogEntry } from '../../core/events/imp-log-entry';
 
 export type WrittenEvent = ImpLogEntry & { readonly at: number };
 

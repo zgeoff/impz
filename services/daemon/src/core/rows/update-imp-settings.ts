@@ -1,8 +1,8 @@
 import { formatHostLabel } from '@impz/api';
-import { appendImpChange } from './append-imp-change';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
+import { appendImpChange } from '../events/append-imp-change';
 import type { CpuSettings, ImpRecord } from './list-imps';
 import { captureImpBefore } from './observe-imp-writes';
-import type { ImpDatabase, ImpTransaction } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { parseServicePorts } from './service-ports-schema';
 import { toImpClash } from './to-imp-clash';

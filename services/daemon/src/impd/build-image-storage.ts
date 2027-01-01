@@ -1,5 +1,5 @@
+import { withImpTransaction } from '../core/rows/with-imp-transaction';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import type { ImageStorage } from '../services/images/types';
 import { buildImageStore } from './build-image-store';
 import { buildImageWrites } from './build-image-writes';

@@ -1,9 +1,9 @@
 import type { Scope } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../../api/types';
+import { buildNotFoundError } from '../../core/errors/build-not-found-error';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Trx } from '../../core/tables/types';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
 import { readLiveCredential } from './read-live-credential';
 import type { CredentialReads } from './read-live-credential';

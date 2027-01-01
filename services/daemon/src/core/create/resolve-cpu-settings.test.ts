@@ -6,7 +6,6 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -14,6 +13,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { NoJailCgroupError } from '../drivers/vm/no-jail-cgroup-error';
+import { readImpByName, updateImpActivity } from '../rows/list-imps';
 
 function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'cgroups' | 'hostCpus' | 'frozenClockMs'> = {},

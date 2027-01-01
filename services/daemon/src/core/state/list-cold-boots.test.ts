@@ -5,8 +5,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
-import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -16,6 +14,8 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
+import { readImpByName } from '../rows/list-imps';
+import { commitImpWrites } from '../rows/observe-imp-writes';
 import { listColdBoots, writeColdBootRow, writeMovedBootRows } from './list-cold-boots';
 
 async function setupTest() {

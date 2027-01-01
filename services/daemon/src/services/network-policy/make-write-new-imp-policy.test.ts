@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { createTestPolicyCore } from '../../test-utils/network/create-test-policy-core';
 import { seedNetworkPolicy } from '../../test-utils/network/seed-network-policy';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';

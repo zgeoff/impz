@@ -10,8 +10,8 @@ import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../../../core/rows/list-imps';
 import { buildImpdLog } from '../../../impd/build-impd-log';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { buildMockBackupConfig } from '../../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubRestic } from '../../../test-utils/imp-ops/build-stub-restic';
 import { parseStubJwtSegment } from '../../../test-utils/network/parse-stub-jwt-segment';

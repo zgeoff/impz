@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById } from '../../core/rows/list-imps';
 import { isBlockingLease } from './create-lease-store';
 import { buildMockLeaseRecord } from './test-utils/build-mock-lease-record';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';

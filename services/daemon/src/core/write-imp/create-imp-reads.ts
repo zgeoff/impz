@@ -1,6 +1,6 @@
-import { listImps } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { listImps } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import type { ImpTurns } from '../turns/create-imp-turns';
 
 interface ImpReadDeps {

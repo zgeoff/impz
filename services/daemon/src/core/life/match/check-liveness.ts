@@ -1,11 +1,11 @@
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import { readImpById } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import type { VmHandle } from '../../drivers/vm/vm-handle';
+import { readImpById } from '../../rows/list-imps';
+import type { ImpRecord } from '../../rows/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../state/constants';
 import { hasKernelFault } from '../../state/decide-imp-change';
 import type { FoundImpFact, KernelFault } from '../../state/types';

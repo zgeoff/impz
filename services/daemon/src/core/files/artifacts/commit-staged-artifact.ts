@@ -1,9 +1,9 @@
 import { statSync } from 'node:fs';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStagedArtifactId } from '../../../vm/storage/build-staged-artifact-id';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import { withImpTransaction } from '../../rows/with-imp-transaction';
 import { readArtifact } from './read-artifact';
 import { removeHold } from './remove-hold';
 import type {

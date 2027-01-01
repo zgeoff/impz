@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TryResult } from '@impz/shared/limits/keyed-mutex';
 import invariant from 'tiny-invariant';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 import type { ClaimToken } from '../write-imp/claim';
 import { HOLD, recordTurns } from './constants';

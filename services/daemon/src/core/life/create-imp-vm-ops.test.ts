@@ -16,15 +16,6 @@ import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { buildNetnsRuleset } from '../../drivers/network/build-netns-ruleset';
-import {
-  listImps,
-  readImpById,
-  readImpByName,
-  updateImpActivity,
-  updateImpAddress,
-} from '../../platform/db/list-imps';
-import { observeImpWrites } from '../../platform/db/observe-imp-writes';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -62,6 +53,15 @@ import type { LoggedDatabase } from '../events/open-imp-database';
 import { readTaggedArtifact } from '../files/artifacts/read-tagged-artifact';
 import { writeTag } from '../files/artifacts/write-tag';
 import { buildSleepTag } from '../files/build-sleep-tag';
+import {
+  listImps,
+  readImpById,
+  readImpByName,
+  updateImpActivity,
+  updateImpAddress,
+} from '../rows/list-imps';
+import { observeImpWrites } from '../rows/observe-imp-writes';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { listSlotLeases } from './leases/list-slot-leases';

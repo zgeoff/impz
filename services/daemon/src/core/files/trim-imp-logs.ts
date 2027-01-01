@@ -1,7 +1,7 @@
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { trimVmLog } from '../../vm/storage/trim-vm-log';
+import { listImps } from '../rows/list-imps';
 
 interface TrimImpLogsDeps {
   readonly db: ImpDatabase;

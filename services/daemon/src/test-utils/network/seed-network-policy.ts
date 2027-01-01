@@ -1,6 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { createTestPolicyCore } from './create-test-policy-core';
 
 interface PolicySeed {

@@ -1,4 +1,4 @@
-import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpRecord } from '../core/rows/list-imps';
 
 // An imp of the host as backups asks about it
 export function toBackupHostImp(imp: ImpRecord) {

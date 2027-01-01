@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { CpuCgroups, MemoryWarm } from '../../../vm/runtime';
 import { findImpHandle } from '../../drivers/vm/find-imp-handle';
 import type { VmDriver } from '../../drivers/vm/types';
+import type { ImpRecord } from '../../rows/list-imps';
 import type { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import type { ObservedImpFact } from '../../state/types';
 import type { UseTracker } from '../../uses/create-use-tracker';

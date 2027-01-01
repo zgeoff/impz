@@ -3,17 +3,17 @@ import { appendEvent, pruneEvents } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { appendImpChange } from '../../platform/db/append-imp-change';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { writeUnknownBoot } from '../state/list-cold-boots';
 import { openTableCore } from '../tables/open-table-core';
 import { isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
+import { appendImpChange } from './append-imp-change';
 import type { EventPosition } from './events';
 
 async function setupTest() {

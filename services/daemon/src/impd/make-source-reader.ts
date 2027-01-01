@@ -1,5 +1,5 @@
+import { readImpById } from '../core/rows/list-imps';
 import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
-import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ReadSourceImp } from '../services/access/types';
 

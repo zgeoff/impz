@@ -2,10 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
 import type { GrantableSecret, Principal } from '../../../api/types';
-import {
-  buildConflictError,
-  buildNotFoundError,
-} from '../../../platform/errors/build-not-found-error';
+import { buildConflictError, buildNotFoundError } from '../../../core/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { hashSecret } from '../../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../../platform/secrets/is-same-digest';

@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import type { ImpDatabase, ImpTransaction } from '../../platform/db/open-database';
+import { runSavepoint } from '../../platform/db/run-savepoint';
 import {
   buildImpRollback,
   commitImpWrites,
   publishAfterCommit,
   requireSameDatabase,
 } from './observe-imp-writes';
-import type { ImpDatabase, ImpTransaction } from './open-database';
 
 // Each write that appends an event runs here: the readers of the log learn of the event only
 // once its row is committed. `at` is impd's clock once the transaction holds the database, the time
@@ -64,7 +64,7 @@ export async function joinImpTransaction<T>(
   requireSameDatabase(scope.trx, db);
   invariant(scope.pending === null, 'A hook must await its previous transaction.');
 
-  const task = runSavepoint(scope.trx, () => work(scope.trx));
+  const task = runImpSavepoint(scope.trx, () => work(scope.trx));
 
   scope.pending = task;
 
@@ -81,7 +81,7 @@ export function withImpSavepoint<T>(
   trx: ImpTransaction,
   write: (token: JoinedTransaction) => Promise<T>,
 ): Promise<T> {
-  return runSavepoint(trx, async () => {
+  return runImpSavepoint(trx, async () => {
     const scope: WriteScope = { token: { [JOINED]: true }, trx, isOpen: true, pending: null };
 
     try {
@@ -98,20 +98,6 @@ export function withImpSavepoint<T>(
   });
 }
 
-async function runSavepoint<T>(trx: ImpTransaction, work: () => Promise<T>): Promise<T> {
-  const rollback = buildImpRollback(trx);
-
-  await sql`savepoint feature_rows`.execute(trx);
-
-  try {
-    return await work();
-  } catch (error) {
-    rollback();
-
-    await sql`rollback to feature_rows`.execute(trx);
-
-    throw error;
-  } finally {
-    await sql`release feature_rows`.execute(trx);
-  }
+function runImpSavepoint<T>(trx: ImpTransaction, work: () => Promise<T>): Promise<T> {
+  return runSavepoint(trx, work, buildImpRollback(trx));
 }

@@ -1,4 +1,4 @@
-import type { CpuSettings } from '../../platform/db/list-imps';
+import type { CpuSettings } from '../../core/rows/list-imps';
 import type { CpuCgroups, CpuStat, ImpCgroup } from '../../vm/backends/firecracker/cpu-cgroups';
 
 interface StubCgroup {

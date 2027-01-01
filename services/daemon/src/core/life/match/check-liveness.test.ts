@@ -8,7 +8,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { buildTargetCaller } from '../../../services/access/build-target-caller';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
@@ -35,6 +34,7 @@ import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import { readTaggedArtifact } from '../../files/artifacts/read-tagged-artifact';
 import { buildSleepTag } from '../../files/build-sleep-tag';
+import { readImpById, readImpByName } from '../../rows/list-imps';
 import { KERNEL_OOPS_TRIGGER } from '../../state/constants';
 import { createKernelFaultReader } from '../../state/create-kernel-fault-reader';
 import { createImpTurns } from '../../turns/create-imp-turns';
@@ -1336,11 +1336,15 @@ test("#tryWithImp runs the move's own call on a moving imp", async () => {
 
   const turns = ctx.createTurns(() => Promise.resolve(true));
 
-  const result = await turns.tryWithImp(imp.id, (locked) => Promise.resolve(locked?.moveState), {
-    token: buildClaimToken('moves', 'arriving/seed'),
-  });
+  const result = await turns.tryWithImp(
+    imp.id,
+    (locked) => Promise.resolve(locked?.claim?.refusal.code),
+    {
+      token: buildClaimToken('moves', 'arriving/seed'),
+    },
+  );
 
-  expect(result).toStrictEqual({ ran: true, value: 'receiving' });
+  expect(result).toStrictEqual({ ran: true, value: 'ARRIVING' });
 });
 
 test('it lists 100 imps without writing any row, even when their VMs have died', async () => {

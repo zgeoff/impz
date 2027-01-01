@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { buildNotFoundError } from '../core/errors/build-not-found-error';
 import type { Refused } from '../core/tables/refused';
-import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
 import { MOVING_RETRY_AFTER_S } from './constants';
 import type { PartCaller, ProcedureRegistry } from './types';

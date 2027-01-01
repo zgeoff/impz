@@ -9,8 +9,12 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { appendImpEvent } from '../../core/events/append-imp-event';
+import type { LoggedImpEvent } from '../../core/events/imp-log-entry';
 import { openImpDatabase } from '../../core/events/open-imp-database';
 import type { LoggedDatabase } from '../../core/events/open-imp-database';
+import { updateImpActivity } from '../../core/rows/list-imps';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { createImage } from '../../services/images/storage/create-image';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -23,11 +27,7 @@ import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedArtifactGone } from '../../test-utils/platform/seed-artifact-gone';
 import { seedImageTagsGone } from '../../test-utils/platform/seed-image-tags-gone';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
-import { appendImpEvent } from './append-imp-event';
-import type { LoggedImpEvent } from './imp-log-entry';
-import { updateImpActivity } from './list-imps';
 import { MIGRATIONS } from './run-migrations';
-import { withImpTransaction } from './with-imp-transaction';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();

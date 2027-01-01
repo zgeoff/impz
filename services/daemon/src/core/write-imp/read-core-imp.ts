@@ -1,12 +1,12 @@
 import type { ImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
-import { listImps, readImpById } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
-import { toClaimKey } from '../../platform/db/to-imp-claim';
-import { toImpRecord } from '../../platform/db/to-imp-record';
 import { toImpDefinition } from '../definition/to-imp-definition';
+import { listImps, readImpById } from '../rows/list-imps';
+import type { ImpRecord } from '../rows/list-imps';
+import { readImpByRef } from '../rows/read-imp-by-ref';
+import { toClaimKey } from '../rows/to-imp-claim';
+import { toImpRecord } from '../rows/to-imp-record';
 import type { ImpID } from '../tables/types';
 import type { ColdBoot, Imp } from './imp';
 

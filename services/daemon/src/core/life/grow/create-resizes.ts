@@ -1,7 +1,7 @@
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { buildDiskTooSmallError } from '../../../platform/errors/build-disk-too-small-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { VmDriver } from '../../drivers/vm/types';
+import type { ImpRecord } from '../../rows/list-imps';
 import { buildInvalidStateError } from '../../state/build-invalid-state-error';
 import type { ImpTurns } from '../../turns/create-imp-turns';
 import type { HeldRecord } from '../../turns/types';

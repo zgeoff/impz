@@ -17,7 +17,7 @@ import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName } from '../../core/rows/list-imps';
 import { listTokenRecords } from '../../test-utils/identity/list-token-records';
 import { removeTokenRecord } from '../../test-utils/identity/remove-token-record';
 import { writeTokenRecord } from '../../test-utils/identity/write-token-record';

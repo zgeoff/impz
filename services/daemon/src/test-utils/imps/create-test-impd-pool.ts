@@ -1,7 +1,7 @@
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 
 export interface TestImpdPoolOptions {
   readonly impd?: Omit<TestImpdOptions, 'onLog'>;

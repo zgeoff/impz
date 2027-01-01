@@ -1,5 +1,5 @@
 import type { AccessGrant, ForbiddenReason } from '@impz/api';
-import { ImpdError } from './impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 
 type ResourceKind =
   | 'imp'

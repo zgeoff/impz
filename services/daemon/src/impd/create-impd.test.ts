@@ -40,11 +40,11 @@ import { readTaggedArtifact } from '../core/files/artifacts/read-tagged-artifact
 import { buildSleepTag } from '../core/files/build-sleep-tag';
 import { WAKE_KIND, WakeParamsSchema } from '../core/life/load/wake-params';
 import { SLEEP_KIND } from '../core/life/sleep/sleep-params';
+import { listImps, readImpByName } from '../core/rows/list-imps';
 import { DEFAULT_BUILD_IMAGE } from '../features/image-builds/default-build-image';
 import { readServiceToken } from '../features/sign-in/test-utils/read-service-token';
 import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-files';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { listImps, readImpByName } from '../platform/db/list-imps';
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
 import { createImage } from '../services/images/storage/create-image';

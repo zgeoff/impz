@@ -3,13 +3,6 @@ import { buildSeedClaim } from '@impz/testing/stand-in/build-seed-claim';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { openImpdTables } from '../../impd/open-impd-tables';
-import {
-  removeIdentityReset,
-  updateImpActivity,
-  updateImpRequest,
-} from '../../platform/db/list-imps';
-import { commitImpWrites } from '../../platform/db/observe-imp-writes';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -20,6 +13,9 @@ import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params'
 import { checkReboot } from '../life/boot/check-reboot';
 import { writeClaimedGuest } from '../life/load/write-claimed-guest';
 import { removeImpRow } from '../life/remove/remove-imp-row';
+import { removeIdentityReset, updateImpActivity, updateImpRequest } from '../rows/list-imps';
+import { commitImpWrites } from '../rows/observe-imp-writes';
+import { withImpTransaction } from '../rows/with-imp-transaction';
 import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';

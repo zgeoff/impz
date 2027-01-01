@@ -7,7 +7,7 @@ import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
 import { readDiskHeldArtifactIds } from '../../core/life/restore/read-disk-held-artifact-ids';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName } from '../../core/rows/list-imps';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { runKillTrial } from '../platform/run-kill-trial';
 import type { WrapCall } from '../platform/run-kill-trial';

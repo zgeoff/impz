@@ -1,5 +1,5 @@
 import type { Principal } from '../../api/types';
-import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
+import { buildForbiddenError } from '../../core/errors/build-not-found-error';
 import { formatPrincipal } from './principal/format-principal';
 import { hasAllGrant } from './principal/has-all-grant';
 

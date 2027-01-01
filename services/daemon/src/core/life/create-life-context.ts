@@ -1,6 +1,5 @@
 import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
@@ -26,6 +25,7 @@ import type { DiskBudget } from '../files/disk-budget';
 import type { PluggedSizes } from '../host-memory/elastic/plugged-sizes';
 import type { SwapActivity } from '../host-memory/elastic/swap-activity';
 import type { MemoryAdmission } from '../host-memory/memory-admission';
+import type { ImpRecord } from '../rows/list-imps';
 import { createKernelFaultReader } from '../state/create-kernel-fault-reader';
 import { createVMUsage } from '../usage/create-vm-usage';
 import type { VMUsageReader } from '../usage/create-vm-usage';

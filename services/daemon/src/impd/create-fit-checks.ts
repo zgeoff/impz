@@ -9,12 +9,12 @@ import { resolveCpuSettings } from '../core/create/resolve-cpu-settings';
 import { resolveDiskBytes } from '../core/create/resolve-disk-bytes';
 import type { CheckFit, FitAsk } from '../core/fits/types';
 import { withRefusal } from '../core/fits/with-refusal';
+import { ImpClashError } from '../core/rows/imp-clash-error';
+import { requireFreeHostLabel } from '../core/rows/require-free-host-label';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import { requireGuestArch } from '../platform/arch/require-guest-arch';
-import { ImpClashError } from '../platform/db/imp-clash-error';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { requireFreeHostLabel } from '../platform/db/require-free-host-label';
 import type { ImageRecord } from '../services/images/storage/image-record';
 import type { ImpdDeps } from './impd-deps';
 

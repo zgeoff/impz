@@ -18,7 +18,6 @@ test('it reads the public claim fields without the claim key', async () => {
 
   expect(read).toStrictEqual({
     ...imp,
-    moveState: 'sending',
     claim: {
       ownerMay: 'keep',
       isHidden: false,

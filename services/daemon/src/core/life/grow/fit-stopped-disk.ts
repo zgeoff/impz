@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { ImpRecord } from '../../rows/list-imps';
 import type { StoppedDiskFit } from './types';
 
 // Grows the filesystem on a disk that no VM uses. False leaves that to the guest's next boot.

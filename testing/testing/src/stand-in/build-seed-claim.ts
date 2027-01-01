@@ -1,15 +1,14 @@
 import type { Claim, ClaimToken } from '@impz/daemon/host/core/claim';
 import { buildRefused } from '@impz/daemon/host/core/refused';
-import type { MoveState } from '@impz/daemon/host/platform/db/to-move-claim';
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 
-export function buildSeedClaim(
-  id: string,
-  name: string,
-  mark: MoveState | 'builder',
-  ticketId?: string,
-): Claim {
+// where a move stands for the imp it claimed, on the host that holds the claim
+export type MoveState = 'sending' | 'receiving' | 'moved';
+
+type Mark = MoveState | 'builder';
+
+export function buildSeedClaim(id: string, name: string, mark: Mark, ticketId?: string): Claim {
   const row = buildSeedClaimColumns(id, name, mark, ticketId);
 
   return {
@@ -23,7 +22,7 @@ export function buildSeedClaim(
 export function buildSeedClaimColumns(
   id: string,
   name: string,
-  mark: MoveState | 'builder',
+  mark: Mark,
   ticketId?: string,
 ): {
   readonly claim_feature: string;
@@ -50,7 +49,7 @@ export function buildSeedClaimColumns(
   };
 }
 
-function buildSeedRefusal(name: string, mark: MoveState | 'builder') {
+function buildSeedRefusal(name: string, mark: Mark) {
   return match(mark)
     .with('builder', () =>
       buildRefused(

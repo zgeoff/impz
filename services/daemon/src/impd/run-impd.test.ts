@@ -1,7 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImpByName } from '../platform/db/list-imps';
+import { readImpByName } from '../core/rows/list-imps';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
 import { IMPD_STARTUP_STEPS } from './impd-startup-steps';

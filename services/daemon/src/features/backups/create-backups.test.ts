@@ -9,7 +9,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { createStubResticCommand } from '../../test-utils/imp-ops/create-stub-restic-command';

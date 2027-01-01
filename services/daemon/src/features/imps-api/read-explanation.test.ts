@@ -3,7 +3,7 @@ import { pruneEvents } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../core/rows/with-imp-transaction';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';

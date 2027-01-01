@@ -10,7 +10,7 @@ import {
   TEMPLATE_RESTORE_KIND,
   WakeParamsSchema,
 } from '../../core/life/load/wake-params';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps } from '../../core/rows/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
 

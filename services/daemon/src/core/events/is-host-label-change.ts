@@ -1,4 +1,4 @@
-import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
+import type { ImpLogEntry } from './imp-log-entry';
 
 // An update that moves an imp to another project gives it another host label, and so renames it
 // on the private networks it belongs to and on its listener, tailnet service and public record.

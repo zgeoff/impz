@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import invariant from 'tiny-invariant';
-import { commitImpWrites, publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpQueries, ImpTransaction } from '../../platform/db/open-database';
-import { joinImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import type { LoggedDatabase } from '../events/open-imp-database';
+import { commitImpWrites, publishAfterCommit } from '../rows/observe-imp-writes';
+import { joinImpTransaction } from '../rows/with-imp-transaction';
+import type { JoinedTransaction } from '../rows/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
 import { isRefused } from './refused';
 import type { Refused } from './refused';

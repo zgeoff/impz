@@ -2,8 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
-import { readImpByName } from '../../../platform/db/list-imps';
 import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
+import { readImpByName } from '../../rows/list-imps';
 import type { ImpID } from '../../tables/types';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
