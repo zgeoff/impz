@@ -8,13 +8,30 @@ import { readStubCalls } from '@zgeoff/testing/bin';
 import { createStubZpool } from './create-stub-zpool';
 
 function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(stack.disposeAsync.bind(stack));
+
   const directory = mkdtempSync(join(tmpdir(), 'imp-stub-zpool-'));
 
-  onTestFinished(() => {
+  stack.defer(() => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  return { directoryPath: directory };
+  const startHeld = (args: string[], release: string) => {
+    const child = Bun.spawn([join(directory, 'zpool'), ...args]);
+
+    // Killing the wrapper alone leaves its shell waiting for this file.
+    stack.defer(async () => {
+      writeFileSync(release, '');
+
+      await child.exited;
+    });
+
+    return child;
+  };
+
+  return { directoryPath: directory, startHeld };
 }
 
 test('it lists no pool before a create', () => {
@@ -116,49 +133,32 @@ test('it makes no pool when a create fails', () => {
   expect(Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode).toBe(1);
 });
 
-test('it marks a held create as started and makes no pool before the release', async () => {
+test('it makes no pool while create is held, then creates it on release', async () => {
   const ctx = setupTest();
   const startedMarker = join(ctx.directoryPath, 'started');
   const release = join(ctx.directoryPath, 'release');
 
   createStubZpool(ctx.directoryPath, { create: { startedMarker, release } });
 
-  const create = Bun.spawn([join(ctx.directoryPath, 'zpool'), 'create', 'tank', '/work/pool.img']);
-
-  onTestFinished(async () => {
-    create.kill('SIGKILL');
-
-    await create.exited;
-  });
+  const create = ctx.startHeld(['create', 'tank', '/work/pool.img'], release);
 
   await waitFor(() => readFileSync(startedMarker), { timeoutMs: 10_000 });
 
-  expect(Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode).toBe(1);
-});
-
-test('it makes the pool of a held create once released', async () => {
-  const ctx = setupTest();
-  const startedMarker = join(ctx.directoryPath, 'started');
-  const release = join(ctx.directoryPath, 'release');
-
-  createStubZpool(ctx.directoryPath, { create: { startedMarker, release } });
-
-  const create = Bun.spawn([join(ctx.directoryPath, 'zpool'), 'create', 'tank', '/work/pool.img']);
-
-  onTestFinished(async () => {
-    create.kill('SIGKILL');
-
-    await create.exited;
-  });
-
-  await waitFor(() => readFileSync(startedMarker), { timeoutMs: 10_000 });
+  const heldList = Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode;
+  const heldExit = create.exitCode;
 
   writeFileSync(release, '');
 
   const exitCode = await create.exited;
 
-  expect(exitCode).toBe(0);
-  expect(Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode).toBe(0);
+  const listed = Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode;
+
+  expect({ heldList, heldExit, exitCode, listed }).toStrictEqual({
+    heldList: 1,
+    heldExit: null,
+    exitCode: 0,
+    listed: 0,
+  });
 });
 
 test('it keeps the pool of a held destroy until the release, then destroys it', async () => {
@@ -170,25 +170,25 @@ test('it keeps the pool of a held destroy until the release, then destroys it', 
 
   Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'create', 'tank', '/work/pool.img']);
 
-  const destroy = Bun.spawn([join(ctx.directoryPath, 'zpool'), 'destroy', '-f', 'tank']);
-
-  onTestFinished(async () => {
-    destroy.kill('SIGKILL');
-
-    await destroy.exited;
-  });
+  const destroy = ctx.startHeld(['destroy', '-f', 'tank'], release);
 
   await waitFor(() => readFileSync(startedMarker), { timeoutMs: 10_000 });
 
   const heldList = Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode;
+  const heldExit = destroy.exitCode;
 
   writeFileSync(release, '');
 
   const exitCode = await destroy.exited;
 
-  expect(heldList).toBe(0);
-  expect(exitCode).toBe(0);
-  expect(Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode).toBe(1);
+  const listed = Bun.spawnSync([join(ctx.directoryPath, 'zpool'), 'list', 'tank']).exitCode;
+
+  expect({ heldList, heldExit, exitCode, listed }).toStrictEqual({
+    heldList: 0,
+    heldExit: null,
+    exitCode: 0,
+    listed: 1,
+  });
 });
 
 test.each([
