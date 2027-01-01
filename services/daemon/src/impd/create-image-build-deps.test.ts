@@ -76,6 +76,37 @@ test('it builds an uploaded context and streams the image last', async () => {
   expect(builder.builtDockerfiles).toStrictEqual(['FROM scratch\n']);
 });
 
+test('it refuses an image whose tree is over IMP_BUILD_IMAGE_MAX_FILES, as 400', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { one: '1\n', two: '2\n', three: '3\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+    cloneDisk: ctx.cloneDisk,
+    env: { IMP_BUILD_IMAGE_MAX_FILES: '1' },
+  });
+
+  const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\n' });
+
+  const building = runUploadedBuild(harness, {
+    token: ctx.rootToken,
+    query: 'name=web',
+    body: tar,
+  });
+
+  await expect(building).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
+  });
+
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 400);
+});
+
 test('it builds under the name and with the Dockerfile path the upload named', async () => {
   const ctx = await setupTest();
 
