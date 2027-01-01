@@ -176,6 +176,8 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `trust_pending`                                                                                       | a column of [`features/credential-broker`](../features/credential-broker.md)                                                              |
 | `image_artifact_id`, `image_id`, `memory_fork_pending`                                                | dropped: a hold on [saved files](./files-and-checkpoints.md) keeps the image, and a memory fork is a create from files that already exist |
 
+An older imp whose row has no image name gets its image's digest as the name.
+
 ## Change an imp
 
 | To change                                                                             | Call                          | Imp must be                            |
@@ -332,20 +334,6 @@ written, and whether labels and ports stay JSON columns.
 - The owner settles whether an imp keeps its creation time, wake count and awake time when it moves.
   "Keep" is the pick, since it keeps its ID and its boot record, and needs one more carried field.
   Until then a moved imp starts them again, as it does now.
-
-## Build it
-
-1. Collect the definition and the rules in the core, and make the five field lists read them. An old
-   imp with no image name gets its digest as the name. Change nothing else.
-2. Move the state table into `decideImpChange`, with today's callers. Add the column test.
-3. Give the fork, the move and the backup `exportImp` and `parseCopy`, one at a time. `parseCopy`
-   reads the backup manifest of each release since 9.0.0.
-4. Declare the parts of policy, exposure and grants over their old columns, in
-   [step 12 of the route](../route.md#12-claims).
-5. Bring the internal create and the API's create to one `createImp`, and delete the other. This
-   needs the stored create of [the life page](./life.md). An upgrade
-   [refuses](../route.md#work-that-is-still-open) while a create of the old kind is open.
-6. Move each feature's columns to its table when that feature moves.
 
 ## Done when
 

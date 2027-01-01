@@ -300,20 +300,6 @@ claim.
   that has moved away, or let the firewall forget a helper.
 - No caller nests two imps, and the guard has no exemption.
 
-## Build it
-
-1. Put today's lock, counts and "running and free" test behind `withImp`, `tryWithImp` and
-   `openGuest`. Change nothing else.
-2. Add the guard, logging only, and then throwing.
-3. Add nullable claim columns, then enforce and recover claims. Keep the old checks for moves and
-   builders until conversion.
-4. Give policy, exposure and grants `writeImp` with the proof. Prepare images to recover builder
-   claims before [conversion](../plan.md#12-claims).
-5. Convert builder kinds to claims in one migration, which
-   [stops on an open move](../route.md#12-claims) and names its row. Give a move its claim from its
-   first step, with the ticket's ID in the token. Stop using the old columns and leave them in place
-   until step 18.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in

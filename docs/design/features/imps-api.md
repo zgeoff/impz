@@ -249,9 +249,9 @@ come from these:
 
 ### What the caller may do
 
-From step 4, compute `canExec` for each caller on the visible imp. Never cache it across calls. A
-claim or parked work can prevent starting new work without changing permission to read the output of
-a running command. Use `allowedActions` for what can start now.
+Compute `canExec` for each caller on the visible imp. Never cache it across calls. A claim or parked
+work can prevent starting new work without changing permission to read the output of a running
+command. Use `allowedActions` for what can start now.
 
 | Action   | Procedures                                 | Right                | In the state                              |
 | -------- | ------------------------------------------ | -------------------- | ----------------------------------------- |

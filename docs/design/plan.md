@@ -213,9 +213,7 @@ Build from [the five restore steps](./core/life.md#a-restore-killed-anywhere),
 [the disk driver](./core/drivers.md#the-disk-driver) and
 [the identity on a disk](./core/files-and-checkpoints.md#whose-identity-a-disk-holds).
 
-Run 8.2a and 8.2b in parallel only while they own separate files. Keep public requests on the
-existing path until 8.2c. Hand the checkpoint service, VM hooks and disk adapters to 8.2c after both
-merge.
+Keep public requests on the existing path until 8.2c.
 
 Until 17.27, a restore returns an imp. In 8.2c, authorized callers find the `imp.restore` entry for
 their imp in `operations.list` and use its ID to follow or cancel it.
@@ -246,7 +244,7 @@ recovers known children. Upgrade again and finish the restore without launching 
 Build from [life](./core/life.md) and [start-and-stop](./core/start-and-stop.md).
 
 Ship 9.1a and 9.1b together in the [one release](./route.md#one-release). Keep the current stop and
-sleep responses until 17.26. After 9.1a merges, hand the shared VM and recovery files to 9.1b.
+sleep responses until 17.26.
 
 In 9.1a, keep recovering existing `vm.sleep` operations. Give forced sleeps with required hook
 writes a distinct operation kind so `v9.0.0-rc.16` parks them on rollback. Interrupt a forced sleep
@@ -391,19 +389,17 @@ In 12.1b, guard both the fast path for a running guest and the queued path.
 claims with open work until it ends.
 
 In 12.3, prepare images to read and recover builder claims. In 12.4, put policy, exposure and grants
-behind the write proof. Keep checking move marks and builder kinds until both pieces land. Then 12.2
-converts the builders, and each new move takes a claim.
+behind the write proof.
 
-In 12.2, convert builder kinds in [one migration](./core/holding-an-imp.md#build-it). No move is
-[open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a move mark,
-an open ticket, an open move start or a staged imp, stop the start and name the row. Check counts by
-owner. Match each builder to the imp ID, owner, token and recovery state of its claim. Stop using
-the old columns. Keep them until step 18.
+In 12.2, give each new move a claim from its first step, and convert builder kinds in one migration.
+No move is [open during the upgrade](./route.md#work-that-is-still-open). When the migration finds a
+move mark, an open ticket, an open move start or a staged imp, stop the start and name the row.
+Check counts by owner. Match each builder to the imp ID, owner, token and recovery state of its
+claim. Stop using the old columns. Keep them until step 18.
 
 Give 12.2 all remaining mark readers and writers. Include the receiving commit in `core/state` and
 `imp-ops/moves`, and checks in `core/turns`, `core/write-imp`, `imps/imps`,
-`services/access/read-access-check.ts`, guest activity and network routing. Hand over the
-compatibility checks from 12.1b, 12.3 and 12.4 at conversion.
+`services/access/read-access-check.ts`, guest activity and network routing.
 
 | Piece                                | Outcome                                                                                                                   | Files it owns                                                                                                                                                                                                | Waits for        | Size   | Finished when                                                                                                                                                     |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

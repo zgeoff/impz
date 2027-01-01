@@ -355,17 +355,6 @@ for await (const event of client.events.stream({ after: position })) {
 - **Assumed:** oRPC's metadata can hold these rules and reach the client's code. Today's access rule
   does so. When it can't, generate one table from the declarations.
 
-## Build steps
-
-1. Move each declaration and its schemas into the owning part. Generate the contract in `libs/api`
-   and compare it with the existing schema. The wire shape stays the same.
-2. Add the five other rules to every procedure, with today's behaviour, and let both sides read
-   them.
-3. Give the calls that change an imp or a checkpoint the `Changed` answer, one group at a time, and
-   change every client with it.
-4. Add `system.fits` in [step 10 of the route](../route.md#10-host-memory-in-the-core), and
-   `allowedActions` and `imps.explain` in step 17. Delete what clients worked out.
-
 ## Done when
 
 A ticked line names the test that proves it. The others stay open. Each path starts in
