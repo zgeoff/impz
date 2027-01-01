@@ -3,6 +3,7 @@ import invariant from 'tiny-invariant';
 import type { createPausedCapture } from '../core/capture/create-paused-capture';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
 import { ImpClaimError } from '../core/claims/imp-claim-error';
+import { toCreateParams } from '../core/create/to-create-params';
 import type { CheckCreate, RunCreateRequest } from '../core/create/types';
 import { exportTwin } from '../core/definition/export-twin';
 import type { Left } from '../core/definition/types';
@@ -27,21 +28,21 @@ import type { PolicyStore } from '../services/network-policy/types';
 import type { ForkGrantsReport } from '../services/secrets-and-grants/grants/types';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointCore } from './build-checkpoint-deps';
+import { buildForkInput } from './build-fork-input';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
 
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 
-interface ForkInput extends Omit<AskedFork, 'caller'> {
+type ForkInput = ReturnType<typeof buildForkInput> & {
   readonly checkCreate: CheckCreate;
-}
+};
 
-type FilledForkInput = Parameters<ForkDeps['createImp']>[0]['input'];
+type FilledFork = Parameters<ForkDeps['createImp']>[0]['input'];
 
 type FoundCheckpoint = Awaited<ReturnType<ForkDeps['readCheckpoint']>>;
 
-interface ForkCreateInput extends Omit<FilledForkInput, 'caller'> {
-  readonly checkCreate: CheckCreate;
+interface ForkCreateInput extends ForkInput, Pick<FilledFork, 'diskFiles' | 'memoryFiles'> {
   readonly checkCopySource: (trx: ImpTransaction) => Promise<void>;
   readonly onInserted: (trx: ImpTransaction, fork: ImpRecord) => Promise<void>;
 }
@@ -80,13 +81,13 @@ export function buildForkDeps(
   core: CheckpointCore,
   host: ForkHost,
 ): ForkDeps {
-  const toCheckedInput = <Input extends AskedFork>(input: Input) => {
-    const { caller, ...fork } = input;
+  const toCheckedInput = (asked: AskedFork): ForkInput => {
+    const fork = buildForkInput(asked);
 
     return {
       ...fork,
       checkCreate: async (queries: ImpQueries) => {
-        const live = await requireLiveCredential(queries, caller, host.now());
+        const live = await requireLiveCredential(queries, asked.caller, host.now());
 
         await requireCreateAccess(queries, {
           input: { name: fork.name, project: fork.project, labels: fork.labels },
@@ -99,11 +100,14 @@ export function buildForkDeps(
 
   const createImp: ForkDeps['createImp'] = async (request) => {
     const answer: { refused?: Refused; grants?: ForkGrantsReport } = {};
-    const principal = request.principal;
+    const asked = request.input;
+    const principal = asked.caller;
     const source = request.source;
 
     const input: ForkCreateInput = {
-      ...toCheckedInput(request.input),
+      ...toCheckedInput(asked),
+      diskFiles: asked.diskFiles,
+      ...(asked.memoryFiles !== undefined && { memoryFiles: asked.memoryFiles }),
       checkCopySource: async (connection) => {
         const refused = await joinCheck(core, connection, request.checkSource);
 
@@ -124,7 +128,7 @@ export function buildForkDeps(
 
     try {
       const fork = await host.runCreate({
-        params: request.params,
+        params: toCreateParams(request.asked),
         principal: principal.id,
         readInput: () => Promise.resolve(input),
       });
