@@ -721,8 +721,7 @@ export async function startTestImpd(
     };
   };
 
-  // A killed start stays parked at its interrupted call. Its listeners already belong to the
-  // new lifecycle, while current.impd still refers to the previous one.
+  // An interrupted start never returns. Keep its stop handle as soon as it can own listeners.
   let stopCurrent: () => Promise<void>;
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
@@ -771,8 +770,6 @@ export async function startTestImpd(
     instance.impd = impd;
 
     await impd.ready;
-
-    impd.stopping.throwIfAborted();
 
     return impd;
   };

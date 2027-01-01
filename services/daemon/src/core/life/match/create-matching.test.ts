@@ -46,7 +46,7 @@ import { readLegacyVmPids } from './read-legacy-vm-pids';
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
-  // A closure here keeps the daemon in setupTest's scope alive until the file ends.
+  // An arrow here shares the other callbacks' scope and keeps the daemon alive until the file ends.
   onTestFinished(stack.disposeAsync.bind(stack));
 
   const next = { wrap: (db: ImpDatabase) => db };
