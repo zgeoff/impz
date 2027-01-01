@@ -10,6 +10,7 @@
     "./addresses/build-range-matcher": "./src/addresses/build-range-matcher.ts",
     "./addresses/parse-address": "./src/addresses/parse-address.ts",
     "./addresses/parse-cidr": "./src/addresses/parse-cidr.ts",
+    "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
     "./test-utils/*": "./src/test-utils/*.ts"
   },
   "dependencies": {

@@ -32,11 +32,14 @@ export interface GuestNetwork {
   // is gone, retiring or claiming already, and loads the closed table into a claiming one.
   readonly closeLease: (lease: SlotLease) => Promise<void>;
 
-  // 'open' leases only. outsideIp is the source address of a guest's traffic, as a socket gives it:
-  // the namespace drops a frame with a source other than the slot's own, and the host drops a
-  // packet from a veth with one.
+  // 'open' leases only. A guest's traffic always comes from its slot's outside address: the
+  // namespace drops a frame with another source, and the host drops a packet from a veth with one.
+  // A socket that has closed gives no address, which finds no lease.
   readonly findLease: (
-    by: { readonly slot: number } | { readonly outsideIp: string } | { readonly leaseId: string },
+    by:
+      | { readonly slot: number }
+      | { readonly outsideIp: string | undefined }
+      | { readonly leaseId: string },
   ) => SlotLease | null;
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
 }

@@ -1,6 +1,6 @@
+import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import { parseSourceAddress } from '../../core/life/leases/parse-source-address';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { parseIpv6, parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
@@ -103,7 +103,7 @@ export function createStubGuestNetwork(
     findLease: (by) =>
       match(by)
         .with({ slot: P.number }, (found) => findOpenLease(found.slot))
-        .with({ outsideIp: P.string }, (found) => findOpenLeaseByAddress(found.outsideIp))
+        .with({ outsideIp: P.any }, (found) => findOpenLeaseByAddress(found.outsideIp ?? ''))
         .with({ leaseId: P.string }, (found) => {
           const slot = Number(
             /^lease-(?<slot>\d+)-/v.exec(found.leaseId)?.groups?.['slot'] ?? Number.NaN,

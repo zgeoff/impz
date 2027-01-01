@@ -87,7 +87,7 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
     fence.noteAccepted(socket.remoteAddress, socket.remotePort);
     socket.on('error', () => {});
 
-    const lease = deps.findLease({ outsideIp: socket.remoteAddress ?? '' });
+    const lease = deps.findLease({ outsideIp: socket.remoteAddress });
 
     if (lease === null) {
       socket.destroy();

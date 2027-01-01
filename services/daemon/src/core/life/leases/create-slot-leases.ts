@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
+import { parseSourceAddress } from '@impz/shared/addresses/parse-source-address';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
 import type { BackgroundWork } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
@@ -16,7 +17,6 @@ import type { SlotLease } from '../../drivers/network/slot-lease';
 import type { ImpID, SavedLease } from '../../drivers/network/types';
 import type { StartHookCalls } from '../hooks/types';
 import { listSlotLeases } from './list-slot-leases';
-import { parseSourceAddress } from './parse-source-address';
 import { pickSetupAction } from './pick-setup-action';
 import { readSlotLease } from './read-slot-lease';
 import { removeSlotLease } from './remove-slot-lease';
@@ -444,25 +444,23 @@ export function createSlotLeases(deps: Readonly<SlotLeasesDeps>): SlotLeases {
       }),
 
     findLease: (by) => {
-      const source = 'outsideIp' in by ? parseSourceAddress(by.outsideIp) : null;
+      const leases = [...openLeases.values()];
 
-      const isHeldBy = (lease: SlotLease): boolean =>
+      return (
         match(by)
-          .with({ slot: P.number }, (found) => lease.slot === found.slot)
-          .with(
-            { outsideIp: P.string },
-            () => source !== null && (lease.outsideIp === source || lease.outsideIp6 === source),
+          .with({ slot: P.number }, (found) => leases.find((lease) => lease.slot === found.slot))
+          .with({ leaseId: P.string }, (found) =>
+            leases.find((lease) => lease.leaseId === found.leaseId),
           )
-          .with({ leaseId: P.string }, (found) => lease.leaseId === found.leaseId)
-          .exhaustive();
+          .with({ outsideIp: P.any }, (found) => {
+            const source = parseSourceAddress(found.outsideIp ?? '');
 
-      for (const lease of openLeases.values()) {
-        if (isHeldBy(lease)) {
-          return lease;
-        }
-      }
-
-      return null;
+            return source === null
+              ? null
+              : leases.find((lease) => lease.outsideIp === source || lease.outsideIp6 === source);
+          })
+          .exhaustive() ?? null
+      );
     },
 
     dialGuest: (lease, port) =>
