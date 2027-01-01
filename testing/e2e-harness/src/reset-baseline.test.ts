@@ -307,7 +307,7 @@ test('#resetBaseline removes the templates a journey made from its imps', async 
 
   await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await host.client.templates.create({ imp: 'e2e-x-dev', name: 'e2e-x-golden', waitSeconds: 25 });
 
   const before = await host.client.images.list();
 
@@ -635,7 +635,7 @@ test('#removeImageIfPresent removes the template it names', async () => {
 
   await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await host.client.templates.create({ imp: 'e2e-x-dev', name: 'e2e-x-golden', waitSeconds: 25 });
 
   await removeImageIfPresent(host.client, 'e2e-x-golden');
 
@@ -661,7 +661,7 @@ test('#removeImageIfPresent fails while an imp boots the image', async () => {
 
   await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  await host.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
+  await host.client.templates.create({ imp: 'e2e-x-dev', name: 'e2e-x-golden', waitSeconds: 25 });
 
   await createReadyImp(host.client, { name: 'e2e-x-copy', image: 'e2e-x-golden' });
 

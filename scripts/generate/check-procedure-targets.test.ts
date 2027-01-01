@@ -99,18 +99,9 @@ test('it accepts an optional reference as a list filter', () => {
   }).not.toThrow();
 });
 
-test('it lets an image call name the imp that a template is made from', () => {
+test('it detects a reference to an imp in an image call', () => {
   const ctx = setupTest();
   const add = ctx.image.input(z.strictObject({ imp: ImpRefSchema })).output('imp');
-
-  expect(() => {
-    checkProcedureTargets('images.add', add, { ImpRefSchema, NameSchema });
-  }).not.toThrow();
-});
-
-test('it detects a reference that an image call hides in another field', () => {
-  const ctx = setupTest();
-  const add = ctx.image.input(z.strictObject({ from: ImpRefSchema })).output('imp');
 
   expect(() => {
     checkProcedureTargets('images.add', add, { ImpRefSchema, NameSchema });

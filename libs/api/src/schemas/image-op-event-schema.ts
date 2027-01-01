@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { ImageSchema } from './image-schema';
 
-export const ImageBuildPhaseSchema = z.enum(['upload', 'pack', 'build', 'pull', 'unpack', 'copy']);
+export const ImageBuildPhaseSchema = z.enum(['upload', 'pack', 'build', 'pull', 'unpack']);
 export const IMAGE_BUILD_LOG_MAX_CHARS = 8192;
 
 const ImageBuildProgressSchema = z.object({

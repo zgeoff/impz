@@ -105,9 +105,10 @@ export function createImpdServices(
     db,
     imps: parts.imps,
     captureDisk: capture.captureDisk,
+    begin: work.beginner.begin,
     runOperation: work.templateOperation.run,
     templateImages: parts.storage.templateImages,
-    requireNewName: parts.storage.images.requireNewName,
+    images: parts.storage.images,
     now: deps.clock.now,
   });
 

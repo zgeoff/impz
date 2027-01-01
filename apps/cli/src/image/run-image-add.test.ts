@@ -5,15 +5,11 @@ import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
-  buildImagePaths,
-  buildMockNewImage,
   buildStubImageBuilder,
   buildStubImpdReleaseFetch,
   createFilesTar,
-  createImage,
   startBuilderImpd,
 } from '@impz/daemon/test-utils';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runImageAdd, runOnHostBuild } from './run-image-add';
 
 async function setupTest() {
@@ -35,11 +31,6 @@ async function setupTest() {
   const harness = await startBuilderImpd(stack, builder, {
     rootToken,
     dataDir: join(directory, 'data'),
-
-    // a template copies the imp's disk, which must stay sparse
-    cloneDisk: async (source, target) => {
-      await Bun.spawn(['cp', '--sparse=always', source, target]).exited;
-    },
   });
 
   const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
@@ -57,37 +48,26 @@ async function setupTest() {
     fetch: sendClientRequest,
   });
 
-  return { rootToken, dataDir: harness.dataDir, db: harness.db, client, sendRequest, calls };
+  return { rootToken, client, sendRequest, calls };
 }
 
-test('#runImageAdd makes a template from an imp through the stream of a current impd', async () => {
+test('#runImageAdd adds an image through the stream of a current impd', async () => {
   const ctx = await setupTest();
-
-  const base = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, base);
-  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const image = await runImageAdd(
     ctx.client,
-    { imp: 'box', name: 'tpl' },
-    'impz templates create',
-    {
-      isTTY: false,
-      write: () => {},
-    },
+    { ref: 'busybox:1.37', name: 'box' },
+    { isTTY: false, write: () => {} },
   );
 
   const received: unknown = image;
 
   expect(received).toStrictEqual({
     id: expect.any(String),
-    name: 'tpl',
-    ref: 'imp:box',
-    digest: expect.stringMatching(/^imp-/u),
-    source: 'imp',
+    name: 'box',
+    ref: 'busybox:1.37',
+    digest: `sha256:${'e'.repeat(64)}`,
+    source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
     arch: expect.toBeOneOf(['x86_64', 'arm64']),
@@ -95,7 +75,7 @@ test('#runImageAdd makes a template from an imp through the stream of a current 
     aliases: [],
   });
 
-  expect(ctx.calls.slice(-2)).toStrictEqual(['system/features', 'images/addStream']);
+  expect(ctx.calls).toStrictEqual(['system/features', 'images/addStream']);
 });
 
 test('#runOnHostBuild builds an image from a directory on the impd host through the stream of a current impd', async () => {
@@ -151,19 +131,11 @@ test('#runOnHostBuild passes on a current impd’s refusal of a context director
 test('#runImageAdd adds through the call that answers at the end on an impd from before imageOpStream', async () => {
   const ctx = await setupTest();
 
-  const base = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, base);
-  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
   const older = buildStubImpdReleaseFetch(ctx.sendRequest, { withoutFeatures: ['imageOpStream'] });
 
   const added = await runImageAdd(
     createImpClient({ url: 'http://impd.test', token: ctx.rootToken, fetch: older.fetch }),
-    { imp: 'box', name: 'tpl' },
-    'impz templates create',
+    { ref: 'busybox:1.37', name: 'box' },
     { isTTY: false, write: () => {} },
   );
 
@@ -171,10 +143,10 @@ test('#runImageAdd adds through the call that answers at the end on an impd from
 
   expect(received).toStrictEqual({
     id: expect.any(String),
-    name: 'tpl',
-    ref: 'imp:box',
-    digest: expect.stringMatching(/^imp-/u),
-    source: 'imp',
+    name: 'box',
+    ref: 'busybox:1.37',
+    digest: `sha256:${'e'.repeat(64)}`,
+    source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
     arch: expect.toBeOneOf(['x86_64', 'arm64']),
@@ -225,21 +197,13 @@ test('#runOnHostBuild builds through the call that answers at the end on an impd
 test('#runImageAdd rejects when impd faults by ending the stream before it answers the image', async () => {
   const ctx = await setupTest();
 
-  const base = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, base);
-  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
   const faulty = buildStubImpdReleaseFetch(ctx.sendRequest, {
     withoutEvents: { 'images/addStream': ['image'] },
   });
 
   const adding = runImageAdd(
     createImpClient({ url: 'http://impd.test', token: ctx.rootToken, fetch: faulty.fetch }),
-    { imp: 'box', name: 'tpl' },
-    'impz templates create',
+    { ref: 'busybox:1.37', name: 'box' },
     { isTTY: false, write: () => {} },
   );
 

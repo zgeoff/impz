@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import type { Image } from '@impz/api';
 import { requireFeatures } from '@impz/client';
+import { waitForTemplate } from '@impz/client/internal';
 import { toProgressOutput } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
@@ -9,6 +10,8 @@ import type { ImpClient } from '../config/create-imp-client';
 import type { ProgressOutput } from '../cp/copy-progress';
 import { runImageAdd, runOnHostBuild } from '../image/run-image-add';
 import { runImageBuild } from '../image/run-image-build';
+import { WAIT_SECONDS } from '../operations/constants';
+import { waitWithProgress } from '../operations/wait-with-progress';
 import { formatImageBuilds, formatImages } from '../output/format-table';
 
 const addCommand = defineCommand({
@@ -26,7 +29,6 @@ const addCommand = defineCommand({
           ref: ctx.values.ref,
           ...(ctx.values.name !== undefined && { name: ctx.values.name }),
         },
-        'impz images add',
         toProgressOutput(ctx.extensions.impz.io),
       );
 
@@ -233,14 +235,21 @@ const templateCreateCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const image = await runImageAdd(
-        client,
-        { imp: ctx.values.imp, name: ctx.values.name },
-        'impz templates create',
-        toProgressOutput(ctx.extensions.impz.io),
-      );
+      const impz = ctx.extensions.impz;
+      const name = ctx.values.name;
 
-      ctx.extensions.impz.print(image, (one) => formatImages([one]));
+      const changed = await client.templates.create({
+        imp: ctx.values.imp,
+        name,
+        waitSeconds: WAIT_SECONDS,
+      });
+
+      const template = await waitForTemplate(client, changed, {
+        name,
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      impz.print(template, (one) => formatImages([one]));
     }),
 });
 

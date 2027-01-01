@@ -1,5 +1,4 @@
 import type { Image, ImageBuildPhase, ImageOpEvent } from '@impz/api';
-import invariant from 'tiny-invariant';
 import type { Handlers, ImageCall, LiveCredential, LiveGuard, Principal } from '../../api/types';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpQueries } from '../../platform/db/open-database';
@@ -20,13 +19,6 @@ interface AddOptions {
   readonly onResolved: (reference: string) => void;
 }
 
-interface TemplateRequest {
-  readonly source: NonNullable<ImageCall['source']>;
-  readonly caller: Principal;
-  readonly name: string;
-  readonly guard: LiveGuard;
-}
-
 interface StreamOptions {
   readonly firstPhase: ImageBuildPhase;
   readonly signal: AbortSignal;
@@ -44,9 +36,6 @@ type StreamAdd = (
 
 interface AuditedAdd {
   readonly caller: Principal;
-
-  // the imp that a template is made from
-  readonly source: ImageCall['source'];
   readonly startedAtMs: number;
   readonly reference: string | null;
 }
@@ -62,7 +51,6 @@ export interface ImagesPartDeps {
     | 'removeImageAlias'
   > &
     Pick<ImageAdds, 'addImage'>;
-  readonly createTemplate: (request: Readonly<TemplateRequest>) => Promise<ImageRecord>;
   readonly requireLive: (principal: Principal, queries?: ImpQueries) => Promise<LiveCredential>;
   readonly streamAdd: StreamAdd;
 
@@ -93,31 +81,18 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
     const caller = call.caller.principal;
     const guard = buildGuard(caller);
 
-    if ('ref' in input) {
-      try {
-        const image = await images.addImage(input.ref, input.name, { ...options, guard });
+    try {
+      const image = await images.addImage(input.ref, input.name, { ...options, guard });
 
-        return await readApiImage(image);
-      } catch (error) {
-        // The end of the credential stops the pull, which fails with an error that says nothing of it.
-        if (call.caller.ended.aborted) {
-          await deps.requireLive(caller);
-        }
-
-        throw error;
+      return await readApiImage(image);
+    } catch (error) {
+      // The end of the credential stops the pull, which fails with an error that says nothing of it.
+      if (call.caller.ended.aborted) {
+        await deps.requireLive(caller);
       }
+
+      throw error;
     }
-
-    invariant(call.source, 'The access check found the source of the template.');
-
-    const image = await deps.createTemplate({
-      source: call.source,
-      caller,
-      name: input.name,
-      guard,
-    });
-
-    return readApiImage(image);
   };
 
   const streamImage = (input: AddInput, call: ImageCall): ReturnType<StreamAdd> => {
@@ -134,13 +109,10 @@ export function createImagesPart(deps: Readonly<ImagesPartDeps>) {
           },
         }),
       {
-        firstPhase: 'imp' in input ? 'copy' : 'pull',
+        firstPhase: 'pull',
         signal: call.signal,
         record: (failure) => {
-          deps.recordAdd(
-            { caller: call.caller.principal, source: call.source, startedAtMs, ...audited },
-            failure,
-          );
+          deps.recordAdd({ caller: call.caller.principal, startedAtMs, ...audited }, failure);
         },
       },
     );

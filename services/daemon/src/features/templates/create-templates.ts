@@ -1,32 +1,23 @@
 import { formatImpRef } from '@impz/api';
 import type { ImpState } from '@impz/api';
 import { toSettledResult, toTagged } from '@zgeoff/std';
+import type { Handlers } from '../../api/types';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID } from '../../core/tables/types';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import type { SourceImp, TemplateDeps, TemplateSteps } from './types';
-
-interface TemplateRequest<PublishCheck> {
-  readonly source: CheckedTarget;
-  readonly name: string;
-  readonly startedBy: string;
-
-  // asks again, in the transaction that names the image, whether the caller may publish it
-  readonly mayPublish: PublishCheck;
-}
+import type { Caller, SourceImp, TemplateDeps, TemplateSteps } from './types';
 
 // Copies an imp's disk into saved files, frees the imp, and then names the files as an image.
-export function createTemplates<Image, PublishCheck>(deps: TemplateDeps<Image, PublishCheck>) {
+export function createTemplates<Published>(deps: TemplateDeps<Published>) {
   const captureSource = async (
-    source: CheckedTarget,
+    call: Caller,
     files: FilesID,
     signal: AbortSignal,
   ): Promise<Refused | SourceImp> => {
     const copy = { hasBegun: false };
 
     const captured = await toSettledResult(
-      deps.withSource(source, signal, async (held) => {
+      deps.withSource(call, signal, async (held) => {
         const refusal = checkSource(held.imp);
 
         if (refusal !== null) {
@@ -52,36 +43,33 @@ export function createTemplates<Image, PublishCheck>(deps: TemplateDeps<Image, P
     throw captured.reason;
   };
 
-  const buildSteps = (
-    source: CheckedTarget,
-    request: TemplateRequest<PublishCheck>,
-  ): TemplateSteps<SourceImp, Image> => {
+  const buildSteps = (name: string, call: Caller): TemplateSteps<SourceImp, Published> => {
     const startedAtMs = deps.now();
     const files = toTagged<FilesID>(`tpl-${deps.newID()}`);
 
     return {
       copy: async (signal) => {
         // the name is checked before the guest is frozen, and again when it is written
-        await deps.requireNewName(request.name);
+        await deps.requireNewName(name);
 
-        return captureSource(source, files, signal);
+        return captureSource(call, files, signal);
       },
       dropCopy: () => deps.dropFiles(files),
       publish: async (imp) => {
         const image = await deps.publishImage(files, {
-          name: request.name,
+          name,
           ref: `imp:${imp.name}`,
 
           // names this template; no registry digest and no Docker image ID has the prefix
           digest: `imp-${deps.newID()}`,
           arch: deps.arch,
           sourceImpID: imp.id,
-          check: request.mayPublish,
+          publisher: call.caller.principal,
         });
 
         deps.logMade({
           imp: imp.name,
-          name: request.name,
+          name,
           durationMs: Math.round(deps.now() - startedAtMs),
         });
 
@@ -90,16 +78,25 @@ export function createTemplates<Image, PublishCheck>(deps: TemplateDeps<Image, P
     };
   };
 
-  return {
-    createTemplate: async (request: TemplateRequest<PublishCheck>): Promise<Image | Refused> => {
-      const found = await deps.readSource(request.source);
+  const procedures: Handlers<'templates'> = {
+    templates: {
+      create: async (input, call) => {
+        const principal = call.caller.principal;
 
-      return deps.runOperation(
-        { impID: found.impID, startedBy: request.startedBy },
-        buildSteps(found.source, request),
-      );
+        await deps.requirePublisher(principal);
+
+        const work = { impID: call.impID, startedBy: deps.formatStarter(principal.id) };
+
+        const begun = await deps.begin(principal.id, () =>
+          deps.runOperation(work, buildSteps(input.name, call)),
+        );
+
+        return call.answer(begun, deps.showImage);
+      },
     },
   };
+
+  return { name: 'templates' as const, procedures };
 }
 
 const COPYABLE: readonly ImpState[] = ['running', 'sleeping', 'stopped', 'error'];
@@ -115,7 +112,7 @@ function checkSource(imp: SourceImp): Refused | null {
 
   if (!imp.isBackedUp) {
     return buildRefused(
-      'PRECONDITION_FAILED',
+      'NOT_BACKED_UP',
       `imp ${formatImpRef(imp)} is left out of backups, and every backup keeps every image: make the template from an imp that is created with backups on`,
     );
   }

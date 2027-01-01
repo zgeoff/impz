@@ -106,8 +106,9 @@ async function setupTest() {
     };
 
     const imageInputs = {
-      'images.add': { imp: 'plot-7', name: 'made' },
-      'images.addStream': { imp: 'plot-7', name: 'made' },
+      'images.add': { ref: 'ubuntu:24.04', name: 'made' },
+      'images.addStream': { ref: 'ubuntu:24.04', name: 'made' },
+      'templates.create': { imp: 'plot-7', name: 'made' },
       'images.remove': { name: 'spare' },
       'images.pin': { name: 'spare' },
       'images.unpin': { name: 'spare' },
@@ -331,7 +332,7 @@ test('#checkpoints.create refuses a builder', async () => {
   });
 });
 
-test('#images.add refuses a template of a builder', async () => {
+test('#templates.create refuses a template of a builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -343,7 +344,7 @@ test('#images.add refuses a template of a builder', async () => {
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
-  const adding = ctx.client.images.add({ imp: 'imp-build-x', name: 'tpl' });
+  const adding = ctx.client.templates.create({ imp: 'imp-build-x', name: 'tpl' });
 
   await expect(adding).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1083,7 +1084,7 @@ test('it refuses a token limited to dev-* an imp from another imp’s template',
 
   await createReadyImp(ctx.client, { name: 'prod' });
 
-  await ctx.client.images.add({ imp: 'prod', name: 'prod-tpl' });
+  await ctx.client.templates.create({ imp: 'prod', name: 'prod-tpl', waitSeconds: 25 });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -1105,7 +1106,7 @@ test('it lets a token limited to dev-* make an imp from its own imp’s template
 
   await createReadyImp(ctx.client, { name: 'dev-src' });
 
-  await ctx.client.images.add({ imp: 'dev-src', name: 'dev-tpl' });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'dev-tpl', waitSeconds: 25 });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -1128,20 +1129,20 @@ test('it names in each template’s audit row the imp whose disk it copied', asy
   await createReadyImp(ctx.client, { name: 'prod' });
   await createReadyImp(ctx.client, { name: 'dev-src' });
 
-  await ctx.client.images.add({ imp: 'prod', name: 'prod-tpl' });
-  await ctx.client.images.add({ imp: 'dev-src', name: 'dev-tpl' });
+  await ctx.client.templates.create({ imp: 'prod', name: 'prod-tpl', waitSeconds: 25 });
+  await ctx.client.templates.create({ imp: 'dev-src', name: 'dev-tpl', waitSeconds: 25 });
 
-  const adds = await waitFor(async () => {
+  const copies = await waitFor(async () => {
     const calls = await listApiCalls(ctx.db, null, 100, null);
 
-    const found = calls.filter((call) => call.procedure === 'images.add');
+    const found = calls.filter((call) => call.procedure === 'templates.create');
 
     expect(found).toHaveLength(2);
 
     return found;
   });
 
-  expect(adds.map((call) => call.imp)).toIncludeSameMembers(['dev-src', 'prod']);
+  expect(copies.map((call) => call.imp)).toIncludeSameMembers(['dev-src', 'prod']);
 });
 
 test('it streams a limited token the events of its imps only', async () => {

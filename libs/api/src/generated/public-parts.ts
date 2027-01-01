@@ -26,9 +26,10 @@ import { PUBLIC as part24 } from './sign-in/public';
 import { PUBLIC as part25 } from './ssh/public';
 import { PUBLIC as part26 } from './tailnet-names/public';
 import { PUBLIC as part27 } from './telemetry/public';
-import { PUBLIC as part28 } from './tunnels/public';
-import { PUBLIC as part29 } from './wake-proxy/public';
-import { PUBLIC as part30 } from './watchdog/public';
+import { PUBLIC as part28 } from './templates/public';
+import { PUBLIC as part29 } from './tunnels/public';
+import { PUBLIC as part30 } from './wake-proxy/public';
+import { PUBLIC as part31 } from './watchdog/public';
 
 export const publicParts = {
   access: part0,
@@ -59,9 +60,10 @@ export const publicParts = {
   ssh: part25,
   'tailnet-names': part26,
   telemetry: part27,
-  tunnels: part28,
-  'wake-proxy': part29,
-  watchdog: part30,
+  templates: part28,
+  tunnels: part29,
+  'wake-proxy': part30,
+  watchdog: part31,
 } as const;
 
 export const partFlagGaps = {
@@ -88,6 +90,7 @@ export const partErrors = {
   UNTRUSTED_HOST: publicParts.moves.errors.UNTRUSTED_HOST,
   FIREWALL_REFUSED: publicParts['network-policy'].errors.FIREWALL_REFUSED,
   POLICY_NOT_IN_FORCE: publicParts['network-policy'].errors.POLICY_NOT_IN_FORCE,
+  NOT_BACKED_UP: publicParts.templates.errors.NOT_BACKED_UP,
   UNAUTHORIZED: { message: 'UNAUTHORIZED' },
   BUSY: { message: 'BUSY' },
   HOST_NEEDS_REBOOT: { message: 'HOST_NEEDS_REBOOT' },
@@ -114,6 +117,7 @@ export const partStatuses = {
   UNTRUSTED_HOST: publicParts.moves.errors.UNTRUSTED_HOST.status,
   FIREWALL_REFUSED: publicParts['network-policy'].errors.FIREWALL_REFUSED.status,
   POLICY_NOT_IN_FORCE: publicParts['network-policy'].errors.POLICY_NOT_IN_FORCE.status,
+  NOT_BACKED_UP: publicParts.templates.errors.NOT_BACKED_UP.status,
   BUSY: 409,
   HOST_NEEDS_REBOOT: 503,
   VM_ALIVE: 409,
@@ -241,4 +245,5 @@ export const procedureOwners = {
   'auth.passkey.reset': 'sign-in',
   'auth.login': 'sign-in',
   'auth.logout': 'sign-in',
+  'templates.create': 'templates',
 } as const;

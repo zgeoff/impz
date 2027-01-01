@@ -602,7 +602,7 @@ test('#operations.list shows the template that a caller asked for to its readers
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'ash' });
 
-  await ctx.client.images.add({ imp: 'ash', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'ash', name: 'tools' });
 
   const reader = await ctx.createCaller('reader', 'read', ['ash']);
   const stranger = await ctx.createCaller('stranger', 'manage', ['web']);

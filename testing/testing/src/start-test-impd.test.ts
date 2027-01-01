@@ -265,7 +265,7 @@ test('it adds a template with no builder image', async () => {
 
   await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
-  await ctx.impd.client.images.add({ name: 'template', imp: 'box' });
+  await ctx.impd.client.templates.create({ name: 'template', imp: 'box', waitSeconds: 25 });
 
   const images = await ctx.impd.client.images.list();
 

@@ -1452,7 +1452,7 @@ test('it makes a template image from an imp', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const template = await ctx.client.images.add({ imp: 'dev', name: 'tools' });
+  const template = await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
 
   expect(template).toMatchObject({ name: 'tools', ref: 'imp:dev', source: 'imp' });
 });
@@ -1469,7 +1469,7 @@ test('it creates an imp from a template image', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.images.add({ imp: 'dev', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
 
   const copy = await createReadyImp(ctx.client, { name: 'copy', image: 'tools' });
 
@@ -1488,7 +1488,7 @@ test('it lists a template image beside the image it came from', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.images.add({ imp: 'dev', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
 
   const images = await ctx.client.images.list();
 

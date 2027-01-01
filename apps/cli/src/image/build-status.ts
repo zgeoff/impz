@@ -13,7 +13,6 @@ const PHASE_WORDS: Readonly<Record<ImageBuildPhase, string>> = {
   build: 'building',
   pull: 'pulling',
   unpack: 'unpacking',
-  copy: 'copying',
 };
 
 const QUIET_LINE_MS = 30_000;

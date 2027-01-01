@@ -2995,7 +2995,6 @@ test('#runBackup records templates with their source imp and an identity reset s
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-  const templates = ctx.impd.templates;
 
   await ctx.createTestImage('base');
 
@@ -3004,8 +3003,8 @@ test('#runBackup records templates with their source imp and an identity reset s
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'dev', name: 'spare' });
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
 
   const run = await backups.runBackup();
@@ -3031,7 +3030,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-  const templates = ctx.impd.templates;
 
   await ctx.createTestImage('base');
 
@@ -3042,8 +3040,8 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
-  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'dev', name: 'spare' });
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
   await backups.runBackup();
 
@@ -5170,7 +5168,7 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-  await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'dev', 'gh');

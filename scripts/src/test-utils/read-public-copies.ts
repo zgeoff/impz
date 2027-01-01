@@ -23,14 +23,7 @@ export function readPublicCopies(source: string) {
 
       names.add(name);
 
-      const base = join(root, name);
-      const entry = join(base, 'public.ts');
-
-      if (tree === 'features' && name === 'templates' && !existsSync(entry)) {
-        continue;
-      }
-
-      if (probeStartupValue(tree, base)) {
+      if (probeStartupValue(tree, join(root, name))) {
         continue;
       }
 

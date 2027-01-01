@@ -86,20 +86,9 @@ export function buildCheckedCall(
         name: ask.name,
         ref: ask.does === 'pin' ? (held?.ref ?? null) : ask.ref,
         held: ask.does === 'pin',
-        sourceImp: null,
       });
 
-    const source = resolved['imp'];
-
-    return {
-      ...common,
-      by,
-      source:
-        source === undefined
-          ? null
-          : { id: toTagged<ImpID>(source.id), name: source.name, project: source.project },
-      recordDetail: options.recordDetail,
-    };
+    return { ...common, by, recordDetail: options.recordDetail };
   }
 
   const [field] = access.fields;

@@ -1,9 +1,9 @@
 import { NameSchema } from '@impz/api';
 import type { ImpClient } from '@impz/client';
+import { waitForTemplate } from '@impz/client/internal';
 import * as z from 'zod';
 import { buildSchemaCheck } from '../check/build-schema-check';
 import { callImpd } from '../impd/call-impd';
-import { readImageStream } from '../impd/read-image-stream';
 import { removeImage } from '../impd/remove-image';
 import type { ResourceHandler, ResourceState } from '../types';
 import { UNKNOWN, splitUnknown } from '../values';
@@ -62,7 +62,15 @@ async function copyTemplate(
 
   const inputs = TemplateInputsSchema.parse(props);
 
-  const image = await readImageStream(client, { imp: inputs.imp, name: inputs.name });
+  const image = await callImpd('templates.create', async () => {
+    const changed = await client.templates.create({
+      imp: inputs.imp,
+      name: inputs.name,
+      waitSeconds: 25,
+    });
+
+    return waitForTemplate(client, changed, { name: inputs.name });
+  });
 
   return { id: inputs.name, outs: { ...props, digest: image.digest } };
 }

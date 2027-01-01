@@ -13,6 +13,9 @@ const Params = z.object({ key: z.string() });
 interface TemplateOperationDeps {
   readonly findRunner: () => Pick<OperationRunner<DurableTransaction>, 'start' | 'run'>;
   readonly newID: () => string;
+
+  // hears the ID of an operation once it is stored
+  readonly noteStored: (operationID: string) => void;
 }
 
 interface StepFailure {
@@ -130,6 +133,8 @@ export function createTemplateOperation(deps: TemplateOperationDeps) {
         parentId: null,
         retryKey: null,
       });
+
+      deps.noteStored(queued.operationId);
 
       await runner.run(queued.operationId);
     } finally {

@@ -9,7 +9,6 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildImpsTarget } from './build-imps-target';
 import { buildNamedAttributes } from './build-named-attributes';
-import { buildUnknownImp } from './build-unknown-imp';
 import { findField } from './find-field';
 import { isMoveNamed } from './is-move-named';
 import { decide } from './principal/decide';
@@ -138,28 +137,30 @@ async function readImageTargets(
 ): Promise<CallTargets> {
   const name = findField(input, 'name') ?? '';
 
-  if (held) {
-    const image = name === '' ? undefined : await deps.readImage(name);
-
-    return {
-      named: [],
-      targets: [{ on: 'image', name, ref: image?.ref ?? null, sourceImp: null, held: true }],
-    };
+  if (!held) {
+    return { named: [], targets: [{ on: 'image', name, ref: findField(input, 'ref'), held }] };
   }
 
-  const hasTemplate = typeof input === 'object' && input !== null && 'imp' in input;
-  const templateFields = hasTemplate ? ['imp'] : [];
+  const image = name === '' ? undefined : await deps.readImage(name);
 
-  const [sourceImp] = await readNamedImps(templateFields, input, deps);
+  return { named: [], targets: [{ on: 'image', name, ref: image?.ref ?? null, held }] };
+}
 
-  // an `imp` that is not a name still marks a template, which no limited caller may add
-  const template = sourceImp?.attributes ?? (hasTemplate ? buildUnknownImp('') : null);
+async function readGrantTargets(
+  fields: readonly string[],
+  secretField: string,
+  input: unknown,
+  deps: CallAccessReaders,
+): Promise<CallTargets> {
+  const named = await readNamedImps(fields, input, deps);
+
+  const imps = named.map((imp) => imp.attributes);
+  const secret = findField(input, secretField);
+  const generation = secret === null ? null : await deps.readSecretGeneration(secret);
 
   return {
-    named: sourceImp === undefined ? [] : [sourceImp],
-    targets: [
-      { on: 'image', name, ref: findField(input, 'ref'), sourceImp: template, held: false },
-    ],
+    named,
+    targets: [{ on: 'grant', imps, secret: { name: secret ?? '', generation } }],
   };
 }
 
@@ -180,24 +181,6 @@ function readNamedImps(
       return { field, text, attributes: buildNamedAttributes(text, ref, record), record };
     }),
   );
-}
-
-async function readGrantTargets(
-  fields: readonly string[],
-  secretField: string,
-  input: unknown,
-  deps: CallAccessReaders,
-): Promise<CallTargets> {
-  const named = await readNamedImps(fields, input, deps);
-
-  const imps = named.map((imp) => imp.attributes);
-  const secret = findField(input, secretField);
-  const generation = secret === null ? null : await deps.readSecretGeneration(secret);
-
-  return {
-    named,
-    targets: [{ on: 'grant', imps, secret: { name: secret ?? '', generation } }],
-  };
 }
 
 async function readForkTargets(input: unknown, deps: CallAccessReaders): Promise<CallTargets> {

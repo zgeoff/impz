@@ -794,7 +794,7 @@ test.each([
 ])('it boots a fork of a template’s copy that $copy with a new identity', async (row) => {
   const ctx = await setupTest();
 
-  await ctx.client.images.add({ imp: 'dev', name: 'tools' });
+  await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
   await ctx.impd.imps.createImp({ name: 'tooled', image: 'tools', start: row.start });
 
   const boots = ctx.fake.boots.length;

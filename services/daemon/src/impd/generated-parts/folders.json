@@ -27,6 +27,7 @@
   "ssh": "features",
   "tailnet-names": "features",
   "telemetry": "features",
+  "templates": "features",
   "tunnels": "features",
   "wake-proxy": "services",
   "watchdog": "features"
