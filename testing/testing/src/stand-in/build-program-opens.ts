@@ -27,7 +27,11 @@ interface ProgramCall {
 // one throws its refusal.
 export function buildProgramOpens(impd: ProgramOpens) {
   const requireImpID = async (name: string, known: string | undefined): Promise<ImpID> => {
-    const id = known === undefined ? await impd.readImpID(name) : known;
+    if (known !== undefined) {
+      return toTagged<ImpID>(known);
+    }
+
+    const id = await impd.readImpID(name);
 
     if (id === undefined) {
       throw Object.assign(new Error(`imp ${name} not found`), { code: 'NOT_FOUND' });

@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { buildRefused } from '@impz/daemon/host/core/refused';
+import type { ImpID } from '@impz/daemon/host/core/types';
+import { toTagged } from '@zgeoff/std';
 import { buildProgramOpens } from './build-program-opens';
 
 type OpenProgram = Parameters<typeof buildProgramOpens>[0]['openProgram'];
@@ -34,9 +36,9 @@ test.each([
     data: { imp: 'dev' },
   });
 
-  expect<unknown>(ctx.openProgram.mock.calls).toStrictEqual([
+  expect(ctx.openProgram.mock.calls).toStrictEqual([
     [
-      'imp-dev',
+      toTagged<ImpID>('imp-dev'),
       expect.any(Function),
       {
         start: { kind: row.kind, request },
@@ -54,9 +56,9 @@ test('it opens an attach that wakes nothing and requires the broker', async () =
 
   await expect(ctx.opens.openAttach('dev', request)).rejects.toMatchObject({ code: 'MOVING' });
 
-  expect<unknown>(ctx.openProgram.mock.calls).toStrictEqual([
+  expect(ctx.openProgram.mock.calls).toStrictEqual([
     [
-      'imp-dev',
+      toTagged<ImpID>('imp-dev'),
       expect.any(Function),
       {
         start: { kind: 'attach', request },
@@ -81,9 +83,9 @@ test('it opens the imp of an earlier read, with its check and its signal', async
 
   await expect(ctx.opens.openExec('dev', request, call)).rejects.toMatchObject({ code: 'MOVING' });
 
-  expect<unknown>(ctx.openProgram.mock.calls).toStrictEqual([
+  expect(ctx.openProgram.mock.calls).toStrictEqual([
     [
-      'imp-before',
+      toTagged<ImpID>('imp-before'),
       call.by,
       {
         start: { kind: 'program', request },

@@ -11,8 +11,9 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
-import { isRecord } from '@zgeoff/std';
+import { isRecord, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { ImpID } from '../../core/tables/types';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -254,8 +255,8 @@ test('it runs an exec through the agent for the resolved VM', async () => {
 
   const events = await Array.fromAsync(stream.events());
 
-  expect<unknown>({ impID: stream.impID, commands, events }).toStrictEqual({
-    impID: imp.id,
+  expect({ impID: stream.impID, commands, events }).toStrictEqual({
+    impID: toTagged<ImpID>(imp.id),
     commands: [['fail']],
     events: [{ type: 'exit', code: 3, signal: 0 }],
   });
