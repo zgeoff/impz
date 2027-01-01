@@ -104,6 +104,7 @@ import type { EventAndOperationWiring } from './wire-event-and-operation-deps';
 import { wireGuestServiceDeps } from './wire-guest-service-deps';
 import type { GuestServiceCore } from './wire-guest-service-deps';
 import { wireHttpsDeps } from './wire-https-deps';
+import type { WiredImpViews } from './wire-imp-views';
 import { wireImpsAPIDeps } from './wire-imps-api-deps';
 import type { ImpsAPIWiring } from './wire-imps-api-deps';
 import { wireWatchdogDeps } from './wire-watchdog-deps';
@@ -208,7 +209,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
     EventAndOperationWiring['imps'] &
     ImpsAPIWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
-  readonly views: EventAndOperationWiring['views'] & ImpsAPIWiring['views'];
+  readonly views: WiredImpViews;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly hostId: string;
   readonly fitChecks: { readonly images: CheckFit };
