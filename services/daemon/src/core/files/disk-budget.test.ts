@@ -7,7 +7,7 @@ import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { buildImpPaths } from './build-imp-paths';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from './disk-budget';
 
 function setupTest() {

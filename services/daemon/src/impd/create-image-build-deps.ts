@@ -1,5 +1,6 @@
 import { ERROR_STATUS_MAP } from '@impz/api';
 import type { Config } from '../config';
+import type { DiskBudget } from '../core/files/disk-budget';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { Principal } from '../platform/caller/types';
@@ -10,7 +11,6 @@ import type { ApiAudit } from '../services/access/audit/api-audit';
 import { requireLiveCredential } from '../services/access/auth/require-live-credential';
 import { requireAllowed } from '../services/access/principal/require-allowed';
 import { buildUploadsDir } from '../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../vm/storage/disk-budget';
 import { buildImageRules } from './build-image-rules';
 import { buildImpdLog } from './build-impd-log';
 import { createImageHelpers } from './create-image-helpers';

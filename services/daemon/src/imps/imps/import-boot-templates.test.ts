@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBootTemplates } from '../../core/files/artifacts/read-boot-templates';
+import { createDiskBudget } from '../../core/files/disk-budget';
 import { createBootTemplates } from '../../core/life/templates/boot-templates';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
@@ -12,7 +13,6 @@ import { seedLegacyTemplateFolder } from '../../test-utils/vm/seed-legacy-templa
 import { buildTemplateKey } from '../../vm/backends/firecracker/build-template-key';
 import { TEMPLATE_WORK } from '../../vm/backends/firecracker/template-work';
 import { buildTemplatesDir } from '../../vm/storage/build-imp-paths';
-import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { importBootTemplates } from './import-boot-templates';
 
 async function setupTest() {

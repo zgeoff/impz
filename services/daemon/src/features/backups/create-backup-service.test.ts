@@ -24,6 +24,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
+import { createDiskBudget } from '../../core/files/disk-budget';
 import type { ImpID } from '../../core/tables/types';
 import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -61,7 +62,6 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { listCheckpoints } from '../checkpoints/checkpoint-record';
 import { createTestExposureStore } from '../public-exposure/test-utils/create-test-exposure-store';
 import { seedImpExposure } from '../public-exposure/test-utils/seed-imp-exposure';

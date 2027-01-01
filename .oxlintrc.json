@@ -310,18 +310,18 @@
           // the saved-file store and what reads its rows
           "daemon-core-files": [
             "services/daemon/src/core/files/artifacts/**",
-            "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-usage-cache,is-usage-change,read-live-storage,trim-imp-logs}.{test.,}ts"
+            "services/daemon/src/core/files/{build-sleep-tag,create-storage-gc,disk-budget,disk-usage-cache,is-usage-change,read-live-storage,trim-imp-logs}.{test.,}ts"
           ],
           // what the saved files take from the VM's folders: the storage contract and its names
           "daemon-files-dependencies": [
             "services/daemon/src/vm/files/write-regular-file.ts",
-            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-replay-disk-id,to-stage-key,types,vm-paths}.ts"
+            "services/daemon/src/vm/storage/{build-staged-artifact-id,constants,disk-full-error,is-delta-part,kept-secret-files,parse-storage-key,print-sweep,storage-backend,to-replay-disk-id,to-stage-key,types,vm-paths}.ts"
           ],
           // the saved-file store and its rows, which the layers above the core call
           "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
           // the saved files outside the store that the layers above the core call
           "daemon-stored-files": [
-            "services/daemon/src/core/files/{build-sleep-tag,disk-usage-cache}.ts"
+            "services/daemon/src/core/files/{build-sleep-tag,disk-budget,disk-usage-cache}.ts"
           ],
           "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
@@ -438,7 +438,8 @@
             "services/daemon/src/vm/host/create-memory-lock.ts",
             "services/daemon/src/vm/runtime/index.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
-            "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,disk-budget,storage-backend}.ts",
+            "services/daemon/src/vm/storage/{build-imp-paths,build-template-stage-key,constants,storage-backend}.ts",
+            "services/daemon/src/core/files/disk-budget.ts",
             "services/daemon/src/core/files/artifacts/{read-boot-templates,types}.ts"
           ],
           "daemon-core-match": ["services/daemon/src/core/life/match/**"],
@@ -520,7 +521,8 @@
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
             "services/daemon/src/services/access/principal/require-allowed.ts",
             "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
-            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths,disk-budget}.ts"
+            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
+            "services/daemon/src/core/files/disk-budget.ts"
           ],
           "daemon-secrets": ["services/daemon/src/services/secrets-and-grants/**"],
           "daemon-secret-files": [
@@ -775,7 +777,8 @@
             "services/daemon/src/platform/build-arrival-keys.ts",
             "services/daemon/src/platform/db/{artifact-row,open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/process/{create-end-watched-stream,get-impd-logger,to-checked-stream,types}.ts",
-            "services/daemon/src/vm/storage/{constants,disk-budget,is-storage-key,parse-storage-key,read-data-blocks,storage-backend,types}.ts",
+            "services/daemon/src/vm/storage/{constants,is-storage-key,parse-storage-key,read-data-blocks,storage-backend,types}.ts",
+            "services/daemon/src/core/files/disk-budget.ts",
             "services/daemon/src/core/files/artifacts/{add-stream-digest,build-artifact-documents,build-artifact-manifest,build-operation-holder,build-part-digests,constants,fetch-publication-schema,is-artifact-holder,parse-part-digests,parse-stored-tag,part-name-schema,read-artifact,remove-operation-holder,require-file-parts,run-part-hashes,to-artifact,to-part-media-type,types,write-holder,write-tag}.ts"
           ],
           "daemon-move-composers": [
@@ -808,7 +811,7 @@
           "daemon-backup-run-inputs": [
             "services/daemon/src/core/capture/create-synced-disk-capture.ts",
             "services/daemon/src/core/turns/types.ts",
-            "services/daemon/src/vm/storage/disk-budget.ts"
+            "services/daemon/src/core/files/disk-budget.ts"
           ],
           "daemon-imported-policy": [
             "services/daemon/src/services/network-policy/resolve-imported-policy.ts"

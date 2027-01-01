@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { buildOperationHolder } from '../../core/files/artifacts/build-operation-holder';
 import type { ArtifactService } from '../../core/files/artifacts/types';
+import type { DiskBudget } from '../../core/files/disk-budget';
 import type { CheckpointRecord } from '../../features/checkpoints/checkpoint-record';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toStageKey } from '../../vm/storage/to-stage-key';

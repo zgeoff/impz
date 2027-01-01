@@ -1,5 +1,6 @@
 import type { Config } from '../config';
 import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk-capture';
+import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
@@ -7,7 +8,6 @@ import type { Principal } from '../platform/caller/types';
 import { formatOperationPrincipal } from '../platform/db/format-operation-principal';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CheckpointDeps } from './create-parts';
 import type { PART_COLUMNS } from './generated-parts/part-columns';

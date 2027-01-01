@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import { createDiskBudget } from '../../../core/files/disk-budget';
 import { createMemoryArtifactRepository } from '../../../test-utils/imp-ops/create-memory-artifact-repository';
 import { createTestArtifactSets } from '../../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
-import { createDiskBudget } from '../../../vm/storage/disk-budget';
 
 async function setupTest() {
   const memory = createMemoryArtifactRepository();

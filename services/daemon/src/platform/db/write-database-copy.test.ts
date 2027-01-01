@@ -17,6 +17,7 @@ import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-pref
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { createDiskBudget } from '../../core/files/disk-budget';
 import { writeApiCall } from '../../services/access/storage/list-api-calls';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
@@ -24,7 +25,6 @@ import { createMigratedDatabaseFile } from '../../test-utils/platform/create-mig
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { seedOAuthUser } from '../../test-utils/platform/seed-oauth-user';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
-import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { openDatabase } from './open-database';
 import { writeMoveTicket } from './read-move-ticket';
 import { readNames } from './read-names';
