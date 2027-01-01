@@ -73,7 +73,6 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
   return Object.assign(ctx, {
     cgroups,
 
-    // The probe sends no request. Answer only the separate connection for snapshot metadata.
     openAgentProbe: async () => {
       const source = await readImpByName(ctx.db, 'dev');
 
@@ -646,13 +645,17 @@ test('it saves memory without service metadata when the services list times out'
   const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
   const meta = await readSleepMeta(ctx.db, fork.id);
 
-  expect(meta).not.toBeNull();
-
   expect({
+    hasMetadata: meta !== null,
     requests: agent.received.map((frame) => decodeMessageFrame(RequestSchema, frame).op),
     fork: fork.state,
     services: meta?.services,
-  }).toStrictEqual({ requests: ['services.list'], fork: 'sleeping', services: undefined });
+  }).toStrictEqual({
+    hasMetadata: true,
+    requests: ['services.list'],
+    fork: 'sleeping',
+    services: undefined,
+  });
 });
 
 test('it stops a source that its VM refuses to resume twice after a fork, and leaves no fork', async () => {
