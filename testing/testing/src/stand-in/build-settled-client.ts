@@ -1,5 +1,5 @@
 import type { Changed, Imp, ImpContract, UpdateResult } from '@impz/api';
-import { ORPCError, waitForOperation } from '@impz/client';
+import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 
@@ -31,20 +31,29 @@ const WAITS = { waitSeconds: 25 } as const;
 
 // A client whose start, stop, sleep, wake and update return the imp once that is done, and whose
 // remove returns once the imp is gone, for the tests that only need the imp in that state. A change
-// that failed throws its code and message.
+// that failed throws its code, its message and its operation's ID, whenever it ended.
 export function buildSettledClient(client: Client): SettledClient {
   const waitForEnd = async (changed: Changed<unknown>) => {
+    const operationId = changed.operationID;
+
+    invariant(operationId !== null, 'work that runs or failed has an operation');
+
     if (changed.state !== 'running') {
       throw new ORPCError(changed.error?.code ?? changed.state, {
         message: changed.error?.message,
+        data: { operationId },
       });
     }
 
-    invariant(changed.operationID !== null, 'work that runs has an operation');
+    try {
+      return await waitForOperation(client, operationId);
+    } catch (error) {
+      if (error instanceof OperationError) {
+        throw new ORPCError(error.code, { message: error.message, data: { operationId } });
+      }
 
-    const ended = await waitForOperation(client, changed.operationID);
-
-    return ended;
+      throw error;
+    }
   };
 
   const settle = async (answer: Promise<Changed<UpdateResult>>): Promise<UpdateResult> => {
