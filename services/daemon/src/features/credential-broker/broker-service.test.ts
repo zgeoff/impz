@@ -24,7 +24,6 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { createReachPolicy } from '../../services/network-policy/create-reach-policy';
 import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
-import { readSecret } from '../../services/secrets-and-grants/storage/read-secret';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
@@ -44,6 +43,7 @@ import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { createTestSecrets } from '../../test-utils/secrets/create-test-secrets';
+import { readStoredSecret } from '../../test-utils/secrets/read-stored-secret';
 import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { GrantHost } from '../../test-utils/secrets/types';
@@ -120,7 +120,7 @@ test('it stores a secret value in an owner-only file the row names', async () =>
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
-  const secret = await readSecret(ctx.db, 'gh');
+  const secret = await readStoredSecret(ctx.db, 'gh');
 
   invariant(secret);
 
@@ -258,7 +258,7 @@ test('it refuses a taken name without replace and keeps the stored value', async
 
   await expect(taken).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const secret = await readSecret(ctx.db, 'gh');
+  const secret = await readStoredSecret(ctx.db, 'gh');
 
   invariant(secret);
 
@@ -273,7 +273,7 @@ test('it writes a replace to a new file and removes the old one', async () => {
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'rotated', replace: true });
 
-  const secret = await readSecret(ctx.db, 'gh');
+  const secret = await readStoredSecret(ctx.db, 'gh');
 
   invariant(secret);
 
@@ -1919,7 +1919,7 @@ test('it keeps the old value and makes no new file when a replace clashes', asyn
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.client.grants.add({ name: 'dev', secret: 'claude' });
 
-  const before = await readSecret(ctx.db, 'claude');
+  const before = await readStoredSecret(ctx.db, 'claude');
 
   const clash = ctx.client.secrets.add({
     name: 'claude',
@@ -1933,7 +1933,7 @@ test('it keeps the old value and makes no new file when a replace clashes', asyn
 
   invariant(before);
 
-  const after = await readSecret(ctx.db, 'claude');
+  const after = await readStoredSecret(ctx.db, 'claude');
   const value = await readFile(join(ctx.dataDir, 'secrets', before.valueFile), 'utf8');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 

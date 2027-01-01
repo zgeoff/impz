@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { openHostDatabase } from '../../../impd/open-host-database';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { seedFileRemoval } from '../../../test-utils/platform/seed-file-removal';
@@ -21,8 +22,9 @@ async function setupTest() {
   const clock = { nowMs: Date.now() };
 
   const harness = await startTestImpd(stack, { brokerNow: () => clock.nowMs });
+  const secretTables = await openStandaloneSecretTables(harness.db);
 
-  return Object.assign(harness, { stack, brokerClock: clock });
+  return Object.assign(harness, { stack, secretTables, brokerClock: clock });
 }
 
 test('it keeps aside a value no row of an older database names', async () => {
@@ -36,7 +38,7 @@ test('it keeps aside a value no row of an older database names', async () => {
 
   await ctx.client.secrets.add({ name: 'late', kind: 'npm', value: 'npm_LATE' });
 
-  const late = await readSecret(ctx.db, 'late');
+  const late = await readSecret(ctx.secretTables, 'late');
 
   invariant(late);
 
@@ -108,7 +110,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
 
   await ctx.client.secrets.add({ name: 'gone', kind: 'github', value: 'ghp_OLD' });
 
-  const saved = await readSecret(ctx.db, 'gone');
+  const saved = await readSecret(ctx.secretTables, 'gone');
 
   invariant(saved);
 
@@ -128,7 +130,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   await ctx.restartImpd();
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
-  const recorded = await listFileRemovals(ctx.db);
+  const recorded = await listFileRemovals(ctx.secretTables);
 
   expect(files).toStrictEqual([]);
   expect(recorded).toStrictEqual([]);
@@ -139,7 +141,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
 
   await ctx.client.secrets.add({ name: 'gone', kind: 'github', value: 'ghp_OLD' });
 
-  const saved = await readSecret(ctx.db, 'gone');
+  const saved = await readSecret(ctx.secretTables, 'gone');
 
   invariant(saved);
 
@@ -158,12 +160,12 @@ test('it removes the old file of a replace that stopped before removing it, on t
 
   await ctx.restartImpd();
 
-  const current = await readSecret(ctx.db, 'gone');
+  const current = await readSecret(ctx.secretTables, 'gone');
 
   invariant(current);
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
-  const recorded = await listFileRemovals(ctx.db);
+  const recorded = await listFileRemovals(ctx.secretTables);
 
   expect(files).toStrictEqual([current.valueFile]);
   expect(recorded).toStrictEqual([]);
@@ -174,7 +176,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
 
   await ctx.client.secrets.add({ name: 'gone', kind: 'github', value: 'ghp_OLD' });
 
-  const saved = await readSecret(ctx.db, 'gone');
+  const saved = await readSecret(ctx.secretTables, 'gone');
 
   invariant(saved);
 
@@ -193,7 +195,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   await ctx.restartImpd();
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
-  const recorded = await listFileRemovals(ctx.db);
+  const recorded = await listFileRemovals(ctx.secretTables);
 
   expect(files).toStrictEqual([saved.valueFile]);
   expect(recorded).toStrictEqual([saved.valueFile]);
@@ -209,7 +211,7 @@ test('it never removes a recorded file that a row still names', async () => {
 
   await ctx.client.secrets.add({ name: 'kept', kind: 'github', value: 'ghp_KEPT' });
 
-  const saved = await readSecret(ctx.db, 'kept');
+  const saved = await readSecret(ctx.secretTables, 'kept');
 
   invariant(saved);
 
@@ -220,7 +222,7 @@ test('it never removes a recorded file that a row still names', async () => {
   await ctx.restartImpd();
 
   const value = await readFile(join(ctx.dataDir, 'secrets', saved.valueFile), 'utf8');
-  const recorded = await listFileRemovals(ctx.db);
+  const recorded = await listFileRemovals(ctx.secretTables);
 
   expect(value).toBe('ghp_KEPT');
   expect(recorded).toStrictEqual([]);

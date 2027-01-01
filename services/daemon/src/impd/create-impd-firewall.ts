@@ -44,6 +44,7 @@ import type { PolicyTables } from '../services/network-policy/storage/open-polic
 import type { PolicyImps, PolicyStore } from '../services/network-policy/types';
 import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
+import { buildSecretTools } from './build-secret-tools';
 import { createNewPolicyWriter } from './create-new-policy-writer';
 import type { NewPolicyCore } from './create-new-policy-writer';
 import { createSecretsAndGrants } from './create-parts';
@@ -144,7 +145,7 @@ export async function createImpdFirewall(
     oauthFetch: deps.broker?.oauthFetch ?? sendWithCA,
     resolveUpstream,
     now: brokerNow,
-    timer: deps.tickerTimer,
+    ...buildSecretTools(deps.tickerTimer),
   });
 
   plan.secrets = secrets;

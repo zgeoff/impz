@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
+import { buildRefused } from '../../../core/tables/refused';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
@@ -7,16 +9,22 @@ import { createTestDatabase } from '../../../test-utils/platform/create-test-dat
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
-import { buildCredentialGoneError } from '../../access/build-credential-gone-error';
 import { listGrantedHosts } from './list-granted-hosts';
 import { readSecret } from './read-secret';
 import { removeSecret, upsertSecret } from './upsert-secret';
 
-test('#upsertSecret writes no secret when its check fails', async () => {
-  const ctx = await createTestDatabase();
+async function setupTest() {
+  const database = await createTestDatabase();
+  const storage = await openStandaloneSecretTables(database.db);
 
-  const upserting = upsertSecret(
-    ctx.db,
+  return { ...database, storage };
+}
+
+test('#upsertSecret writes no secret when its check refuses', async () => {
+  const ctx = await setupTest();
+
+  const outcome = await upsertSecret(
+    ctx.storage,
     {
       name: 'gh',
       kind: 'static',
@@ -25,24 +33,23 @@ test('#upsertSecret writes no secret when its check fails', async () => {
       oauth: null,
     },
     false,
-    () => Promise.reject(buildCredentialGoneError()),
+    () => Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
   );
 
-  await expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  const stored = await readSecret(ctx.storage, 'gh');
 
-  const stored = await readSecret(ctx.db, 'gh');
-
+  expect(outcome).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
   expect(stored).toBeUndefined();
 });
 
 test('#upsertSecret runs its check first in the transaction', async () => {
-  const ctx = await createTestDatabase();
+  const ctx = await setupTest();
 
   const log = buildStatementLog(ctx.db);
   const before: (string | undefined)[] = [];
 
   await upsertSecret(
-    ctx.db,
+    ctx.storage,
     {
       name: 'gh',
       kind: 'static',
@@ -54,7 +61,7 @@ test('#upsertSecret runs its check first in the transaction', async () => {
     () => {
       before.push(log.statements.at(-1));
 
-      return Promise.resolve();
+      return Promise.resolve(null);
     },
   );
 
@@ -62,7 +69,7 @@ test('#upsertSecret runs its check first in the transaction', async () => {
 });
 
 test('it drops every grant of a rebound secret in one commit', async () => {
-  const ctx = await createTestDatabase();
+  const ctx = await setupTest();
 
   await createImp(ctx.db, buildMockNewImp({ name: 'dev', slot: 1, ip: '10.0.0.2' }));
 
@@ -85,7 +92,7 @@ test('it drops every grant of a rebound secret in one commit', async () => {
   const log = buildStatementLog(ctx.db);
 
   const outcome = await upsertSecret(
-    ctx.db,
+    ctx.storage,
     {
       name: 'api',
       kind: 'static',
@@ -97,7 +104,7 @@ test('it drops every grant of a rebound secret in one commit', async () => {
 
   const written = log.readWriteTransaction('secrets');
 
-  const left = await listGrantedHosts(ctx.db, null);
+  const left = await listGrantedHosts(ctx.storage, null);
 
   expect(outcome).toMatchObject({ kind: 'saved', droppedGrants: 2 });
   expect(left).toStrictEqual([]);
@@ -109,32 +116,33 @@ test('it drops every grant of a rebound secret in one commit', async () => {
   expect(written.at(-1)).toBe('commit');
 });
 
-test('#removeSecret removes nothing when its check fails', async () => {
-  const ctx = await createTestDatabase();
+test('#removeSecret removes nothing when its check refuses', async () => {
+  const ctx = await setupTest();
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
-  const removing = removeSecret(ctx.db, 'gh', () => Promise.reject(buildCredentialGoneError()));
+  const removed = await removeSecret(ctx.storage, 'gh', () =>
+    Promise.resolve(buildRefused('UNAUTHORIZED', 'the token is gone')),
+  );
 
-  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  const stored = await readSecret(ctx.storage, 'gh');
 
-  const stored = await readSecret(ctx.db, 'gh');
-
+  expect(removed).toStrictEqual(buildRefused('UNAUTHORIZED', 'the token is gone'));
   expect(stored).toMatchObject({ name: 'gh' });
 });
 
 test('#removeSecret runs its check first in the transaction', async () => {
-  const ctx = await createTestDatabase();
+  const ctx = await setupTest();
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.a1' });
 
   const log = buildStatementLog(ctx.db);
   const before: (string | undefined)[] = [];
 
-  await removeSecret(ctx.db, 'gh', () => {
+  await removeSecret(ctx.storage, 'gh', () => {
     before.push(log.statements.at(-1));
 
-    return Promise.resolve();
+    return Promise.resolve(null);
   });
 
   expect(before).toStrictEqual(['begin']);

@@ -7,6 +7,7 @@ import invariant from 'tiny-invariant';
 import type { Principal } from '../../../api/types';
 import type { ImpID } from '../../../core/tables/types';
 import type { Check } from '../../../core/write-imp/ask';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -40,7 +41,9 @@ async function setupTest() {
     return { imp: by, secret: () => by };
   };
 
-  return Object.assign(harness, { buildCheck });
+  const secretTables = await openStandaloneSecretTables(harness.db);
+
+  return Object.assign(harness, { buildCheck, secretTables });
 }
 
 test('it makes exactly one of two clashing grants made at once, and refuses the other', async () => {
@@ -68,7 +71,7 @@ test('it makes exactly one of two clashing grants made at once, and refuses the 
 
   invariant(dev);
 
-  const granted = await listGrantedRules(ctx.db, dev.id);
+  const granted = await listGrantedRules(ctx.secretTables, dev.id);
 
   const hosts = granted.map((each) => each.rule.host);
 
@@ -156,7 +159,7 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
     ctx.client.grants.add({ name: 'dev', secret: 'npm' }),
   ]);
 
-  const granted = await listGrantedRules(ctx.db, copy.id);
+  const granted = await listGrantedRules(ctx.secretTables, copy.id);
 
   const hosts = granted.map((each) => each.rule.host);
 

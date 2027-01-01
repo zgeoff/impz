@@ -3,8 +3,8 @@ import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
   buildMockGithubAppKey,
-  createSecretFiles,
   createStubBrokerTokenEndpoint,
+  openSecretFiles,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
@@ -1003,7 +1003,7 @@ test.each([
       stdin: 'meadow-lantern-value\n',
     });
 
-    const files = createSecretFiles(ctx.dataDir);
+    const files = openSecretFiles(ctx.dataDir);
     const values = files.list().map((path) => files.read(path));
 
     expect(result).toStrictEqual({ stdout, stderr: '', code: 0 });

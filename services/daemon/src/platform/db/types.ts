@@ -16,13 +16,6 @@ export type SendOutcome = 'moved' | 'aborted';
 
 export type MoveSendStep = 'prepared' | 'streaming' | 'sent';
 
-// A repo's GitHub ID, by its owner and name in lower case, such as octo-org/widgets, so two
-// accounts' repos of one name never share a pin
-export interface RepoPin {
-  readonly name: string;
-  readonly id: number;
-}
-
 type DiskColumn = 'disk_bytes' | 'disk_changed_at_ms' | 'disk_grow_pending';
 
 // Only writeImpFact opens this view of imps on its transaction.

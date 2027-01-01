@@ -284,7 +284,10 @@ export function createParts(
       audit,
       applyGrants: rights.secrets.applyGrants,
     }),
-    createSecretsAndGrantsPart(rights.secrets),
+    createSecretsAndGrantsPart(
+      rights.secrets,
+      (message) => new ImpdError('BAD_REQUEST', { message }),
+    ),
     createNetworkPolicyPart(rights.policy),
     createCredentialBrokerPart({
       storage: brokerTables,

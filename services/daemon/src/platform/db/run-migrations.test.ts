@@ -8,11 +8,12 @@ import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { openMCPAuthAdmin } from '@zgeoff/mcp-auth';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
-import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
+import { openStandaloneSecretTables } from '../../impd/open-standalone-secret-tables';
 import { listGrantedRules } from '../../services/secrets-and-grants/storage/list-granted-rules';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { openSecretFiles } from '../../test-utils/secrets/open-secret-files';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
 import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
@@ -466,7 +467,7 @@ test('#runMigrations leaves the broker reading the old value file in the grantab
 
   await runMigrationsTo(db, '019_add_imp_max_memory');
 
-  const files = createSecretFiles(dataDir);
+  const files = openSecretFiles(dataDir);
 
   files.write('gh', 'old-value');
 
@@ -488,7 +489,8 @@ test('#runMigrations leaves the broker reading the old value file in the grantab
 
   await runMigrations(db);
 
-  const granted = await listGrantedRules(db, 'imp');
+  const storage = await openStandaloneSecretTables(db);
+  const granted = await listGrantedRules(storage, 'imp');
 
   expect(granted.map((each) => files.read(each.valueFile))).toStrictEqual(['old-value']);
 });
@@ -1245,7 +1247,8 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
 
   await runMigrations(db);
 
-  const granted = await listGrantedRules(db, 'imp');
+  const storage = await openStandaloneSecretTables(db);
+  const granted = await listGrantedRules(storage, 'imp');
 
   expect(granted).toStrictEqual([
     {

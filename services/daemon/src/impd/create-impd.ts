@@ -15,6 +15,7 @@ import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { removePartialDatabaseCopies } from '../platform/db/write-database-copy';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import { writeFileDurably } from '../platform/process/write-file-durably';
 import { readTailscaleStatus } from '../services/access/auth/tailscale-status';
 import { wireBuilders } from '../services/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../services/images/rootfs/read-mke2fs-tar-failure';
@@ -221,7 +222,7 @@ async function startImpdParts(
 
   begin('beforeImps');
 
-  const secretFiles = createSecretFiles(config.dataDir);
+  const secretFiles = createSecretFiles(config.dataDir, writeFileDurably);
 
   // the guest network exists once the imps do, and the firewall's services read leases from it
   const leaseView: LeaseView = { network: null };

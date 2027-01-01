@@ -1,7 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import type { ImpID, Trx } from '../../../core/tables/types';
-import { resolveSecretTables } from './resolve-secret-tables';
-import type { GrantRow, SecretRow, SecretTableSource } from './types';
+import type { GrantRow, SecretRow, SecretTables } from './types';
 
 export interface LiveGrant {
   readonly grant: GrantRow;
@@ -12,12 +11,10 @@ export interface LiveGrant {
 // It reads the grants first: a secret that is bound again before the second read has another
 // generation there, so an old grant never pairs with a new binding.
 export async function listLiveGrants(
-  source: SecretTableSource,
+  storage: SecretTables,
   impID: string | null,
   trx?: Trx,
 ): Promise<LiveGrant[]> {
-  const storage = await resolveSecretTables(source);
-
   const query = storage.tables.select(trx).from('grants').orderBy('secret_name', 'asc');
 
   const grants = await (

@@ -1,11 +1,12 @@
+import { buildSecretTools } from '../../impd/build-secret-tools';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import type { TickerTimer } from '../../platform/process/ticker';
 import { createSecretsAndGrants } from '../../services/secrets-and-grants/create-secrets-and-grants';
-import { createSecretFiles } from '../../services/secrets-and-grants/secrets/secret-files';
 import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import { createTestSecretCore } from './create-test-secret-core';
+import { openSecretFiles } from './open-secret-files';
 
 interface TestSecretsHost {
   readonly db: ImpDatabase;
@@ -24,11 +25,11 @@ export async function createTestSecrets(
     secretTables: core.secretTables,
     imps: core.imps,
     listImps: () => listImps(host.db),
-    files: createSecretFiles(host.dataDir),
+    files: openSecretFiles(host.dataDir),
     isIdentityOn: false,
     oauthFetch: createSendWithCA(fetch),
     resolveUpstream: (upstream) => ({ origin: `https://${upstream}`, ca: null }),
     now: Date.now,
-    timer: host.tickers.timer,
+    ...buildSecretTools(host.tickers.timer),
   });
 }

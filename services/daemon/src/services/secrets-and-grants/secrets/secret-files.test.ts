@@ -14,6 +14,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeFileDurably } from '../../../platform/process/write-file-durably';
 import { createSecretFiles } from './secret-files';
 
 async function setupTest() {
@@ -27,7 +28,7 @@ async function setupTest() {
 test('it makes the secrets directory owner-only', async () => {
   const ctx = await setupTest();
 
-  createSecretFiles(ctx.directoryPath);
+  createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   expect(statSync(join(ctx.directoryPath, 'secrets')).mode & 0o777).toBe(0o700);
 });
@@ -36,7 +37,7 @@ test('it makes an existing secrets directory owner-only', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'secrets'), { mode: 0o755 });
-  createSecretFiles(ctx.directoryPath);
+  createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   expect(statSync(join(ctx.directoryPath, 'secrets')).mode & 0o777).toBe(0o700);
 });
@@ -44,7 +45,7 @@ test('it makes an existing secrets directory owner-only', async () => {
 test('it writes a value to an owner-only file', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('github', 'ghp_value');
 
@@ -57,12 +58,15 @@ test("it flushes a new secret's file and its directory to the disk", async () =>
 
   const synced: string[] = [];
 
-  const files = createSecretFiles(ctx.directoryPath, {
-    sync: (fd) => {
-      synced.push(readlinkSync(`/proc/self/fd/${String(fd)}`));
+  const files = createSecretFiles(ctx.directoryPath, (path, data, options) => {
+    writeFileDurably(path, data, {
+      ...options,
+      sync: (fd) => {
+        synced.push(readlinkSync(`/proc/self/fd/${String(fd)}`));
 
-      fsyncSync(fd);
-    },
+        fsyncSync(fd);
+      },
+    });
   });
 
   files.write('github.a1', 'ghp_value');
@@ -79,7 +83,7 @@ test("it flushes a new secret's file and its directory to the disk", async () =>
 test('it replaces a written value and leaves no temp file', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('github', 'ghp_value');
   files.write('github', 'ghp_other');
@@ -91,7 +95,7 @@ test('it replaces a written value and leaves no temp file', async () => {
 test('it reads a value file', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'github'), 'ghp_value');
 
@@ -101,7 +105,7 @@ test('it reads a value file', async () => {
 test('it reads a missing value file as null', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   expect(files.read('github')).toBeNull();
 });
@@ -109,7 +113,7 @@ test('it reads a missing value file as null', async () => {
 test('it throws when a value file cannot be read for another reason than its absence', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'secrets', 'github'));
 
@@ -119,7 +123,7 @@ test('it throws when a value file cannot be read for another reason than its abs
 test('it removes a value file', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('github', 'ghp_value');
   files.remove('github');
@@ -130,7 +134,7 @@ test('it removes a value file', async () => {
 test('it moves the files no row names, temp files included, into a dated directory', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'kept.a1'), 'kept');
   writeFileSync(join(ctx.directoryPath, 'secrets', 'late.b2'), 'late');
@@ -157,7 +161,7 @@ test('it moves the files no row names, temp files included, into a dated directo
 test('it never moves a file a row names', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'kept.a1'), 'kept');
   writeFileSync(join(ctx.directoryPath, 'secrets', 'late.b2'), 'late');
@@ -173,7 +177,7 @@ test('it never moves a file a row names', async () => {
 test('it makes the orphans directories owner-only', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'late.b2'), 'late');
 
@@ -190,7 +194,7 @@ test('it makes the orphans directories owner-only', async () => {
 test('it makes no directory when every file has a row', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'kept.a1'), 'kept');
 
@@ -206,7 +210,7 @@ test('it makes no directory when every file has a row', async () => {
 test('it makes no new dated directory on a later sweep with nothing orphaned', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', 'kept.a1'), 'kept');
   writeFileSync(join(ctx.directoryPath, 'secrets', 'late.b2'), 'late');
@@ -225,7 +229,7 @@ test('it makes no new dated directory on a later sweep with nothing orphaned', a
 test('it keeps aside a file where the orphans directory goes', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   writeFileSync(join(ctx.directoryPath, 'secrets', '.orphaned'), 'not a directory');
 
@@ -238,7 +242,7 @@ test('it keeps aside a file where the orphans directory goes', async () => {
 test('it keeps aside a symlink where the orphans directory goes, and never follows it', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'elsewhere'), { mode: 0o755 });
 
@@ -257,7 +261,7 @@ test('it keeps aside a symlink where the orphans directory goes, and never follo
 test('it throws when the orphans directory cannot be checked', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   // a file where the secrets directory was: every path under it is ENOTDIR
   rmSync(join(ctx.directoryPath, 'secrets'), { recursive: true });
@@ -271,7 +275,7 @@ test('it throws when the orphans directory cannot be checked', async () => {
 test('it lists no kept directory before any', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   expect(files.listKept()).toStrictEqual([]);
 });
@@ -279,7 +283,7 @@ test('it lists no kept directory before any', async () => {
 test('it lists a kept directory with its files, size and start time', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'secrets', '.orphaned', '2026-10-04T05-30-00.000Z'), {
     recursive: true,
@@ -304,7 +308,7 @@ test('it lists a kept directory with its files, size and start time', async () =
 test('it lists a kept directory whose name is no time with no start time', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'secrets', '.orphaned', 'by-hand'), { recursive: true });
 
@@ -322,7 +326,7 @@ test('it lists a kept directory whose name is no time with no start time', async
 test('it lists no kept directory for a file in the orphans directory', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'secrets', '.orphaned'));
   writeFileSync(join(ctx.directoryPath, 'secrets', '.orphaned', 'stray'), 'x');
@@ -333,7 +337,7 @@ test('it lists no kept directory for a file in the orphans directory', async () 
 test('it throws when the kept directories cannot be checked', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   // a file where the secrets directory was: every path under it is ENOTDIR
   rmSync(join(ctx.directoryPath, 'secrets'), { recursive: true });
@@ -345,7 +349,7 @@ test('it throws when the kept directories cannot be checked', async () => {
 test('it lists every file, those kept aside included, by a path it reads, and no directory', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('early.01', 'ghp_EARLY');
   files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
@@ -362,7 +366,7 @@ test('it lists every file, those kept aside included, by a path it reads, and no
 test('it removes a kept directory by name', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   mkdirSync(join(ctx.directoryPath, 'secrets', '.orphaned', '2026-10-04T05-30-00.000Z'), {
     recursive: true,
@@ -378,7 +382,7 @@ test.each([[''], ['a/b'], ['.'], ['..']])(
   async (name) => {
     const ctx = await setupTest();
 
-    const files = createSecretFiles(ctx.directoryPath);
+    const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
     expect(() => {
       files.removeKept(name);
@@ -389,7 +393,7 @@ test.each([[''], ['a/b'], ['.'], ['..']])(
 test('it rewrites a file in place by name, owner-only, and leaves no temp file', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('codex.a1', '{"v":1,"n":"old"}');
   files.rewrite('codex.a1', '{"v":1,"n":"new"}');
@@ -402,7 +406,7 @@ test('it rewrites a file in place by name, owner-only, and leaves no temp file',
 test('it throws and leaves no temp file when a rewrite cannot rename into place', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   // a directory where the file goes: the rename fails
   mkdirSync(join(ctx.directoryPath, 'secrets', 'codex.a1'));
@@ -419,7 +423,7 @@ test('it throws and leaves no temp file when a rewrite cannot rename into place'
 test('it rewrites a value of many bytes whole', async () => {
   const ctx = await setupTest();
 
-  const files = createSecretFiles(ctx.directoryPath);
+  const files = createSecretFiles(ctx.directoryPath, writeFileDurably);
 
   files.write('codex.a1', 'old');
   files.rewrite('codex.a1', `{"v":1,"n":"${'é'.repeat(300_000)}"}`);

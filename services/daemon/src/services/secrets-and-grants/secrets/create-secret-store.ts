@@ -1,12 +1,8 @@
 import type { ImpAttributes, Secret, SecretAdd } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { Trx } from '../../../core/tables/types';
-import {
-  buildConflictError,
-  buildNotFoundError,
-} from '../../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../../platform/errors/impd-error';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { buildRefused, isRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
+import type { Log, Trx } from '../../../core/tables/types';
 import type { InstallationTokenCache } from '../github-app/create-installation-tokens';
 import { formatGithubAppFile, parseGithubAppFile } from '../github-app/github-app-file';
 import type { MintFailure } from '../github-app/installation-tokens';
@@ -16,19 +12,23 @@ import { removeFileRemoval } from '../storage/list-file-removals';
 import { listLiveGrants } from '../storage/list-live-grants';
 import { listSecrets } from '../storage/list-secrets';
 import { readSecret } from '../storage/read-secret';
-import { resolveSecretTables } from '../storage/resolve-secret-tables';
-import type { NewSecret, SecretRecord, SecretTableSource } from '../storage/types';
+import type { NewSecret, SecretRecord, SecretTables } from '../storage/types';
 import { createSecret, removeSecret, upsertSecret } from '../storage/upsert-secret';
 import type { SecretStore } from '../types';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
-import { requireHostCaller } from './require-host-caller';
 import { buildValueFile } from './secret-files';
 import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
 
+interface SavedSecret {
+  readonly secret: SecretRecord;
+  readonly oldValueFile: string | null;
+  readonly droppedGrants: number;
+}
+
 export interface SecretStoreDeps {
-  readonly db: SecretTableSource;
+  readonly storage: SecretTables;
 
   // by name, the order in which a secret names its imps
   readonly listImps: () => Promise<readonly ImpAttributes[]>;
@@ -39,10 +39,11 @@ export interface SecretStoreDeps {
   readonly applyGrants: () => Promise<void>;
   readonly isIdentityOn: boolean;
   readonly now: () => number;
+  readonly log: Log;
 }
 
 export function createSecretStore(deps: SecretStoreDeps): SecretStore {
-  const db = deps.db;
+  const storage = deps.storage;
   const files = deps.files;
   const refresher = deps.refresher;
   const now = deps.now;
@@ -50,7 +51,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const listHolders = async (): Promise<
     { readonly secret: string; readonly imp: ImpAttributes }[]
   > => {
-    const live = await listLiveGrants(db, null);
+    const live = await listLiveGrants(storage, null);
     const imps = await deps.listImps();
 
     return imps.flatMap((imp) =>
@@ -118,30 +119,36 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const writeSecretRow = async (
     secret: Readonly<NewSecret>,
     input: Readonly<SecretAdd>,
-    check: (trx: Trx) => Promise<void>,
-  ): Promise<{
-    readonly secret: SecretRecord;
-    readonly oldValueFile: string | null;
-    readonly droppedGrants: number;
-  }> => {
+    check: (trx: Trx) => Promise<Refused | null>,
+  ): Promise<SavedSecret | Refused> => {
+    if (input.replace !== true) {
+      const made = await createSecret(storage, secret, check);
+
+      if (made === null) {
+        return buildRefused('CONFLICT', `secret ${secret.name} already exists`, {
+          kind: 'secret',
+          name: secret.name,
+        });
+      }
+
+      return isRefused(made) ? made : { secret: made, oldValueFile: null, droppedGrants: 0 };
+    }
+
+    const outcome = await upsertSecret(storage, secret, input.rebind === true, check);
+
+    return outcome.kind === 'binding-changed' ? buildBindingRefusal(secret.name) : outcome;
+  };
+
+  // leaves no value file behind when the row isn't written
+  const writeRowOrRemoveFile: typeof writeSecretRow = async (secret, input, check) => {
     try {
-      if (input.replace !== true) {
-        const made = await createSecret(db, secret, check);
+      const written = await writeSecretRow(secret, input, check);
 
-        if (made === null) {
-          throw buildConflictError('secret', secret.name);
-        }
-
-        return { secret: made, oldValueFile: null, droppedGrants: 0 };
+      if (isRefused(written)) {
+        files.remove(secret.valueFile);
       }
 
-      const outcome = await upsertSecret(db, secret, input.rebind === true, check);
-
-      if (outcome.kind === 'binding-changed') {
-        throw buildBindingChangedError(secret.name);
-      }
-
-      return outcome;
+      return written;
     } catch (error) {
       files.remove(secret.valueFile);
       throw error;
@@ -165,9 +172,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     try {
       files.remove(file);
 
-      await removeFileRemoval(db, file);
+      await removeFileRemoval(storage, file);
     } catch (error) {
-      getImpdLogger('broker').warning('could not remove an old secret value file: {error}', {
+      deps.log.warn('could not remove an old secret value file: {error}', {
         error: getErrorMessage(error),
       });
     }
@@ -178,17 +185,17 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       const binding = buildStoredBinding(input);
 
       if (!deps.isIdentityOn && binding.rules.some((rule) => rule.identity === true)) {
-        throw new ImpdError('PRECONDITION_FAILED', {
-          message:
-            'identity is off on this impd; set IMP_IDENTITY_ISSUER and restart it before a secret asks for it',
-        });
+        return buildRefused(
+          'PRECONDITION_FAILED',
+          'identity is off on this impd; set IMP_IDENTITY_ISSUER and restart it before a secret asks for it',
+        );
       }
 
       if (binding.githubApp !== undefined) {
         const minted = await deps.tokens.test(binding.githubApp, input.value);
 
         if (minted.kind === 'failed') {
-          throw buildMintFailedError(minted);
+          return buildMintRefusal(minted);
         }
       }
 
@@ -200,18 +207,28 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
 
         // decides the caller's grants again, on the row as the write's own transaction reads it,
         // then writes the value file, so nothing reaches the disk for a caller it refuses; a later
-        // failure removes the file again
-        const check = async (trx: Trx): Promise<void> => {
-          await requireHostCaller(trx, by);
+        // refusal or failure removes the file again
+        const check = async (trx: Trx): Promise<Refused | null> => {
+          const refused = await by?.(trx);
+
+          if (isRefused(refused)) {
+            return refused;
+          }
 
           files.write(valueFile, valueText);
+
+          return null;
         };
 
-        const written = await writeSecretRow(
+        const written = await writeRowOrRemoveFile(
           { name: input.name, ...binding, valueFile },
           input,
           check,
         );
+
+        if (isRefused(written)) {
+          return written;
+        }
 
         if (written.oldValueFile !== null) {
           await removeDisplacedFile(written.oldValueFile);
@@ -222,6 +239,10 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         return written;
       });
 
+      if (isRefused(saved)) {
+        return saved;
+      }
+
       // outside the lock: the drain waits on requests whose mint records its outcome under it
       if (saved.oldValueFile !== null) {
         await deps.applyGrants();
@@ -231,14 +252,14 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         await refresher.refresh(input.name, true);
       }
 
-      const latest = await readSecret(db, input.name);
+      const latest = await readSecret(storage, input.name);
       const shown = await readApiSecret(latest ?? saved.secret);
 
       return { ...shown, droppedGrants: saved.droppedGrants };
     },
 
     listSecrets: async (canSee) => {
-      const secrets = await listSecrets(db);
+      const secrets = await listSecrets(storage);
       const holders = await listHolders();
 
       return secrets.map((secret) =>
@@ -252,33 +273,32 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     },
 
     refreshSecret: async (name, by) => {
-      const secret = await readSecret(db, name);
+      const secret = await readSecret(storage, name);
 
       if (secret === undefined) {
-        throw buildNotFoundError('secret', name);
+        return buildNoSecretRefusal(name);
       }
 
       const app = secret.githubApp;
 
       if (!SECRET_KINDS[secret.kind].isRefreshed && app === null) {
-        throw new ImpdError('BAD_REQUEST', {
-          message: `secret ${name} is not an oauth or github-app secret`,
-        });
+        return buildRefused('BAD_REQUEST', `secret ${name} is not an oauth or github-app secret`);
       }
 
-      const checkLive =
-        by === undefined
-          ? undefined
-          : async () => {
-              const storage = await resolveSecretTables(db);
-
-              await storage.transact((trx) => requireHostCaller(trx, by));
-            };
+      const checkLive = by === undefined ? undefined : () => storage.transact(by);
 
       if (app === null) {
-        await refresher.refresh(name, true, checkLive);
+        const outcome = await refresher.refresh(name, true, checkLive);
+
+        if (isRefused(outcome)) {
+          return outcome;
+        }
       } else {
-        await checkLive?.();
+        const refused = await checkLive?.();
+
+        if (isRefused(refused)) {
+          return refused;
+        }
 
         const text = files.read(secret.valueFile);
         const file = text === null ? null : parseGithubAppFile(text);
@@ -298,30 +318,36 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         }
       }
 
-      const current = await readSecret(db, name);
+      const current = await readSecret(storage, name);
 
-      if (current === undefined) {
-        throw buildNotFoundError('secret', name);
-      }
-
-      return readApiSecret(current);
+      return current === undefined ? buildNoSecretRefusal(name) : readApiSecret(current);
     },
 
     removeSecret: async (name, by) => {
-      await refresher.withLock(name, async () => {
-        const valueFile = await removeSecret(db, name, (trx) => requireHostCaller(trx, by));
+      const refused = await refresher.withLock(name, async () => {
+        const valueFile = await removeSecret(storage, name, by);
 
         if (valueFile === null) {
-          throw buildNotFoundError('secret', name);
+          return buildNoSecretRefusal(name);
+        }
+
+        if (isRefused(valueFile)) {
+          return valueFile;
         }
 
         await removeDisplacedFile(valueFile);
 
         deps.tokens.dropSecret(name);
+
+        return null;
       });
 
       // outside the lock: the drain waits on requests whose mint records its outcome under it
-      await deps.applyGrants();
+      if (refused === null) {
+        await deps.applyGrants();
+      }
+
+      return refused;
     },
   };
 }
@@ -330,19 +356,25 @@ function toDate(durationMs: number | null | undefined): Date | null {
   return durationMs === null || durationMs === undefined ? null : new Date(durationMs);
 }
 
-function buildBindingChangedError(name: string) {
-  return new ImpdError('CONFLICT', {
-    message: `secret ${name} would get other hosts, headers or permissions; a rebind (--rebind) drops its grants`,
-    data: { kind: 'secret', name, reason: 'binding_changed' },
-  });
+function buildBindingRefusal(name: string): Refused {
+  return buildRefused(
+    'CONFLICT',
+    `secret ${name} would get other hosts, headers or permissions; a rebind (--rebind) drops its grants`,
+    { kind: 'secret', name, reason: 'binding_changed' },
+  );
 }
 
-function buildMintFailedError(failure: Readonly<MintFailure>) {
-  return new ImpdError('MINT_FAILED', {
-    message: `GitHub refused this secret's App key or client ID: ${failure.error}: ${failure.message}`,
-    data: {
+function buildMintRefusal(failure: Readonly<MintFailure>): Refused {
+  return buildRefused(
+    'MINT_FAILED',
+    `GitHub refused this secret's App key or client ID: ${failure.error}: ${failure.message}`,
+    {
       status: failure.status !== null && failure.status >= 500 ? null : failure.status,
       message: failure.message,
     },
-  });
+  );
+}
+
+function buildNoSecretRefusal(name: string): Refused {
+  return buildRefused('NOT_FOUND', `secret ${name} not found`, { kind: 'secret', name });
 }

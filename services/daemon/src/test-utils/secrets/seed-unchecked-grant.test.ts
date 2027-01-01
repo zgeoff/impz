@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { openStandaloneSecretTables } from '../../impd/open-standalone-secret-tables';
 import { createImp } from '../../platform/db/list-imps';
 import { readCopiedGrants } from '../../services/secrets-and-grants/grants/read-copied-grants';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
@@ -24,7 +25,8 @@ test('it stores a grant with the repository IDs that a mint pinned', async () =>
     repoPins: [{ name: 'widgets', id: 7 }],
   });
 
-  const copied = await readCopiedGrants(ctx.db, imp.id);
+  const storage = await openStandaloneSecretTables(ctx.db);
+  const copied = await readCopiedGrants(storage, imp.id);
 
   expect(copied.scopedGrants).toStrictEqual([
     {

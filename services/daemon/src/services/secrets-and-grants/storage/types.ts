@@ -6,13 +6,17 @@ import type {
   OAuthConfig,
   SecretKind,
 } from '@impz/api';
-import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { Rows } from '../generated-tables';
 import type { openSecretTables } from './open-secret-tables';
 
 export type SecretTables = ReturnType<typeof openSecretTables>;
 
-export type SecretTableSource = SecretTables | ImpDatabase;
+// A repo's GitHub ID, by its owner and name in lower case, such as octo-org/widgets, so two
+// accounts' repos of one name never share a pin
+export interface RepoPin {
+  readonly name: string;
+  readonly id: number;
+}
 
 export type SecretRow = Rows['own']['secrets'];
 

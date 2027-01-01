@@ -1,11 +1,10 @@
 import type { GrantFilter, GrantScope } from '@impz/api';
 import type { Trx } from '../../../core/tables/types';
 import type { WritableImp } from '../../../core/write-imp/imp';
-import type { RepoPin } from '../../../platform/db/types';
 import { isSameGrantScope } from '../grants/is-same-grant-scope';
 import { formatRepoPins } from './format-repo-pins';
 import { parseScope } from './parse-secret-columns';
-import type { SecretTables } from './types';
+import type { RepoPin, SecretTables } from './types';
 
 interface GrantToWrite {
   readonly secret: Readonly<{ name: string; generation: string }>;

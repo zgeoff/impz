@@ -1,4 +1,4 @@
-import type { TickerTimer } from '../../platform/process/ticker';
+import type { Log } from '../../core/tables/types';
 import { createCredentials } from './credentials/create-credentials';
 import { createInstallationTokens } from './github-app/create-installation-tokens';
 import { rewriteGithubAppFiles } from './github-app/rewrite-github-app-files';
@@ -6,6 +6,7 @@ import { createGrants } from './grants/create-grants';
 import type { GrantDeps } from './grants/create-grants';
 import { isSameGrantScope } from './grants/is-same-grant-scope';
 import { createOAuthRefresher } from './oauth/oauth-refresher';
+import type { StartLoop } from './oauth/oauth-refresher';
 import type { AnswerTarget, OAuthFetch } from './read-answer';
 import { createSecretStore } from './secrets/create-secret-store';
 import type { SecretStoreDeps } from './secrets/create-secret-store';
@@ -24,37 +25,40 @@ export interface SecretsAndGrantsDeps extends Pick<SecretStoreDeps, 'listImps' |
   readonly oauthFetch: OAuthFetch;
   readonly resolveUpstream: AnswerTarget['resolveUpstream'];
   readonly now: () => number;
-  readonly timer?: TickerTimer | undefined;
+  readonly startLoop: StartLoop;
+  readonly log: Log;
 }
 
 // Ends the file work that a stop cut, before anything reads a secret.
 export async function createSecretsAndGrants(
   deps: Readonly<SecretsAndGrantsDeps>,
 ): Promise<SecretsAndGrants> {
-  const db = deps.secretTables;
+  const storage = deps.secretTables;
   const files = deps.files;
   const now = deps.now;
+  const log = deps.log;
 
-  await removeStaleSecretFiles(db, files, new Date(now()));
-  await rewriteGithubAppFiles(db, files);
+  await removeStaleSecretFiles({ storage, files, log }, new Date(now()));
+  await rewriteGithubAppFiles({ storage, files, log });
 
   const refresher = createOAuthRefresher({
-    db,
+    storage,
     files,
     resolveUpstream: deps.resolveUpstream,
     fetch: deps.oauthFetch,
     now,
-    timer: deps.timer,
+    startLoop: deps.startLoop,
+    log,
   });
 
   const grants = createGrants({
-    storage: db,
+    storage,
     imps: deps.imps,
     onWritten: (impID, secretName, written) => {
       tokens.dropSuperseded(impID, secretName, written);
     },
     onApplied: async () => {
-      const granted = await listGrantedHosts(db, null);
+      const granted = await listGrantedHosts(storage, null);
 
       tokens.prune((impID, secretName, generation, scope) =>
         granted.some(
@@ -66,10 +70,11 @@ export async function createSecretsAndGrants(
         ),
       );
     },
+    log,
   });
 
   const tokens = createInstallationTokens({
-    db,
+    storage,
     checkRepoPins: grants.checkRepoPins,
     files,
     target: {
@@ -79,10 +84,11 @@ export async function createSecretsAndGrants(
     },
     now,
     withLock: refresher.withLock,
+    log,
   });
 
   const secrets = createSecretStore({
-    db,
+    storage,
     listImps: deps.listImps,
     files,
     refresher,
@@ -90,6 +96,7 @@ export async function createSecretsAndGrants(
     applyGrants: grants.applyGrants,
     isIdentityOn: deps.isIdentityOn,
     now,
+    log,
   });
 
   let draining: Promise<void> | undefined;
@@ -98,12 +105,12 @@ export async function createSecretsAndGrants(
     ...grants,
     ...secrets,
     ...createCredentials({
-      db,
+      storage,
       files,
       tokens,
       refreshAfterRejection: refresher.refreshAfterRejection,
     }),
-    listGrantedHosts: () => listGrantedHosts(db, null),
+    listGrantedHosts: () => listGrantedHosts(storage, null),
     startRefreshes: refresher.start,
     stopRefreshes: () => {
       draining ??= refresher.stop();

@@ -40,7 +40,11 @@ async function setupTest() {
         : writeCopiedGrants(core.secretTables, trx, writable, copied);
     });
 
-  return { ...database, writeCopied, readCopied: () => readCopiedGrants(database.db, imp.id) };
+  return {
+    ...database,
+    writeCopied,
+    readCopied: () => readCopiedGrants(core.secretTables, imp.id),
+  };
 }
 
 test('it writes the open and the filtered grants of the unscoped lists', async () => {

@@ -6,16 +6,17 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import invariant from 'tiny-invariant';
 import { isRefused } from '../../../core/tables/refused';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { createImp } from '../../../platform/db/list-imps';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildFakeInstallationTokens } from '../../../test-utils/network/build-fake-installation-tokens';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
+import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
 import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { buildPendingState, formatOAuthState } from '../oauth/parse-oauth-state';
-import { createSecretFiles } from '../secrets/secret-files';
 import { createCredentials } from './create-credentials';
 
 async function setupTest() {
@@ -24,7 +25,7 @@ async function setupTest() {
 
   onTestFinished(() => rm(dataDir, { recursive: true }));
 
-  const files = createSecretFiles(dataDir);
+  const files = openSecretFiles(dataDir);
 
   const tokens = buildFakeInstallationTokens([
     { kind: 'token', value: 'ghs_SECRETTOKEN', expiresAt: Date.now() + 3_600_000 },
@@ -35,8 +36,9 @@ async function setupTest() {
   >(() => Promise.resolve(true));
 
   const imp = await createImp(database.db, buildMockNewImp({ name: 'dev' }));
+  const storage = await openStandaloneSecretTables(database.db);
 
-  const deps = { db: database.db, files, tokens: tokens.tokens, refreshAfterRejection };
+  const deps = { storage, files, tokens: tokens.tokens, refreshAfterRejection };
 
   return {
     ...database,

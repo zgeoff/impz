@@ -1,23 +1,28 @@
 import { getErrorMessage } from '@impz/shared';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { SecretFiles } from '../secrets/secret-files';
 import { listSecrets } from '../storage/list-secrets';
-import type { SecretTableSource } from '../storage/types';
+import type { SecretTables } from '../storage/types';
 import {
   formatGithubAppFile,
   parseGithubAppFile,
   parseLegacyGithubAppFile,
 } from './github-app-file';
 
+interface RewriteDeps {
+  readonly storage: SecretTables;
+  readonly files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>;
+  readonly log: Log;
+}
+
 // An impd that kept the installation token in the value file leaves files that hold one. Each
 // is written again as the key and the outcome of the last mint.
-export async function rewriteGithubAppFiles(
-  db: SecretTableSource,
-  files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>,
-): Promise<void> {
-  const secrets = await listSecrets(db);
+export async function rewriteGithubAppFiles(deps: RewriteDeps): Promise<void> {
+  const files = deps.files;
 
-  rewriteUnnamedFiles(files, new Set(secrets.map((secret) => secret.valueFile)));
+  const secrets = await listSecrets(deps.storage);
+
+  rewriteUnnamedFiles(deps, new Set(secrets.map((secret) => secret.valueFile)));
 
   for (const secret of secrets) {
     if (secret.kind !== 'github-app') {
@@ -37,10 +42,10 @@ export async function rewriteGithubAppFiles(
         files.rewrite(secret.valueFile, formatGithubAppFile(rewritten));
       }
     } catch (error) {
-      getImpdLogger('broker').warning(
-        'github-app secret {name}: could not rewrite its value file: {error}',
-        { name: secret.name, error: getErrorMessage(error) },
-      );
+      deps.log.warn('github-app secret {name}: could not rewrite its value file: {error}', {
+        name: secret.name,
+        error: getErrorMessage(error),
+      });
     }
   }
 }
@@ -50,9 +55,11 @@ export async function rewriteGithubAppFiles(
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/u;
 
 function rewriteUnnamedFiles(
-  files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>,
+  deps: Pick<RewriteDeps, 'files' | 'log'>,
   named: ReadonlySet<string>,
 ): void {
+  const files = deps.files;
+
   for (const file of files.list()) {
     if (named.has(file)) {
       continue;
@@ -66,7 +73,7 @@ function rewriteUnnamedFiles(
         files.rewrite(file, formatGithubAppFile(rewritten));
       }
     } catch (error) {
-      getImpdLogger('broker').warning('could not rewrite the secret value file {file}: {error}', {
+      deps.log.warn('could not rewrite the secret value file {file}: {error}', {
         file,
         error: getErrorMessage(error),
       });

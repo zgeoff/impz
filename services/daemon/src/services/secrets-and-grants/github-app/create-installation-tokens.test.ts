@@ -12,6 +12,8 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
+import { buildImpdLog } from '../../../impd/build-impd-log';
+import { openStandaloneSecretTables } from '../../../impd/open-standalone-secret-tables';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
@@ -21,11 +23,12 @@ import { updateMintAnswers } from '../../../test-utils/network/update-mint-answe
 import { updateImpMove } from '../../../test-utils/platform/seed-move-claim';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createTestGrantCopies } from '../../../test-utils/secrets/create-test-grant-copies';
+import { openSecretFiles } from '../../../test-utils/secrets/open-secret-files';
 import { resolveTestGrants } from '../../../test-utils/secrets/resolve-test-grants';
 import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../../test-utils/secrets/seed-grant';
 import { readCopiedGrants } from '../grants/read-copied-grants';
-import { buildValueFile, createSecretFiles } from '../secrets/secret-files';
+import { buildValueFile } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
 import { readSecret } from '../storage/read-secret';
 import { upsertSecret } from '../storage/upsert-secret';
@@ -46,7 +49,9 @@ async function setupTest() {
 
   await harness.createTestImage('base');
 
-  const files = createSecretFiles(join(dataDir, 'tokens'));
+  const storage = await openStandaloneSecretTables(harness.db);
+
+  const files = openSecretFiles(join(dataDir, 'tokens'));
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
   const github = createFakeGitHub({ clock: { now: () => clock.nowMs } });
   const locks = buildKeyedMutex();
@@ -62,7 +67,8 @@ async function setupTest() {
 
   const startTokens = () =>
     createInstallationTokens({
-      db: harness.db,
+      storage,
+      log: buildImpdLog('broker'),
       checkRepoPins: grants.checkRepoPins,
       files,
       target: {
@@ -98,7 +104,7 @@ async function setupTest() {
       valueFile,
     });
 
-    const record = await readSecret(harness.db, name);
+    const record = await readSecret(storage, name);
 
     invariant(record?.githubApp);
 
@@ -126,7 +132,7 @@ async function setupTest() {
     files.write(newFile, SECRET_KINDS['github-app'].formatValueFile(app.privateKey));
 
     await upsertSecret(
-      harness.db,
+      storage,
       {
         name,
         kind: 'github-app',
@@ -136,10 +142,9 @@ async function setupTest() {
         valueFile: newFile,
       },
       false,
-      () => Promise.resolve(),
     );
 
-    const record = await readSecret(harness.db, name);
+    const record = await readSecret(storage, name);
 
     invariant(record?.githubApp);
 
@@ -158,6 +163,7 @@ async function setupTest() {
     all,
     hourMs,
     db: harness.db,
+    storage,
     files,
     clock,
     github,
@@ -171,14 +177,14 @@ async function setupTest() {
     replace,
     grant,
     readFile: async (name: string) => {
-      const secret = await readSecret(harness.db, name);
+      const secret = await readSecret(storage, name);
 
       invariant(secret);
 
       return parseGithubAppFile(files.read(secret.valueFile) ?? '');
     },
     readRawFile: async (name: string) => {
-      const secret = await readSecret(harness.db, name);
+      const secret = await readSecret(storage, name);
 
       invariant(secret);
 
@@ -427,7 +433,7 @@ test('it refuses a first mint whose imp is marked for a move before the pins can
   });
 
   const result = await ctx.tokens.read(impId, secret, scope);
-  const copied = await readCopiedGrants(ctx.db, impId);
+  const copied = await readCopiedGrants(ctx.storage, impId);
 
   expect({
     kind: result.kind,

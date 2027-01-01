@@ -8,13 +8,13 @@ import { renderCredential } from '../secrets/render-credential';
 import type { SecretFiles } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
 import { listGrantedRules } from '../storage/list-granted-rules';
-import type { GrantedRule, SecretTableSource } from '../storage/types';
+import type { GrantedRule, SecretTables } from '../storage/types';
 import { isRequestInFilter } from './is-request-in-filter';
 import { isSameGrant } from './is-same-grant';
 import type { Completed, Credentials, OutgoingRequest } from './types';
 
 interface CredentialDeps {
-  readonly db: SecretTableSource;
+  readonly storage: SecretTables;
   readonly files: Pick<SecretFiles, 'read'>;
 
   // mints and keeps the installation tokens of github-app grants
@@ -82,7 +82,7 @@ export function createCredentials(deps: CredentialDeps): Credentials {
     },
 
     listVariables: async (impID) => {
-      const granted = await listGrantedRules(deps.db, impID);
+      const granted = await listGrantedRules(deps.storage, impID);
 
       return granted.length === 0 ? null : [...new Set(granted.flatMap((entry) => entry.env))];
     },
@@ -92,11 +92,11 @@ export function createCredentials(deps: CredentialDeps): Credentials {
 }
 
 async function readRule(
-  deps: Pick<CredentialDeps, 'db'>,
+  deps: Pick<CredentialDeps, 'storage'>,
   impID: string,
   host: string,
 ): Promise<GrantedRule | undefined> {
-  const rules = await listGrantedRules(deps.db, impID);
+  const rules = await listGrantedRules(deps.storage, impID);
 
   return rules.find((granted) => granted.rule.host === host);
 }
@@ -195,7 +195,7 @@ function describeMintFailure(failure: Readonly<MintFailure>): string {
 
 // whether the imp still holds the grant, and its filter still covers the request
 async function probeCurrent(
-  deps: Pick<CredentialDeps, 'db'>,
+  deps: Pick<CredentialDeps, 'storage'>,
   granted: Readonly<GrantedRule>,
   request: Readonly<OutgoingRequest>,
 ): Promise<boolean> {
