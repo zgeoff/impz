@@ -38,7 +38,7 @@ interface CreatedImp {
 }
 
 // An imp at the moment of its read, when `awakeMs` also counts the time since its last wake.
-export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy'> {
+export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy' | 'uses'> {
   readonly kind: ImpKind;
   readonly ip: string;
 
@@ -86,6 +86,9 @@ export interface BaseViewDeps {
   readonly findPort: (slot: number) => number;
   readonly formatLocalURL: (label: string) => string;
   readonly readDiskUsage: (impID: string) => ImpView['diskUsage'];
+
+  // the proxied requests that an imp has open now
+  readonly countProxyUses: (impID: string) => number;
 
   // what the parts of impd measure of these imps now
   readonly readShares: (imps: readonly SeenImp[]) => Promise<MeasuredShares>;

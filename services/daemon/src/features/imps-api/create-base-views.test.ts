@@ -9,6 +9,7 @@ function setupTest(overrides: Partial<BaseViewDeps> = {}) {
     findPort: (slot) => 20_000 + slot,
     formatLocalURL: (label) => `http://${label}.imp.localhost:8080`,
     readDiskUsage: () => {},
+    countProxyUses: () => 0,
     readShares: () => Promise.resolve({ values: [], missing: [] }),
     ...overrides,
   });
@@ -44,7 +45,6 @@ test('it shows each field that the stored imp holds', async () => {
         awakeUntilMs: 500_001,
         wakes: 3,
         awakeMs: 45_000,
-        uses: {},
       }),
       kind: 'user',
       ip: '10.66.0.30',
@@ -83,12 +83,21 @@ test('it shows each field that the stored imp holds', async () => {
   ]);
 });
 
-test('it shows now as the last request of an imp with an open proxied request', async () => {
-  const views = setupTest();
+test('it shows now as the last request of an imp whose proxied request opens during the read', async () => {
+  const open: string[] = [];
+
+  const views = setupTest({
+    countProxyUses: (impID) => open.filter((id) => id === impID).length,
+    readShares: () => {
+      open.push('imp-web');
+
+      return Promise.resolve({ values: [], missing: [] });
+    },
+  });
 
   const [shown] = await views.readViews([
     {
-      ...buildMockCoreImp({ lastRequestAtMs: 100_000, uses: { proxy: 1 } }),
+      ...buildMockCoreImp({ id: 'imp-web', lastRequestAtMs: 100_000 }),
       kind: 'user',
       ip: '10.66.0.30',
       sleepVMID: null,

@@ -51,7 +51,7 @@ export function createBaseViews(deps: BaseViewDeps) {
       const diskUsage = deps.readDiskUsage(imp.id);
 
       // a proxied stream or WebSocket that stays open counts as a request for its whole life
-      if ((imp.uses['proxy'] ?? 0) > 0) {
+      if (deps.countProxyUses(imp.id) > 0) {
         view.lastRequestAt = new Date(nowMs);
       }
 

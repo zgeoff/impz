@@ -18,6 +18,8 @@ export async function readUrls(deps: URLDeps, imp: SeenImp): Promise<Urls> {
       };
     });
 
+  const serviceURL = deps.readServiceURL(imp);
+
   const publicURL = await deps.readPublicURL(imp);
 
   const tailnet =
@@ -29,7 +31,7 @@ export async function readUrls(deps: URLDeps, imp: SeenImp): Promise<Urls> {
     local: deps.formatLocalURL(label),
     https: deps.formatHTTPSURL(label),
     public: publicURL,
-    service: deps.readServiceURL(imp),
+    service: serviceURL,
     tailnet,
     services,
   };
