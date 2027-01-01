@@ -65,7 +65,10 @@ export function checkProcedureTargets(
     }
 
     if (schema === schemas.ImpRefSchema || placement) {
-      invariant(declared.has(field), `Hidden imp in ${path}: ${field}`);
+      // a call that makes an imp names a new one, so no field of it may refer to an imp
+      const mayName = access.on !== 'create' || placement;
+
+      invariant(declared.has(field) && mayName, `Hidden imp in ${path}: ${field}`);
       invariant(canRead, `Unreadable imp field ${field} in ${path}`);
 
       if (field === filter) {

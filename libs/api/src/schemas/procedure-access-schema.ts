@@ -19,7 +19,7 @@ const ImpAccessSchema = z.object({
 });
 
 const CreateAccessSchema = z.object({
-  scope: ScopeSchema,
+  scope: z.literal('manage'),
   on: z.literal('create'),
   audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
 });

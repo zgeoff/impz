@@ -45,6 +45,15 @@ test('it accepts a new imp name without widening the target to an existing refer
   });
 });
 
+test('it rejects a reference to an existing imp as the name of a new one', () => {
+  const ctx = setupTest();
+  const create = ctx.create.input(z.strictObject({ name: ImpRefSchema })).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('imps.create', create, { ImpRefSchema, NameSchema });
+  }).toThrow('Hidden imp');
+});
+
 test('it recognizes both the source reference and the plain destination name in a fork', () => {
   const ctx = setupTest();
   const input = z.strictObject({ source: ImpRefSchema, name: NameSchema });
