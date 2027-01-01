@@ -1225,11 +1225,11 @@ test('#runBackup leaves an image builder out of the backup and out of the list o
   expect({
     ran: { imps: run.imps, skipped: run.skipped, excluded: run.excluded },
     listed: status.points.map((point) => point.imps),
-    held: copies.flatMap((copy) => copy.holds),
+    held: copies.map((copy) => copy.holds),
   }).toStrictEqual({
     ran: { imps: ['dev'], skipped: [], excluded: [] },
     listed: [['dev']],
-    held: [{ feature: 'backup', key: 'kept', label: dev.id }],
+    held: [[{ feature: 'backup', key: 'kept', label: dev.id }]],
   });
 });
 
