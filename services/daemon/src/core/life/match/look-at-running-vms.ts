@@ -15,10 +15,10 @@ interface LookDependencies {
 interface PassDependencies {
   readonly db: ImpDatabase;
   readonly kernelOops: Pick<KernelOopsWatch, 'readFlag'>;
-  readonly sightings: Pick<VMSightings, 'forgetGone' | 'lookAt'>;
+  readonly sightings: Pick<VMSightings, 'forgetGone' | 'lookAt' | 'readLastSeenAt'>;
 
   // the counts of what each VM has used
-  readonly usage: { readonly keepOnly: (vmIDs: ReadonlySet<string>) => void };
+  readonly usage: { readonly keepOnly: (isKept: (vmID: string) => boolean) => void };
   readonly faults: Pick<
     ReturnType<typeof createKernelFaultReader>,
     'sampleKernelFault' | 'startSample'
@@ -52,9 +52,10 @@ export async function lookAtRunningVMs(deps: PassDependencies): Promise<void> {
     deps.faults.sampleKernelFault();
   }
 
-  deps.usage.keepOnly(running);
-
   await deps.sightings.forgetGone(running);
+
+  // a VM that started during the pass isn't in its list, but it has been sighted
+  deps.usage.keepOnly((vmID) => running.has(vmID) || deps.sightings.readLastSeenAt(vmID) !== null);
 }
 
 // The first look at a VM that impd started or took over

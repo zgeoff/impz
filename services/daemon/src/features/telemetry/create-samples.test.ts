@@ -3,7 +3,8 @@ import { createSamples } from './create-samples';
 import type { PassListener, UsageReading } from './types';
 
 function setupTest() {
-  const clock = { nowMs: 0 };
+  // each look moves the clock on by the time it takes
+  const clock = { nowMs: 0, lookMs: 0 };
 
   const imps = new Map<string, { id: string; state: string; vmID: string }>();
   const usages = new Map<string, UsageReading>();
@@ -11,7 +12,11 @@ function setupTest() {
   const samples = createSamples({
     imps: {
       listImps: () => Promise.resolve([...imps.values()]),
-      readUsage: (vmID) => Promise.resolve(usages.get(vmID) ?? null),
+      readUsage: (vmID) => {
+        clock.nowMs += clock.lookMs;
+
+        return Promise.resolve(usages.get(vmID) ?? null);
+      },
     },
     nowMs: () => clock.nowMs,
   });
@@ -49,7 +54,7 @@ test('#runPass counts nothing at its first look at a VM, and shows its totals', 
 
   await ctx.samples.runPass();
 
-  const sample = ctx.samples.findSample({ id: 'cedar', vmID: 'v_1' });
+  const sample = ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' });
 
   expect({ passes: ctx.listener.mock.calls, sample }).toStrictEqual({
     passes: [[[]]],
@@ -76,7 +81,7 @@ test('#runPass counts what each VM used since its last look', async () => {
 
   await ctx.samples.runPass();
 
-  const sample = ctx.samples.findSample({ id: 'cedar', vmID: 'v_1' });
+  const sample = ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' });
 
   expect({ pass: ctx.listener.mock.lastCall, sample }).toStrictEqual({
     pass: [
@@ -119,6 +124,48 @@ test('#runPass counts the whole value of a count that is lower than the last', a
   ]);
 });
 
+test('#runPass adds nothing for a total that the pass before could not read', async () => {
+  const ctx = setupTest();
+
+  ctx.setImp('cedar', 'running', 'v_1');
+  ctx.setUsage('v_1', { cpuMs: 0, throttledMs: null, receivedBytes: null, sentBytes: null });
+
+  await ctx.samples.runPass();
+
+  const before = ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' });
+
+  ctx.clock.nowMs = 5000;
+
+  ctx.setUsage('v_1', { cpuMs: 0, throttledMs: 200, receivedBytes: 750, sentBytes: 75 });
+
+  await ctx.samples.runPass();
+
+  expect({ before, pass: ctx.listener.mock.lastCall }).toStrictEqual({
+    before: { measuredAt: new Date(0), cpuThrottledMs: 0, netRxBytes: 0, netTxBytes: 0 },
+    pass: [[{ intervalMs: 5000, cpuPercent: 0, throttledMs: 0, receivedBytes: 0, sentBytes: 0 }]],
+  });
+});
+
+test('#runPass measures the CPU from when each look began, however long it took', async () => {
+  const ctx = setupTest();
+
+  ctx.setImp('cedar', 'running', 'v_1');
+  ctx.setUsage('v_1', { cpuMs: 0, throttledMs: 0, receivedBytes: 0, sentBytes: 0 });
+
+  ctx.clock.lookMs = 4000;
+
+  await ctx.samples.runPass();
+
+  ctx.clock.nowMs = 5000;
+  ctx.clock.lookMs = 0;
+
+  ctx.setUsage('v_1', { cpuMs: 5000, throttledMs: 0, receivedBytes: 0, sentBytes: 0 });
+
+  await ctx.samples.runPass();
+
+  expect(ctx.listener.mock.lastCall?.[0][0]?.cpuPercent).toBe(100);
+});
+
 test('#runPass starts again for an imp with another VM', async () => {
   const ctx = setupTest();
 
@@ -145,7 +192,7 @@ test('#runPass looks at no imp that does not run', async () => {
 
   await ctx.samples.runPass();
 
-  expect(ctx.samples.findSample({ id: 'cedar', vmID: 'v_1' })).toBeUndefined();
+  expect(ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' })).toBeUndefined();
 });
 
 test('#findSample gives nothing for a VM that no pass has seen', async () => {
@@ -156,7 +203,20 @@ test('#findSample gives nothing for a VM that no pass has seen', async () => {
 
   await ctx.samples.runPass();
 
-  expect(ctx.samples.findSample({ id: 'cedar', vmID: 'v_2' })).toBeUndefined();
+  expect(ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_2' })).toBeUndefined();
+});
+
+test('#findSample gives nothing for an imp that no longer runs but still has its VM', async () => {
+  const ctx = setupTest();
+
+  ctx.setImp('cedar', 'running', 'v_1');
+  ctx.setUsage('v_1', { cpuMs: 9000, throttledMs: 200, receivedBytes: 700, sentBytes: 70 });
+
+  await ctx.samples.runPass();
+
+  const sample = ctx.samples.findSample({ id: 'cedar', state: 'error', vmID: 'v_1' });
+
+  expect(sample).toBeUndefined();
 });
 
 test('#findSample gives nothing for a VM that is gone at the next look', async () => {
@@ -171,7 +231,7 @@ test('#findSample gives nothing for a VM that is gone at the next look', async (
 
   await ctx.samples.runPass();
 
-  expect(ctx.samples.findSample({ id: 'cedar', vmID: 'v_1' })).toBeUndefined();
+  expect(ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' })).toBeUndefined();
 });
 
 test('#findSample gives nothing for an imp that has left the list', async () => {
@@ -186,7 +246,7 @@ test('#findSample gives nothing for an imp that has left the list', async () => 
 
   await ctx.samples.runPass();
 
-  expect(ctx.samples.findSample({ id: 'cedar', vmID: 'v_1' })).toBeUndefined();
+  expect(ctx.samples.findSample({ id: 'cedar', state: 'running', vmID: 'v_1' })).toBeUndefined();
 });
 
 test('#followPasses stops calling a listener that has left', async () => {

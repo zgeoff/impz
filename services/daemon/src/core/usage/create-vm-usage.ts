@@ -11,17 +11,13 @@ interface CountedImp {
   readonly slot: number;
 }
 
-// The traffic and the throttled time count from when the guest answered after its start. The CPU
-// time counts from this impd's first look.
+// The traffic and the throttled time count from when the guest answered after its start, and are null
+// until a look has read their counter. The CPU time counts from this impd's first look.
 export interface VMUsage {
   readonly cpuMs: number;
-  readonly throttledMs: number;
-  readonly receivedBytes: number;
-  readonly sentBytes: number;
-
-  // as of the look; null when the host can't say
-  readonly ramMib: number | null;
-  readonly residentMib: number | null;
+  readonly throttledMs: number | null;
+  readonly receivedBytes: number | null;
+  readonly sentBytes: number | null;
 }
 
 interface UsageReaders {
@@ -44,16 +40,25 @@ interface Reading {
   readonly txBytes: number | null;
 }
 
-interface CountedVM {
-  readonly imp: CountedImp;
-  readonly sequence: number;
+interface Count {
   readonly start: UsageStart;
 
   // the start that is on the disk
   readonly stored: UsageStart | null;
   readonly last: Reading;
   readonly cpuUsec: number;
-  readonly usage: VMUsage;
+}
+
+interface SeenVM {
+  readonly imp: CountedImp;
+  readonly sequence: number;
+  readonly memory: VmMemory;
+
+  // null until a look has read the VM's counters
+  readonly count: Count | null;
+
+  // what the last look read; null when it couldn't
+  readonly usage: VMUsage | null;
 }
 
 export interface VMUsageReader {
@@ -64,59 +69,56 @@ export interface VMUsageReader {
   // looks at the VM now; null when it is gone
   readonly readUsage: (vmID: string) => Promise<VMUsage | null>;
 
-  // what the last look read, or a look when there was none
-  readonly readLastUsage: (vmID: string) => Promise<VMUsage | null>;
+  // the VM's memory as of the last look, or of a look now when there was none
+  readonly readMemory: (vmID: string) => Promise<VmMemory>;
 
   // Forgets every other VM. The next look at one of those goes on from its stored start.
-  readonly keepOnly: (vmIDs: ReadonlySet<string>) => void;
+  readonly keepOnly: (isKept: (vmID: string) => boolean) => void;
 }
 
 export function createVMUsage(readers: UsageReaders): VMUsageReader {
   let sequence = 0;
 
-  const counted = new Map<string, CountedVM>();
+  const seen = new Map<string, SeenVM>();
 
-  const lookAt = async (imp: CountedImp, vmID: string): Promise<VMUsage | null> => {
+  const lookAt = async (imp: CountedImp, vmID: string): Promise<SeenVM> => {
     sequence += 1;
 
     const started = sequence;
 
     const counters = await readCounters(readers, imp, vmID);
-
-    if (counters === null) {
-      return null;
-    }
-
     const memory = await readers.host.readVmMemory(buildFirecrackerHandle(vmID));
 
-    const known = counted.get(vmID);
+    const known = seen.get(vmID);
 
-    // a later look ended first, and its counts are the newer ones
-    if (known !== undefined && known.sequence > started) {
-      return known.usage;
+    // A later look ended first, and its numbers are the newer ones. When it could count nothing, this
+    // look's counters still say where to count from.
+    if (known !== undefined && known.sequence > started && known.count !== null) {
+      return known;
     }
 
-    const stored = known === undefined ? readers.starts.read(vmID) : known.stored;
-    const start = pickStart(known?.start ?? stored, known?.last ?? null, counters);
-    const last = pickLast(known?.last ?? null, counters);
-    const cpuUsec = (known?.cpuUsec ?? 0) + countCPU(known?.last ?? null, counters);
-    const usage = buildUsage({ start, last, cpuUsec, memory });
+    const before = known?.count ?? null;
 
-    counted.set(vmID, {
+    const count =
+      counters === null
+        ? before
+        : countUp(readers.starts, { impID: imp.id, vmID }, before, counters);
+
+    const look = {
       imp,
       sequence: started,
-      start,
-      stored: writeStart(readers.starts, { impID: imp.id, vmID }, start, stored),
-      last,
-      cpuUsec,
-      usage,
-    });
+      memory,
+      count,
+      usage: counters === null || count === null ? null : toUsage(count),
+    };
 
-    return usage;
+    seen.set(vmID, look);
+
+    return look;
   };
 
-  const readUsage = async (vmID: string): Promise<VMUsage | null> => {
-    const known = counted.get(vmID);
+  const lookNow = async (vmID: string): Promise<SeenVM | null> => {
+    const known = seen.get(vmID);
 
     if (known !== undefined) {
       return lookAt(known.imp, vmID);
@@ -131,16 +133,26 @@ export function createVMUsage(readers: UsageReaders): VMUsageReader {
     startCounting: async (imp, vmID) => {
       await lookAt({ id: imp.id, slot: imp.slot }, vmID);
     },
-    readUsage,
-    readLastUsage: (vmID) => {
-      const last = counted.get(vmID);
+    readUsage: async (vmID) => {
+      const look = await lookNow(vmID);
 
-      return last === undefined ? readUsage(vmID) : Promise.resolve(last.usage);
+      return look?.usage ?? null;
     },
-    keepOnly: (vmIDs) => {
-      for (const vmID of counted.keys()) {
-        if (!vmIDs.has(vmID)) {
-          counted.delete(vmID);
+    readMemory: async (vmID) => {
+      const look = seen.get(vmID);
+
+      if (look !== undefined) {
+        return look.memory;
+      }
+
+      const first = await lookNow(vmID);
+
+      return first?.memory ?? { ramMib: null, rssMib: null };
+    },
+    keepOnly: (isKept) => {
+      for (const vmID of seen.keys()) {
+        if (!isKept(vmID)) {
+          seen.delete(vmID);
         }
       }
     },
@@ -188,6 +200,24 @@ async function readCounters(
     throttledUsec: stat?.throttledUsec ?? null,
     rxBytes: network?.rxBytes ?? null,
     txBytes: network?.txBytes ?? null,
+  };
+}
+
+function countUp(
+  starts: UsageStarts,
+  vm: Readonly<{ impID: string; vmID: string }>,
+  before: Count | null,
+  counters: Reading,
+): Count {
+  const stored = before === null ? starts.read(vm.vmID) : before.stored;
+  const last = before?.last ?? null;
+  const start = pickStart(before?.start ?? stored, last, counters);
+
+  return {
+    start,
+    last: pickLast(last, counters),
+    cpuUsec: (before?.cpuUsec ?? 0) + countCPU(last, counters),
+    stored: writeStart(starts, vm, start, stored),
   };
 }
 
@@ -243,31 +273,6 @@ function countCPU(before: Reading | null, counters: Reading): number {
   return counters.cpuUsec >= before.cpuUsec ? counters.cpuUsec - before.cpuUsec : counters.cpuUsec;
 }
 
-interface BuildUsageOptions {
-  readonly start: UsageStart;
-  readonly last: Reading;
-  readonly cpuUsec: number;
-  readonly memory: VmMemory;
-}
-
-function buildUsage(options: BuildUsageOptions): VMUsage {
-  const countTotal = (counter: keyof UsageStart): number => {
-    const start = options.start[counter];
-    const last = options.last[counter];
-
-    return start === null || last === null ? 0 : last - start;
-  };
-
-  return {
-    cpuMs: options.cpuUsec / 1000,
-    throttledMs: countTotal('throttledUsec') / 1000,
-    receivedBytes: countTotal('rxBytes'),
-    sentBytes: countTotal('txBytes'),
-    ramMib: options.memory.ramMib,
-    residentMib: options.memory.rssMib,
-  };
-}
-
 // Answers what is on the disk now. A start that failed to store goes again at the next look, and
 // fails no boot.
 function writeStart(
@@ -291,4 +296,22 @@ function writeStart(
 
     return stored;
   }
+}
+
+function toUsage(count: Count): VMUsage {
+  const countTotal = (counter: keyof UsageStart): number | null => {
+    const start = count.start[counter];
+    const last = count.last[counter];
+
+    return start === null || last === null ? null : last - start;
+  };
+
+  const throttledUsec = countTotal('throttledUsec');
+
+  return {
+    cpuMs: count.cpuUsec / 1000,
+    throttledMs: throttledUsec === null ? null : throttledUsec / 1000,
+    receivedBytes: countTotal('rxBytes'),
+    sentBytes: countTotal('txBytes'),
+  };
 }

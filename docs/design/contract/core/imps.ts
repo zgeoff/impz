@@ -87,7 +87,14 @@ export interface VmCounters {
 
 // The memory is as it is now, and null when nobody can say. "resident" counts the pages that VMs
 // share, and "ram" leaves them out.
-export interface VmUsage extends VmCounters {
+export interface VmUsage {
+  // from the first look of this impd
+  readonly cpuMs: number;
+
+  // these go on over a restart of impd, and are null until this impd has read their counter
+  readonly throttledMs: number | null;
+  readonly receivedBytes: number | null;
+  readonly sentBytes: number | null;
   readonly ramMib: number | null;
   readonly residentMib: number | null;
   readonly pluggedMib: number | null;

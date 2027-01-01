@@ -38,6 +38,9 @@ export function createSamples(deps: SampleDeps) {
   const listeners = new Set<PassListener>();
 
   const lookAt = async (impID: string, vmID: string): Promise<VMUse | null> => {
+    // the core reads the counters first, and what it reads after them can be slow
+    const atMs = deps.nowMs();
+
     const usage = await deps.imps.readUsage(vmID);
 
     if (usage === null) {
@@ -47,7 +50,6 @@ export function createSamples(deps: SampleDeps) {
     }
 
     const last = looks.get(impID);
-    const atMs = deps.nowMs();
 
     // the first look at a VM only sets where to count from
     const use = last?.vmID === vmID ? buildUse(last.usage, usage, atMs - last.atMs) : null;
@@ -91,9 +93,9 @@ export function createSamples(deps: SampleDeps) {
       }
     },
 
-    // undefined until a pass has seen the VM that the imp has now
-    findSample: (imp: Readonly<{ id: string; vmID: string | null }>): Sample | undefined => {
-      const look = looks.get(imp.id);
+    // undefined for an imp that doesn't run, and until a pass has seen the VM that it has now
+    findSample: (imp: SampledImp): Sample | undefined => {
+      const look = imp.state === 'running' ? looks.get(imp.id) : undefined;
 
       return look === undefined || look.vmID !== imp.vmID ? undefined : toSample(look);
     },
@@ -119,8 +121,13 @@ function buildUse(last: UsageReading, now: UsageReading, sinceMs: number): VMUse
   };
 }
 
-// a count below the last one is a new count, and its whole value is new
-function countStep(last: number, now: number): number {
+// A count below the last one is a new count, and its whole value is new. The first count of a total
+// adds nothing, since what an earlier impd exported may be in it.
+function countStep(last: number | null, now: number | null): number {
+  if (last === null || now === null) {
+    return 0;
+  }
+
   return now >= last ? now - last : now;
 }
 
@@ -128,8 +135,8 @@ function toSample(look: Look): Sample {
   return {
     measuredAt: new Date(look.atMs),
     ...(look.cpuPercent !== null && { cpuPercent: Math.round(look.cpuPercent * 10) / 10 }),
-    cpuThrottledMs: Math.round(look.usage.throttledMs),
-    netRxBytes: look.usage.receivedBytes,
-    netTxBytes: look.usage.sentBytes,
+    cpuThrottledMs: Math.round(look.usage.throttledMs ?? 0),
+    netRxBytes: look.usage.receivedBytes ?? 0,
+    netTxBytes: look.usage.sentBytes ?? 0,
   };
 }

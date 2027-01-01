@@ -71,7 +71,7 @@ export function createTelemetry(deps: TelemetryDeps) {
     loops: [{ name: 'resources', everyMs: 5000, run: samples.runPass }],
     impFields: {
       names: ['resources'],
-      present: (imp: Pick<ImpFieldSnapshot, 'id' | 'vmID' | 'wakeCount' | 'awakeMs'>) => {
+      present: (imp: Pick<ImpFieldSnapshot, 'id' | 'state' | 'vmID' | 'wakeCount' | 'awakeMs'>) => {
         const sample = samples.findSample(imp);
 
         return {

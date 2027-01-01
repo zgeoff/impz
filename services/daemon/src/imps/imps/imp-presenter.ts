@@ -137,15 +137,13 @@ export function createImpPresenter(
       return {};
     }
 
-    const usage = await context.usage.readLastUsage(imp.vmId);
+    const memory = await context.usage.readMemory(imp.vmId);
 
-    const ramMib = usage?.ramMib ?? null;
-    const rssMib = usage?.residentMib ?? null;
     const pluggedMib = context.pluggedSizes.read(imp.id);
 
     return {
-      ...(ramMib !== null && { ramMib }),
-      ...(rssMib !== null && { rssMib }),
+      ...(memory.ramMib !== null && { ramMib: memory.ramMib }),
+      ...(memory.rssMib !== null && { rssMib: memory.rssMib }),
       ...(pluggedMib !== undefined && { pluggedMib }),
     };
   };

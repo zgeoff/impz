@@ -1,12 +1,13 @@
 import type { EventPosition } from '../../core/events/events';
 import type { Refused } from '../../core/tables/refused';
 
-// what a VM has used since its start, as the core counts it
+// What a VM has used since its start, as the core counts it. A total is null until the core has read
+// its counter.
 export interface UsageReading {
   readonly cpuMs: number;
-  readonly throttledMs: number;
-  readonly receivedBytes: number;
-  readonly sentBytes: number;
+  readonly throttledMs: number | null;
+  readonly receivedBytes: number | null;
+  readonly sentBytes: number | null;
 }
 
 // what one VM used between two looks at it

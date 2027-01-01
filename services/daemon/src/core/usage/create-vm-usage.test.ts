@@ -7,6 +7,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
 import { UsageStartSchema } from '../../vm/backends/firecracker/group-record';
+import type { HostResources } from '../../vm/host/host-resources';
 import { createVMUsage } from './create-vm-usage';
 
 function setupTest() {
@@ -90,10 +91,17 @@ function setupTest() {
 
     // the reader of the next run of impd, which has only the stored starts
     restart: () => createVMUsage(buildReaders()),
+
+    // a reader on a host that reads all the counters of a VM at once, or none
+    openOnHost: (readUsage: NonNullable<HostResources['readUsage']>) => {
+      const readers = buildReaders();
+
+      return createVMUsage({ ...readers, host: { ...readers.host, readUsage } });
+    },
   };
 }
 
-test('#readUsage counts from the start of the VM, with the memory of the look', async () => {
+test('#readUsage counts from the start of the VM', async () => {
   const ctx = setupTest();
 
   ctx.state.cpu = { usageUsec: 9_000_000, throttledUsec: 1_000_000 };
@@ -103,7 +111,6 @@ test('#readUsage counts from the start of the VM, with the memory of the look', 
 
   ctx.state.cpu = { usageUsec: 11_500_000, throttledUsec: 1_200_000 };
   ctx.state.net = { rxBytes: 1500, txBytes: 80 };
-  ctx.state.memory = { ramMib: 300, rssMib: 340 };
 
   const usage = await ctx.usage.readUsage('v_10');
 
@@ -112,8 +119,6 @@ test('#readUsage counts from the start of the VM, with the memory of the look', 
     throttledMs: 200,
     receivedBytes: 1000,
     sentBytes: 30,
-    ramMib: 300,
-    residentMib: 340,
   });
 });
 
@@ -130,8 +135,6 @@ test('#readUsage counts nothing at the first look at a VM that nobody started co
     throttledMs: 0,
     receivedBytes: 0,
     sentBytes: 0,
-    ramMib: null,
-    residentMib: null,
   });
 });
 
@@ -162,8 +165,6 @@ test('#readUsage counts none of what an earlier VM of the imp used', async () =>
     throttledMs: 0,
     receivedBytes: 50,
     sentBytes: 5,
-    ramMib: null,
-    residentMib: null,
   });
 });
 
@@ -185,8 +186,6 @@ test('#readUsage keeps the throttled time and the traffic over a restart of impd
     throttledMs: 300,
     receivedBytes: 1000,
     sentBytes: 30,
-    ramMib: null,
-    residentMib: null,
   });
 });
 
@@ -294,7 +293,7 @@ test('#readUsage keeps the traffic total across a look that could not read the n
   ]);
 });
 
-test('#readUsage shows no traffic until a look after a restart can read the network', async () => {
+test('#readUsage gives no traffic total until a look after a restart can read the network', async () => {
   const ctx = setupTest();
 
   ctx.state.net = { rxBytes: 1000, txBytes: 100 };
@@ -305,7 +304,12 @@ test('#readUsage shows no traffic until a look after a restart can read the netw
 
   const usage = await ctx.restart().readUsage('v_10');
 
-  expect(usage).toMatchObject({ receivedBytes: 0, sentBytes: 0 });
+  expect(usage).toStrictEqual({
+    cpuMs: 0,
+    throttledMs: 0,
+    receivedBytes: null,
+    sentBytes: null,
+  });
 });
 
 test('#readUsage keeps the throttled total when the first look after a restart finds no cgroup', async () => {
@@ -399,7 +403,7 @@ test('#readUsage counts the ticks of the process when the VM has no cgroup', asy
   expect(usage?.cpuMs).toBe(500);
 });
 
-test('#readUsage adds no CPU time when it changes to ticks and back', async () => {
+test('#readUsage adds no CPU time when it changes to ticks and back, and all of the throttled time', async () => {
   const ctx = setupTest();
 
   ctx.state.cpu = { usageUsec: 100_000_000, throttledUsec: 50_000 };
@@ -415,7 +419,30 @@ test('#readUsage adds no CPU time when it changes to ticks and back', async () =
 
   const restored = await ctx.usage.readUsage('v_10');
 
-  expect([fallback?.cpuMs, restored?.cpuMs]).toStrictEqual([0, 0]);
+  expect([fallback, restored]).toMatchObject([
+    { cpuMs: 0, throttledMs: 0 },
+    { cpuMs: 0, throttledMs: 1 },
+  ]);
+});
+
+test('#readUsage leaves a later boot alone when a look at an earlier boot starts after it started counting', async () => {
+  const ctx = setupTest();
+
+  await ctx.usage.startCounting({ id: 'a', slot: 1 }, 'v_10');
+
+  ctx.state.cpu = { usageUsec: 1_000_000, throttledUsec: 0 };
+
+  await ctx.usage.startCounting({ id: 'a', slot: 1 }, 'v_11');
+
+  ctx.state.cpu = { usageUsec: 1_200_000, throttledUsec: 0 };
+
+  await ctx.usage.readUsage('v_10');
+
+  ctx.state.cpu = { usageUsec: 1_500_000, throttledUsec: 0 };
+
+  const usage = await ctx.usage.readUsage('v_11');
+
+  expect(usage?.cpuMs).toBe(500);
 });
 
 test('#readUsage leaves a later boot alone when a look at an earlier boot finishes after it started counting', async () => {
@@ -447,7 +474,7 @@ test('#readUsage leaves a later boot alone when a look at an earlier boot finish
   expect(usage?.cpuMs).toBe(500);
 });
 
-test('#readLastUsage keeps the newer look when an earlier one finishes after it', async () => {
+test('#readMemory keeps the newer look when an earlier one finishes after it', async () => {
   const ctx = setupTest();
   const release = Promise.withResolvers<void>();
 
@@ -470,28 +497,73 @@ test('#readLastUsage keeps the newer look when an earlier one finishes after it'
 
   release.resolve();
 
-  await early;
+  const late = await early;
+  const memory = await ctx.usage.readMemory('v_10');
 
-  const last = await ctx.usage.readLastUsage('v_10');
-
-  expect(last).toStrictEqual({
-    cpuMs: 300,
-    throttledMs: 0,
-    receivedBytes: 0,
-    sentBytes: 0,
-    ramMib: 100,
-    residentMib: 40,
-  });
+  expect(late?.cpuMs).toBe(300);
+  expect(memory).toStrictEqual({ ramMib: 100, rssMib: 40 });
 });
 
-test('#readLastUsage answers the last look without looking again', async () => {
+test('#readMemory answers the last look without looking again', async () => {
   const ctx = setupTest();
 
-  const first = await ctx.usage.readLastUsage('v_10');
-  const again = await ctx.usage.readLastUsage('v_10');
+  const first = await ctx.usage.readMemory('v_10');
+  const again = await ctx.usage.readMemory('v_10');
 
   expect(again).toBe(first);
   expect(ctx.state.memoryReads).toBe(1);
+});
+
+test('#readMemory answers for a VM whose counters nobody can read', async () => {
+  const ctx = setupTest();
+
+  ctx.state.memory = { ramMib: 300, rssMib: 340 };
+
+  const blind = ctx.openOnHost(() => Promise.resolve(null));
+
+  const usage = await blind.readUsage('v_10');
+  const memory = await blind.readMemory('v_10');
+
+  expect({ usage, memory }).toStrictEqual({ usage: null, memory: { ramMib: 300, rssMib: 340 } });
+});
+
+test('#startCounting counts from its look though a later one that read no counters ended first', async () => {
+  const ctx = setupTest();
+  const release = Promise.withResolvers<void>();
+
+  const readings = [
+    { source: 'cgroup' as const, cpuMs: 10, throttledMs: 1, network: null },
+    null,
+    { source: 'cgroup' as const, cpuMs: 60, throttledMs: 6, network: null },
+  ];
+
+  const opened = ctx.openOnHost(() => Promise.resolve(readings.shift() ?? null));
+
+  ctx.state.holdNextMemoryRead = release.promise;
+
+  const starting = opened.startCounting({ id: 'a', slot: 1 }, 'v_10');
+
+  await waitFor(() => {
+    expect(ctx.state.memoryReads).toBe(1);
+  });
+
+  await opened.readUsage('v_10');
+
+  release.resolve();
+
+  await starting;
+
+  const usage = await opened.readUsage('v_10');
+
+  expect([usage?.cpuMs, usage?.throttledMs]).toStrictEqual([50, 5]);
+});
+
+test('#readMemory answers no numbers for a VM that no imp has', async () => {
+  const ctx = setupTest();
+
+  const memory = await ctx.usage.readMemory('v_gone');
+
+  expect(memory).toStrictEqual({ ramMib: null, rssMib: null });
 });
 
 test('#keepOnly forgets the last look at each other VM', async () => {
@@ -500,10 +572,10 @@ test('#keepOnly forgets the last look at each other VM', async () => {
   await ctx.usage.readUsage('v_10');
   await ctx.usage.readUsage('v_11');
 
-  ctx.usage.keepOnly(new Set(['v_11']));
+  ctx.usage.keepOnly((vmID) => vmID === 'v_11');
 
-  await ctx.usage.readLastUsage('v_10');
-  await ctx.usage.readLastUsage('v_11');
+  await ctx.usage.readMemory('v_10');
+  await ctx.usage.readMemory('v_11');
 
   expect(ctx.state.memoryReads).toBe(3);
 });

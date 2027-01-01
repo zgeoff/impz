@@ -34,7 +34,6 @@ import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { TapDevices } from '../../host-net/net/tap-devices';
-import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { isBackupCapture } from '../../platform/db/read-open-captures';
@@ -443,9 +442,13 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       readNetBytes: deps.readNetBytes,
       findInterface: vms.findUsageInterface,
       readImp: async (vmID) => {
-        const imps = await listImps(deps.db);
+        const imp = await deps.db
+          .selectFrom('imps')
+          .select(['id', 'slot'])
+          .where('vm_id', '=', vmID)
+          .executeTakeFirst();
 
-        return imps.find((imp) => imp.vmId === vmID) ?? null;
+        return imp ?? null;
       },
       starts: deps.usageStarts,
     }),
