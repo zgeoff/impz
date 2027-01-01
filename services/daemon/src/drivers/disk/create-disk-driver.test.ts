@@ -91,6 +91,34 @@ test.each(['stand-in', 'stub-zfs'] as const)(
 );
 
 test.each(['stand-in', 'stub-zfs'] as const)(
+  'it repeats disk removal after a kill and keeps the files it was cloned from on %s',
+  async (kind) => {
+    await diskContract.checkDiskRemoval(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it finds the files of an open sleep stage again after a kill on %s',
+  async (kind) => {
+    await diskContract.checkSleepStage(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it keeps the disk, the saved files and open work through a start that follows a kill on %s',
+  async (kind) => {
+    await diskContract.checkStart(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it repeats a sweep after a kill and keeps every live name on %s',
+  async (kind) => {
+    await diskContract.checkSweep(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
   'it repeats markMemoryUsed beside saved memory after a kill on %s',
   async (kind) => {
     await diskContract.checkMemoryMark(kind, 'markMemoryUsed');

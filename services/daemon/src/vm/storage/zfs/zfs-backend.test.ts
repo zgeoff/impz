@@ -6882,6 +6882,34 @@ test.skipIf(readZfsTestPool() === null)('it repeats file removal after a kill on
 });
 
 test.skipIf(readZfsTestPool() === null)(
+  'it repeats disk removal after a kill and keeps the files it was cloned from on ZFS',
+  async () => {
+    await diskContract.checkDiskRemoval('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it finds the files of an open sleep stage again after a kill on ZFS',
+  async () => {
+    await diskContract.checkSleepStage('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it keeps the disk, the saved files and open work through a start that follows a kill on ZFS',
+  async () => {
+    await diskContract.checkStart('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats a sweep after a kill and keeps every live name on ZFS',
+  async () => {
+    await diskContract.checkSweep('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
   'it repeats markMemoryUsed beside saved memory after a kill on ZFS',
   async () => {
     await diskContract.checkMemoryMark('zfs', 'markMemoryUsed');
