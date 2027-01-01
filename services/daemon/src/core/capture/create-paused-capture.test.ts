@@ -1,12 +1,18 @@
 import { expect, test } from 'bun:test';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import {
+  FRAME_TYPES,
+  RequestSchema,
+  ServicesListSchema,
+  decodeMessageFrame,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
 import { readOperationsOfKind } from '@impz/durable';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { seedImpExposure } from '../../features/public-exposure/test-utils/seed-imp-exposure';
 import type { ImpTransaction } from '../../platform/db/open-database';
@@ -66,6 +72,42 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   return Object.assign(ctx, {
     cgroups,
+
+    // The probe sends no request. Answer only the separate connection for snapshot metadata.
+    openAgentProbe: async () => {
+      const source = await readImpByName(ctx.db, 'dev');
+
+      invariant(source);
+
+      const requests: string[] = [];
+
+      await ctx.fake.startGuestAgent(
+        source.id,
+        (socket, frame) => {
+          const request = decodeMessageFrame(RequestSchema, frame);
+
+          requests.push(request.op);
+
+          if (request.op === 'services.list') {
+            socket.end(
+              encodeMessageFrame(FRAME_TYPES.response, ServicesListSchema, {
+                services: [],
+                imageUser: '0',
+              }),
+            );
+          }
+        },
+        stack,
+      );
+
+      const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
+
+      stack.defer(() => {
+        connection.destroy();
+      });
+
+      return { connection, requests, source };
+    },
     readCaptures: () => readOperationsOfKind(ctx.db, CAPTURE_KIND),
     readImpState: async (name: string) => {
       const imp = await readImpByName(ctx.db, name);
@@ -404,29 +446,47 @@ test('it ends the open agent connections of a source after a fork', async () => 
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const source = await readImpByName(ctx.db, 'dev');
+  const probe = await ctx.openAgentProbe();
 
-  invariant(source);
+  const snapshot = ctx.fake.holdCall('writeMemory', 'after');
+  const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  await ctx.fake.startGuestAgent(source.id, () => {}, stack);
+  await snapshot.reached;
 
-  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
+  const openAtSnapshot = !probe.connection.destroyed;
 
-  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+  snapshot.release();
 
-  await waitFor(() => {
-    expect(connection.destroyed).toBe(true);
+  const fork = await forking;
+
+  const closed = probe.connection.destroyed;
+
+  const meta = await readSleepMeta(ctx.db, fork.id);
+
+  expect({
+    requests: probe.requests,
+    openAtSnapshot,
+    closed,
+    fork: fork.state,
+    services: meta?.services?.services,
+  }).toStrictEqual({
+    requests: ['services.list'],
+    openAtSnapshot: true,
+    closed: true,
+    fork: 'sleeping',
+    services: [],
   });
 });
 
 test('it ends the open agent connections of a source when the disk clone fails after the snapshot', async () => {
   await using stack = new AsyncDisposableStack();
 
-  const failures = { isCloneFailing: false };
+  const failures = { isCloneFailing: false, openAtFailure: false };
 
   const ctx = await setupTest(stack, {
     cloneDisk: async (source, target) => {
       if (failures.isCloneFailing) {
+        failures.openAtFailure = !probe.connection.destroyed;
         throw new Error('the disk clone failed');
       }
 
@@ -436,13 +496,7 @@ test('it ends the open agent connections of a source when the disk clone fails a
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const source = await readImpByName(ctx.db, 'dev');
-
-  invariant(source);
-
-  await ctx.fake.startGuestAgent(source.id, () => {}, stack);
-
-  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
+  const probe = await ctx.openAgentProbe();
 
   failures.isCloneFailing = true;
 
@@ -450,19 +504,29 @@ test('it ends the open agent connections of a source when the disk clone fails a
 
   await expect(forking).rejects.toThrow();
 
-  await waitFor(() => {
-    expect(connection.destroyed).toBe(true);
-  });
-
   expect({
+    requests: probe.requests,
+    openAtFailure: failures.openAtFailure,
+    closed: probe.connection.destroyed,
+    snapshots: ctx.fake.snapshotTypes.length,
     source: await ctx.readImpState('dev'),
     vm: await ctx.readVmState('dev'),
     copy: await ctx.readImpState('copy'),
-  }).toStrictEqual({ source: 'running', vm: 'Running', copy: undefined });
+  }).toStrictEqual({
+    requests: ['services.list'],
+    openAtFailure: true,
+    closed: true,
+    snapshots: 1,
+    source: 'running',
+    vm: 'Running',
+    copy: undefined,
+  });
 });
 
 test('it ends the open agent connections of a source when the commit fails after the snapshot', async () => {
   await using stack = new AsyncDisposableStack();
+
+  const failures = { openAtFailure: false };
 
   const ctx = await setupTest(stack, {
     // a transaction that would publish the capture rolls back, as a failed commit does
@@ -488,6 +552,7 @@ test('it ends the open agent connections of a source when the commit fails after
                   .executeTakeFirst();
 
                 if (published !== undefined) {
+                  failures.openAtFailure = !probe.connection.destroyed;
                   throw new Error('the commit failed');
                 }
 
@@ -500,27 +565,29 @@ test('it ends the open agent connections of a source when the commit fails after
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  const source = await readImpByName(ctx.db, 'dev');
-
-  invariant(source);
-
-  await ctx.fake.startGuestAgent(source.id, () => {}, stack);
-
-  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
+  const probe = await ctx.openAgentProbe();
 
   await expect(
     ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
   ).rejects.toThrow();
 
-  await waitFor(() => {
-    expect(connection.destroyed).toBe(true);
-  });
-
   expect({
+    requests: probe.requests,
+    openAtFailure: failures.openAtFailure,
+    closed: probe.connection.destroyed,
+    snapshots: ctx.fake.snapshotTypes.length,
     source: await ctx.readImpState('dev'),
     vm: await ctx.readVmState('dev'),
     copy: await ctx.readImpState('copy'),
-  }).toStrictEqual({ source: 'running', vm: 'Running', copy: undefined });
+  }).toStrictEqual({
+    requests: ['services.list'],
+    openAtFailure: true,
+    closed: true,
+    snapshots: 1,
+    source: 'running',
+    vm: 'Running',
+    copy: undefined,
+  });
 });
 
 test('it keeps the open agent connections of a source when the fork fails before it calls the snapshot', async () => {
@@ -530,30 +597,62 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   await ctx.createWokenDev();
 
-  const source = await readImpByName(ctx.db, 'dev');
-
-  invariant(source);
-
-  await ctx.fake.startGuestAgent(source.id, () => {}, stack);
-
-  const connection = await ctx.imps.dialImp({ name: 'dev', vmID: source.vmId }).connect(1024);
+  const probe = await ctx.openAgentProbe();
 
   // the pause has landed and the snapshot has not begun: a folder lies where its marker goes
+  const snapshots = ctx.fake.snapshotTypes.length;
   const hold = ctx.fake.holdCall('pause', 'after');
   const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   await hold.reached;
-  await mkdir(join(buildImpPaths(ctx.dataDir, source.id).snapshotDir, 'mem.base-lost'));
 
-  hold.release();
+  const openAtPause = !probe.connection.destroyed;
+
+  try {
+    await mkdir(join(buildImpPaths(ctx.dataDir, probe.source.id).snapshotDir, 'mem.base-lost'));
+  } finally {
+    hold.release();
+  }
 
   await expect(forking).rejects.toThrow();
 
   expect({
-    isConnectionDestroyed: connection.destroyed,
+    requests: probe.requests,
+    openAtPause,
+    closed: probe.connection.destroyed,
+    snapshots: ctx.fake.snapshotTypes.length - snapshots,
+    copy: await ctx.readImpState('copy'),
     source: await ctx.readImpState('dev'),
     vm: await ctx.readVmState('dev'),
-  }).toStrictEqual({ isConnectionDestroyed: false, source: 'running', vm: 'Running' });
+  }).toStrictEqual({
+    requests: ['services.list'],
+    openAtPause: true,
+    closed: false,
+    snapshots: 0,
+    copy: undefined,
+    source: 'running',
+    vm: 'Running',
+  });
+});
+
+test('it saves memory without service metadata when the services list times out', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+  const source = await createReadyImp(ctx.client, { name: 'dev' });
+
+  // Leave the request open until the guest services deadline expires.
+  const agent = await ctx.fake.startGuestAgent(source.id, () => {}, stack);
+  const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+  const meta = await readSleepMeta(ctx.db, fork.id);
+
+  expect(meta).not.toBeNull();
+
+  expect({
+    requests: agent.received.map((frame) => decodeMessageFrame(RequestSchema, frame).op),
+    fork: fork.state,
+    services: meta?.services,
+  }).toStrictEqual({ requests: ['services.list'], fork: 'sleeping', services: undefined });
 });
 
 test('it stops a source that its VM refuses to resume twice after a fork, and leaves no fork', async () => {
