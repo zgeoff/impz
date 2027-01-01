@@ -4,12 +4,6 @@ export function buildRestoreTrace(trial: RestoreTrial, recovery: boolean, xfs: b
   // Startup commits saved-file arrival recovery and abandoned capture hold cleanup before
   // it resumes the restore.
   const events = recovery ? ['before queue', 2, ...buildRecovery(trial, xfs)] : buildInitial(trial);
-  const point = recovery ? trial.second : trial.cut;
-
-  if (point === 'memory removed before dropStage') {
-    events.splice(events.indexOf('after dropStage'), 0, point);
-  }
-
   let commits = 0;
 
   return events.flatMap((event) =>
@@ -80,11 +74,10 @@ function boot(trial: RestoreTrial) {
   return [...launch, ...actions, 'after bootVM'];
 }
 
-const clear = ['before clearMemory', ...drop, 'after clearMemory'];
 const probe = ['before probeVm', 'after probeVm'];
 
 function finish(trial: RestoreTrial) {
-  return [3, ...boot(trial), 2, ...clear, 1, ...(trial.failBoot === true ? [] : probe), 1];
+  return [3, ...boot(trial), 2, ...drop, 1, ...(trial.failBoot === true ? [] : probe), 1];
 }
 
 function buildInitial(trial: RestoreTrial) {
@@ -95,7 +88,7 @@ function buildInitial(trial: RestoreTrial) {
   const start = [...admission, 'before queue', 3, ...stage];
 
   if (trial.variant === 'stop') {
-    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk', 4, ...clear];
+    return [...start, 4, 'before swapDisk', 'retired', 'after swapDisk', 4, ...drop];
   }
 
   if (trial.variant === 'stage-failure') {

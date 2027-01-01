@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -32,7 +32,13 @@ function visit(point: string) {
 
 let commits = 0;
 let snapshot: string | undefined;
-let clearing = false;
+
+function requireNoOldMemory() {
+  invariant(
+    snapshot === undefined || !existsSync(snapshot),
+    'the restore left its old memory on disk',
+  );
+}
 
 const points = buildKillPoints((point, writes) => {
   // A start drops the captures of cut forks while the restore goes on beside it, so that commit has
@@ -51,15 +57,6 @@ const points = buildKillPoints((point, writes) => {
     visit(`${point.moment} ${point.method}`);
   } else if (point.moment === 'after') {
     visit(`commit ${String(++commits)}`);
-  } else if (clearing) {
-    invariant(
-      snapshot !== undefined && !existsSync(snapshot),
-      'the restore left its old memory on disk',
-    );
-
-    clearing = false;
-
-    visit('after clearMemory');
   } else if (commits === 0) {
     visit('before queue');
   }
@@ -183,43 +180,20 @@ const harness = await startTestImpd(new AsyncDisposableStack(), {
 
         const swapped = await storage.swapDisk(id, work, mark);
 
+        // No guest of a stand-in VM leaves a file here, so without one the clear has nothing to do.
         if (swapped.kind === 'swapped') {
           snapshot = storage.resolveImpPaths(id).snapshotDir;
+
+          mkdirSync(snapshot, { recursive: true });
+          writeFileSync(join(snapshot, 'previous'), 'old');
         }
 
         return swapped;
       }),
     dropStage: (work) => {
-      // The two cleanups start together. Plant a file before either starts and require the
-      // directory to be gone before their transaction commits.
-      if (snapshot !== undefined) {
-        mkdirSync(snapshot, { recursive: true });
-        writeFileSync(join(snapshot, 'previous'), 'old');
+      requireNoOldMemory();
 
-        clearing = true;
-
-        visit('before clearMemory');
-      }
-
-      return points.wrapCall('dropStage', () => {
-        if (cut === 'memory removed before dropStage') {
-          const directory = snapshot;
-
-          invariant(directory !== undefined && existsSync(join(directory, 'previous')));
-
-          return new Promise<never>((_resolve, reject) => {
-            const watcher = watch(dirname(directory), () => {
-              if (!existsSync(directory)) {
-                visit('memory removed before dropStage');
-              }
-            });
-
-            watcher.on('error', reject);
-          });
-        }
-
-        return storage.dropStage(work);
-      });
+      return points.wrapCall('dropStage', () => storage.dropStage(work));
     },
   }),
 });
@@ -238,7 +212,11 @@ Object.assign(vms, {
 });
 
 Object.assign(harness.boots, {
-  bootVM: (...args: Parameters<typeof boot>) => points.wrapCall('bootVM', () => boot(...args)),
+  bootVM: (...args: Parameters<typeof boot>) => {
+    requireNoOldMemory();
+
+    return points.wrapCall('bootVM', () => boot(...args));
+  },
 });
 
 Object.assign(harness.impd.disk, {

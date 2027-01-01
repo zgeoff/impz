@@ -1,7 +1,7 @@
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationRunner, OperationStep, UndoContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
@@ -237,9 +237,19 @@ export function createRestoreOperation() {
       boot: {
         kind: 'after',
         onRestart: 'rerun',
-        run: (ctx) => {
+        run: async (ctx) => {
+          // The new VM keeps files of its own in this folder, and on ZFS its jail binds the folder
+          // itself. This step records the VM before the launch, so without a record none runs yet.
+          if (ctx.undoRecord === null) {
+            const current = findHeld(ctx);
+
+            const cleared = await toSettledResult(current.calls.clearMemory(current.imp.id));
+
+            logFailedCleanup(ctx, cleared);
+          }
+
           if (ctx.params.before !== 'running' && ctx.params.before !== 'sleeping') {
-            return Promise.resolve({});
+            return {};
           }
 
           return boot(ctx, 'boot');
@@ -249,25 +259,11 @@ export function createRestoreOperation() {
         kind: 'after',
         onRestart: 'rerun',
         run: async (ctx) => {
-          const current = findHeld(ctx);
-          const imp = current.imp;
-          const calls = current.calls;
+          const disk = findHeld(ctx).calls.disk;
 
-          const results = await Promise.allSettled([
-            calls.disk.dropStage(toTagged<WorkID>(ctx.operationId)),
-            calls.clearMemory(imp.id),
-          ]);
+          const dropped = await toSettledResult(disk.dropStage(toTagged<WorkID>(ctx.operationId)));
 
-          for (const result of results) {
-            if (result.status === 'rejected') {
-              getImpdLogger('imps')
-                .with({ imp: imp.id })
-                .warning('could not clear restore {operationId}: {error}', {
-                  operationId: ctx.operationId,
-                  error: getErrorMessage(result.reason),
-                });
-            }
-          }
+          logFailedCleanup(ctx, dropped);
 
           return {};
         },
@@ -322,4 +318,15 @@ function collectStepDurations(
         : [[step.name, Math.max(0, (step.endedAt ?? endMs) - step.startedAt)]],
     ),
   );
+}
+
+function logFailedCleanup(target: RestoreTarget, result: PromiseSettledResult<void>): void {
+  if (result.status === 'rejected') {
+    getImpdLogger('imps')
+      .with({ imp: target.targetId })
+      .warning('could not clear restore {operationId}: {error}', {
+        operationId: target.operationId,
+        error: getErrorMessage(result.reason),
+      });
+  }
 }

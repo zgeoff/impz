@@ -1,6 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises';
+import { copyFile, link, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
@@ -1023,6 +1023,35 @@ test('it keeps the disk and sleep tag together across a rollback of the swap com
 
   expect(after?.state).toBe('running');
   expect(spent).toBeNull();
+});
+
+test('it clears the old guest’s snapshot folder and keeps what the restored guest writes there', async () => {
+  const setup = await setupTest();
+  const ctx = await setup.startPaused();
+
+  const hold = ctx.harness.fake.holdCall('launch', 'after');
+
+  onTestFinished(hold.release);
+
+  const folder = ctx.harness.storage.resolveImpPaths(ctx.imp.id).snapshotDir;
+
+  await Bun.write(join(folder, 'mem.old'), 'old guest');
+
+  ctx.release();
+
+  await hold.reached;
+
+  const left = existsSync(folder);
+
+  await Bun.write(join(folder, 'mem.touched'), 'restored guest');
+
+  hold.release();
+
+  await ctx.waitForEnd('succeeded');
+
+  const kept = await readdir(folder);
+
+  expect({ left, kept }).toStrictEqual({ left: false, kept: ['mem.touched'] });
 });
 
 test('it logs a failed cleanup after the swap and still completes the restore', async () => {

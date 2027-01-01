@@ -15,13 +15,7 @@ const throughSwap = [
 
 const afterLaunch = ['boot', 'after launch'];
 const configuring = [...edges('configureBoot', 'resume', 'waitForGuest'), 'guestResume'];
-
-const cleanup = [
-  'after bootVM',
-  ...edges('dropStage', 'clearMemory'),
-  'memory removed before dropStage',
-];
-
+const cleanup = ['after bootVM', ...edges('dropStage')];
 const beforeLaunch = [...commits(13, 14), 'before launch'];
 
 const trials: readonly RestoreTrial[] = [
@@ -82,7 +76,7 @@ const trials: readonly RestoreTrial[] = [
     state: 'running',
   }),
   { cut: 'commit 23', variant: 'sleep', state: 'stopped', terminal: true },
-  ...cases(edges('swapDisk', 'dropStage', 'clearMemory'), {
+  ...cases(edges('swapDisk', 'dropStage'), {
     variant: 'stop',
     state: 'stopped',
     child: 'none',
@@ -144,18 +138,10 @@ const trials: readonly RestoreTrial[] = [
     state: 'error',
     child: 'failed',
   }),
-  ...recover(
-    'after swapDisk',
-    [
-      ...commits(13, 17),
-      ...edges('dropStage', 'probeVm', 'clearMemory'),
-      'memory removed before dropStage',
-    ],
-    {
-      variant: 'normal',
-      state: 'error',
-    },
-  ),
+  ...recover('after swapDisk', [...commits(13, 17), ...edges('dropStage', 'probeVm')], {
+    variant: 'normal',
+    state: 'error',
+  }),
   {
     cut: 'after swapDisk',
     second: 'commit 18',
