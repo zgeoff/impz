@@ -5816,6 +5816,61 @@ test.each([
   },
 );
 
+test('#streams.receive takes the whole disk again when impd dies after the first receive', async () => {
+  const ctx = setupTest();
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>([ctx.work]),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+  await ctx.peer.backend.start(live);
+
+  await ctx.peer.backend.writeArtifactTree('source', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'disk');
+
+    return Promise.resolve();
+  });
+
+  const sender = ctx.peer.backend.streams;
+  const first = ctx.backend.streams;
+
+  invariant(sender && first);
+
+  const send = await sender.openSend('source');
+
+  const wire = await new Response(send.stdout).bytes();
+
+  await send.done;
+
+  const stageKey = `fetch-${ctx.work}-`;
+  const request = { stageKey, artifactId: 'disk', quotaBytes: 4096, diskBytes: 4 };
+
+  await first.receive(request, new Blob([wire]).stream());
+
+  ctx.fake.restart(false);
+
+  const restarted = ctx.startBackend();
+
+  await restarted.start(live);
+
+  const second = restarted.streams;
+
+  invariant(second);
+
+  await second.receive(request, new Blob([wire]).stream());
+  await second.commit(stageKey, 'disk');
+
+  const path = await restarted.openPart('disk', 'disk');
+
+  expect(readFileSync(path, 'utf8')).toBe('disk');
+});
+
 test('#streams.receive rejects an overrun and reclaims its stage while cancelling the input is pending', async () => {
   const ctx = setupTest();
 

@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { toTagged } from '@zgeoff/std';
-import type { StageMark } from '../../core/drivers/disk/types';
+import type { StageMark, WorkID } from '../../core/drivers/disk/types';
 import type { FilesID } from '../../core/tables/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toStageKey } from '../../vm/storage/to-stage-key';
@@ -444,6 +444,8 @@ export const diskContract = {
 
     const driver = await runDiskReplay(ctx, 'removeDisk');
 
+    await expect(driver.readDiskBytes(DISK_ID)).resolves.toBeNull();
+
     await DISK_CALLS.removeDisk(driver);
 
     const source = await driver.storage.openPart(FILES_ID, 'disk');
@@ -460,12 +462,14 @@ export const diskContract = {
     const stage = await DISK_CALLS.openStage(ctx.driver);
 
     writeFileSync(join(stage, 'mem'), 'memory');
+    writeFileSync(join(stage, 'vmstate'), 'state');
 
     const driver = await runDiskReplay(ctx, 'openStage');
     const again = await DISK_CALLS.openStage(driver);
 
     expect(again).toBe(stage);
     expect(readFileSync(join(again, 'mem'), 'utf8')).toBe('memory');
+    expect(readFileSync(join(again, 'vmstate'), 'utf8')).toBe('state');
   },
   async checkStart(kind: DiskFixture) {
     const ctx = await createDiskFixture(kind);
@@ -475,7 +479,13 @@ export const diskContract = {
 
     await DISK_CALLS.captureDisk(ctx.driver);
 
+    const ended = toTagged<WorkID>('7b1f3f0e-52f5-4c1b-8d83-6a9a4f0f2f11');
+
+    await ctx.driver.captureDisk(DISK_ID, ended);
+
     const driver = await runDiskReplay(ctx, 'start');
+
+    await expect(driver.storage.readPartState(toStageKey(ended), 'disk')).resolves.toBe('missing');
 
     await DISK_CALLS.start(driver);
 
@@ -493,16 +503,21 @@ export const diskContract = {
     await seedFiles(ctx.driver.storage);
 
     await DISK_CALLS.captureDisk(ctx.driver);
+    await DISK_CALLS.commitStage(ctx.driver);
+    await DISK_CALLS.captureDisk(ctx.driver);
 
     const driver = await runDiskReplay(ctx, 'sweep');
+
+    await expect(driver.storage.readPartState(FILES_ID, 'disk')).resolves.toBe('missing');
+
     const swept = await DISK_CALLS.sweep(driver);
     const captured = await driver.storage.openPart(toStageKey(WORK_ID), 'disk');
+    const committed = await driver.storage.openPart(CAPTURE_ID, 'disk');
 
     expect(swept).toStrictEqual({ dropped: [], kept: [] });
     expect(readFileSync(driver.resolveDisk(DISK_ID), 'utf8')).toBe('before');
     expect(readFileSync(captured, 'utf8')).toBe('before');
-
-    await expect(driver.storage.readPartState(FILES_ID, 'disk')).resolves.toBe('missing');
+    expect(readFileSync(committed, 'utf8')).toBe('before');
   },
   async checkMemoryMark(kind: DiskFixture, call: 'markMemoryUsed' | 'clearMemoryMark') {
     const ctx = await createDiskFixture(kind);
