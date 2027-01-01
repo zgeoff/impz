@@ -2125,6 +2125,42 @@ test('it copies the database once the imps sleep and before the restart, and tel
   );
 });
 
+test('it prints a rollback that works from any folder when the env file path is relative', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: [],
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    cwd: ctx.directoryPath,
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: 'imp-host.env',
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  expect(result.stdout.toString()).toInclude(
+    `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.`,
+  );
+});
+
 test.each([
   { copy: 'fails', databaseCopy: null, error: 'cannot copy the database' },
   {
