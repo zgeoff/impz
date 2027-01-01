@@ -3,12 +3,7 @@ import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
 import { checkNetnsSettings } from './check-netns-settings';
 import { formatCidr6 } from './core/drivers/network/derive-guest-ip6';
-import {
-  countSlots,
-  formatCidr4,
-  isTailnetOverlap,
-  parseSubnet,
-} from './core/drivers/network/derive-slot-address';
+import { countSlots, formatCidr4, parseSubnet } from './core/drivers/network/derive-slot-address';
 import { parseIpv6Setting } from './core/drivers/network/parse-ipv6-setting';
 import { MAX_GROWTH_FACTOR } from './core/host-memory/elastic/resolve-max-memory-mib';
 import type { PriorityRam } from './core/host-memory/types';
@@ -44,6 +39,7 @@ import {
 } from './imps/docker-contract/default-build-image';
 import type { ImpsConfig, TestRegistryConfig } from './imps/imps-config';
 import { isElasticPoolOn } from './is-elastic-pool-on';
+import { isTailnetOverlap } from './is-tailnet-overlap';
 import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import { readNetnsInstance } from './read-netns-instance';
