@@ -88,7 +88,8 @@ async function setupTest(
 ) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  // In Bun, an arrow here keeps the test daemon reachable until the file ends.
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   // the host's pool of 2 MiB pages, empty until a test sizes it
   const hugePool = { totalMib: 0, freeMib: 0 };
@@ -139,9 +140,13 @@ async function setupTest(
       cgroup: null,
     });
 
-    onTestFinished(() => {
+    const handler = new DisposableStack();
+
+    handler.defer(() => {
       stopPid(pid);
     });
+
+    onTestFinished(handler.dispose.bind(handler));
   };
 
   const awaitWarmLine = async (line: RegExp, count = 1): Promise<void> => {
