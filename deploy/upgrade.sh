@@ -149,6 +149,24 @@ started=
 unit_backup=
 proxy_backup=
 
+# format_last_step VERB: the rollback step that starts the old impd, with
+# systemctl VERB while the database is as that impd left it. Once the new impd
+# is ready it has migrated the database, which the old one then refuses; after
+# a start that failed, nobody knows yet.
+ready=
+format_last_step() {
+  local start="systemctl $1 $container"
+  if [ -z "$restarting" ]; then
+    echo "$start"
+  elif [ -z "$copy" ]; then
+    echo "$start, which works only if the upgrade migrated nothing: it made no copy of the database"
+  elif [ -n "$ready" ]; then
+    echo "$restore_command, which puts the copy of the database back and starts $container"
+  else
+    echo "$start, and if the older impd refuses the database, $restore_command, which puts the copy back and starts $container"
+  fi
+}
+
 # the rollback steps from Podman back to the Docker host, for what the move
 # has changed so far
 format_docker_rollback() {
@@ -164,7 +182,7 @@ format_docker_rollback() {
   runs=$(docker_unit_image)
   [ -z "$runs" ] || steps+=("docker tag $old $runs")
   [ -z "$proxy_backup" ] || steps+=("systemctl enable --now imp-docker-proxy")
-  steps+=("systemctl start $container")
+  steps+=("$(format_last_step start)")
   local text=${steps[0]} step
   for step in "${steps[@]:1}"; do text+=", then $step"; done
   echo "$text"
@@ -350,6 +368,7 @@ record_copy() (
 # script, since a ZFS host sees neither the copy nor the database
 copy=
 began=
+restore_command=
 copy_database() {
   local made
   if [ "${IMP_SKIP_DB_COPY:-}" = 1 ]; then
@@ -369,7 +388,6 @@ copy_database() {
 }
 
 stop_for_receipt() {
-  local restore
   [ -n "$copy" ] || return 0
   systemctl stop "$container"
   stopped=1
@@ -377,9 +395,15 @@ stop_for_receipt() {
     echo "upgrade: cannot record the upgrade copy for rollback; $(format_host_state)" >&2
     exit 1
   fi
-  restore=$(cd "$here" && pwd)/restore-db.sh
+  # restore-db.sh reads the storage from the env file, so it gets the one this
+  # run read, by a path that works from any folder
+  restore_command=$(printf 'bash %q %q' "$(cd "$here" && pwd)/restore-db.sh" "$copy")
+  if [ -n "${IMP_HOST_ENV_FILE:-}" ]; then
+    restore_command="$(printf 'IMP_HOST_ENV_FILE=%q' "$(realpath -ms "$env_file")") $restore_command"
+  fi
   echo "upgrade: copied the database to $copy"
-  echo "upgrade: if the older impd refuses the upgraded database after a rollback, put the copy back, which loses every change to imps and access since: $(printf 'bash %q %q' "$restore" "$copy")"
+  echo "upgrade: an older impd refuses a database that a newer one migrated, so a rollback puts this copy back. That loses every change to imps and access since. What was removed since stays removed, even where the copy still lists it"
+  echo "upgrade: the copy is no way back once an imp in it has moved to another host, and may be none after 7 days"
 }
 
 # the counts `impz info` reports; an older impd has none, and the NOTE column
@@ -506,7 +530,7 @@ format_rollback() {
   if [ "$moved_from" = docker ]; then
     echo "To roll back to Docker: $(format_docker_rollback)."
   else
-    echo "To roll back: podman tag $old $image, then systemctl restart $container."
+    echo "To roll back: podman tag $old $image, then $(format_last_step restart)."
   fi
 }
 
@@ -670,6 +694,7 @@ else
 fi
 runtime=podman
 wait_ready
+ready=1
 trap - ERR
 pick_cli
 

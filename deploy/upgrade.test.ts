@@ -36,6 +36,7 @@ function setupTest() {
 
   return {
     directoryPath: directory,
+    restoreCommand: `IMP_HOST_ENV_FILE=${join(directory, 'imp-host.env')} bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite`,
   };
 }
 
@@ -82,7 +83,8 @@ test('it installs the unit and restarts imp-host, and tells how to roll back, on
   expect(calls).not.toInclude('docker');
 
   expect(result.stdout.toString()).toInclude(
-    'upgrade: done. To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, then systemctl restart imp-host.\n',
+    'upgrade: done. To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, ' +
+      `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.\n`,
   );
 });
 
@@ -555,7 +557,7 @@ test('it keeps the units of a Docker host as .baks, and names them in the rollba
       `then mv ${unitBackup} ${join(ctx.directoryPath, 'imp-host.service')}, ` +
       `then mv ${proxyBackup} ${join(ctx.directoryPath, 'imp-docker-proxy.service')}, ` +
       'then systemctl daemon-reload, then systemctl enable --now imp-docker-proxy, ' +
-      'then systemctl start imp-host.\n' +
+      `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.\n` +
       'upgrade: imp no longer needs Docker. Once you no longer need to roll back, ' +
       'run docker image rm old, and remove Docker if nothing else uses it.\n',
   );
@@ -685,7 +687,8 @@ test('it keeps the networks of a Docker host without IPv6, and rolls back withou
   expect(result.stdout.toString()).toInclude(
     'upgrade: done, on Podman. To roll back to Docker: systemctl stop imp-host, ' +
       `then mv ${unitBackup} ${join(ctx.directoryPath, 'imp-host.service')}, ` +
-      'then systemctl daemon-reload, then systemctl start imp-host.\n',
+      'then systemctl daemon-reload, ' +
+      `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.\n`,
   );
 });
 
@@ -2073,7 +2076,7 @@ test('it sleeps each awake imp with imp in a host image from before the CLI was 
   ]);
 });
 
-test('it copies the database once the imps sleep and before the restart, and tells how to put the copy back', () => {
+test('it copies the database once the imps sleep and before the restart, and tells what a rollback to the copy loses', () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'podman', {
@@ -2116,11 +2119,45 @@ test('it copies the database once the imps sleep and before the restart, and tel
   ]);
 
   expect(result.stdout.toString()).toInclude(
-    'upgrade: copied the database to /var/lib/imp/db-copies/imp-1.sqlite\n',
+    'upgrade: copied the database to /var/lib/imp/db-copies/imp-1.sqlite\n' +
+      'upgrade: an older impd refuses a database that a newer one migrated, so a rollback puts this copy back. That loses every change to imps and access since. What was removed since stays removed, even where the copy still lists it\n' +
+      'upgrade: the copy is no way back once an imp in it has moved to another host, and may be none after 7 days\n',
+  );
+});
+
+test('it prints a rollback that works from any folder when the env file path is relative', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: [],
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
   );
 
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    cwd: ctx.directoryPath,
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: 'imp-host.env',
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
   expect(result.stdout.toString()).toInclude(
-    `: bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite\n`,
+    `then ${ctx.restoreCommand}, which puts the copy of the database back and starts imp-host.`,
   );
 });
 
@@ -2211,8 +2248,13 @@ test('it upgrades with no database copy when IMP_SKIP_DB_COPY is 1', () => {
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
   expect(result.exitCode).toBe(0);
-  expect(calls).not.toInclude('db copy');
+  expect(calls).not.toInclude('copy-database');
   expect(calls).toInclude('systemctl restart imp-host\n');
+
+  expect(result.stdout.toString()).toInclude(
+    'upgrade: done. To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, ' +
+      'then systemctl restart imp-host, which works only if the upgrade migrated nothing: it made no copy of the database.\n',
+  );
 });
 
 test('it refuses, before any imp sleeps, a host with open work that the image cannot finish', () => {
@@ -2781,7 +2823,8 @@ test('it fails the upgrade, with the rollback, when impd is not ready in time af
 
   expect(result.stderr.toString()).toBe(
     'upgrade: impd is not ready after 0 s; see: podman logs imp-host. ' +
-      'To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, then systemctl restart imp-host.\n',
+      'To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, then systemctl restart imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toInclude(
@@ -2837,7 +2880,8 @@ test('it fails the move from Docker, with the rollback to Docker, when impd is n
     'upgrade: impd is not ready after 0 s; see: podman logs imp-host. ' +
       'To roll back to Docker: systemctl stop imp-host, then podman network rm imp-host, ' +
       `then mv ${unitBackup} ${join(ctx.directoryPath, 'imp-host.service')}, ` +
-      'then systemctl daemon-reload, then systemctl start imp-host.\n',
+      'then systemctl daemon-reload, then systemctl start imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 });
 
@@ -2890,7 +2934,8 @@ test('it fails the move from Docker, with the rollback to Docker, when the start
       'upgrade: imp-host did not start; see: journalctl -u imp-host. ' +
       'To roll back to Docker: systemctl stop imp-host, then podman network rm imp-host, ' +
       `then mv ${unitBackup} ${join(ctx.directoryPath, 'imp-host.service')}, ` +
-      'then systemctl daemon-reload, then systemctl start imp-host.\n',
+      'then systemctl daemon-reload, then systemctl start imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 });
 
@@ -2981,7 +3026,8 @@ test('it fails the upgrade, with the rollback, when the restart of a Podman host
   expect(result.stderr.toString()).toBe(
     'Job for imp-host.service failed because the control process exited with error code.\n' +
       'upgrade: imp-host did not start; see: journalctl -u imp-host. ' +
-      'To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, then systemctl restart imp-host.\n',
+      'To roll back: podman tag old ghcr.io/zgeoff/imp-host:next, then systemctl restart imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 });
 
@@ -3037,7 +3083,8 @@ test("it tags the old image as the env file's pin in the rollback to Docker, so 
       'To roll back to Docker: systemctl stop imp-host, ' +
       `then mv ${unitBackup} ${join(ctx.directoryPath, 'imp-host.service')}, ` +
       'then systemctl daemon-reload, then docker tag old ghcr.io/zgeoff/imp-host:next, ' +
-      'then systemctl start imp-host.\n',
+      'then systemctl start imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 });
 
@@ -3077,7 +3124,8 @@ test("it tags the old image as the restored unit's own default in the rollback t
 
   expect(result.stderr.toString()).toInclude(
     'then systemctl daemon-reload, then docker tag old ghcr.io/zgeoff/imp-host:old, ' +
-      'then systemctl start imp-host.\n',
+      'then systemctl start imp-host, ' +
+      `and if the older impd refuses the database, ${ctx.restoreCommand}, which puts the copy back and starts imp-host.\n`,
   );
 });
 
