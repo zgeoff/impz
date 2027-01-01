@@ -18,6 +18,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatOperationPrincipal } from '../../core/events/format-operation-principal';
 import { readImpByName } from '../../core/rows/list-imps';
+import { requireWithin } from '../../platform/process/require-within';
 import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -43,6 +44,65 @@ async function setupTest(options: TestImpdOptions = {}) {
     ...ctx,
     get imps() {
       return ctx.imps;
+    },
+    waitForDeadline: async (id: string) => {
+      const schedule = ctx.clock.schedule;
+      const registered = Promise.withResolvers<number>();
+      const expired: number[] = [];
+      const started = ctx.now();
+
+      const timer = spyOn(ctx.clock, 'schedule').mockImplementationOnce((fire, delayMs) => {
+        registered.resolve(delayMs);
+
+        return schedule(() => {
+          expired.push(ctx.now() - started);
+
+          fire();
+        }, delayMs);
+      });
+
+      const controller = new AbortController();
+
+      const waiting = ctx.client.operations.wait({ id }, { signal: controller.signal });
+
+      try {
+        const delay = await requireWithin(
+          Promise.race([registered.promise, waiting]),
+          5000,
+          () => new Error('operations.wait never scheduled its deadline'),
+        );
+
+        invariant(typeof delay === 'number', 'operations.wait answered without a deadline');
+
+        ctx.advance(59_999);
+
+        // Let impd process a fresh read of the same operation before taking the last tick.
+        const held = await ctx.client.operations.get({ id });
+
+        // The read and the wait have separate transports. An early answer can still be in flight.
+        const outcome = await waitForOutcome(waiting, 200);
+
+        const before = {
+          state: held.state,
+          expired: [...expired],
+          outcome,
+        };
+
+        ctx.advance(1);
+
+        invariant(expired.length > 0, 'the deadline did not fire by 60 seconds');
+
+        const answer = await requireWithin(
+          waiting,
+          5000,
+          () => new Error('operations.wait did not answer at its deadline'),
+        );
+
+        return { timing: { delay, before, expired }, answer };
+      } finally {
+        timer.mockRestore();
+        controller.abort();
+      }
     },
     queueAndRestart: async (
       targetId: string | null,
@@ -558,6 +618,42 @@ test('#operations.wait hides a restore when the caller loses its read grant whil
   await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
+test('#operations.wait returns continuing work at 60 s when a failed wake still boots cold', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('load', 'fail');
+
+  const boot = ctx.fake.hold('boot');
+
+  const changed = await ctx.buildRawClient('test-token').imps.wake({ name: 'dev' });
+
+  const id = changed.operationID;
+
+  invariant(typeof id === 'string' && id.length > 0);
+
+  await boot.reached;
+
+  try {
+    const result = await ctx.waitForDeadline(id);
+
+    expect(result.timing).toStrictEqual({
+      delay: 60_000,
+      before: { state: 'running', outcome: 'hung', expired: [] },
+      expired: [60_000],
+    });
+
+    expect(result.answer).toMatchObject({ state: 'running', error: null, endedAt: null });
+  } finally {
+    boot.release();
+  }
+
+  await waitForOperation(ctx.client, id);
+});
+
 test('#operations.cancel lets only a host manager cancel a live backup capture', async () => {
   const clones = { after: (): Promise<void> => Promise.resolve() };
 
@@ -948,31 +1044,21 @@ test('#operations.wait returns the open operation after 60 s', async () => {
     expect(operation.currentStep).toBe('disk');
   });
 
-  const settled = { isDone: false };
+  try {
+    const result = await ctx.waitForDeadline(created.id);
 
-  const waitForAnswer = async () => {
-    const answer = await ctx.client.operations.wait({ id: created.id });
+    expect(result.timing).toStrictEqual({
+      delay: 60_000,
+      before: { state: 'running', outcome: 'hung', expired: [] },
+      expired: [60_000],
+    });
 
-    settled.isDone = true;
-
-    return answer;
-  };
-
-  const waiting = waitForAnswer();
-
-  await waitFor(() => {
-    ctx.advance(30_000);
-
-    expect(settled.isDone).toBeTrue();
-  });
-
-  const answer = await waiting;
-
-  gate.resolve(undefined);
+    expect(result.answer).toMatchObject({ state: 'running', currentStep: 'disk' });
+  } finally {
+    gate.resolve(undefined);
+  }
 
   await waitForOperation(ctx.client, created.id);
-
-  expect([answer.state, answer.currentStep]).toStrictEqual(['running', 'disk']);
 });
 
 test('#imps.create refuses a retry once the caller can no longer read the imp', async () => {

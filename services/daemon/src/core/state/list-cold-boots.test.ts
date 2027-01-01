@@ -1,13 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
+import { RequestSchema, decodeMessageFrame } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import invariant from 'tiny-invariant';
 import { createImage } from '../../impd/images/create-image';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/core/get-stub-pid';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { buildMockNewImage } from '../../test-utils/services/build-mock-new-image';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -422,6 +425,46 @@ test('it records a VM impd adopts with a boot it has no record of as unknown', a
 
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['unknown', 'start']);
   expect(boots[0]?.bootID).toBe('boot-before');
+});
+
+test('it keeps the running VM and its boot history when the adoption ping times out', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
+  const running = await readImpByName(ctx.db, created.name);
+  const before = await listColdBoots(ctx.db, created.id);
+
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, created.id).vsockSocket,
+    () => {},
+    {
+      stack: ctx.stack,
+    },
+  );
+
+  const lines = captureImpdLogs();
+
+  invariant(typeof running?.vmId === 'string' && running.vmId.length > 0);
+
+  await ctx.restartImpd();
+
+  const adopted = await readImpByName(ctx.db, created.name);
+  const boots = await listColdBoots(ctx.db, created.id);
+
+  expect(agent.received.map((frame) => decodeMessageFrame(RequestSchema, frame).op)).toStrictEqual([
+    'ping',
+  ]);
+
+  expect(lines).toContain(
+    'WARNING impd.imps imp=dev could not read its boot id: the agent sent no ping response within 2000 ms',
+  );
+
+  expect(adopted).toMatchObject({ state: 'running', vmId: running.vmId });
+  expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
+  expect(before).toHaveLength(1);
+  expect(boots).toStrictEqual(before);
 });
 
 test('it records a memory wake into a boot impd has no record of as unknown', async () => {

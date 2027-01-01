@@ -8,6 +8,7 @@ import {
   FRAME_TYPES,
   LogCursorSchema,
   OKSchema,
+  PingSchema,
   RequestSchema,
   ServiceDefSchema,
   ServicesListSchema,
@@ -60,7 +61,7 @@ async function setupTest(
 ) {
   const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+  onTestFinished(stack.disposeAsync.bind(stack));
 
   const runs: TestExec[] = [];
 
@@ -1013,18 +1014,36 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
   while (!opened.text.includes('"sleeping"')) {
     const chunk = await reader.read();
 
-    opened.text += chunk.value ?? '';
+    invariant(!chunk.done, 'the service follow ended before its sleeping marker');
+
+    opened.text += chunk.value;
   }
 
-  jest.advanceTimersByTime(400_000);
+  const frames = await Array.fromAsync({ length: 80 }, async () => {
+    const reading = reader.read();
+
+    await jest.advanceTimersByTimeAsync(4999);
+
+    const before = Bun.peek.status(reading);
+
+    await jest.advanceTimersByTimeAsync(1);
+
+    invariant(Bun.peek.status(reading) !== 'pending', 'the stream missed a keepalive');
+
+    const frame = await reading;
+
+    return { before, value: frame.value };
+  });
+
   jest.useRealTimers();
 
-  const queued = await readQueuedText(reader, 1000);
+  const surplus = await readQueuedText(reader, 1000);
 
-  const keepalives = queued.split('\n\n').filter(Boolean);
+  expect(frames).toStrictEqual(
+    Array.from({ length: 80 }, () => ({ before: 'pending', value: ': \n\n' })),
+  );
 
-  expect(keepalives).toHaveLength(80);
-  expect(keepalives).toSatisfyAll((frame: string) => frame === ': ');
+  expect(surplus).toBe('');
 });
 
 test('it leaves the imp asleep when a follow that a sleep cut looks again after 5 s', async () => {
@@ -2256,6 +2275,7 @@ test.each([
 
   let definition: NonNullable<AgentRequest['def']> | undefined;
   const interrupted = Promise.withResolvers<Socket>();
+  const attempts: string[] = [];
 
   await startStubAgent(
     ctx.getVsockPath(imp.id),
@@ -2266,7 +2286,11 @@ test.each([
 
       const request = decodeMessageFrame(RequestSchema, frame);
 
-      if (request.op === 'services.prepare') {
+      if (request.op === 'ping') {
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, PingSchema, { ok: true, version: '0.10.0' }),
+        );
+      } else if (request.op === 'services.prepare') {
         socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
       } else if (request.op === 'services.add-checked' && request.def !== undefined) {
         const applied = { ...request.def, addressAttempt: request.serviceAttempt };
@@ -2276,6 +2300,8 @@ test.each([
 
           socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
         } else {
+          attempts.push(request.op);
+
           if (trial.applies) {
             definition = applied;
           }
@@ -2307,14 +2333,14 @@ test.each([
     });
   }
 
-  const added = expect(
-    ctx.client.services.add({
-      name: 'dev',
-      service: { name: 'web', argv: ['second'] },
-      port: 4000,
-      replace: trial.oldArgv !== null,
-    }),
-  ).rejects.toThrow();
+  const adding = ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['second'] },
+    port: 4000,
+    replace: trial.oldArgv !== null,
+  });
+
+  const added = expect(adding).rejects.toThrow();
 
   if (!trial.restarts) {
     await added;
@@ -2343,12 +2369,27 @@ test.each([
   const list = await ctx.client.services.list({ name: 'dev' });
   const ports = await ctx.readPorts('dev');
   const repeated = await ctx.client.services.list({ name: 'dev' });
+  const advertised = await ctx.client.imps.url({ name: imp.id });
 
   if (socket !== null) {
+    expect({
+      adding: Bun.peek.status(adding),
+      socket: socket.readyState,
+    }).toStrictEqual({ adding: 'pending', socket: 'open' });
+
     socket.end();
 
     await added;
   }
+
+  expect(attempts).toStrictEqual(['services.add-checked']);
+
+  expect(advertised.addresses).toStrictEqual([
+    { kind: 'local', url: imp.url, service: null },
+    ...(trial.port === null
+      ? []
+      : [{ kind: 'local' as const, url: imp.url.replace('dev', 'web--dev'), service: 'web' }]),
+  ]);
 
   expect([
     list.services[0]?.argv[0] ?? null,
@@ -3118,25 +3159,12 @@ test('it opens the API while startup reconciliation waits and blocks moves until
   }
 
   const held = guest.holdNextAnswer('services.reconcile');
-  let started = false;
-
-  const restart = async () => {
-    await ctx.restartImpd();
-
-    started = true;
-  };
-
-  const restarting = restart();
+  const restarting = ctx.restartImpd();
 
   const release = await held;
 
   try {
-    await waitFor(
-      () => {
-        expect(started).toBe(true);
-      },
-      { timeoutMs: 1000 },
-    );
+    await waitFor(() => restarting, { timeoutMs: 1000 });
 
     const running = await ctx.client.imps.get({ name: imp.name });
 
