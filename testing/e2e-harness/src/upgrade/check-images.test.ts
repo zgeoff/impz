@@ -24,7 +24,8 @@ function setupTest() {
     CREATE TABLE artifact_tags(scope, name, artifact_id, alias_of);
     CREATE TABLE artifact_holders(artifact_id, holder);
     INSERT INTO artifact_tags VALUES
-      ('images', 'web', 'fern', NULL), ('images', 'stable', 'fern', 'web');
+      ('images', 'web', 'fern', NULL), ('images', 'stable', 'fern', 'web'),
+      ('images', 'canary', 'fern', 'web');
     INSERT INTO artifact_holders VALUES
       ('fern', 'pin:owner'), ('fern', 'imp:reed'), ('fern', 'imp:reed:disk');
   `);
@@ -38,7 +39,7 @@ function setupTest() {
       ('fern', 'images', 'web'), ('fern', 'pin:owner', NULL), ('fern', 'imp:reed', NULL),
       ('fern', 'imp:reed:disk', NULL);
     INSERT INTO image_names VALUES ('web');
-    INSERT INTO image_aliases VALUES ('stable', 'web');
+    INSERT INTO image_aliases VALUES ('stable', 'web'), ('canary', 'web');
     INSERT INTO image_file_metadata VALUES ('fern');
   `);
 
@@ -70,7 +71,7 @@ test.each(['saved', 'current'] as const)('it removes an alias from the %s databa
 
   expect(() => {
     checkImages(before[host], ctx[host]);
-  }).toThrow('Lost alias stable of web');
+  }).toThrowWithMessage(Error, 'Lost alias stable of web');
 });
 
 test('it accepts the lost holds of an imp that is gone', () => {
@@ -91,7 +92,7 @@ test.each([
   },
   { change: 'DELETE FROM image_names', lost: 'Lost name web of fern' },
   { change: 'DELETE FROM image_file_metadata', lost: 'Lost name web of fern' },
-  { change: 'DELETE FROM image_aliases', lost: 'Lost alias stable of web' },
+  { change: "DELETE FROM image_aliases WHERE alias = 'stable'", lost: 'Lost alias stable of web' },
   {
     change: "DELETE FROM file_holds WHERE holder = 'pin:owner'",
     lost: 'Lost hold pin:owner on fern',
