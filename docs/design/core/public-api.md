@@ -404,7 +404,8 @@ remain open. Each path starts in `services/daemon/src/`, except those in `script
       `features/commands/create-commands.test.ts` and
       `it records the imp for a release and leaves the filtered list out of the audit log` in
       `features/leases/public.test.ts`. A refused ticket leaves one, whether access failed up front
-      or the credential expired in the handler: the same ticket test and
+      or the credential expired in the handler: the same ticket test,
+      `it audits an exec ticket that it refuses because the credential expired during the call` and
       `it audits an exec ticket that it refuses because the token went during the call` in
       `features/commands/create-commands.test.ts`. A lease acquisition leaves one on success and one
       on refusal:
