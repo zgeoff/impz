@@ -1,7 +1,6 @@
-import { sql } from 'kysely';
 import * as z from 'zod';
-import { SavedMemoryNotesSchema } from '../saved-memory-notes-schema';
-import type { ImpQueries } from './open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
+import { SavedMemoryNotesSchema } from './saved-memory-notes-schema';
 
 const SavedMetaSchema = z.object({ memory: SavedMemoryNotesSchema });
 
@@ -10,7 +9,12 @@ export async function readSavedFileMemoryNotes(db: ImpQueries) {
     .selectFrom('artifacts')
     .select('meta')
     .where('state', '=', 'ready')
-    .where(sql`json_type(case when json_valid(meta) then meta end, '$.memory')`, '=', 'object')
+    .where((eb) => {
+      const isValid = eb.fn<number>('json_valid', ['meta']);
+      const meta = eb.case().when(isValid, '=', 1).then(eb.ref('meta')).end();
+
+      return eb(eb.fn<string>('json_type', [meta, eb.val('$.memory')]), '=', 'object');
+    })
     .execute();
 
   return rows.flatMap((row) => {

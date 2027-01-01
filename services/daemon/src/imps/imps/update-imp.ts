@@ -7,7 +7,7 @@ import { requireProjectImpName } from '../../core/create/require-project-imp-nam
 import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
-import { resolveImpBecomes } from '../../platform/caller/resolve-imp-becomes';
+import { resolveImpBecomes } from '../../core/write-imp/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';

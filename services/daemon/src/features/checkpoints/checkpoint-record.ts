@@ -1,8 +1,8 @@
 import type { CheckpointDetail, KeptCheckpoint } from '@impz/api';
 import * as z from 'zod';
 import { toApiCheckpoint } from '../../api/to-api-checkpoint';
+import { CheckpointIdentitySchema } from '../../core/files/checkpoint-identity-schema';
 import { appendImpEvent } from '../../platform/db/append-imp-event';
-import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { IMP_HOLDER_PREFIX, PIN_HOLDER_PREFIX } from './constants';

@@ -23,7 +23,7 @@ test('it logs and exits for the supervisor when the idle host database worker di
       `
         import { setupLogging } from '../platform/process/setup-logging';
         import { openHostDatabase } from './open-host-database';
-        setupLogging();
+        setupLogging([]);
         let thread;
         process.once('worker', worker => { thread = worker; });
         const db = await openHostDatabase(process.argv[1], Date.now);

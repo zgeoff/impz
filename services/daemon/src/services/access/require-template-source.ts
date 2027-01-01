@@ -1,11 +1,11 @@
 import { formatImpRef } from '@impz/api';
-import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
+import { formatPrincipal } from './principal/format-principal';
 import { isImpVisible } from './principal/is-imp-visible';
 import type { CopiedImage } from './types';
 

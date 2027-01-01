@@ -2,8 +2,10 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildClaimToken } from '../../core/claims/build-claim-token';
 import { createImp, readImpById } from '../../platform/db/list-imps';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 
@@ -33,6 +35,26 @@ test('#withImp refuses an imp whose move is in flight', async () => {
   await expect(ctx.turns.withImp({ kind: 'name', name: 'dev' }, action)).rejects.toMatchObject({
     code: 'MOVING',
   });
+});
+
+test('#withImp names the imp in each log line of its action', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const lines = captureImpdLogs();
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await ctx.turns.withImp({ kind: 'name', name: 'dev' }, async () => {
+    await Promise.resolve();
+
+    getImpdLogger('memory').info('grew');
+  });
+
+  expect(lines).toStrictEqual(['INFO impd.memory imp=dev grew']);
 });
 
 test('#withImpId refuses an imp whose move is in flight', async () => {
