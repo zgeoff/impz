@@ -1,5 +1,5 @@
-import type { ImageRecord } from '../../platform/db/image-record';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import type { ImageRecord } from './storage/image-record';
 
 // Refuses to put a template in the place of an image, or an image in the place of a template.
 export function requireSameSource(

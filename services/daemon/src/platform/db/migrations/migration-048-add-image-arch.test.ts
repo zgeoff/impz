@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { readImageByName } from '../../../services/images/storage/create-image';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { readImageByName } from '../create-image';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it reads an image stored before guest architectures as x86_64', async () => {

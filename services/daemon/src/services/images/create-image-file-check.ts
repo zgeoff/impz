@@ -1,7 +1,7 @@
-import { listImages } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/image-record';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { listImages } from './storage/create-image';
+import type { ImageRecord } from './storage/image-record';
 import type { ImageFileCheck, ImagesDeps } from './types';
 
 export function createImageFileCheck(deps: Pick<ImagesDeps, 'db' | 'storage'>): ImageFileCheck {

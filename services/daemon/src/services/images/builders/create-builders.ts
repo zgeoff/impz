@@ -6,7 +6,6 @@ import { ImpClaimError } from '../../../core/claims/imp-claim-error';
 import { toCreateParams } from '../../../core/create/to-create-params';
 import type { RunCreateRequest } from '../../../core/create/types';
 import type { Claim, ClaimToken, OpenClaims } from '../../../core/write-imp/claim';
-import type { ImageRecord } from '../../../platform/db/image-record';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -18,6 +17,7 @@ import type { StartTimer } from '../../../platform/process/start-timer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
 import { BUILDER_IMAGE } from '../constants';
+import type { ImageRecord } from '../storage/image-record';
 import type { BuilderTestRegistry, Builders, GuestExec, Images } from '../types';
 import { createGuestExec } from './create-guest-exec';
 

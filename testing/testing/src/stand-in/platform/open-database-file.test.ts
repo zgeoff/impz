@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
-import { createImage, listImages } from '@impz/daemon/host/platform/db/create-image';
+import { createImage, listImages } from '@impz/daemon/host/services/images/storage/create-image';
 import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
 import { openDatabaseFile } from './open-database-file';
 

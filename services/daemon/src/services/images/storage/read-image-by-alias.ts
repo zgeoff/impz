@@ -1,6 +1,6 @@
-import { readImageByName } from '../../../platform/db/create-image';
-import type { ImageRecord } from '../../../platform/db/image-record';
 import type { ImpQueries } from '../../../platform/db/open-database';
+import { readImageByName } from './create-image';
+import type { ImageRecord } from './image-record';
 
 export async function readImageByAlias(
   db: ImpQueries,

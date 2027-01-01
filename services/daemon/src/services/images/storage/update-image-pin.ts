@@ -1,9 +1,9 @@
 import invariant from 'tiny-invariant';
-import { readImageByName } from '../../../platform/db/create-image';
-import type { ImageRecord } from '../../../platform/db/image-record';
 import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
 import type { LiveGuard } from '../../../platform/db/types';
 import type { RequireImagePin } from '../types';
+import { readImageByName } from './create-image';
+import type { ImageRecord } from './image-record';
 
 interface PinWrite {
   readonly isPinned: boolean;

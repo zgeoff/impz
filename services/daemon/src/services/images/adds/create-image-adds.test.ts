@@ -15,7 +15,6 @@ import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
 import { createClaims } from '../../../core/claims/create-claims';
 import { createImageService as createImages } from '../../../impd/create-image-service';
-import { createImage, listImages, readImageByName } from '../../../platform/db/create-image';
 import { listImps } from '../../../platform/db/list-imps';
 import { runChecked } from '../../../platform/process/run-checked';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -37,6 +36,7 @@ import { buildCredentialGoneError } from '../../access/build-credential-gone-err
 import { createBuilders } from '../builders/create-builders';
 import { BUILDER_IMAGE } from '../constants';
 import { createTarStarter } from '../rootfs/create-tar-starter';
+import { createImage, listImages, readImageByName } from '../storage/create-image';
 
 type TestImageDeps = Omit<Parameters<typeof createImages>[0], 'writeArtifact'>;
 

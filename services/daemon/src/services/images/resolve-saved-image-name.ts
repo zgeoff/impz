@@ -1,9 +1,9 @@
 import { NameSchema } from '@impz/api';
-import { readImageByName } from '../../platform/db/create-image';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { probeImageAlias } from '../../platform/db/probe-image-alias';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { buildDigestTag } from '../../vm/storage/build-digest-tag';
+import { readImageByName } from './storage/create-image';
+import { probeImageAlias } from './storage/probe-image-alias';
 import type { SavedImage } from './types';
 
 interface SavedImageName {

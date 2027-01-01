@@ -5,11 +5,11 @@ import type { CheckFit, FitAsk } from '../core/fits/types';
 import { withRefusal } from '../core/fits/with-refusal';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { LiveCredential } from '../platform/db/types';
 import { requireCreateAccess } from '../services/access/require-create-access';
 import { toCallerError } from '../services/access/to-caller-error';
+import type { ImageRecord } from '../services/images/storage/image-record';
 import { resolveMaxMemoryMib } from '../vm/runtime';
 
 interface FitAnswerDeps {

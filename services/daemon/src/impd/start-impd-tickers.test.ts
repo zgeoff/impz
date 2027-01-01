@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { listImages } from '../platform/db/create-image';
+import { listImages } from '../services/images/storage/create-image';
 import { seedImageLastUsed } from '../test-utils/platform/seed-image-last-used';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 

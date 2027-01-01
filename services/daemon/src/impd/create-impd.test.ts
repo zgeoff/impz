@@ -50,7 +50,6 @@ import { seedServiceFiles } from '../features/sign-in/test-utils/seed-service-fi
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
@@ -58,6 +57,7 @@ import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
+import { createImage } from '../services/images/storage/create-image';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
 import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';

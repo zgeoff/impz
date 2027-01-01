@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { createImage } from '../../../platform/db/create-image';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -7,6 +6,7 @@ import { buildStatementLog } from '../../../test-utils/platform/build-statement-
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { requireLiveCredential } from '../../access/auth/require-live-credential';
 import { writeTokenRecord } from '../../access/storage/list-token-records';
+import { createImage } from './create-image';
 import { readImageByAlias } from './read-image-by-alias';
 import { updateImageAlias } from './update-image-alias';
 

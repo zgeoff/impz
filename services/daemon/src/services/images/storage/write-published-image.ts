@@ -1,9 +1,6 @@
 import { NameSchema } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { FilesID } from '../../../core/tables/types';
-import { readImageByName } from '../../../platform/db/create-image';
-import type { ImageRecord } from '../../../platform/db/image-record';
-import { probeImageAlias } from '../../../platform/db/probe-image-alias';
 import { withImpSavepoint } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { writeImageName } from '../../../platform/db/write-image-name';
@@ -12,6 +9,9 @@ import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE } from '../constants';
 import { requireSameSource } from '../require-same-source';
 import type { ImageHoldsDeps, NewImage } from '../types';
+import { readImageByName } from './create-image';
+import type { ImageRecord } from './image-record';
+import { probeImageAlias } from './probe-image-alias';
 
 interface UnpublishedImageFiles {
   readonly id: FilesID;

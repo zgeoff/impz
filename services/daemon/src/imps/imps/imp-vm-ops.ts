@@ -20,12 +20,12 @@ import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/st
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { readImageArtifact } from '../../services/images/storage/create-image';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { readSeenSessions } from '../../vm/agent-client/read-seen-sessions';
 import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';

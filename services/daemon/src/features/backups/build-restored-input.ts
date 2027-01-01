@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
-import type { AbsentImage } from '../../platform/db/image-record';
+import type { AbsentImage } from '../../services/images/storage/image-record';
 import { resolveImportedPolicy } from '../../services/network-policy/resolve-imported-policy';
 import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
 import type { RestorableImp, RestoredImage } from './types';

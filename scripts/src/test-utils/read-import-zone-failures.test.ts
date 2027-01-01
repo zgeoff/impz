@@ -366,8 +366,8 @@ test.each([
   ],
   [
     'features/bins/use.ts',
-    'platform/db/create-image.ts',
-    "import '@impz/daemon/host/platform/db/create-image';",
+    'platform/db/list-imps.ts',
+    "import '@impz/daemon/host/platform/db/list-imps';",
     'daemon-part-packages',
   ],
   [

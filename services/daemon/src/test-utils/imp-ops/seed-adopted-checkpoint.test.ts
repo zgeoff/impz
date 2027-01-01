@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createTestDatabase } from '../platform/create-test-database';

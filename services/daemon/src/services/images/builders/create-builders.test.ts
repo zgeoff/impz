@@ -23,7 +23,6 @@ import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../../core/claims/build-claim-token';
 import { createClaims } from '../../../core/claims/create-claims';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
-import { createImage } from '../../../platform/db/create-image';
 import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
 import { listSlotLeases } from '../../../platform/db/list-slot-leases';
 import { toClaimKey } from '../../../platform/db/to-imp-claim';
@@ -46,6 +45,7 @@ import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { writeGuestTar } from '../rootfs/write-guest-tar';
+import { createImage } from '../storage/create-image';
 import { createBuilders } from './create-builders';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {

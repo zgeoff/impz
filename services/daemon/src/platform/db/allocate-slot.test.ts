@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { allocateSlot } from './allocate-slot';
-import { createImage } from './create-image';
 import { createImp, createImpInFreeSlot } from './list-imps';
 
 test('#allocateSlot takes the lowest free slot, reusing a gap', async () => {

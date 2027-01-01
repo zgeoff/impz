@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
-import { seedImageContent } from '../../test-utils/platform/seed-image-content';
-import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
-import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
-import { readHostGuestArch } from '../arch/read-host-guest-arch';
+import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
+import { writeArtifactHold } from '../../../platform/db/write-artifact-hold';
+import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';
+import { seedImageContent } from '../../../test-utils/platform/seed-image-content';
+import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { seedImageUnnamed } from '../../../test-utils/platform/seed-image-unnamed';
 import {
   createImage,
   listImages,
@@ -16,7 +17,6 @@ import {
   readImageByName,
   updateImageUse,
 } from './create-image';
-import { writeArtifactHold } from './write-artifact-hold';
 
 async function setupTest() {
   const clock = createFakeClock();

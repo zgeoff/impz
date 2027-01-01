@@ -1,8 +1,8 @@
 import invariant from 'tiny-invariant';
 import type { Files, Hold } from '../../core/files/types';
 import type { FilesID, Trx } from '../../core/tables/types';
-import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { readImageArtifact } from '../../services/images/storage/create-image';
 import type { BackupHostParts, HeldHostParts, HeldPart, HeldPartFile, SavedImage } from './types';
 
 interface ReadHostPartsDeps {

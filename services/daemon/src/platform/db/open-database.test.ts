@@ -9,15 +9,16 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { createImage } from '../../services/images/storage/create-image';
 import { seedAdoptedCheckpoint } from '../../test-utils/imp-ops/seed-adopted-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { seedArtifactGone } from '../../test-utils/platform/seed-artifact-gone';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
-import { createImage } from './create-image';
 import type { LoggedImpEvent } from './imp-log-entry';
 import { createImp, removeImp, updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
@@ -282,10 +283,7 @@ test.each([
   ],
   [
     'removed a checkpoint',
-    async (older: ImpDatabase) => {
-      await older.deleteFrom('artifact_holders').where('artifact_id', '=', 'cp-calm').execute();
-      await older.deleteFrom('artifacts').where('id', '=', 'cp-calm').execute();
-    },
+    (older: ImpDatabase) => seedArtifactGone({ db: older }, { artifactId: 'cp-calm' }),
   ],
 ])(
   'it gives the log a new ID when another impd %s between two opens',

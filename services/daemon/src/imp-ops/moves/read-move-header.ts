@@ -8,10 +8,10 @@ import type { ImpID } from '../../core/tables/types';
 import { checkpointCopies } from '../../features/checkpoints/checkpoint-copies';
 import type { MoveHeader } from '../../features/moves/move-header';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImageArtifact } from '../../services/images/storage/create-image';
 import type { PolicyStore } from '../../services/network-policy/types';
 import type { ImpGrants } from '../../services/secrets-and-grants/grants/types';
 

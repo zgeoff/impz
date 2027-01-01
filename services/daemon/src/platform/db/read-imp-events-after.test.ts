@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { appendEvent, pruneEvents } from '@impz/durable';
+import { createImage } from '../../services/images/storage/create-image';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { createImage } from './create-image';
 import { createImp, removeImp } from './list-imps';
 import { readImpEventsAfter } from './read-imp-events-after';
 
