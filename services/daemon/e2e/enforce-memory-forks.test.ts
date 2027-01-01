@@ -116,7 +116,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   const wakeStarted = performance.now();
 
-  await ctx.client.imps.wake({ name: fork });
+  await ctx.client.imps.wake({ name: fork, waitSeconds: 25 });
 
   writeMetric('memoryForkFirstWakeMs', Math.round(performance.now() - wakeStarted));
 
@@ -256,7 +256,7 @@ test('it gives a memory fork its own machine ID before its network opens', async
 
   await ctx.client.imps.fork({ source, name: fork, memory: true });
   await ctx.client.imps.setPolicy({ name: fork, policy: { mode: 'open' } });
-  await ctx.client.imps.wake({ name: fork });
+  await ctx.client.imps.wake({ name: fork, waitSeconds: 25 });
 
   await waitForExec(fork);
 

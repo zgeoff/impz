@@ -388,6 +388,11 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
 - [x] A silent call with a limit in hours may answer late, for every such call:
       `it lets a silent call answer late for every hour limit` in `surface/create-app.test.ts`
+- [x] "it answers with the operation before the work ends" and "it answers with the result when the
+      work ends within the wait" pass for a start, a wake, a sleep and a stop:
+      `it answers a $action with its operation before the work ends` and
+      `it answers a $action with the imp when the work ends within the wait` in
+      `features/imps-api/create-imps-api.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.

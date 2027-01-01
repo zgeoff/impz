@@ -10,6 +10,8 @@ import type {
 import type { Clock } from '@zgeoff/std';
 import type * as z from 'zod';
 import type { ApiPart, Call, HostCall, PartCaller, Sight } from '../../api/types';
+import type { Begun } from '../../core/events/types';
+import type { Refused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
 
 type Procedures = (typeof publicParts)['imps-api']['procedures']['imps'];
@@ -117,6 +119,12 @@ export interface ExplainDeps extends Pick<ImpViewDeps, 'findParked'> {
 
 export interface ImpsAPIDeps extends ImpViewDeps, ExplainDeps {
   readonly commands: ImpCommands;
+
+  // runs work that a caller asked for, and answers with the first operation that it stores
+  readonly begin: <T>(
+    startedBy: PartCaller['principal']['id'],
+    work: () => Promise<T | Refused>,
+  ) => Promise<Begun<T> | Refused>;
 
   // what each part gives, and the names of the parts that were late
   readonly readAddresses: (imp: Imp) => Promise<{

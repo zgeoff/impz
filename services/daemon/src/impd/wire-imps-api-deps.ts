@@ -42,7 +42,9 @@ interface TargetCommands {
 }
 
 export interface ImpsAPIWiring {
-  readonly governed: Pick<CallerCreateDeps, 'creates' | 'operations'>;
+  readonly governed: Pick<CallerCreateDeps, 'creates' | 'operations'> & {
+    readonly beginner: Pick<ImpsAPIDeps, 'begin'>;
+  };
   readonly imps: TargetCommands;
   readonly views: Pick<WiredImpViews, 'toSeenImp' | 'readBaseViews'>;
   readonly storedImages: CallerCreateDeps['images'];
@@ -70,6 +72,7 @@ export function wireImpsAPIDeps(
 
   return {
     clock,
+    begin: wiring.governed.beginner.begin,
     readBaseViews: wiring.views.readBaseViews,
     readViewImps: core.readViewImps,
     findParked: imps.findParked,

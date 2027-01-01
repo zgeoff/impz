@@ -88,7 +88,7 @@ test('it ends a sleeping service when its disk is removed', async () => {
   const ctx = await setupTest();
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.imps.sleep({ name: 'box' });
+  await ctx.client.imps.sleep({ name: 'box', waitSeconds: 25 });
   await ctx.client.imps.remove({ name: 'box' });
 
   expect(ctx.runs[0]?.closed.aborted).toBeTrue();

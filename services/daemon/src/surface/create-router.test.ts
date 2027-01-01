@@ -578,7 +578,7 @@ test('#imps.stop records the imp’s ID in the audit log', async () => {
 
   const created = await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
-  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.client.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   const row = await waitFor(async () => {
     const found = await ctx.db
@@ -1053,7 +1053,7 @@ test('it lists a token limited to dev-* only the API calls on its imps', async (
     fetch: ctx.sendToImpd,
   });
 
-  await dev.imps.stop({ name: 'dev-a' });
+  await dev.imps.stop({ name: 'dev-a', waitSeconds: 25 });
 
   const calls = await waitFor(async () => {
     const listed = await listApiCalls(ctx.db, null, 100, null);
@@ -1178,8 +1178,8 @@ test('it streams a limited token the events of its imps only', async () => {
     return event;
   });
 
-  await ctx.client.imps.stop({ name: 'prod' });
-  await ctx.client.imps.stop({ name: 'dev-a' });
+  await ctx.client.imps.stop({ name: 'prod', waitSeconds: 25 });
+  await ctx.client.imps.stop({ name: 'dev-a', waitSeconds: 25 });
 
   await waitFor(() => {
     expect(seen).toSatisfyAny(

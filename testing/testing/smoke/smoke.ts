@@ -48,11 +48,11 @@ test('it relays a process in an imp through a reverse forward across a sleep and
 
   await before.listening;
 
-  await impd.client.imps.sleep({ name: 'box' });
+  await impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const ended = await before.ended;
 
-  await impd.client.imps.wake({ name: 'box' });
+  await impd.client.imps.wake({ name: 'box', waitSeconds: 25 });
 
   await openForward().listening;
 
@@ -127,7 +127,7 @@ test('it keeps a terminal session through a detach, a sleep and an attach', asyn
 
   first.close();
 
-  await impd.client.imps.sleep({ name: 'box' });
+  await impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
   const second = await impd.client.openAttach('box', 'main');
   const attached = await second.started;

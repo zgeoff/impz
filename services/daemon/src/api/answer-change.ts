@@ -1,25 +1,36 @@
 import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
+import type { Begun } from '../core/events/types';
 import { isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
-import type { Begun, Changed } from './types';
+import type { Changed } from './types';
+
+type Failure = Pick<Refused, 'code' | 'message'>;
 
 interface AnswerOptions {
   readonly clock: Pick<Clock, 'schedule'>;
   readonly waitSeconds: number;
+
+  // an error in the words of the API
+  readonly showFailure: (error: unknown) => Failure;
+
+  // takes each error of stored work, also when the caller was answered before it
+  readonly logFailure: (error: unknown) => void;
 }
 
+// The answer of a call that changes an imp. A failure before any work was stored is the call's own
+// error, and one after it is how the operation ended.
 export async function answerChange<T, Result>(
   options: AnswerOptions,
   begun: Begun<T> | Refused,
-  show: (value: T) => Promise<Result>,
+  show: (value: T) => Promise<Result | Refused>,
 ): Promise<Changed<Result> | Refused> {
   if (isRefused(begun)) {
     return begun;
   }
 
   const operationID = begun.operationID;
-  const ended = toSettledResult(begun.ended);
+  const ended = settleWork(options, begun);
   const outcome = operationID === null ? await ended : await waitForEnd(options, ended);
 
   if (outcome === null) {
@@ -27,23 +38,33 @@ export async function answerChange<T, Result>(
   }
 
   if (outcome.status === 'rejected') {
-    throw outcome.reason;
+    const failure = options.showFailure(outcome.reason);
+
+    // impd is stopping, and settles the work at its next start, so it has not failed yet
+    if (operationID === null || failure.code === 'SERVICE_UNAVAILABLE') {
+      throw outcome.reason;
+    }
+
+    return buildFailedAnswer(operationID, failure);
   }
 
   if (isRefused(outcome.value)) {
-    if (operationID === null) {
-      return outcome.value;
-    }
-
-    const code = outcome.value.code;
-    const message = outcome.value.message;
-    const terminal = code === 'CANCELLED' ? 'cancelled' : 'failed';
-    const state = code === 'PARKED' ? 'parked' : terminal;
-
-    return { operationID, state, result: null, error: { code, message } };
+    return operationID === null ? outcome.value : buildFailedAnswer(operationID, outcome.value);
   }
 
-  return { operationID, state: 'succeeded', result: await show(outcome.value), error: null };
+  const result = await show(outcome.value);
+
+  return isRefused(result) ? result : { operationID, state: 'succeeded', result, error: null };
+}
+
+async function settleWork<T>(options: AnswerOptions, begun: Begun<T>) {
+  const outcome = await toSettledResult(begun.ended);
+
+  if (outcome.status === 'rejected' && begun.operationID !== null) {
+    options.logFailure(outcome.reason);
+  }
+
+  return outcome;
 }
 
 async function waitForEnd<T>(options: AnswerOptions, ended: Promise<T>): Promise<T | null> {
@@ -65,4 +86,12 @@ async function waitForEnd<T>(options: AnswerOptions, ended: Promise<T>): Promise
   } finally {
     cancel();
   }
+}
+
+function buildFailedAnswer(operationID: string, failure: Failure): Changed<never> {
+  const code = failure.code;
+  const terminal = code === 'CANCELLED' ? 'cancelled' : 'failed';
+  const state = code === 'PARKED' ? 'parked' : terminal;
+
+  return { operationID, state, result: null, error: { code, message: failure.message } };
 }

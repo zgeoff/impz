@@ -868,7 +868,7 @@ test('#openAttach rejects an attach without a wake to a sleeping imp as an Inval
     stack: ctx.stack,
   });
 
-  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   const handle = await ctx.client.openAttach('dev', 'main', { wake: false });
 

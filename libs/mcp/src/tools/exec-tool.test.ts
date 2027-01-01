@@ -400,7 +400,7 @@ test('it gives the guest the proxy and CA for an exec that wakes an imp with a b
 
   await ctx.rootClient.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
   await ctx.rootClient.grants.add({ name: 'dev', secret: 'gh' });
-  await ctx.rootClient.imps.sleep({ name: 'dev' });
+  await ctx.rootClient.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1028,7 +1028,7 @@ test('it boots a stopped imp for an exec', async () => {
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await ctx.rootClient.imps.stop({ name: 'dev' });
+  await ctx.rootClient.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1064,7 +1064,7 @@ test('it leaves a stopped imp running after an exec', async () => {
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await ctx.rootClient.imps.stop({ name: 'dev' });
+  await ctx.rootClient.imps.stop({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({

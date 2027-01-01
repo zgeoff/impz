@@ -34,6 +34,13 @@ export interface OperationRouteDeps {
 
   // the kinds of work that other features run for a caller, who may read and cancel it
   readonly askedKinds: readonly string[];
+
+  // the kinds of work that starts and ends the VM of an imp, for a caller or for impd itself
+  readonly lifeKinds: readonly string[];
+
+  // Resolves once the work that stored this operation first has ended, which can be later than the
+  // operation itself.
+  readonly waitForWork: (operationID: string) => Promise<void>;
 }
 
 export type EventAndOperationDeps = EventRouteDeps & OperationRouteDeps;

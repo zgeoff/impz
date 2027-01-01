@@ -194,11 +194,11 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
   await createImage(laptop.db, laptopImage);
   await createReadyImp(laptop.client, { name: 'dev' });
 
-  await laptop.client.imps.sleep({ name: 'dev' });
+  await laptop.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   await createReadyImp(laptop.client, { name: 'old' });
 
-  await laptop.client.imps.stop({ name: 'old' });
+  await laptop.client.imps.stop({ name: 'old', waitSeconds: 25 });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -920,7 +920,7 @@ test.each([['start'], ['wake']])(
 
     await createReadyImp(box.client, { name: 'dev' });
 
-    await box.client.imps.stop({ name: 'dev' });
+    await box.client.imps.stop({ name: 'dev', waitSeconds: 25 });
 
     const result = await runCLIInProcess({
       args: [verb, 'dev'],
@@ -936,6 +936,61 @@ test.each([['start'], ['wake']])(
     });
   },
 );
+
+test('#sleep waits for a sleep that outlasts its call, and prints the sleeping imp', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const held = box.fake.hold('sleep');
+
+  const running = runCLIInProcess({
+    args: ['sleep', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  await held.reached;
+
+  box.advance(25_000);
+  held.release();
+
+  const result = await running;
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({ name: 'dev', state: 'sleeping' }),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#start fails with the code and message of a boot that failed', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  await box.client.imps.stop({ name: 'dev', waitSeconds: 25 });
+
+  box.fake.queue('boot', 'fail');
+
+  const result = await runCLIInProcess({
+    args: ['start', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.toInclude('Internal server error'),
+    code: 4,
+  });
+});
 
 test('#stop prints the stopped imp as impd returns it', async () => {
   const ctx = await setupTest();

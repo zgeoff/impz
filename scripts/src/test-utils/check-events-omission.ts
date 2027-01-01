@@ -45,13 +45,13 @@ await waitFor(async () => {
   assert.equal(ready.state, 'running');
 });
 
-await client.imps.sleep({ name: 'box' });
+await client.imps.sleep({ name: 'box', waitSeconds: 25 });
 
 const slept = await client.imps.get({ name: 'box' });
 
 assert.equal(slept.state, 'sleeping');
 
-await client.imps.wake({ name: 'box' });
+await client.imps.wake({ name: 'box', waitSeconds: 25 });
 
 const woken = await client.imps.get({ name: 'box' });
 

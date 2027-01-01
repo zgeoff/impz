@@ -12,10 +12,14 @@ export async function runReadmeExample(): Promise<Imp> {
 
   await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id });
 
-  const [startError, started] = await safe(imp.imps.start({ name: 'dev' }));
+  const [startError, started] = await safe(imp.imps.start({ name: 'dev', waitSeconds: 25 }));
 
   if (isDefinedError(startError) && startError.code === 'RAM_BUDGET_EXCEEDED') {
     throw new Error(`needs ${String(startError.data.requestedMib)} MiB`);
+  }
+
+  if (started?.error) {
+    throw new Error(`${started.error.code}: ${started.error.message}`);
   }
 
   const check = await imp.checkServer({ signal: AbortSignal.timeout(5000) });
@@ -38,5 +42,5 @@ export async function runReadmeExample(): Promise<Imp> {
     throw new Error('unexpected');
   }
 
-  return check.compatible && started !== undefined ? started : imp.requireAwake('dev');
+  return check.compatible && started?.result ? started.result : imp.requireAwake('dev');
 }

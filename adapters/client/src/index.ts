@@ -1,5 +1,6 @@
 export type {
   ApiCall,
+  Changed,
   Checkpoint,
   DetachReason,
   ExecRequirement,

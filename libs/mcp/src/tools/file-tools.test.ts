@@ -77,7 +77,7 @@ test('it reads back an edited line after the guest wakes, starting at that line'
   await call(1, 'imp_write', { content: 'first\nsecond\n' });
   await call(2, 'imp_edit', { old: 'second', new: 'été' });
 
-  await ctx.rootClient.imps.sleep({ name: 'dev' });
+  await ctx.rootClient.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   await call(3, 'imp_read', { startLine: 2 });
 
@@ -839,7 +839,7 @@ test.each([
 
   guest.files.set('/etc/hostname', new TextEncoder().encode('box\n'));
 
-  await ctx.rootClient.imps[transition]({ name: 'dev' });
+  await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -895,7 +895,7 @@ test.each([
 
   guest.files.set('/etc/hostname', new TextEncoder().encode('box\n'));
 
-  await ctx.rootClient.imps[transition]({ name: 'dev' });
+  await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
 
   await ctx.mcp.receive(
     JSON.stringify({

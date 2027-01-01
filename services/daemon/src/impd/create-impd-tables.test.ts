@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { createBeginner } from '../core/events/create-beginner';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
@@ -216,6 +217,7 @@ test('it opens SSH with its original settings after assembling another part list
     ...sources,
     access: { ...wiring.access, ...buildStubSignInAccess(), tokens: tokenStore },
     governed: {
+      beginner: createBeginner(),
       creates,
       operations: createTestVmOperations().createRunner([]),
       templateOperation: { definition: { kind: 'template.make' } },

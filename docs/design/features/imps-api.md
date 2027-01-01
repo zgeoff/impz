@@ -341,7 +341,10 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 
 Each line is a test of this feature, on the test daemon unless it says more.
 
-- [ ] "it answers a stop with its operation, and with the result when the caller waits"
+- [x] "it answers a stop with its operation, and with the result when the caller waits":
+      `it answers a $action with its operation before the work ends` and
+      `it answers a $action with the imp when the work ends within the wait`, in the rows of a stop,
+      in `features/imps-api/create-imps-api.test.ts`
 - [ ] "it changes the size and the labels in one commit, or neither"
 - [ ] "it answers a change of settings with no operation"
 - [ ] "it gives the first imp for a repeated key after the image has gone"

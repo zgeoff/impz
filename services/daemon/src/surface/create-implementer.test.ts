@@ -16,6 +16,7 @@ import { buildRefused } from '../core/tables/refused';
 import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { ImpdError } from '../platform/errors/impd-error';
 import { buildCredentialGoneError } from '../services/access/build-credential-gone-error';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -42,7 +43,11 @@ interface Example {
 
 async function setupTest(example: Example = {}) {
   const RefusalDataSchema = z.strictObject({ blocked: z.number() });
-  const InputSchema = z.strictObject({ target: z.string().transform((text) => text.trim()) });
+
+  const InputSchema = z.strictObject({
+    target: z.string().transform((text) => text.trim()),
+    waitSeconds: z.number().optional(),
+  });
 
   const database = await createTestDatabase();
 
@@ -129,6 +134,7 @@ async function setupTest(example: Example = {}) {
   );
 
   const showImp = mock(() => Promise.resolve(buildMockImp({ id: original.id })));
+  const logFailure = mock<(failure: unknown) => void>(() => {});
 
   const bound = createImplementer(
     registry,
@@ -144,6 +150,7 @@ async function setupTest(example: Example = {}) {
         }),
         clock,
         now: clock.now,
+        logFailure,
       },
       showImp,
     },
@@ -177,6 +184,7 @@ async function setupTest(example: Example = {}) {
     db,
     tableCore: core.tableCore,
     showImp,
+    logFailure,
   };
 }
 
@@ -429,6 +437,43 @@ test('it validates the identity and schema returned by showImp', async () => {
   ctx.showImp.mockResolvedValue(buildMockImp({ name: 'orchard' }));
 
   await expect(ctx.invoke()).rejects.toThrow('A different imp took this name');
+});
+
+test.each([
+  {
+    title: 'the code and message of work that failed',
+    failure: new ImpdError('VM_ALIVE', { message: 'The VM still runs.' }),
+    error: { code: 'VM_ALIVE', message: 'The VM still runs.' },
+    logged: [],
+  },
+  {
+    title: 'an internal error for a failure that impd does not know, and logs it,',
+    failure: new Error('EACCES: /var/lib/impd/secret'),
+    error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
+    logged: [new Error('EACCES: /var/lib/impd/secret')],
+  },
+])('it answers with $title after it was stored', async (row) => {
+  const ctx = await setupTest({
+    run: async (_input, request) => {
+      const answer = await request.answer(
+        { operationID: 'job', ended: Promise.reject(row.failure) },
+        () => Promise.resolve('never shown'),
+      );
+
+      return JSON.stringify(answer);
+    },
+  });
+
+  const answer = await ctx.invoke(undefined, { target: 'orchard', waitSeconds: 25 });
+
+  expect(JSON.parse(String(answer))).toStrictEqual({
+    operationID: 'job',
+    state: 'failed',
+    result: null,
+    error: row.error,
+  });
+
+  expect(ctx.logFailure.mock.calls.flat()).toStrictEqual([...row.logged]);
 });
 
 test('it refuses to bind an inner procedure missing its refusal handler', async () => {

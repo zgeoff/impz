@@ -65,32 +65,40 @@ test('it runs the handler on while no client is attached, through a sleep and a 
 
   await exec.started;
 
-  await ctx.impd.client.imps.sleep({ name: 'box' });
-  await ctx.impd.client.imps.wake({ name: 'box' });
+  await ctx.impd.client.imps.sleep({ name: 'box', waitSeconds: 25 });
+  await ctx.impd.client.imps.wake({ name: 'box', waitSeconds: 25 });
 
   expect(ctx.runs[0]?.closed.aborted).toBeFalse();
 });
 
-test.each(['stop', 'remove'] as const)(
-  'it aborts the session’s closed signal on a %s of its imp',
-  async (call) => {
-    const ctx = await setupTest();
-
-    ctx.handler.current = async (run) => {
-      await once(run.closed, 'abort');
-
-      return { code: 0 };
-    };
-
-    const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
-
-    await exec.started;
-
-    await ctx.impd.client.imps[call]({ name: 'box' });
-
-    expect(ctx.runs[0]?.closed.aborted).toBeTrue();
+test.each([
+  {
+    name: 'stop',
+    end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
+      ctx.impd.client.imps.stop({ name: 'box', waitSeconds: 25 }),
   },
-);
+  {
+    name: 'remove',
+    end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
+      ctx.impd.client.imps.remove({ name: 'box' }),
+  },
+])('it aborts the session’s closed signal on a $name of its imp', async (row) => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+
+  await exec.started;
+
+  await row.end(ctx);
+
+  expect(ctx.runs[0]?.closed.aborted).toBeTrue();
+});
 
 test('it kills a program that ignores the hangup of a kill after 2 s', async () => {
   const ctx = await setupTest();
@@ -268,7 +276,7 @@ test('it aborts the closed signal of a killed session that still handles its han
   await exec.started;
 
   await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
-  await ctx.impd.client.imps.stop({ name: 'box' });
+  await ctx.impd.client.imps.stop({ name: 'box', waitSeconds: 25 });
 
   expect(ctx.runs[0]?.closed.aborted).toBeTrue();
 });

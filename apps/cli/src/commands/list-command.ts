@@ -16,6 +16,7 @@ import { createExecIO, runExec } from '../exec/create-exec-io';
 import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
 import { requireCommands } from '../exec/require-commands';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
+import { runImpChange } from '../operations/run-imp-change';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
 import { formatImps } from '../output/format-imps';
@@ -83,9 +84,15 @@ export const startCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.imps.start({ name: ctx.values.name });
+      const impz = ctx.extensions.impz;
 
-      ctx.extensions.impz.print(imp, formatImp);
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        wanted: 'running',
+        send: (waits) => client.imps.start({ name: ctx.values.name, ...waits }),
+      });
+
+      impz.print(imp, formatImp);
     }),
 });
 
@@ -95,10 +102,16 @@ export const stopCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      // a person typed it, so the imp's leases end rather than refuse it
-      const imp = await client.imps.stop({ name: ctx.values.name, force: true });
+      const impz = ctx.extensions.impz;
 
-      ctx.extensions.impz.print(imp, formatImp);
+      // a person typed it, so the imp's leases end rather than refuse it
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        wanted: 'stopped',
+        send: (waits) => client.imps.stop({ name: ctx.values.name, force: true, ...waits }),
+      });
+
+      impz.print(imp, formatImp);
     }),
 });
 
@@ -120,10 +133,16 @@ export const sleepCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      // a person typed it, so the imp's leases end rather than refuse it
-      const imp = await client.imps.sleep({ name: ctx.values.name, force: true });
+      const impz = ctx.extensions.impz;
 
-      ctx.extensions.impz.print(imp, formatImp);
+      // a person typed it, so the imp's leases end rather than refuse it
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        wanted: 'sleeping',
+        send: (waits) => client.imps.sleep({ name: ctx.values.name, force: true, ...waits }),
+      });
+
+      impz.print(imp, formatImp);
     }),
 });
 
@@ -133,9 +152,15 @@ export const wakeCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.imps.wake({ name: ctx.values.name });
+      const impz = ctx.extensions.impz;
 
-      ctx.extensions.impz.print(imp, formatImp);
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        wanted: 'running',
+        send: (waits) => client.imps.wake({ name: ctx.values.name, ...waits }),
+      });
+
+      impz.print(imp, formatImp);
     }),
 });
 

@@ -71,7 +71,7 @@ test('#createImpClient calls the contract under the base url with the bearer tok
 
   await createReadyImp(harness.client, { name: 'dev' });
 
-  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   const listed = await ctx.client.imps.list();
 
@@ -252,7 +252,7 @@ test('#requireAwake wakes a sleeping imp', async () => {
 
   await createReadyImp(ctx.client, { name: 'asleep' });
 
-  await ctx.client.imps.sleep({ name: 'asleep' });
+  await ctx.client.imps.sleep({ name: 'asleep', waitSeconds: 25 });
 
   const woken = await ctx.client.requireAwake('asleep');
 
@@ -267,7 +267,7 @@ test('#requireAwake boots a stopped imp', async () => {
 
   await createReadyImp(ctx.client, { name: 'off' });
 
-  await ctx.client.imps.stop({ name: 'off' });
+  await ctx.client.imps.stop({ name: 'off', waitSeconds: 25 });
 
   const booted = await ctx.client.requireAwake('off');
 
@@ -331,7 +331,7 @@ test('#requireAwake passes RAM_BUDGET_EXCEEDED on after one wake', async () => {
 
   await createReadyImp(ctx.client, { name: 'a' });
 
-  await ctx.client.imps.stop({ name: 'a' });
+  await ctx.client.imps.stop({ name: 'a', waitSeconds: 25 });
 
   const other = await createReadyImp(ctx.client, { name: 'b' });
 
@@ -438,7 +438,7 @@ test('#requireAwake retries an impd it cannot reach when asked to', async () => 
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   network.use(
     http.post('http://impd.test/rpc/imps/wake', () => HttpResponse.error(), { once: true }),
@@ -460,7 +460,7 @@ test('#requireAwake rejects with the abort reason when aborted while it waits to
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   const wakes = mock<() => void>();
 
@@ -693,7 +693,7 @@ test('#events.stream passes on an event whose reason this client does not know',
 
   onTestFinished(() => reading.return?.());
 
-  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev', waitSeconds: 25 });
 
   const changed = await reading.next();
 

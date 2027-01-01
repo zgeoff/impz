@@ -34,6 +34,7 @@ import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildCredentialGoneError } from '../../services/access/build-credential-gone-error';
+import { raceAbort } from './race-abort';
 import type { OperationRouteDeps } from './types';
 
 const LIST_LIMIT = 100;
@@ -47,6 +48,8 @@ interface SeenOperation {
 }
 
 type OperationHandlers = Handlers<'events-and-operations'>['operations'];
+
+type OperationCall = Pick<Parameters<OperationHandlers['wait']>[1], 'readCaller' | 'signal'>;
 
 interface OperationRoutes extends Omit<OperationHandlers, 'get'> {
   readonly read: OperationHandlers['get'];
@@ -62,6 +65,10 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
 
     if (operation.kind === CAPTURE_KIND) {
       return isHiddenCapture(operation);
+    }
+
+    if (deps.lifeKinds.includes(operation.kind)) {
+      return !isAskedLife(operation);
     }
 
     return operation.kind !== RESTORE_KIND && !deps.askedKinds.includes(operation.kind);
@@ -143,24 +150,43 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
     return toApiOperation(operation, parked, kind);
   };
 
+  const readLive = async (call: OperationCall, id: string): Promise<SeenOperation> => {
+    const live = await call.readCaller();
+
+    return readSeen(deps.db, live.caller.principal, id, live.nowMs);
+  };
+
   // Returns the operation once the check passes, or as it is when the time is up
   const waitUntil = async (
+    call: OperationCall,
     id: string,
     isChanged: (operation: Operation | null) => boolean,
-    ends: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<SeenOperation> => {
     const timeout = new AbortController();
 
     const cancel = deps.clock.schedule(() => {
       timeout.abort();
     }, WAIT_MAX_MS);
 
+    const signal = AbortSignal.any([call.signal, timeout.signal]);
+
     try {
       await waitForChange(deps.db.log.changes, {
         read: () => readOperation(deps.db, id),
         isChanged,
-        signal: AbortSignal.any([ends, timeout.signal]),
+        signal,
       });
+
+      const seen = await readLive(call, id);
+
+      if (isOpen(seen.operation)) {
+        return seen;
+      }
+
+      // the imp shows the outcome only once the work behind its operation is over
+      await raceAbort(() => deps.waitForWork(id), signal);
+
+      return await readLive(call, id);
     } finally {
       cancel();
     }
@@ -168,8 +194,7 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
 
   return {
     read: async (input, call) => {
-      const live = await call.readCaller();
-      const seen = await readSeen(deps.db, live.caller.principal, input.id, live.nowMs);
+      const seen = await readLive(call, input.id);
 
       return readPublic(seen.operation);
     },
@@ -180,8 +205,8 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
       const openCaptures = await readOpenCaptures(deps.db);
 
-      const askedOfFeatures = await Promise.all(
-        deps.askedKinds.map((kind) => readOperationsOfKind(deps.db, kind)),
+      const ofAskedKinds = await Promise.all(
+        [...deps.askedKinds, ...deps.lifeKinds].map((kind) => readOperationsOfKind(deps.db, kind)),
       );
 
       const captures = openCaptures.filter((capture) => !isInternalWork(capture));
@@ -208,7 +233,7 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
         ...asked,
         ...restores,
         ...captures,
-        ...askedOfFeatures.flat(),
+        ...ofAskedKinds.flat().filter((operation) => !isInternalWork(operation)),
         ...others,
       ].toSorted(
         (left, right) =>
@@ -241,22 +266,17 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
       const id = input.id;
       const revision = input.revision;
 
-      const first = await call.readCaller();
+      await readLive(call, id);
 
-      await readSeen(deps.db, first.caller.principal, id, first.nowMs);
-
-      await waitUntil(
+      const seen = await waitUntil(
+        call,
         id,
         (operation) =>
           operation === null ||
           deps.operations.readParked(id) !== null ||
           !isOpen(operation) ||
           (revision !== undefined && operation.revision > revision),
-        call.signal,
       );
-
-      const live = await call.readCaller();
-      const seen = await readSeen(deps.db, live.caller.principal, id, live.nowMs);
 
       // the caller's access may have ended while the call waited or read
       if (call.caller.ended.aborted) {
@@ -332,6 +352,13 @@ export function createOperationRoutes(deps: OperationRouteDeps): OperationRoutes
             return false;
           }
 
+          if (
+            deps.lifeKinds.includes(seen.operation.kind) &&
+            deps.operations.readParked(id) === null
+          ) {
+            throw buildLifeTooLateError();
+          }
+
           return seen.operation.kind === RESTORE_KIND || deps.operations.readParked(id) === null;
         });
 
@@ -371,6 +398,11 @@ function isAskedCreate(operation: Operation): boolean {
   return operation.kind === CREATE_KIND && parseOperationPrincipal(operation.principal) !== null;
 }
 
+// false for the life work that impd does for itself, or as a part of other work
+function isAskedLife(operation: Operation): boolean {
+  return operation.parentId === null && parseOperationPrincipal(operation.principal) !== null;
+}
+
 function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
   if (kind === CREATE_KIND) {
     return 'create';
@@ -401,5 +433,11 @@ function buildCreateTooLateError() {
 function buildCaptureTooLateError() {
   return new ImpdError('TOO_LATE', {
     message: 'The capture has ended or its copy has finished.',
+  });
+}
+
+function buildLifeTooLateError() {
+  return new ImpdError('TOO_LATE', {
+    message: 'A start, a sleep or a stop of an imp runs to its end.',
   });
 }
