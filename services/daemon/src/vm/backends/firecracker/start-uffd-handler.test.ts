@@ -321,6 +321,33 @@ test('#readHandlerState reads a handler whose pid is gone as gone', () => {
   expect(readHandlerState(paths, procRoot)).toStrictEqual({ state: 'gone', pid: 4242 });
 });
 
+test('#startUffdHandler keeps the memory file readable as descriptor 3 after its name is gone', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handler = createStubUffdHandler(ctx.directoryPath);
+  const memFile = join(ctx.directoryPath, 'mem');
+
+  writeFileSync(memFile, 'template pages');
+
+  const pid = await startUffdHandler({
+    spawn: Bun.spawn,
+    clock: systemClock,
+    handlerBin: handler.path,
+    paths,
+    memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  rmSync(memFile);
+
+  expect(readFileSync(`/proc/${pid}/fd/3`, 'utf8')).toBe('template pages');
+});
+
 test('#stopUffdHandler stops the handler of an imp', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

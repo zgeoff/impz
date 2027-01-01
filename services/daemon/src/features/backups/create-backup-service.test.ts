@@ -1214,8 +1214,9 @@ test('#runBackup leaves an image builder out of the backup and out of the list o
 
   seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
 
-  await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
+  const dev = await ctx.imps.createImp({ name: 'dev', start: false });
+
+  await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder', start: false });
 
   const run = await backups.runBackup();
   const status = await backups.readStatus();
@@ -1224,11 +1225,11 @@ test('#runBackup leaves an image builder out of the backup and out of the list o
   expect({
     ran: { imps: run.imps, skipped: run.skipped, excluded: run.excluded },
     listed: status.points.map((point) => point.imps),
-    copies: copies.length,
+    held: copies.flatMap((copy) => copy.holds),
   }).toStrictEqual({
     ran: { imps: ['dev'], skipped: [], excluded: [] },
     listed: [['dev']],
-    copies: 1,
+    held: [{ feature: 'backup', key: 'kept', label: dev.id }],
   });
 });
 

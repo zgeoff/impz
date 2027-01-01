@@ -566,12 +566,15 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
   const ctx = await setupTest();
   const running = await seedRunningImp(ctx);
 
+  await seedImpFact(ctx.db, running.id, { kind: 'stopped' });
+
   const imp = await seedImpFact(ctx.db, running.id, {
-    kind: 'stopped',
-    how: 'vm-gone',
-    fault: null,
-    oom: false,
-    awakeUntil: new Date(50),
+    kind: 'disk-swapped',
+    checkpointId: 'garden',
+    diskBytes: running.diskBytes,
+    durationMs: 2,
+    steps: {},
+    needsNewIdentity: false,
   });
 
   await sql`
@@ -593,14 +596,10 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
   await expect(update).rejects.toThrow('fail point');
 
   const after = await readImpById(ctx.db, imp.id);
-
-  expect(after).toStrictEqual(imp);
-
   const boots = await listColdBoots(ctx.db, imp.id);
   const pending = await readNextBootCause(ctx.db, imp.id);
 
-  expect(boots).toBeEmpty();
-  expect(pending).toBe('recovery');
+  expect({ after, boots, pending }).toStrictEqual({ after: imp, boots: [], pending: 'restore' });
 });
 
 test('#commitImpFact rolls back the kernel hold and VM end when its event fails', async () => {
