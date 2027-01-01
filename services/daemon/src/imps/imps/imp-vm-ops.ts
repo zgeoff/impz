@@ -149,6 +149,7 @@ export function createImpVmOps(
 
   const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     await lookAtNewVM(context, imp.id, handle);
+
     await context.usage.startCounting(imp, handle.vmId);
   };
 

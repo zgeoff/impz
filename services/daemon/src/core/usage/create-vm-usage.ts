@@ -13,7 +13,7 @@ interface CountedImp {
 
 // The traffic and the throttled time count from when the guest answered after its start, and are null
 // until a look has read their counter. The CPU time counts from this impd's first look.
-export interface VMUsage {
+interface VMUsage {
   readonly cpuMs: number;
   readonly throttledMs: number | null;
   readonly receivedBytes: number | null;
