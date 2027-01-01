@@ -45,7 +45,8 @@ interface BrokerProxy {
 
   readonly closeTunnels: BrokerFront['closeTunnels'];
 
-  // see BrokerFront.drainSource; none when the front is not listening
+  // none when the front is not listening, for this and the drain
+  readonly closeGuest: BrokerFront['closeGuest'];
   readonly drainSource: (address: string) => Promise<void>;
 
   readonly listen: (port: number) => Promise<number>;
@@ -220,6 +221,10 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
     closeTunnels: async (impId, policy) => {
       await state.front?.closeTunnels(impId, policy);
+    },
+
+    closeGuest: (impID) => {
+      state.front?.closeGuest(impID);
     },
 
     drainSource: async (address) => {

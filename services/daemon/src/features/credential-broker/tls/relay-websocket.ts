@@ -2,6 +2,7 @@ import type { Server } from 'bun';
 import type { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import type { UpstreamSocket } from '../../../platform/http/types';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
+import { buildGuestGoneAnswer } from './build-guest-gone-answer';
 import { planUpgrade } from './plan-upgrade';
 import type { UpgradeDeps, UpgradePlan } from './plan-upgrade';
 import type { RelayData } from './relay-socket-handler';
@@ -59,6 +60,12 @@ export async function relayWebSocket(
     plan.audit.recordAnswer(403);
 
     return refuseGoneGrant(deps.host);
+  }
+
+  if (request.signal.aborted) {
+    untrack();
+
+    return buildGuestGoneAnswer();
   }
 
   let upstream: UpstreamSocket;

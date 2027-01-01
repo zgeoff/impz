@@ -794,6 +794,80 @@ test('it refuses a request with 403 once the grant is gone', async () => {
   expect(text).toBe('no credential is granted for api.github.com\n');
 });
 
+test('it sends nothing and records nothing for a guest that left while its credential was read', async () => {
+  const recordAudit = mock<ForwardDeps['recordAudit']>(() => {});
+  const sendUpstream = mock<ForwardDeps['fetch']>(() => Promise.resolve(new Response('sent')));
+
+  const guest = new AbortController();
+
+  const forward = createForwarder({
+    fetch: sendUpstream,
+    now: Date.now,
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    rejectCredential: () => Promise.resolve(false),
+    findCredential: () => {
+      guest.abort();
+
+      return Promise.resolve(buildMockCredential({ origin: 'https://api.github.com' }));
+    },
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit,
+  });
+
+  const response = await forward(
+    new Request('https://api.github.com/x', {
+      headers: { host: 'api.github.com' },
+      signal: guest.signal,
+    }),
+  );
+
+  expect({
+    status: response.status,
+    sent: sendUpstream.mock.calls,
+    audited: recordAudit.mock.calls,
+  }).toStrictEqual({ status: 499, sent: [], audited: [] });
+});
+
+test('it sends no request again after a 401 for a guest that left during the renewal', async () => {
+  const sendUpstream = mock<ForwardDeps['fetch']>(() =>
+    Promise.resolve(new Response('refused', { status: 401 })),
+  );
+
+  const guest = new AbortController();
+
+  const credentials = [
+    buildMockCredential({ headers: { authorization: 'Bearer old' } }),
+    buildMockCredential({ headers: { authorization: 'Bearer new' } }),
+  ];
+
+  const forward = createForwarder({
+    fetch: sendUpstream,
+    now: Date.now,
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    rejectCredential: () => {
+      guest.abort();
+
+      return Promise.resolve(true);
+    },
+    findCredential: () => Promise.resolve(credentials.shift() ?? null),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit: () => {},
+  });
+
+  await forward(
+    new Request('https://api.github.com/x', {
+      headers: { host: 'api.github.com' },
+      signal: guest.signal,
+    }),
+  );
+
+  expect(sendUpstream).toHaveBeenCalledOnce();
+});
+
 test('it answers 502 when the upstream cannot be reached', async () => {
   network.use(http.get('https://api.github.com/x', () => HttpResponse.error()));
 

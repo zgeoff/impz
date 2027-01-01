@@ -16,8 +16,9 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isTunnelAllowed } from '../../../services/network-policy/build-allow-rules';
 import type { NewAuditEntry } from '../audit/types';
 import type { TerminatorKey } from '../tls/terminators';
-import { MAX_HEAD_BYTES, findHeadEnd, parseConnectHead } from './connect-head';
+import { parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';
+import { readConnectHead } from './read-connect-head';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;
 
@@ -64,6 +65,9 @@ export interface BrokerFront {
   // so a tighter policy ends them here, for each lease of the imp
   readonly closeTunnels: (impId: string, policy: EgressPolicy) => Promise<void>;
 
+  // Closes every connection that the imp's guest has open, in this call.
+  readonly closeGuest: (impId: string) => void;
+
   // Closes every connection from the address, and returns once every connection that waited to be
   // accepted has been, and refused or closed with the rest.
   readonly drainSource: (address: string) => Promise<void>;
@@ -76,26 +80,34 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
   const open = createCountedLimit(deps.maxConnectionsPerLease ?? MAX_CONNECTIONS_PER_LEASE);
   const tunnels = createTunnelRegistry(deps.resolveTunnelTarget);
 
-  const sockets = new Set<Socket>();
+  // each open connection, with the imp whose guest opened it
+  const sockets = new Map<Socket, string>();
 
   const fence = createAcceptFence();
 
   const server = createServer((socket) => {
     fence.noteAccepted(socket.remoteAddress, socket.remotePort);
+    socket.on('error', () => {});
+
+    const lease = deps.attribution.attributeConnection(socket);
+
+    if (lease === null) {
+      socket.destroy();
+
+      return;
+    }
 
     // two pipelines and the bookkeeping here pass Node's default of 10
     // close listeners, which would only warn
     socket.setMaxListeners(32);
-    sockets.add(socket);
+    sockets.set(socket, lease.impId);
 
     socket.once('close', () => {
       sockets.delete(socket);
     });
 
-    socket.on('error', () => {});
-
     ignoreRejection(
-      handleConnection(socket, deps, open, tunnels),
+      handleConnection({ socket, lease }, deps, open, tunnels),
       'handleConnection logs the failure and closes the socket',
     );
   });
@@ -112,8 +124,15 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
       server,
       port: boundPort,
       closeTunnels: tunnels.closeDenied,
+      closeGuest: (impID) => {
+        for (const [socket, owner] of sockets) {
+          if (owner === impID) {
+            socket.destroy();
+          }
+        }
+      },
       drainSource: async (sourceAddress) => {
-        for (const socket of sockets) {
+        for (const socket of sockets.keys()) {
           if (socket.remoteAddress === sourceAddress) {
             socket.destroy();
           }
@@ -131,7 +150,7 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
           closed.resolve();
         });
 
-        for (const socket of sockets) {
+        for (const socket of sockets.keys()) {
           socket.destroy();
         }
 
@@ -269,18 +288,25 @@ function createTunnelRegistry(resolveTarget: BrokerFrontDeps['resolveTunnelTarge
   return registry;
 }
 
+interface GuestConnection {
+  readonly socket: Socket;
+
+  // the open lease of the socket's source when impd accepted it
+  readonly lease: SlotLease;
+}
+
 async function handleConnection(
-  socket: Socket,
+  connection: GuestConnection,
   deps: BrokerFrontDeps,
   open: CountedLimit,
   tunnels: TunnelRegistry,
 ): Promise<void> {
   try {
-    await runConnection(socket, deps, open, tunnels);
+    await runConnection(connection, deps, open, tunnels);
   } catch (error) {
     getImpdLogger('broker').warning('{error}', { error: getErrorMessage(error) });
 
-    socket.destroy();
+    connection.socket.destroy();
   }
 }
 
@@ -298,19 +324,14 @@ const KEEPALIVE_MS = 60_000;
 const MAX_AUDIT_HOST = 253;
 
 async function runConnection(
-  socket: Socket,
+  connection: GuestConnection,
   deps: BrokerFrontDeps,
   open: CountedLimit,
   tunnels: TunnelRegistry,
 ): Promise<void> {
+  const socket = connection.socket;
+  const lease = connection.lease;
   const started = performance.now();
-  const lease = deps.attribution.attributeConnection(socket);
-
-  if (lease === null) {
-    socket.destroy();
-
-    return;
-  }
 
   const peer = await deps.readPeer(lease.impId);
 
@@ -378,7 +399,7 @@ async function runConnection(
 
   const deadline = startDeadline(HEAD_TIMEOUT_MS);
 
-  const read = await readHead(socket, deadline);
+  const read = await readConnectHead(socket, deadline);
 
   if (read === null) {
     socket.destroy();
@@ -536,60 +557,6 @@ function sendReply(socket: Socket, status: number, message: string, deadline: Ab
   socket.once('close', () => {
     deadline.removeEventListener('abort', onDeadline);
   });
-}
-
-interface HeadRead {
-  readonly head: string;
-  readonly rest: Uint8Array;
-}
-
-function readHead(socket: Socket, deadline: AbortSignal): Promise<HeadRead | null> {
-  const done = Promise.withResolvers<HeadRead | null>();
-  const chunks: Uint8Array[] = [];
-
-  const resolveRead = (result: HeadRead | null): void => {
-    deadline.removeEventListener('abort', onDeadline);
-    socket.off('data', onData);
-    socket.off('close', onClose);
-    socket.pause();
-    done.resolve(result);
-  };
-
-  const onData = (chunk: Uint8Array): void => {
-    chunks.push(chunk);
-
-    const buffered = Buffer.concat(chunks);
-    const end = findHeadEnd(buffered);
-
-    if (end !== null) {
-      resolveRead({
-        head: buffered.subarray(0, end).toString('latin1'),
-        rest: buffered.subarray(end),
-      });
-    } else if (buffered.length > MAX_HEAD_BYTES) {
-      resolveRead(null);
-    }
-  };
-
-  const onClose = (): void => {
-    resolveRead(null);
-  };
-
-  const onDeadline = (): void => {
-    resolveRead(null);
-  };
-
-  if (deadline.aborted) {
-    resolveRead(null);
-
-    return done.promise;
-  }
-
-  deadline.addEventListener('abort', onDeadline, { once: true });
-  socket.on('data', onData);
-  socket.once('close', onClose);
-
-  return done.promise;
 }
 
 function startRelay(

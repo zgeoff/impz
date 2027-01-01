@@ -1,6 +1,7 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import type { EgressMode, EgressPolicy } from '@impz/api';
+import type { Imp } from '../../core/write-imp/imp';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -29,16 +30,15 @@ import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
 export interface BrokerService {
   readonly readExecEnv: ReadBrokerExecEnv;
 
-  // Forgets the imp's trust and drops the proxy state of the lease, whatever its grants say, so a
-  // slot's next lease starts with none of it; idempotent.
-  readonly forgetLease: (lease: Pick<SlotLease, 'leaseId' | 'impId'>) => Promise<void>;
+  // Closes every connection that the imp's guest has open, in this call.
+  readonly closeGuest: (impID: string) => void;
+
+  // Ends what the broker keeps for a lease, before its slot goes to another imp: the connections from
+  // its address, the ones that wait to be accepted too, its servers, and its imp's trust; idempotent.
+  readonly endLease: (lease: Pick<SlotLease, 'leaseId' | 'impId' | 'outsideIp'>) => Promise<void>;
 
   // whether the lease has refused requests counted against its budget this second
   readonly hasRefusalCount: (leaseId: string) => boolean;
-
-  // Closes the connections from a guest's address, and returns once those that waited to be
-  // accepted have been; none when the broker is not listening.
-  readonly drainSource: (address: string) => Promise<void>;
 
   readonly closeTunnels: ReturnType<typeof createBrokerProxy>['closeTunnels'];
 
@@ -49,10 +49,19 @@ export interface BrokerService {
   readonly stop: () => Promise<void>;
 }
 
+interface ImpNews {
+  readonly before: Imp | null;
+  readonly after: Imp | null;
+}
+
 export interface BrokerDeps {
   readonly config: BrokerConfig;
   readonly db: ImpDatabase;
   readonly storage: BrokerTables;
+
+  readonly imps: {
+    readonly followImps: (which: 'all', listener: (news: ImpNews) => void) => () => void;
+  };
 
   // the owner of every secret, which answers each request with a finished credential
   readonly secrets: Pick<
@@ -141,7 +150,16 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     findLease: deps.findLease,
   });
 
-  const unfollow = secrets.followGrants(async () => {
+  // A VM that has gone closes none of its connections, so a relay would keep its upstream open.
+  const unfollowImps = deps.imps.followImps('all', (news) => {
+    const before = news.before;
+
+    if (before !== null && before.vmID !== null && news.after?.vmID !== before.vmID) {
+      proxy.closeGuest(before.id);
+    }
+  });
+
+  const unfollowGrants = secrets.followGrants(async () => {
     const [granted, imps] = await Promise.all([secrets.listGrantedHosts(), listImps(db)]);
 
     const live = new Set(granted.map((entry) => `${entry.impID}\n${entry.host}`));
@@ -156,7 +174,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   // Resolves once the proxy has closed the lease's connections and its servers take no more, so a
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
-  const forgetLease = async (lease: Pick<SlotLease, 'leaseId' | 'impId'>): Promise<void> => {
+  const endLease: BrokerService['endLease'] = async (lease) => {
+    await proxy.drainSource(lease.outsideIp);
+
     trust.forget(lease.impId);
 
     await proxy.prune((key) => key.leaseId !== lease.leaseId);
@@ -191,9 +211,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return { kind: 'ready', env };
     },
 
-    forgetLease,
+    closeGuest: proxy.closeGuest,
+    endLease,
     hasRefusalCount: proxy.hasRefusalCount,
-    drainSource: proxy.drainSource,
 
     identity,
 
@@ -203,7 +223,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     stop: async () => {
       unwatch();
-      unfollow();
+      unfollowImps();
+      unfollowGrants();
       identity?.stop();
 
       await proxy.stop();
