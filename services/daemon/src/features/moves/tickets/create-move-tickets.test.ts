@@ -630,52 +630,64 @@ test('it answers the call drop twice with the same answer', async () => {
   expect(lost.answers).toStrictEqual([{ kind: 'heard' }, { kind: 'heard' }]);
 });
 
-test('it goes on at the byte that a cut read of a file reached', async () => {
-  const ctx = await setupTest();
+test.each(['xfs', 'zfs'] as const)(
+  'it goes on at the byte that a cut read of a file reached, between hosts on %s',
+  async (backend) => {
+    const createStorage = (root: string) =>
+      backend === 'zfs' ? { createStorage: buildStubZfsStorage(root).createStorage } : {};
 
-  await ctx.createStopped();
-
-  const ranges: (string | null)[] = [];
-
-  ctx.hooks.onTargetCall = async (request, forward) => {
-    const answer = await forward(request);
-
-    if (!new URL(request.url).pathname.startsWith('/move/set/blob/')) {
-      return answer;
-    }
-
-    ranges.push(request.headers.get('range'));
-
-    if (ranges.length > 1) {
-      return answer;
-    }
-
-    const bytes = await answer.bytes();
-
-    // four bytes, and then a connection that drops
-    const cut = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        controller.enqueue(bytes.subarray(0, 4));
-      },
-      pull: (controller) => {
-        controller.error(new Error('the connection dropped'));
-      },
+    const ctx = await setupTest({
+      source: createStorage('tank/source'),
+      target: createStorage('tank/target'),
     });
 
-    return new Response(cut, answer);
-  };
+    await (backend === 'zfs' ? createZfsUbuntuImage(ctx.source) : createUbuntuImage(ctx.source));
+    await createReadyImp(ctx.source.client, { name: 'dev', image: 'ubuntu' });
 
-  const sent = await ctx.runMove('dev');
+    await ctx.source.client.imps.stop({ name: 'dev' });
 
-  await ctx.waitForEnd(sent.ticket);
+    const ranges: (string | null)[] = [];
 
-  const moved = await ctx.target.client.imps.get({ name: 'dev' });
+    ctx.hooks.onTargetCall = async (request, forward) => {
+      const answer = await forward(request);
 
-  expect({ state: moved.state, ranges: ranges.slice(0, 2) }).toStrictEqual({
-    state: 'stopped',
-    ranges: [null, 'bytes=4-'],
-  });
-});
+      if (!new URL(request.url).pathname.startsWith('/move/set/blob/')) {
+        return answer;
+      }
+
+      ranges.push(request.headers.get('range'));
+
+      if (ranges.length > 1) {
+        return answer;
+      }
+
+      const bytes = await answer.bytes();
+
+      // four bytes, and then a connection that drops
+      const cut = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(bytes.subarray(0, 4));
+        },
+        pull: (controller) => {
+          controller.error(new Error('the connection dropped'));
+        },
+      });
+
+      return new Response(cut, answer);
+    };
+
+    const sent = await ctx.runMove('dev');
+
+    await ctx.waitForEnd(sent.ticket);
+
+    const moved = await ctx.target.client.imps.get({ name: 'dev' });
+
+    expect({ state: moved.state, ranges: ranges.slice(0, 2) }).toStrictEqual({
+      state: 'stopped',
+      ranges: [null, 'bytes=4-'],
+    });
+  },
+);
 
 test.each(['xfs', 'zfs'] as const)(
   'it moves an imp there and back, with its checkpoints, between hosts on %s',

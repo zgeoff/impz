@@ -81,7 +81,7 @@ export function buildArrivalHost(
     copy: ImpCopy<'same'>,
     arrived: ArrivedImp,
   ): Promise<void> => {
-    await writeMovedBootRows(connection, created.id, copy.definition.coldBoots, parts.now());
+    await writeMovedBootRows(connection, created.id, copy.definition.coldBoots);
 
     for (const checkpoint of copy.parts.checkpoints?.list ?? []) {
       const saved = { id: checkpoint.files, label: checkpoint.label };
@@ -204,6 +204,11 @@ export function buildArrivalHost(
         return null;
       }),
     readHostFacts: () => readMoveFacts(config, parts.readIdentity()),
+    checkCopy: (json) => {
+      const copy = parseCopy('same', { json });
+
+      return isRefused(copy) ? copy : null;
+    },
     createMemory: parts.memory.createMemory,
     removeCutMemory: parts.memory.removeCutMemory,
     createImp: (arrived) => withSettledRefusal(() => createImp(arrived)),

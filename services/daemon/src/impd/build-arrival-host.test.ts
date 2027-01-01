@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile, readFile, readdir } from 'node:fs/promises';
@@ -19,7 +19,6 @@ import { NOTHING_LEFT, readMoveLeftovers } from '../test-utils/imp-ops/read-move
 import { runSql } from '../test-utils/platform/run-sql';
 import { seedImp } from '../test-utils/platform/seed-imp';
 import { listGrants } from '../test-utils/secrets/list-grants';
-import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
 
 async function setupTest(options: TestImpdOptions = {}) {
@@ -465,27 +464,32 @@ test('it refuses a copy with a field that it does not know, and writes nothing',
     .json()
     .parse({ ...sent, definition: { ...sent.definition, orchard: 'plum' } });
 
+  const onBlob = mock(() => Promise.resolve());
+
+  source.hooks.beforeBlob = onBlob;
+
   await ctx.trust(source);
   await ctx.send(source.buildOpen());
   await ctx.waitForPhase('dropped');
 
-  // a pass frees the files that nothing holds, and then those that they are based on
-  await waitFor(async () => {
-    await runArtifactRetention(ctx.target);
-
-    const artifacts = await runSql(ctx.target.db, 'SELECT id FROM artifacts');
-
-    expect(artifacts).toStrictEqual([]);
-  });
-
   const why = await runSql(ctx.target.db, "SELECT why ->> 'code' AS code FROM receive_tickets");
   const imps = await runSql(ctx.target.db, 'SELECT id FROM imps');
+  const files = await runSql(ctx.target.db, 'SELECT id FROM artifacts');
   const left = await readMoveLeftovers(ctx.target);
 
-  expect({ why, calls: source.state.calls, imps, left }).toStrictEqual({
+  expect({
+    why,
+    calls: source.state.calls,
+    blobReads: onBlob.mock.calls.length,
+    imps,
+    files,
+    left,
+  }).toStrictEqual({
     why: [{ code: 'UNREADABLE_COPY' }],
     calls: ['/move/drop'],
+    blobReads: 0,
     imps: [],
+    files: [],
     left: NOTHING_LEFT,
   });
 });

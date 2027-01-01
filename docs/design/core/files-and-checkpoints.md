@@ -116,9 +116,8 @@ A feature sends the disk's data blocks, read through `openFiles`. For a file set
 sends the blocks that differ, and writes them over the clone of that base at the other end.
 
 A move sends blocks between ZFS hosts too, because a cut read goes on at the byte it reached, and a
-`zfs send` has to start again. Use a native stream only for a send that may start again, and only
-when both drivers share its form. If the receiver cannot accept an agreed stream, refuse the
-transfer.
+`zfs send` has to start again. Use a native stream only when both drivers share its form. Otherwise
+send blocks. If the receiver cannot accept an agreed stream, refuse the transfer.
 
 ```ts
 const form = files.streams?.form === peer.form ? files.streams : null;
@@ -340,7 +339,7 @@ Look beside each tick for the check. Unticked items remain open. Each path start
 - [x] A disk goes as blocks between two ZFS hosts, as it does between two XFS hosts, because a cut
       read goes on at the byte it reached and a `zfs send` has to start again:
       `it moves an imp there and back, with its checkpoints, between hosts on %s` and
-      `it goes on at the byte that a cut read of a file reached` in
+      `it goes on at the byte that a cut read of a file reached, between hosts on %s` in
       `features/moves/tickets/create-move-tickets.test.ts`
 - [x] A backup uploads for an hour of the test's clock while clean-up runs, and loses nothing:
       `#runBackup uploads intact copies while a requested cleanup removes an orphan` in

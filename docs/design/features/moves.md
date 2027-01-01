@@ -97,7 +97,6 @@ export interface MoveDeps {
     | 'createFiles'
     | 'openFiles'
     | 'sealFiles'
-    | 'streams'
     | 'readDiskUse'
   >;
   readonly transact: Core['transact'];

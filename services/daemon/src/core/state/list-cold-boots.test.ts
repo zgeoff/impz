@@ -56,7 +56,7 @@ test('it lists two boots of the same millisecond in the order they were written,
   expect(boots.map((boot) => boot.bootId)).toStrictEqual(['boot-a', 'boot-b']);
 });
 
-test('#writeMovedBootRows keeps the order of the boots, and puts none in the future or under a cause this host lacks', async () => {
+test('#writeMovedBootRows keeps the order and the times of the boots, and calls a cause that this host lacks unknown', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -70,12 +70,12 @@ test('#writeMovedBootRows keeps the order of the boots, and puts none in the fut
     { bootID: 'boot-a', cause: 'eclipse', atMs: 9000 },
   ];
 
-  await commitImpWrites(ctx.db, (trx) => writeMovedBootRows(trx, imp.id, boots, 5000));
+  await commitImpWrites(ctx.db, (trx) => writeMovedBootRows(trx, imp.id, boots));
 
   const kept = await listColdBoots(ctx.db, imp.id);
 
   expect(kept).toStrictEqual([
-    { bootId: 'boot-a', cause: 'unknown', at: new Date(5000).toISOString() },
+    { bootId: 'boot-a', cause: 'unknown', at: new Date(9000).toISOString() },
     { bootId: 'boot-b', cause: 'watchdog', at: new Date(1000).toISOString() },
   ]);
 });
