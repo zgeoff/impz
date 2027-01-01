@@ -19,10 +19,7 @@ import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { PublicPartSchema } from '../../generate/public-part-schema';
-import {
-  PUBLISHED_SHARED_ERROR_STATUSES,
-  SHARED_ERROR_STATUSES,
-} from '../../generate/resolve-public-api';
+import { SHARED_ERROR_STATUSES } from '../../generate/resolve-public-api';
 
 const entries = z.record(z.string(), z.unknown());
 const errorEntries = z.record(z.string(), entries);
@@ -61,7 +58,6 @@ export function checkPublicContract(
   const fields = new Set(Object.keys(LegacyImpSchema.shape));
   const codes = new Set<string>();
   const statuses = new Map<string, number>();
-  const sharedStatuses = new Map(PUBLISHED_SHARED_ERROR_STATUSES);
 
   for (const [code, error] of Object.entries({
     ...legacy.LEGACY_ERRORS,
@@ -143,12 +139,6 @@ export function checkPublicContract(
       invariant(isDeepStrictEqual(boundCodes, required), `Wrong refusals on ${key}`);
 
       for (const code of required) {
-        const status = SHARED_ERROR_STATUSES.get(code);
-
-        if (status !== undefined) {
-          sharedStatuses.set(code, status);
-        }
-
         const error = binding['errorMap'][code];
 
         invariant(
@@ -185,7 +175,7 @@ export function checkPublicContract(
     }
   }
 
-  for (const [code, status] of sharedStatuses) {
+  for (const [code, status] of SHARED_ERROR_STATUSES) {
     invariant(isDeepStrictEqual(api.IMP_ERRORS[code], { message: code }), `Changed error ${code}`);
 
     codes.add(code);

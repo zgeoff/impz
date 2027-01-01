@@ -17,22 +17,19 @@ export interface PublicApi {
   readonly errors: ReadonlyMap<string, string>;
   readonly flags: ReadonlyMap<string, string>;
   readonly procedures: readonly PathOwner[];
-  readonly implicit: ReadonlyMap<string, number | null>;
   readonly branches: ReadonlySet<string>;
   readonly groups: readonly string[];
 }
 
-export const PUBLISHED_SHARED_ERROR_STATUSES = new Map<string, number | null>([
+export const SHARED_ERROR_STATUSES: ReadonlyMap<string, number | null> = new Map([
   ['UNAUTHORIZED', null],
   ['BUSY', 409],
   ['HOST_NEEDS_REBOOT', 503],
   ['VM_ALIVE', 409],
   ['START_FAILED', 500],
   ['HOOK_SILENT', 504],
+  ['IN_USE', 409],
 ]);
-
-// The published contract has no generated procedure that may stop an imp yet.
-export const SHARED_ERROR_STATUSES = new Map([...PUBLISHED_SHARED_ERROR_STATUSES, ['IN_USE', 409]]);
 
 export function resolvePublicApi(
   parts: readonly PublicSource[],
@@ -49,7 +46,6 @@ export function resolvePublicApi(
 
   const procedures: PathOwner[] = [];
 
-  const implicit = new Map(PUBLISHED_SHARED_ERROR_STATUSES);
   const groups = new Set(legacy.groups);
   const paths = new Set<string>();
   const prefixes = new Set<string>();
@@ -177,12 +173,6 @@ export function resolvePublicApi(
 
       for (const code of codes) {
         checkCode(code);
-
-        const status = SHARED_ERROR_STATUSES.get(code);
-
-        if (status !== undefined) {
-          implicit.set(code, status);
-        }
       }
 
       procedures.push({ owner, path, declaration: node, errors: [...codes].toSorted() });
@@ -205,7 +195,6 @@ export function resolvePublicApi(
     errors,
     flags,
     procedures,
-    implicit,
     branches,
     groups: [...groups].toSorted(),
   };

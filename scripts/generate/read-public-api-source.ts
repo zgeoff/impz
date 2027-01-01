@@ -56,7 +56,7 @@ export async function readPublicApiSource(partsSource: string) {
 
     writeFileSync(
       join(root, 'src/generated/public-parts.ts'),
-      'export const partErrors = {}; export const partStopErrors = {};',
+      'export const partErrors = {}; export const partClaimErrors = {}; export const partStopErrors = {};',
     );
 
     writeFileSync(

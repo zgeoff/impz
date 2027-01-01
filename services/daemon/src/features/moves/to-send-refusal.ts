@@ -19,11 +19,6 @@ export function toSendRefusal(refused: Refused, name: string): Refused {
         (code) => buildRefused(code, refused.message),
       )
 
-      // the target checks the signature of a call, and never the caller of this host
-      .with('UNAUTHORIZED', () =>
-        buildRefused('UNTRUSTED_HOST', `the target refused this host: ${refused.message}`),
-      )
-
       // what this host refused with, before anything began
       .with(
         'BUSY',
@@ -36,6 +31,7 @@ export function toSendRefusal(refused: Refused, name: string): Refused {
         'NOT_FOUND',
         'PARKED',
         'SERVICE_UNAVAILABLE',
+        'UNAUTHORIZED',
         'VM_ALIVE',
         () => refused,
       )

@@ -85,6 +85,7 @@ async function setupTest() {
       ttlSeconds: 60,
       network: 'lab',
       policy: { mode: 'none', allow: [] },
+      to: 'cobalt',
     };
 
     const schemas = new Map<string, unknown>();
@@ -171,7 +172,6 @@ async function setupTest() {
       'imps.unexpose': { name: 'plot-7' },
       'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
       'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
-      'moves.abort': { name: 'plot-7' },
       'checkpoints.create': { name: 'plot-7', label: 'before' },
       'sessions.kill': { name: 'plot-7', session: 'main' },
       'sessions.readLog': {
@@ -1439,11 +1439,11 @@ test('it refuses every procedure above read scope for a token removed after the 
     'secrets.refresh':
       'create-secret-store.test.ts, #refreshSecret checks its caller twice, and sends no refresh when the second check refuses',
 
-    // each needs a kept checkpoint or a move in progress before it reaches its write
+    // each needs a kept checkpoint or a second host before it reaches its write
     'checkpoints.unpinKept':
       'this file, #checkpoints.unpinKept refuses a credential that was removed after the access check, and keeps the pin',
     'moves.send':
-      'create-move-routes.test.ts, #moves.send over a set refuses a credential that was removed after the access check',
+      'create-move-calls.test.ts, it refuses to send for a credential that was removed after the access check, and leaves the imp running',
   };
 
   await ctx.createTestImage('base');

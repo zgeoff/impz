@@ -94,6 +94,12 @@ export const partErrors = {
   IN_USE: { message: 'IN_USE' },
 };
 
+export const partClaimErrors = {
+  MOVING: partErrors.MOVING,
+  MOVED: partErrors.MOVED,
+  ARRIVING: partErrors.ARRIVING,
+};
+
 export const partStopErrors = { LEASED: partErrors.LEASED };
 
 export const partStatuses = {

@@ -1,3 +1,4 @@
+import { SHARED_ERROR_STATUSES } from './resolve-public-api';
 import type { PublicApi } from './resolve-public-api';
 
 interface Branch {
@@ -12,8 +13,10 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   const errors: string[] = [];
   const statuses: string[] = [];
 
+  const claimCodes = new Set(api.parts.flatMap((part) => part.api.claimCodes ?? []));
   const stopCodes = new Set(api.parts.flatMap((part) => part.api.hookCodes?.stop ?? []));
 
+  const claimErrors: string[] = [];
   const stopErrors: string[] = [];
   const flagSchemas: string[] = [];
   const flagGaps: string[] = [];
@@ -45,6 +48,10 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
 
     errors.push(`${code}:${ref}`);
 
+    if (claimCodes.has(code)) {
+      claimErrors.push(`${code}:partErrors.${code}`);
+    }
+
     if (stopCodes.has(code)) {
       stopErrors.push(`${code}:partErrors.${code}`);
     }
@@ -52,7 +59,7 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     statuses.push(`${code}:${ref}.status`);
   }
 
-  for (const [code, status] of api.implicit) {
+  for (const [code, status] of SHARED_ERROR_STATUSES) {
     errors.push(`${code}:{message:${JSON.stringify(code)}}`);
 
     if (status !== null) {
@@ -113,6 +120,7 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       `export const publicParts={${parts.join(',')}} as const;`,
       `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
       `export const partErrors={${errors.join(',')}};`,
+      `export const partClaimErrors={${claimErrors.join(',')}};`,
       `export const partStopErrors={${stopErrors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,
       `export const procedureOwners={${owners.join(',')}} as const;`,

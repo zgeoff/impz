@@ -100,7 +100,6 @@ test('it answers each legacy error with its status', async () => {
     ['DISK_FULL', 507],
     ['CHECKPOINT_BUDGET_EXCEEDED', 409],
     ['AGENT_OUTDATED', 409],
-    ['MOVING', 409],
     ['PARKED', 409],
     ['MINT_FAILED', 502],
   ]);

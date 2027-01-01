@@ -7,12 +7,12 @@ import {
   buildImagePaths,
   buildMockNewImage,
   buildMockNewImp,
+  createHeldMove,
   createImage,
   createImp,
   readImpByName,
   startStubImpdRelease,
   startStubInnerAgent,
-  updateImpMove,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -186,12 +186,6 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
   await createReadyImp(box.client, { name: 'web' });
   await createReadyImp(box.client, { name: 'db' });
 
-  const db = await readImpByName(box.db, 'db');
-
-  invariant(db);
-
-  await updateImpMove(box.db, db.id, 'sending');
-
   const laptopImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
 
   await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
@@ -226,9 +220,22 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
     ['laptop', 'old', 'stopped'],
   ]);
 
-  expect(rows[1]).toEndWith('  sending');
   expect(listed.stderr).toMatch(/^impz: gone: [^\n]+\n$/u);
   expect(listed.code).toBe(3);
+});
+
+test('#list notes an imp that is on its way to another host', async () => {
+  const ctx = await setupTest();
+  const held = await createHeldMove(ctx.stack, 'dev');
+
+  const listed = await runCLIInProcess({
+    args: ['list', '--human'],
+    env: { ...ctx.home, IMP_URL: held.source.url, IMP_TOKEN: TEST_TOKEN },
+  });
+
+  const rows = listed.stdout.trimEnd().split('\n');
+
+  expect(rows[1]).toEndWith('  sending');
 });
 
 test('#list gives up under --all on a host that never answers once its timer runs out', async () => {

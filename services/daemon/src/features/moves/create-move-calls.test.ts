@@ -1,9 +1,13 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { ignoreRejection, toSettledResult } from '@zgeoff/std';
+import { Procedure, call as callProcedure } from '@orpc/server';
+import { ignoreRejection, isRecord, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
+import { removeTokenRecord } from '../../services/access/storage/list-token-records';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildRemovedAfterAccessPrincipal } from '../../test-utils/identity/build-removed-after-access-principal';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { NOTHING_LEFT, readMoveLeftovers } from '../../test-utils/imp-ops/read-move-leftovers';
@@ -157,6 +161,34 @@ test('it refuses a move to a host that this one does not trust', async () => {
   });
 });
 
+test('it names missing trust when a host that does not trust this one answers unsigned', async () => {
+  const ctx = await setupTest();
+
+  await ctx.target.client.hosts.untrust({ name: 'source' });
+
+  await expect(ctx.runMove('dev')).rejects.toMatchObject({
+    code: 'PEER_UNREACHABLE',
+    message: expect.stringContaining('trusts this host'),
+  });
+});
+
+test('it answers UNTRUSTED_HOST when the target signs that it refuses the call of this host', async () => {
+  const delays: { advance: ((delayMs: number) => unknown) | null } = { advance: null };
+
+  const ctx = await setupTest({
+    hook: (request, forward) => {
+      // a signed call counts for 60 s
+      delays.advance?.(90_000);
+
+      return forward(request);
+    },
+  });
+
+  delays.advance = ctx.target.advance;
+
+  await expect(ctx.runMove('dev')).rejects.toMatchObject({ code: 'UNTRUSTED_HOST' });
+});
+
 test('it refuses a move to a host that was trusted without a URL', async () => {
   const ctx = await setupTest();
   const own = await ctx.target.client.hosts.readKey();
@@ -307,6 +339,30 @@ test('it brings more checkpoints than the budget allows along in a move', async 
   expect(arrived.map((checkpoint) => checkpoint.label)).toIncludeSameMembers(['first', 'second']);
 });
 
+test('it refuses to send for a credential that was removed after the access check, and leaves the imp running', async () => {
+  const removals: { remove: (() => Promise<unknown>) | null } = { remove: null };
+
+  const ctx = await setupTest({
+    hook: async (request, forward) => {
+      await removals.remove?.();
+
+      return forward(request);
+    },
+  });
+
+  const sender = await ctx.createClient('manage', 'dev');
+
+  removals.remove = () => ctx.client.tokens.remove({ name: 'a-manage' });
+
+  await expect(sender.moves.send({ name: 'dev', to: 'target', stop: true })).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  });
+
+  const left = await ctx.readSource();
+
+  expect(left).toStrictEqual({ state: 'running', moves: [], kept: NOTHING_LEFT });
+});
+
 test('it refuses a second move, a start and a removal of an imp that moves', async () => {
   const ctx = await setupTest();
 
@@ -388,6 +444,43 @@ test('it lets a manager of the imp give its move up at the source, and frees the
     ended: { ticket, phase: 'aborted', isOpen: false },
     state: 'running',
   });
+});
+
+test('it refuses to give a move up for a credential that was removed after the access check', async () => {
+  const ctx = await setupTest();
+  const ticket = await ctx.holdMove('/move/accept');
+
+  await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
+
+  const token = await ctx.source.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'manager')
+    .executeTakeFirstOrThrow();
+
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] }),
+    () => removeTokenRecord(ctx.source.db, token.id),
+    { afterReads: 1 },
+  );
+
+  const moves = new Map<string, unknown>(Object.entries(ctx.source.impd.api.router)).get('moves');
+
+  const procedure = isRecord(moves) ? moves['abort'] : undefined;
+
+  invariant(procedure instanceof Procedure, 'moves.abort is no procedure');
+
+  const aborting = callProcedure(
+    procedure,
+    { ticket },
+    { context: { principal: removed, ends: null }, path: ['moves', 'abort'] },
+  );
+
+  await expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const kept = await ctx.client.moves.status({ ticket });
+
+  expect(kept).toMatchObject({ phase: 'offered', isOpen: true });
 });
 
 test('it refuses to give up a move that has handed its imp over', async () => {
