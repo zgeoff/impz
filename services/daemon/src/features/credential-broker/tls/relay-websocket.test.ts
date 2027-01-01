@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +39,7 @@ test('it closes a guest that gets further ahead of the service than the limit', 
           impName: 'dev',
           host: 'search.example.com',
           now: Date.now,
-          findCredential: () => Promise.resolve(buildMockCredential({ upstream: app.origin })),
+          findCredential: () => Promise.resolve(buildMockCredential({ origin: app.origin })),
           resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
           recordAudit: () => {},
           connections,
@@ -56,7 +56,6 @@ test('it closes a guest that gets further ahead of the service than the limit', 
   const path = await terminators.open({
     leaseId: 'lease-1',
     impId: 'imp-1',
-    impName: 'dev',
     host: 'search.example.com',
   });
 
@@ -87,4 +86,62 @@ test('it closes a guest that gets further ahead of the service than the limit', 
   });
 
   expect(closes).toStrictEqual([{ code: 1013, reason: 'the service fell behind' }]);
+});
+
+test('it opens no connection to the service when the grant goes while its credential is read', async () => {
+  const ctx = await setupTest();
+
+  const openUpstream = mock<typeof openUpstreamSocket>(openUpstreamSocket);
+  const statuses: number[] = [];
+
+  const terminators = createTerminators({
+    socketDir: join(ctx.directory, 'run'),
+    issueLeaf: ctx.ca.issueLeaf,
+    isLeafDue: () => false,
+    createHandler: () => (request, server) =>
+      relayWebSocket(
+        {
+          impId: 'imp-1',
+          impName: 'dev',
+          host: 'search.example.com',
+          now: Date.now,
+          findCredential: () => Promise.resolve(buildMockCredential()),
+          resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+          recordAudit: (entry) => {
+            statuses.push(entry.status);
+          },
+          connections: {
+            track: (close) => {
+              // the revoke lands before the read of the credential answers
+              queueMicrotask(close);
+
+              return () => {};
+            },
+          },
+          openUpstreamSocket: openUpstream,
+        },
+        request,
+        server,
+      ),
+  });
+
+  ctx.stack.defer(() => terminators.stop());
+
+  const path = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    host: 'search.example.com',
+  });
+
+  const socket = new WebSocket(`wss+unix://${path}:/`, {
+    headers: { host: 'search.example.com' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  await waitFor(() => {
+    expect(socket.readyState).toBe(WebSocket.CLOSED);
+  });
+
+  expect(statuses).toStrictEqual([403]);
+  expect(openUpstream).not.toHaveBeenCalled();
 });

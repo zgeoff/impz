@@ -20,8 +20,12 @@ const forward = createForwarder({
   host: 'api.example.com',
   findCredential: () =>
     Promise.resolve(
-      buildMockCredential({ secretName: 'example', header: 'authorization', value: 'Bearer real' }),
+      buildMockCredential({
+        headers: { authorization: 'Bearer real' },
+        origin: 'https://api.example.com',
+      }),
     ),
+  rejectCredential: () => Promise.resolve(false),
   resolveUpstream: () => ({ origin: `http://127.0.0.1:${String(upstream.port)}`, ca: null }),
   recordAudit: () => {},
 });

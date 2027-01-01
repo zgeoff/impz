@@ -24,12 +24,6 @@ export interface SecretsAndGrants extends Grants, SecretStore, Credentials {
   // each host that a live grant of any imp serves
   readonly listGrantedHosts: () => Promise<readonly GrantedHost[]>;
 
-  // after a 401 to an oauth secret's token: whether to send the request again
-  readonly refreshAfterRejection: (
-    secretName: string,
-    refreshedAt: number | null,
-  ) => Promise<boolean>;
-
   readonly startRefreshes: () => void;
 
   // refuses new refreshes, and waits for one under way to store its token

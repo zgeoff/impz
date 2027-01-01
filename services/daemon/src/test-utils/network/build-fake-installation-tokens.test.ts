@@ -47,20 +47,13 @@ test('it answers a read with a failure when no answer is queued', async () => {
   expect(read).toMatchObject({ kind: 'failed', status: null });
 });
 
-test('it records the tokens that are dropped and rejected', async () => {
+test('it records the tokens that are rejected', () => {
   const ctx = setupTest();
   const fake = buildFakeInstallationTokens([]);
+  const resend = fake.tokens.reject('imp-1', ctx.secret, ctx.scope, 'ghs_one');
 
-  fake.tokens.drop('imp-1', ctx.secret, ctx.scope, 'ghs_one');
-
-  const resend = await fake.tokens.reject('imp-1', ctx.secret, ctx.scope, {
-    token: 'ghs_two',
-    canRetry: true,
-  });
-
-  expect({ dropped: fake.dropped, rejections: fake.rejections, resend }).toStrictEqual({
-    dropped: ['ghs_one'],
-    rejections: ['ghs_two'],
+  expect({ rejections: fake.rejections, resend }).toStrictEqual({
+    rejections: ['ghs_one'],
     resend: true,
   });
 });

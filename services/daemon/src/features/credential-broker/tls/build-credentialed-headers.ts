@@ -1,12 +1,12 @@
 import { IDENTITY_HEADER, METHOD_OVERRIDE_HEADERS } from '@impz/api';
-import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
+import type { Completed } from '../../../services/secrets-and-grants/credentials/types';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 
 // `identityToken` is null when the rule has no identity or impd has no issuer.
 // The token goes last, so nothing the guest sent can follow or replace it.
 export function buildCredentialedHeaders(
   source: Headers,
-  credential: Credential,
+  credential: Completed,
   identityToken: string | null,
 ): Headers {
   const headers = buildEndToEndHeaders(source);
@@ -21,7 +21,9 @@ export function buildCredentialedHeaders(
 
   stripIdentityHeaders(headers);
 
-  headers.set(credential.header, credential.value);
+  for (const [name, value] of Object.entries(credential.headers)) {
+    headers.set(name, value);
+  }
 
   if (identityToken !== null) {
     headers.set(IDENTITY_HEADER, identityToken);

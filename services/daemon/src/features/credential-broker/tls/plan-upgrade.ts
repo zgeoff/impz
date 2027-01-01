@@ -1,8 +1,9 @@
 import { admitRequest } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
-import type { ResolveUpstream, Upstream } from './create-forwarder';
+import type { ResolveUpstream } from './create-forwarder';
 import { findIdentityToken } from './find-identity-token';
+import { pickUpstream } from './pick-upstream';
 
 export interface ConnectionAudit {
   readonly recordOpen: () => void;
@@ -57,11 +58,7 @@ export async function planUpgrade(deps: UpgradeDeps, request: Request): Promise<
 
   const credential = admission.credential;
   const url = admission.url;
-
-  const upstream: Upstream =
-    credential.upstream === null
-      ? deps.resolveUpstream(deps.host)
-      : { origin: credential.upstream, ca: null };
+  const upstream = pickUpstream(deps, credential);
 
   const headers = buildCredentialedHeaders(
     request.headers,
@@ -98,7 +95,7 @@ export async function planUpgrade(deps: UpgradeDeps, request: Request): Promise<
     deps.recordAudit({
       impId: deps.impId,
       impName: deps.impName,
-      secretName: credential.secretName,
+      secretName: credential.secret,
       at: new Date(atMs),
       method: request.method,
       host: deps.host,

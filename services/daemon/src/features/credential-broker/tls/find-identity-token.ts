@@ -1,4 +1,4 @@
-import type { Credential } from '../../../services/secrets-and-grants/credentials/types';
+import type { Completed } from '../../../services/secrets-and-grants/credentials/types';
 
 interface IdentityTokenDeps {
   readonly host: string;
@@ -6,9 +6,6 @@ interface IdentityTokenDeps {
 }
 
 // The audience is the rule's host as the guest names it, never the upstream.
-export function findIdentityToken(
-  deps: IdentityTokenDeps,
-  credential: Readonly<Credential>,
-): string | null {
-  return credential.identity ? (deps.mintIdentityToken?.(deps.host) ?? null) : null;
+export function findIdentityToken(deps: IdentityTokenDeps, credential: Completed): string | null {
+  return credential.wantsIdentity ? (deps.mintIdentityToken?.(deps.host) ?? null) : null;
 }

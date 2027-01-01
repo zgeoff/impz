@@ -35,6 +35,7 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
+import { seedImpName } from '../../../test-utils/platform/seed-imp-name';
 import { seedUnparsableGrantFilters } from '../../../test-utils/platform/seed-unparsable-grant-filters';
 import { listGrants } from '../../../test-utils/secrets/list-grants';
 import { revokeGrant } from '../../../test-utils/secrets/revoke-grant';
@@ -3804,6 +3805,60 @@ test('it sends a secret with identity one Imp-Identity header that the verifier 
   expect(result).toStrictEqual({ code: 0, stdout: 'tasks', stderr: '' });
   expect(seen?.lines).toHaveLength(1);
   expect(caller).toStrictEqual({ issuer: 'imp-host-a', id: dev.id, name: 'dev' });
+});
+
+test('it names the imp as it is now in the token and the audit row of a host the imp used before', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({
+      ca: ctx.upstreamCaPem,
+      upstreams: { 'tasks.imp.internal': ctx.upstreamOrigin },
+    }),
+  );
+
+  ctx.answers.set('/earlier', () => new Response('tasks'));
+  ctx.answers.set('/later', () => new Response('tasks'));
+
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'tasks',
+    kind: 'static',
+    value: 'real-token',
+    rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'tasks' });
+  await ctx.guest.curl('https://tasks.imp.internal/earlier');
+
+  await seedImpName(ctx, { from: 'dev', to: 'sprout' });
+
+  await ctx.guest.curl('https://tasks.imp.internal/later');
+
+  const callers = await Promise.all(
+    ctx.identities.map(async (seen) => ({
+      path: seen.path,
+      caller: await ctx.verifyToken(seen.lines[0] ?? null),
+    })),
+  );
+
+  expect(callers).toStrictEqual([
+    { path: '/earlier', caller: { issuer: 'imp-host-a', id: dev.id, name: 'dev' } },
+    { path: '/later', caller: { issuer: 'imp-host-a', id: dev.id, name: 'sprout' } },
+  ]);
+
+  await waitFor(async () => {
+    const rows = await listAuditEntries(ctx.db, null, 10, null);
+
+    expect(rows.map((row) => [row.path, row.imp])).toIncludeSameMembers([
+      ['/earlier', 'dev'],
+      ['/later', 'sprout'],
+    ]);
+  });
 });
 
 test('it sends a secret without identity none of the guest’s Imp-Identity headers and adds none', async () => {

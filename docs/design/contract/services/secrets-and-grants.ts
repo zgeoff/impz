@@ -100,6 +100,9 @@ export interface OutgoingRequest {
 
 // The credential for one request, ready to send. Hand the same object back to rejectCredential.
 export interface Completed {
+  // the name of the secret, for the audit
+  readonly secret: string;
+
   // to set on the request, in place of what the guest sent under these names
   readonly headers: Readonly<Record<string, string>>;
 
@@ -108,6 +111,9 @@ export interface Completed {
 
   // the far side also wants proof of which imp asks
   readonly wantsIdentity: boolean;
+
+  // the grant limits methods or paths, so the request may name no other method in a header
+  readonly isFiltered: boolean;
 }
 
 export interface SecretDefinition {

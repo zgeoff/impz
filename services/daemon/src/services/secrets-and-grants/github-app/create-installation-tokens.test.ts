@@ -1139,7 +1139,7 @@ test('it never writes an installation token to the value file', async () => {
   expect(text).not.toInclude('ghs_SECRETTOKEN');
 });
 
-test('it forgets a token only when the value is the cached one', async () => {
+test('it forgets a rejected token only when it is the cached one', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
 
@@ -1156,18 +1156,19 @@ test('it forgets a token only when the value is the cached one', async () => {
   await ctx.grant(impId, 'app');
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  ctx.tokens.drop(impId, secret, ctx.all, 'ghs_other');
+  const wasReplaced = ctx.tokens.reject(impId, secret, ctx.all, 'ghs_earlier');
 
   const kept = await ctx.tokens.read(impId, secret, ctx.all);
 
-  ctx.tokens.drop(impId, secret, ctx.all, 'ghs_one');
+  ctx.tokens.reject(impId, secret, ctx.all, 'ghs_one');
 
   const replaced = await ctx.tokens.read(impId, secret, ctx.all);
 
+  expect(wasReplaced).toBeTrue();
   expect([kept, replaced]).toMatchObject([{ value: 'ghs_one' }, { value: 'ghs_two' }]);
 });
 
-test('it mints a new token after an upstream 401 for a request that can be sent again, once in 5 minutes', async () => {
+test('it answers that a request may go again after an upstream 401, once in 5 minutes', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
 
@@ -1176,7 +1177,7 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
   ctx.github.installations.seed({
     appID: app.id,
     account: 'octo-org',
-    tokens: ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four'],
+    tokens: ['ghs_one', 'ghs_two', 'ghs_three'],
   });
 
   const secret = await ctx.addApp('app', app);
@@ -1184,61 +1185,25 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
   await ctx.grant(impId, 'app');
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  const first = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_one',
-    canRetry: true,
-  });
+  const first = ctx.tokens.reject(impId, secret, ctx.all, 'ghs_one');
 
-  const second = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_two',
-    canRetry: true,
-  });
+  await ctx.tokens.read(impId, secret, ctx.all);
 
-  expect(collectMints(ctx.github.requests)).toHaveLength(2);
+  const second = ctx.tokens.reject(impId, secret, ctx.all, 'ghs_two');
 
+  // the token goes inside the window too
   const afterRejection = await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.clock.nowMs += 5 * 60_000;
 
-  const later = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_three',
-    canRetry: true,
-  });
+  const later = ctx.tokens.reject(impId, secret, ctx.all, 'ghs_three');
 
   expect([first, second, later]).toStrictEqual([true, false, true]);
   expect(afterRejection).toMatchObject({ value: 'ghs_three' });
-  expect(collectMints(ctx.github.requests)).toHaveLength(4);
+  expect(collectMints(ctx.github.requests)).toHaveLength(3);
 });
 
-test.each([true, false])(
-  'it forgets a rejected token inside the 5 minute window too, when the request can be sent again: %p',
-  async (canRetry) => {
-    const ctx = await setupTest();
-    const impId = await ctx.addImp('dev');
-
-    const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
-
-    ctx.github.installations.seed({
-      appID: app.id,
-      account: 'octo-org',
-      tokens: ['ghs_one', 'ghs_two', 'ghs_three'],
-    });
-
-    const secret = await ctx.addApp('app', app);
-
-    await ctx.grant(impId, 'app');
-    await ctx.tokens.read(impId, secret, ctx.all);
-    await ctx.tokens.reject(impId, secret, ctx.all, { token: 'ghs_one', canRetry: true });
-
-    const resend = await ctx.tokens.reject(impId, secret, ctx.all, { token: 'ghs_two', canRetry });
-    const next = await ctx.tokens.read(impId, secret, ctx.all);
-
-    expect(resend).toBeFalse();
-    expect(next).toMatchObject({ value: 'ghs_three' });
-  },
-);
-
-test('it answers that a request is sent again when the mint that follows a 401 fails, and gives the next read the failure', async () => {
+test('it gives the read after a 401 the failure when GitHub mints no other token', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
 
@@ -1258,10 +1223,7 @@ test('it answers that a request is sent again when the mint that follows a 401 f
 
   ctx.github.installations.update(installation.id, { permissions: { actions: 'read' } });
 
-  const resend = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_one',
-    canRetry: true,
-  });
+  const resend = ctx.tokens.reject(impId, secret, ctx.all, 'ghs_one');
 
   const next = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -1269,7 +1231,7 @@ test('it answers that a request is sent again when the mint that follows a 401 f
   expect(next).toMatchObject({ kind: 'failed', status: 422 });
 });
 
-test('it drops a token after an upstream 401 for a request with a body, without minting another', async () => {
+test('it mints no token of its own after an upstream 401', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
 
@@ -1286,17 +1248,9 @@ test('it drops a token after an upstream 401 for a request with a body, without 
   await ctx.grant(impId, 'app');
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  const resend = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_one',
-    canRetry: false,
-  });
+  ctx.tokens.reject(impId, secret, ctx.all, 'ghs_one');
 
-  expect(resend).toBeFalse();
   expect(collectMints(ctx.github.requests)).toHaveLength(1);
-
-  const next = await ctx.tokens.read(impId, secret, ctx.all);
-
-  expect(next).toMatchObject({ value: 'ghs_two' });
 });
 
 test('it keeps no token from a mint that finished after the imp lost its grant', async () => {

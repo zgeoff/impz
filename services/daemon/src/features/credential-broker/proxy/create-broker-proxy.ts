@@ -4,6 +4,7 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode, EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import type { Refused } from '../../../core/tables/refused';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
@@ -18,7 +19,7 @@ import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type {
-  FoundCredential,
+  Completed,
   OutgoingRequest,
 } from '../../../services/secrets-and-grants/credentials/types';
 import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
@@ -56,10 +57,7 @@ interface BrokerProxy {
 interface BrokerProxyDeps {
   readonly config: BrokerConfig;
   readonly db: ImpDatabase;
-  readonly secrets: Pick<
-    SecretsAndGrants,
-    'isGranted' | 'readCredential' | 'refreshAfterRejection'
-  >;
+  readonly secrets: Pick<SecretsAndGrants, 'isGranted' | 'readCredential' | 'rejectCredential'>;
   readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
   readonly now: () => number;
   readonly ca: BrokerCa;
@@ -106,34 +104,17 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   const readCredential = async (
     leaseId: string,
     request: Readonly<OutgoingRequest>,
-  ): Promise<FoundCredential> => {
+  ): Promise<Completed | Refused | null> => {
     const lease = deps.findLease({ leaseId });
 
     if (lease === null) {
       return null;
     }
 
-    const isLeaseOpen = (): boolean => deps.findLease({ leaseId }) !== null;
-
     const found = await deps.secrets.readCredential(lease.impId, request);
 
-    // the lease may have closed while a token was minted
-    if (found === null || !isLeaseOpen()) {
-      return null;
-    }
-
-    if ('mintFailed' in found || 'outsideFilter' in found) {
-      return found;
-    }
-
-    return {
-      ...found,
-      probeCurrent: async () => {
-        const isCurrent = await found.probeCurrent();
-
-        return isCurrent && isLeaseOpen();
-      },
-    };
+    // the lease may have closed while a token was made
+    return deps.findLease({ leaseId }) === null ? null : found;
   };
 
   const writeAudit = async (
@@ -167,29 +148,32 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     issueLeaf: ca.issueLeaf,
     isLeafDue: (leaf) => ca.isDue(leaf, now()),
     createHandler: (key, connections) => {
-      const mintIdentityToken = (audience: string): string | null =>
-        deps.identity?.mintToken({ id: key.impId, name: key.impName }, audience) ?? null;
-
       const readLeaseCredential = (
         _impId: string,
         host: string,
         request: Readonly<Omit<OutgoingRequest, 'host'>>,
-      ): Promise<FoundCredential> => readCredential(key.leaseId, { ...request, host });
+      ): Promise<Completed | Refused | null> => readCredential(key.leaseId, { ...request, host });
 
       return async (request, server) => {
-        // read for each request, because the imp can change project or labels while its server stays
-        // open; an imp that is gone gets none, so its last requests reach no other project's grant
+        // read for each request, because the imp can change name, project or labels while its server
+        // stays open
         const peer = await readBrokerPeer(db, key.impId);
 
+        // an imp that is gone holds no grant, and nobody could read a row for it
+        if (peer === undefined) {
+          return new Response(`no credential is granted for ${key.host}\n`, { status: 403 });
+        }
+
         const requestDeps = {
-          mintIdentityToken,
-          impId: key.impId,
-          impName: key.impName,
+          mintIdentityToken: (audience: string): string | null =>
+            deps.identity?.mintToken(peer, audience) ?? null,
+          impId: peer.id,
+          impName: peer.name,
           host: key.host,
           findCredential: readLeaseCredential,
           resolveUpstream: deps.resolveUpstream,
           recordAudit: (entry: NewAuditEntry) => {
-            writeBudgetedAudit(entry, { leaseId: key.leaseId, imp: peer ?? null });
+            writeBudgetedAudit(entry, { leaseId: key.leaseId, imp: peer });
           },
           now,
         };
@@ -205,7 +189,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         const forward = createForwarder({
           ...requestDeps,
           fetch: deps.fetch,
-          refreshAfterRejection: deps.secrets.refreshAfterRejection,
+          rejectCredential: deps.secrets.rejectCredential,
         });
 
         return forward(request);

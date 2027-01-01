@@ -1,5 +1,9 @@
 import type { GithubAppConfig } from '@impz/api';
+import { buildRefused } from '../../../core/tables/refused';
+import type { Refused } from '../../../core/tables/refused';
 import type { InstallationTokenCache } from '../github-app/create-installation-tokens';
+import type { MintFailure } from '../github-app/installation-tokens';
+import type { OAuthRefresher } from '../oauth/oauth-refresher';
 import { renderCredential } from '../secrets/render-credential';
 import type { SecretFiles } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
@@ -7,7 +11,7 @@ import { listGrantedRules } from '../storage/list-granted-rules';
 import type { GrantedRule, SecretTableSource } from '../storage/types';
 import { isRequestInFilter } from './is-request-in-filter';
 import { isSameGrant } from './is-same-grant';
-import type { Credential, Credentials, FoundCredential, OutgoingRequest } from './types';
+import type { Completed, Credentials, OutgoingRequest } from './types';
 
 interface CredentialDeps {
   readonly db: SecretTableSource;
@@ -15,10 +19,18 @@ interface CredentialDeps {
 
   // mints and keeps the installation tokens of github-app grants
   readonly tokens: Pick<InstallationTokenCache, 'read' | 'reject'>;
+
+  readonly refreshAfterRejection: OAuthRefresher['refreshAfterRejection'];
 }
 
+// Drops or refreshes what stood behind a credential, and says whether another may be in place.
+type Reject = () => boolean | Promise<boolean>;
+
 export function createCredentials(deps: CredentialDeps): Credentials {
-  const probeGranted: Credentials['isGranted'] = async (impID, host) => {
+  // what a rejection needs stays here, so a caller gets no token but the one in the headers
+  const rejections = new WeakMap<Completed, Reject>();
+
+  const probeGranted = async (impID: string, host: string): Promise<boolean> => {
     const granted = await readRule(deps, impID, host);
 
     return granted !== undefined;
@@ -32,9 +44,41 @@ export function createCredentials(deps: CredentialDeps): Credentials {
         return null;
       }
 
-      return granted.githubApp === null
-        ? readStoredCredential(deps, granted, request)
-        : readInstallationCredential(deps, granted, granted.githubApp, request);
+      const found =
+        granted.githubApp === null
+          ? findStoredCredential(deps, granted, request)
+          : await readInstallationCredential(deps, granted, granted.githubApp, request);
+
+      if (found === null || 'kind' in found) {
+        return found;
+      }
+
+      const completed: Completed = {
+        secret: granted.secretName,
+        headers: { [granted.rule.header]: renderCredential(granted.rule, found.value) },
+        origin: granted.rule.upstream ?? `https://${request.host}`,
+        wantsIdentity: granted.rule.identity === true,
+        isFiltered: granted.filter !== null,
+      };
+
+      rejections.set(completed, async () => {
+        const isReplaced = await found.reject();
+
+        if (!isReplaced) {
+          return false;
+        }
+
+        // last, because the grant may have changed since the request went out or during the refresh
+        return probeCurrent(deps, granted, request);
+      });
+
+      return completed;
+    },
+
+    rejectCredential: async (credential) => {
+      const isReplaced = await rejections.get(credential)?.();
+
+      return isReplaced ?? false;
     },
 
     listVariables: async (impID) => {
@@ -57,11 +101,16 @@ async function readRule(
   return rules.find((granted) => granted.rule.host === host);
 }
 
-function readStoredCredential(
+interface FoundCredential {
+  readonly value: string;
+  readonly reject: Reject;
+}
+
+function findStoredCredential(
   deps: CredentialDeps,
   granted: Readonly<GrantedRule>,
   request: Readonly<OutgoingRequest>,
-): FoundCredential {
+): FoundCredential | Refused | null {
   const stored = deps.files.read(granted.valueFile);
   const credential = stored === null ? null : SECRET_KINDS[granted.kind].findCredential(stored);
 
@@ -70,14 +119,15 @@ function readStoredCredential(
   }
 
   if (!isCovered(granted, request)) {
-    return { outsideFilter: true };
+    return buildFilterRefusal(request);
   }
 
+  const oauth = credential.oauth;
+
   return {
-    ...buildCredentialBase(deps, granted, request),
-    value: renderCredential(granted.rule, credential.value),
-    oauth: credential.oauth,
-    installation: null,
+    value: credential.value,
+    reject: () =>
+      oauth !== null && deps.refreshAfterRejection(granted.secretName, oauth.refreshedAt),
   };
 }
 
@@ -85,23 +135,11 @@ function isCovered(granted: Readonly<GrantedRule>, request: Readonly<OutgoingReq
   return granted.filter === null || isRequestInFilter(granted.filter, request.method, request.path);
 }
 
-function buildCredentialBase(
-  deps: Pick<CredentialDeps, 'db'>,
-  granted: Readonly<GrantedRule>,
-  request: Readonly<OutgoingRequest>,
-): Omit<Credential, 'value' | 'oauth' | 'installation'> {
-  return {
-    secretName: granted.secretName,
-    header: granted.rule.header,
-    upstream: granted.rule.upstream ?? null,
-    identity: granted.rule.identity === true,
-    isFiltered: granted.filter !== null,
-    probeCurrent: async () => {
-      const current = await readRule(deps, granted.impID, request.host);
-
-      return current !== undefined && isSameGrant(granted, current) && isCovered(current, request);
-    },
-  };
+function buildFilterRefusal(request: Readonly<OutgoingRequest>): Refused {
+  return buildRefused(
+    'FORBIDDEN',
+    `the grant for ${request.host} does not cover ${request.method} ${request.path}`,
+  );
 }
 
 async function readInstallationCredential(
@@ -109,19 +147,17 @@ async function readInstallationCredential(
   granted: Readonly<GrantedRule>,
   githubApp: Readonly<GithubAppConfig>,
   request: Readonly<OutgoingRequest>,
-): Promise<FoundCredential> {
+): Promise<FoundCredential | Refused | null> {
   // a grant from before scopes named their owner lost its scope at the upgrade
   if (granted.scope === null) {
-    return {
-      mintFailed: {
-        status: null,
-        message: `the grant of ${granted.secretName} names no GitHub owner; grant it again with a scope that names the owner`,
-      },
-    };
+    return buildRefused(
+      'BAD_GATEWAY',
+      `the grant of ${granted.secretName} names no GitHub owner; grant it again with a scope that names the owner`,
+    );
   }
 
   if (!isCovered(granted, request)) {
-    return { outsideFilter: true };
+    return buildFilterRefusal(request);
   }
 
   const secret = {
@@ -133,28 +169,37 @@ async function readInstallationCredential(
 
   const impID = granted.impID;
   const scope = granted.scope;
-  const base = { ...buildCredentialBase(deps, granted, request), oauth: null };
 
   const minted = await deps.tokens.read(impID, secret, scope);
 
   if (minted.kind === 'failed') {
-    return { mintFailed: { status: minted.status, message: minted.message } };
+    return buildRefused('BAD_GATEWAY', describeMintFailure(minted));
   }
 
   // the grant may have changed while the mint ran
-  const isCurrent = await base.probeCurrent();
-
-  if (!isCurrent) {
+  if (!(await probeCurrent(deps, granted, request))) {
     return null;
   }
 
   return {
-    ...base,
-    value: renderCredential(granted.rule, minted.value),
-    installation: {
-      token: minted.value,
-      reject: (canRetry) =>
-        deps.tokens.reject(impID, secret, scope, { token: minted.value, canRetry }),
-    },
+    value: minted.value,
+    reject: () => deps.tokens.reject(impID, secret, scope, minted.value),
   };
+}
+
+function describeMintFailure(failure: Readonly<MintFailure>): string {
+  return failure.status === null
+    ? failure.message
+    : `HTTP ${String(failure.status)}: ${failure.message}`;
+}
+
+// whether the imp still holds the grant, and its filter still covers the request
+async function probeCurrent(
+  deps: Pick<CredentialDeps, 'db'>,
+  granted: Readonly<GrantedRule>,
+  request: Readonly<OutgoingRequest>,
+): Promise<boolean> {
+  const current = await readRule(deps, granted.impID, request.host);
+
+  return current !== undefined && isSameGrant(granted, current) && isCovered(current, request);
 }

@@ -21,26 +21,21 @@ import type { InstallationIdCache } from './mint-installation-token';
 import { buildFailure } from './parse-mint-answer';
 import { readAppStatus } from './read-app-status';
 
-interface TokenRejection {
-  readonly token: string;
-  readonly canRetry: boolean;
-}
-
 interface KeptGrant {
   readonly generation: string;
   readonly scope: GrantScope | null;
 }
 
 export interface InstallationTokenCache extends InstallationTokens {
-  // after a 401: forgets the token and, for a request that can be sent again, reads a new one.
-  // Answers whether to send the request again, which is whether a mint was tried. A key forces a
-  // mint at most once in 5 minutes, and inside that window the answer is false.
+  // after a 401: forgets the token when it is still the one cached, so the next read mints another.
+  // Answers whether a request may go again with what that read gives. A key says so at most once in
+  // 5 minutes for the token it has, and forgets the token either way.
   readonly reject: (
     impId: string,
     secret: Readonly<InstallationSecret>,
     scope: Readonly<GrantScope>,
-    rejection: Readonly<TokenRejection>,
-  ) => Promise<boolean>;
+    token: string,
+  ) => boolean;
 
   // asks GitHub for the App with the key and client ID a secret would store, which proves both; no
   // installation is known until a grant names its owner. Keeps nothing.
@@ -336,26 +331,17 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
   return {
     read,
 
-    drop: (impId, secret, scope, value) => {
-      const entry = entries.get(buildKey(impId, secret, scope));
-
-      if (entry?.token?.value === value) {
-        entry.token = null;
-      }
-    },
-
-    reject: async (impId, secret, scope, rejection) => {
+    reject: (impId, secret, scope, token) => {
       const entry = entries.get(buildKey(impId, secret, scope));
 
       if (entry === undefined) {
         return false;
       }
 
-      if (entry.token !== null && entry.token.value !== rejection.token) {
-        return rejection.canRetry;
+      if (entry.token !== null && entry.token.value !== token) {
+        return true;
       }
 
-      // the token is forgotten even when no mint follows
       entry.token = null;
 
       const at = deps.now();
@@ -365,13 +351,6 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       }
 
       entry.forcedAt = at;
-
-      if (!rejection.canRetry) {
-        return false;
-      }
-
-      // a failed mint is remembered, so the request that asks again gets the failure
-      await read(impId, secret, scope);
 
       return true;
     },

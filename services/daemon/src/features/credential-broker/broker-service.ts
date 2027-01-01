@@ -86,7 +86,7 @@ export interface BrokerDeps {
     | 'listGrantedHosts'
     | 'listVariables'
     | 'readCredential'
-    | 'refreshAfterRejection'
+    | 'rejectCredential'
   >;
 
   // what an imp may reach now, which a plain tunnel through the broker keeps to

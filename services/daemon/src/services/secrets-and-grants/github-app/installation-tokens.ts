@@ -43,12 +43,4 @@ export interface InstallationTokens {
     secret: Readonly<InstallationSecret>,
     scope: Readonly<GrantScope>,
   ) => Promise<MintedToken | MintFailure>;
-
-  // after a 401: forgets the token when it is still the one cached
-  readonly drop: (
-    impId: string,
-    secret: Readonly<InstallationSecret>,
-    scope: Readonly<GrantScope>,
-    value: string,
-  ) => void;
 }

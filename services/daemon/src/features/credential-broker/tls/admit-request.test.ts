@@ -1,12 +1,13 @@
 import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../../core/tables/refused';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { admitRequest } from './admit-request';
 
 test('it admits a request for its host with the granted credential', async () => {
-  const credential = buildMockCredential({ secretName: 'gh' });
+  const credential = buildMockCredential();
 
   const admission = await admitRequest(
     {
@@ -126,7 +127,7 @@ test.each([
         impId: 'imp-1',
         impName: 'dev',
         host: 'api.example.com',
-        findCredential: () => Promise.resolve({ outsideFilter: true }),
+        findCredential: () => Promise.resolve(buildRefused('FORBIDDEN', 'outside the filter')),
         recordAudit,
       },
       new Request(url, { method, headers: { host: 'api.example.com' } }),
@@ -136,7 +137,10 @@ test.each([
 
     invariant(admission.kind === 'refused');
 
+    const body = await admission.response.text();
+
     expect(admission.response.status).toBe(403);
+    expect(body).toBe('outside the filter\n');
 
     expect(recordAudit).toHaveBeenCalledExactlyOnceWith({
       impId: 'imp-1',
@@ -155,52 +159,50 @@ test.each([
   },
 );
 
-test.each([
-  [422, 'permissions: actions is not granted', 'HTTP 422: permissions: actions is not granted'],
-  [null, 'GitHub gave no answer', 'GitHub gave no answer'],
-] as const)(
-  'it refuses with 502 a request whose token could not be minted (GitHub status %s), and records GitHub’s status and message',
-  async (status, message, detail) => {
-    const recordAudit = mock<(entry: NewAuditEntry) => void>();
+test('it refuses with 502 a request whose token could not be minted, and records why', async () => {
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
 
-    const admission = await admitRequest(
-      {
-        now: Date.now,
-        impId: 'imp-1',
-        impName: 'dev',
-        host: 'api.github.com',
-        findCredential: () => Promise.resolve({ mintFailed: { status, message } }),
-        recordAudit,
-      },
-      new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
-      performance.now(),
-      'request',
-    );
-
-    invariant(admission.kind === 'refused');
-
-    const body = await admission.response.text();
-
-    expect(admission.response.status).toBe(502);
-    expect(body).toBe(`impd could not get a GitHub token for api.github.com: ${detail}\n`);
-
-    expect(recordAudit).toHaveBeenCalledExactlyOnceWith({
+  const admission = await admitRequest(
+    {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
-      secretName: null,
-      at: expect.toBeValidDate(),
-      method: 'GET',
       host: 'api.github.com',
-      path: '/user',
-      status: 502,
-      requestBytes: 0,
-      responseBytes: 0,
-      durationMs: expect.toBeNumber(),
-      reason: 'mint-failed',
-      detail,
-    });
-  },
-);
+      findCredential: () =>
+        Promise.resolve(buildRefused('BAD_GATEWAY', 'HTTP 422: actions is not granted')),
+      recordAudit,
+    },
+    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+    performance.now(),
+    'request',
+  );
+
+  invariant(admission.kind === 'refused');
+
+  const body = await admission.response.text();
+
+  expect(admission.response.status).toBe(502);
+
+  expect(body).toBe(
+    'impd could not get a GitHub token for api.github.com: HTTP 422: actions is not granted\n',
+  );
+
+  expect(recordAudit).toHaveBeenCalledExactlyOnceWith({
+    impId: 'imp-1',
+    impName: 'dev',
+    secretName: null,
+    at: expect.toBeValidDate(),
+    method: 'GET',
+    host: 'api.github.com',
+    path: '/user',
+    status: 502,
+    requestBytes: 0,
+    responseBytes: 0,
+    durationMs: expect.toBeNumber(),
+    reason: 'mint-failed',
+    detail: 'HTTP 422: actions is not granted',
+  });
+});
 
 test('it stamps a refusal’s audit row with the time of the clock', async () => {
   const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });

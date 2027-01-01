@@ -20,8 +20,6 @@ const MAX_REQUEST_BODY_BYTES = 8 * 1024 ** 3;
 export interface TerminatorKey {
   readonly leaseId: string;
   readonly impId: string;
-
-  readonly impName: string;
   readonly host: string;
 }
 
