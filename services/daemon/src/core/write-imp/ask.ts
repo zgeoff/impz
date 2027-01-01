@@ -32,7 +32,8 @@ export type RequireCheck = (
 // and again once the guest has started. A start that fails ends the call with its own error.
 export type CheckedTarget = ImpTarget & { readonly by?: Check };
 
-// On whose word stored work starts. It throws a refusal, in the transaction that stores the work.
+// On whose word stored work starts. Call the check in the transaction that stores the work, so that
+// no change of the imp or of the caller's rights lands between the two. It throws a refusal.
 export interface WorkCaller {
   readonly id: PrincipalId;
   readonly requireAllowed: (trx: ImpTransaction) => Promise<void>;

@@ -182,13 +182,13 @@ that a new row needs. The other host drops what it already received when the mov
 
 ## What can arrive in the middle
 
-| Event                                  | Before the write commits                  | After it                                                                              |
-| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| the credential is removed or narrowed  | the check refuses, and nothing is written | the write stands, and `ended` aborts what is open                                     |
-| the credential expires                 | refused, on the clock of the write        | the write stands; an event stream ends at the expiry                                  |
-| the imp is relabelled or moves project | judged as it is now                       | nothing                                                                               |
-| impd is killed                         | nothing is written                        | the maps are read again from the tables; an audit row that wasn't written yet is lost |
-| the same request twice                 | each is checked by itself                 | a repeated create is checked on the imp that it answers with                          |
+| Event                                  | Before the write commits                                          | After it                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| the credential is removed or narrowed  | the check refuses, and nothing that the call asked for is written | the write stands, and `ended` aborts what is open                                     |
+| the credential expires                 | refused, on the clock of the write                                | the write stands; an event stream ends at the expiry                                  |
+| the imp is relabelled or moves project | judged as it is now                                               | nothing                                                                               |
+| impd is killed                         | nothing is written                                                | the maps are read again from the tables; an audit row that wasn't written yet is lost |
+| the same request twice                 | each is checked by itself                                         | a repeated create is checked on the imp that it answers with                          |
 
 Stored work isn't checked again when it goes on after a restart: its caller was checked in the
 commit that stored it.
