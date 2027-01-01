@@ -9,9 +9,7 @@ import {
   readCpuTicks,
   readHugetlbMibAsync,
   readOwnedRamAsync,
-  readOwnedRamMib,
   readResidentRamAsync,
-  readRssMib,
   readUnsharedRamMib,
   readVmMemory,
 } from './read-vm-memory';
@@ -60,27 +58,7 @@ test('#countUnsharedMib counts anonymous and shmem pages in full, in MiB', () =>
   ).toBe(3);
 });
 
-test('#readOwnedRamMib counts the anonymous and shmem Pss of a live firecracker', () => {
-  const ctx = setupTest();
-
-  mkdirSync(join(ctx.procRoot, '42'));
-  writeFileSync(join(ctx.procRoot, '42', 'stat'), '42 (firecracker) S 1 42 42 0 -1');
-  writeFileSync(join(ctx.procRoot, '42', 'cmdline'), 'firecracker\0--api-sock\0/run/api.sock\0');
-
-  writeFileSync(
-    join(ctx.procRoot, '42', 'status'),
-    'Name:\tfirecracker\nHugetlbPages:\t       0 kB\n',
-  );
-
-  writeFileSync(
-    join(ctx.procRoot, '42', 'smaps_rollup'),
-    'Rss:              409600 kB\nPss_Anon:          204800 kB\nPss_Shmem:          51200 kB\nAnonymous:         307200 kB\n',
-  );
-
-  expect(readOwnedRamMib(42, '/run/api.sock', ctx.procRoot)).toBe(250);
-});
-
-test('#readOwnedRamAsync counts what readOwnedRamMib counts, with no pool pages', async () => {
+test('#readOwnedRamAsync counts the anonymous and shmem Pss of a live firecracker, with no pool pages', async () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.procRoot, '42'));
@@ -263,26 +241,6 @@ test('#readUnsharedRamMib counts the anonymous pages in full and the shmem Pss',
   expect(readUnsharedRamMib(42, '/run/api.sock', ctx.procRoot)).toBe(350);
 });
 
-test('#readRssMib reads the resident size of a live firecracker', () => {
-  const ctx = setupTest();
-
-  mkdirSync(join(ctx.procRoot, '42'));
-  writeFileSync(join(ctx.procRoot, '42', 'stat'), '42 (firecracker) S 1 42 42 0 -1');
-  writeFileSync(join(ctx.procRoot, '42', 'cmdline'), 'firecracker\0--api-sock\0/run/api.sock\0');
-
-  writeFileSync(
-    join(ctx.procRoot, '42', 'status'),
-    'Name:\tfirecracker\nHugetlbPages:\t       0 kB\n',
-  );
-
-  writeFileSync(
-    join(ctx.procRoot, '42', 'smaps_rollup'),
-    'Rss:              409600 kB\nPss_Anon:          204800 kB\nPss_Shmem:          51200 kB\nAnonymous:         307200 kB\n',
-  );
-
-  expect(readRssMib(42, '/run/api.sock', ctx.procRoot)).toBe(400);
-});
-
 test('#readVmMemory reads the counted and the resident size in one read', () => {
   const ctx = setupTest();
 
@@ -306,7 +264,7 @@ test('#readVmMemory reads the counted and the resident size in one read', () => 
   });
 });
 
-test('#readOwnedRamMib rounds to whole MiB', () => {
+test('#readVmMemory rounds to whole MiB', () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.procRoot, '42'));
@@ -318,12 +276,15 @@ test('#readOwnedRamMib rounds to whole MiB', () => {
     'Name:\tfirecracker\nHugetlbPages:\t       0 kB\n',
   );
 
-  writeFileSync(join(ctx.procRoot, '42', 'smaps_rollup'), 'Pss_Anon:            1600 kB\n');
+  writeFileSync(
+    join(ctx.procRoot, '42', 'smaps_rollup'),
+    'Rss:                 2600 kB\nPss_Anon:            1600 kB\n',
+  );
 
-  expect(readOwnedRamMib(42, '/run/api.sock', ctx.procRoot)).toBe(2);
+  expect(readVmMemory(42, '/run/api.sock', ctx.procRoot)).toStrictEqual({ ramMib: 2, rssMib: 3 });
 });
 
-test('#readOwnedRamMib reads nothing for a pid that serves another socket', () => {
+test('#readVmMemory reads nothing for a pid that serves another socket', () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.procRoot, '42'));
@@ -331,10 +292,13 @@ test('#readOwnedRamMib reads nothing for a pid that serves another socket', () =
   writeFileSync(join(ctx.procRoot, '42', 'cmdline'), 'firecracker\0--api-sock\0/run/other.sock\0');
   writeFileSync(join(ctx.procRoot, '42', 'smaps_rollup'), 'Pss_Anon:          204800 kB\n');
 
-  expect(readOwnedRamMib(42, '/run/api.sock', ctx.procRoot)).toBeNull();
+  expect(readVmMemory(42, '/run/api.sock', ctx.procRoot)).toStrictEqual({
+    ramMib: null,
+    rssMib: null,
+  });
 });
 
-test('#readOwnedRamMib reads nothing for a zombie firecracker', () => {
+test('#readVmMemory reads nothing for a zombie firecracker', () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.procRoot, '42'));
@@ -348,10 +312,13 @@ test('#readOwnedRamMib reads nothing for a zombie firecracker', () => {
 
   writeFileSync(join(ctx.procRoot, '42', 'smaps_rollup'), 'Pss_Anon:          204800 kB\n');
 
-  expect(readOwnedRamMib(42, '/run/api.sock', ctx.procRoot)).toBeNull();
+  expect(readVmMemory(42, '/run/api.sock', ctx.procRoot)).toStrictEqual({
+    ramMib: null,
+    rssMib: null,
+  });
 });
 
-test('#readRssMib reads nothing for a firecracker without smaps_rollup', () => {
+test('#readVmMemory reads nothing for a firecracker without smaps_rollup', () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.procRoot, '42'));
@@ -363,7 +330,10 @@ test('#readRssMib reads nothing for a firecracker without smaps_rollup', () => {
     'Name:\tfirecracker\nHugetlbPages:\t       0 kB\n',
   );
 
-  expect(readRssMib(42, '/run/api.sock', ctx.procRoot)).toBeNull();
+  expect(readVmMemory(42, '/run/api.sock', ctx.procRoot)).toStrictEqual({
+    ramMib: null,
+    rssMib: null,
+  });
 });
 
 test('#readVmMemory reads nothing for a pid that is gone', () => {

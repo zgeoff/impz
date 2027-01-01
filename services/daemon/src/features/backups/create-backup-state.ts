@@ -121,7 +121,6 @@ export async function writeBackupSuccess(
       .selectFrom('imps')
       .innerJoin('backup_disk_revisions', 'backup_disk_revisions.imp_id', 'imps.id')
       .select(['imps.id', 'imps.state', 'imps.vm_id', 'backup_disk_revisions.revision'])
-      .where('imps.kind', '=', 'user')
       .where('imps.backup', '=', 1)
       .execute();
 

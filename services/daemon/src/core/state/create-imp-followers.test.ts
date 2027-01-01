@@ -575,14 +575,14 @@ test('it distinguishes a held disk from a free disk when neither has a boot ID',
   expect(ctx.shown).toStrictEqual(ctx.all);
 });
 
-test('it changes both fault columns together and checks the current hold inside the turn', async () => {
+test('it changes a fault hold with its boot and checks the current hold inside the turn', async () => {
   const ctx = await setupTest();
   const running = await ctx.seed.runningImp();
 
   const read = () =>
     ctx.db
       .selectFrom('imps')
-      .select(['oops_hold', 'oops_boot_id', 'host_fault_boot_id'])
+      .select(['oops_hold', 'host_fault_boot_id'])
       .where('id', '=', running.id)
       .executeTakeFirstOrThrow();
 
@@ -596,11 +596,7 @@ test('it changes both fault columns together and checks the current hold inside 
 
   const initial = await read();
 
-  expect(initial).toStrictEqual({
-    oops_hold: 1,
-    oops_boot_id: 'boot-1',
-    host_fault_boot_id: 'boot-1',
-  });
+  expect(initial).toStrictEqual({ oops_hold: 1, host_fault_boot_id: 'boot-1' });
 
   const head = await ctx.db.log.readHead();
 
@@ -626,12 +622,7 @@ test('it changes both fault columns together and checks the current hold inside 
   const later = await read();
   const logged = await readLoggedEvents(ctx.db, head);
 
-  expect(later).toStrictEqual({
-    oops_hold: 1,
-    oops_boot_id: 'boot-2',
-    host_fault_boot_id: 'boot-2',
-  });
-
+  expect(later).toStrictEqual({ oops_hold: 1, host_fault_boot_id: 'boot-2' });
   expect(logged).toHaveLength(1);
 
   await expect(checkReboot(ctx.db, stale, { ...watch, readFlag: () => 'clear' })).rejects.toThrow(
@@ -646,5 +637,5 @@ test('it changes both fault columns together and checks the current hold inside 
 
   const cleared = await read();
 
-  expect(cleared).toStrictEqual({ oops_hold: 0, oops_boot_id: null, host_fault_boot_id: null });
+  expect(cleared).toStrictEqual({ oops_hold: 0, host_fault_boot_id: null });
 });

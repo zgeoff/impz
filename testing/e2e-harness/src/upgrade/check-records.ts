@@ -69,10 +69,17 @@ const offered = Bun.file(join(directory, 'offered.json'));
 const interrupted = Bun.file(join(directory, 'interrupted.json'));
 const building = Bun.file(join(directory, 'building.json'));
 
+// The release marks a builder by its kind, and the candidate by its claim.
 function readBuilders() {
+  const claims = current
+    .query("SELECT name FROM pragma_table_info('imps') WHERE name = 'claim_feature'")
+    .all();
+
+  const mark = claims.length > 0 ? "claim_feature = 'images'" : "kind = 'builder'";
+
   return z
     .array(z.object({ id: z.string(), state: z.string() }))
-    .parse(current.query("SELECT id, state FROM imps WHERE kind = 'builder'").all());
+    .parse(current.query(`SELECT id, state FROM imps WHERE ${mark}`).all());
 }
 
 async function requireHandover(): Promise<void> {

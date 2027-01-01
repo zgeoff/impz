@@ -21,12 +21,6 @@ export function parseProcFields(text: string): ReadonlyMap<string, number> {
   return fields;
 }
 
-export function readOwnedRamMib(pid: number, apiSocket: string, procRoot = '/proc'): number | null {
-  const fields = readVmSmaps(pid, apiSocket, procRoot);
-
-  return fields === null ? null : countOwnedMib(fields);
-}
-
 // A VM's RAM with the pool pages it holds, both from one read, so a fault between two reads never
 // shows as RAM outside the pool.
 export interface VmRam {
@@ -165,12 +159,6 @@ export function countUnsharedMib(fields: ReadonlyMap<string, number>): number {
       (fields.get('HugetlbPages') ?? 0)) /
       KIB_PER_MIB,
   );
-}
-
-export function readRssMib(pid: number, apiSocket: string, procRoot = '/proc'): number | null {
-  const fields = readVmSmaps(pid, apiSocket, procRoot);
-
-  return fields === null ? null : Math.round((fields.get('Rss') ?? 0) / KIB_PER_MIB);
 }
 
 export function readVmMemory(

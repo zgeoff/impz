@@ -1,10 +1,5 @@
 import { parseCidr } from '@impz/shared/addresses/parse-cidr';
-import {
-  formatIpv4,
-  parseIpv4,
-  splitOctets,
-  toIpv4Number,
-} from '@impz/shared/addresses/parse-ipv4';
+import { formatIpv4, splitOctets, toIpv4Number } from '@impz/shared/addresses/parse-ipv4';
 import type { Subnet } from '@impz/shared/addresses/parse-ipv4';
 import { IPv4 } from 'ipaddr.js';
 import { deriveGuestIp6 } from './derive-guest-ip6';
@@ -97,17 +92,6 @@ export function deriveSlotAddress(slot: number, plan: SlotPlan): SlotAddress {
         : deriveGuestIp6(plan.prefix6, guest),
     tailnetPort: plan.portBase + slot,
   };
-}
-
-export function findGuestSlot(address: string, subnet: Subnet): number | null {
-  const ip = parseIpv4(address, true);
-  const offset = ip === null ? -1 : ip - subnet.network;
-
-  if (offset < 0 || offset >= 2 ** (32 - subnet.prefixLength) || offset % SLOT_SIZE !== 2) {
-    return null;
-  }
-
-  return (offset - 2) / SLOT_SIZE;
 }
 
 function toHexByte(octet: number): string {

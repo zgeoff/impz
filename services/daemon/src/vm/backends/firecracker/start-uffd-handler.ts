@@ -23,9 +23,6 @@ import {
 import type { SpawnedProcess } from './types';
 import { UFFD_STATS_BYTES, UFFD_STATS_LAYOUT } from './uffd-stats-layout';
 
-// the descriptor the handler reads the memory file from, which outlives the
-// file's name
-const MEM_FILE_FD = 3;
 const SOCKET_WAIT_MS = 3000;
 
 interface UffdSpawnOptions {
@@ -134,12 +131,6 @@ export function readHandlerState(paths: Readonly<ImpVmPaths>, procRoot = '/proc'
   return pid !== null && probeProcessAlive(pid, paths.uffdSocket, procRoot)
     ? { state: 'alive', pid }
     : { state: 'gone', pid };
-}
-
-// The handler holds the memory file it serves open, and a sleep copies the
-// file through it after the file's name is gone, such as a removed template's.
-export function buildServedFilePath(handlerPid: number, procRoot = '/proc'): string {
-  return `${procRoot}/${String(handlerPid)}/fd/${String(MEM_FILE_FD)}`;
 }
 
 // The handler that the pid file names and the one that the group record names are each stopped,

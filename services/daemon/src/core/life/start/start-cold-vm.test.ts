@@ -19,6 +19,7 @@ import { waitForOutcome } from '../../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { createStubHostLoad } from '../../../test-utils/platform/create-stub-host-load';
+import { readNextBootCause } from '../../../test-utils/platform/read-next-boot-cause';
 import { seedImpIdentityResetPending } from '../../../test-utils/platform/seed-imp-identity-reset-pending';
 import { seedOperationParams } from '../../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
@@ -31,7 +32,6 @@ import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
 import { readBootTemplates } from '../../files/artifacts/read-boot-templates';
 import { MakingRoomError } from '../../host-memory/making-room-error';
 import { buildImpOverBudgetError } from '../../host-memory/ram-budget-error';
-import { readNextBootCause } from '../../state/list-cold-boots';
 import { listSlotLeases } from '../leases/list-slot-leases';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../load/wake-params';
 

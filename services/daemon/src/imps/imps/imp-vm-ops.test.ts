@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { waitForOperation } from '@impz/client';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { buildStubKernelOopsWatch } from '@impz/testing/stand-in/build-stub-kernel-oops-watch';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -64,7 +65,6 @@ import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
-import { NO_KERNEL_OOPS } from '../../vm/host/create-kernel-oops-watch';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -171,7 +171,7 @@ test('it holds a VM lost before sleep can record an undo', async () => {
         return cgroups.setup(...args);
       },
     },
-    kernelOops: { ...NO_KERNEL_OOPS, readOopsSeenAt: () => crash.seenAtMs },
+    kernelOops: buildStubKernelOopsWatch({ readOopsSeenAt: () => crash.seenAtMs }),
   });
 
   await ctx.createTestImage('ubuntu');

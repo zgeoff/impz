@@ -29,10 +29,7 @@ import type { HugePagePool } from '@impz/daemon/host/vm/backends/firecracker/rea
 import type { KsmHostStats } from '@impz/daemon/host/vm/backends/firecracker/read-ksm-host-stats';
 import { readThreadIds } from '@impz/daemon/host/vm/backends/firecracker/read-vm-memory';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
-import {
-  NO_KERNEL_OOPS,
-  createKernelOopsWatch,
-} from '@impz/daemon/host/vm/host/create-kernel-oops-watch';
+import { createKernelOopsWatch } from '@impz/daemon/host/vm/host/create-kernel-oops-watch';
 import type {
   HostResources,
   HugePageReaders,
@@ -67,6 +64,7 @@ import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import { buildProgramOpens } from './build-program-opens';
 import { buildSettledClient } from './build-settled-client';
 import type { SettledClient } from './build-settled-client';
+import { buildStubKernelOopsWatch } from './build-stub-kernel-oops-watch';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -383,7 +381,7 @@ export async function startTestImpd(
   // one for each impd, as it keeps the boot ID and the fault that its process has read
   const buildKernelOopsWatch = () =>
     options.kernelFiles === undefined
-      ? NO_KERNEL_OOPS
+      ? buildStubKernelOopsWatch()
       : createKernelOopsWatch(
           options.kernelFiles.taintPath,
           readClock,

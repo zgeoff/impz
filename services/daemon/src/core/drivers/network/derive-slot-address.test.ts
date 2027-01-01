@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parsePrefix64 } from './derive-guest-ip6';
-import { countSlots, deriveSlotAddress, findGuestSlot, parseSubnet } from './derive-slot-address';
+import { countSlots, deriveSlotAddress, parseSubnet } from './derive-slot-address';
 
 test('#countSlots gives a /16 16384 slots', () => {
   expect(countSlots(parseSubnet('10.66.0.0/16'))).toBe(16_384);
@@ -120,20 +120,4 @@ test.each([
   ['10.66.0.0/30', 30],
 ])('#parseSubnet accepts %s at the edge of the prefix range', (cidr, prefixLength) => {
   expect(parseSubnet(cidr).prefixLength).toBe(prefixLength);
-});
-
-test.each([
-  ['10.66.0.2', 0],
-  ['::ffff:10.66.1.6', 65],
-])('#findGuestSlot finds the slot whose guest address is %s', (address, slot) => {
-  expect(findGuestSlot(address, parseSubnet('10.66.0.0/16'))).toBe(slot);
-});
-
-test.each([
-  ['10.66.0.1', "a slot's host end"],
-  ['10.66.0.3', "a slot's broadcast address"],
-  ['10.67.0.2', 'an address outside the subnet'],
-  ['example.com', 'a name'],
-])('#findGuestSlot finds no slot for %s, %s', (address) => {
-  expect(findGuestSlot(address, parseSubnet('10.66.0.0/16'))).toBeNull();
 });

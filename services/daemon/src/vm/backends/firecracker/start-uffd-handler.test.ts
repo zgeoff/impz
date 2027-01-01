@@ -20,7 +20,6 @@ import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
 import { probeProcessAlive } from './start-firecracker';
 import {
-  buildServedFilePath,
   explainUffdFailure,
   readHandlerState,
   readUffdStats,
@@ -322,7 +321,7 @@ test('#readHandlerState reads a handler whose pid is gone as gone', () => {
   expect(readHandlerState(paths, procRoot)).toStrictEqual({ state: 'gone', pid: 4242 });
 });
 
-test('#buildServedFilePath reads the memory file a handler serves after its name is gone', async () => {
+test('#startUffdHandler keeps the memory file readable as descriptor 3 after its name is gone', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -346,7 +345,7 @@ test('#buildServedFilePath reads the memory file a handler serves after its name
 
   rmSync(memFile);
 
-  expect(readFileSync(buildServedFilePath(pid), 'utf8')).toBe('template pages');
+  expect(readFileSync(`/proc/${pid}/fd/3`, 'utf8')).toBe('template pages');
 });
 
 test('#stopUffdHandler stops the handler of an imp', async () => {

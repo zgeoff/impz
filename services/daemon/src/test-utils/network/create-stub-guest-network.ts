@@ -6,12 +6,12 @@ import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import {
   countSlots,
   deriveSlotAddress,
-  findGuestSlot,
   parseSubnet,
 } from '../../core/drivers/network/derive-slot-address';
 import type { SlotLease } from '../../core/drivers/network/slot-lease';
 import type { GuestNetwork } from '../../core/life/leases/types';
 import { buildMockSlotLease } from './build-mock-slot-lease';
+import { findGuestSlot } from './find-guest-slot';
 
 interface StubGuestNetworkOptions {
   readonly subnet?: string;
