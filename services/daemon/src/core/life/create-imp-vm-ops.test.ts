@@ -23,6 +23,7 @@ import { createTestImpdPool } from '../../test-utils/core/create-test-impd-pool'
 import { getStubPid } from '../../test-utils/core/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/core/wait-for-outcome';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { createImp } from '../../test-utils/platform/create-imp';
@@ -192,7 +193,7 @@ test('it holds a VM lost before sleep can record an undo', async () => {
     throw new StubVmError('VM lost before recording sleep');
   };
 
-  await expect(ctx.imps.sleepImp({ kind: 'name', name: 'sequoia' })).rejects.toThrow(
+  await expect(withNamedImp(ctx.db, 'sequoia', ctx.imps.sleepImp)).rejects.toThrow(
     'VM lost before recording sleep',
   );
 
@@ -234,7 +235,7 @@ test('it keeps the owner and its charge when an ordinary sleep failure loses the
     throw new StubVmError('sleep setup lost the group');
   };
 
-  await expect(ctx.imps.sleepImp({ kind: 'name', name: 'elm' })).rejects.toThrow(
+  await expect(withNamedImp(ctx.db, 'elm', ctx.imps.sleepImp)).rejects.toThrow(
     'sleep setup lost the group',
   );
 
@@ -558,14 +559,11 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const first = await createReadyImp(ctx.client, { name: 'a' });
 
-  const target = {
-    kind: 'resolved',
-    imp: { id: first.id, name: first.name, project: first.project ?? null },
-  } as const;
+  const ask = { id: first.id, by: 'impd' } as const;
 
   const text = new TextEncoder().encode('sketch');
 
-  const before = await ctx.imps.openGuest(target, { countAs: null, mode: 'wake' });
+  const before = await ctx.imps.openGuest(ask, { countAs: null, mode: 'wake' });
 
   await sendFilesWrite(before.dial, 'notes/draft', text);
 
@@ -603,7 +601,7 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
 
   const retried = await ctx.client.imps.wake({ name: 'a' });
-  const after = await ctx.imps.openGuest(target, { countAs: null, mode: 'wake' });
+  const after = await ctx.imps.openGuest(ask, { countAs: null, mode: 'wake' });
   const removed = await sendFilesRemove(after.dial, 'notes/draft');
 
   after.end();
@@ -2042,8 +2040,8 @@ test('it starts an imp created under a priority name into the kept RAM again aft
 
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'build-a', memoryMib: 512, priorityName: 'chat-notes' });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'build-a' });
 
+  await withNamedImp(ctx.db, 'build-a', ctx.impd.imps.stopImp);
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
@@ -2059,7 +2057,7 @@ test('it starts an imp created under a priority name into the kept RAM again aft
 
   await ctx.client.imps.wake({ name: heldAgentB.id });
 
-  const started = await ctx.impd.imps.startImp({ kind: 'name', name: 'build-a' });
+  const started = await withNamedImp(ctx.db, 'build-a', ctx.impd.imps.startImp);
 
   expect(started.state).toBe('running');
 });
@@ -2794,10 +2792,11 @@ test('it boots a stopped imp in a namespace that translates to the address the h
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2845,10 +2844,12 @@ test('it writes the egress chain of an open imp in a namespace after its first b
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
+
   await ctx.impd.egress.runSweep();
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -2873,7 +2874,7 @@ test('it boots cold a sleeping imp on a host tap whose snapshot never recorded i
     policy: { mode: 'open', allow: [] },
   });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -2910,8 +2911,7 @@ test('it boots a stopped imp in a namespace that translates to the addresses the
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
-
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const prefix = parsePrefix64('2001:db8:77::/64');
 
@@ -2922,7 +2922,7 @@ test('it boots a stopped imp in a namespace that translates to the addresses the
     ipv6: { prefix, nat66: true, uplink: 'eth0' },
   });
 
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2959,7 +2959,7 @@ test('it corrects the row and the host rules of a stopped imp whose namespace al
     policy: { mode: 'open', allow: [] },
   });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   // a crash after the lease moved to the slot's address and before the row did
   await updateImpAddress(ctx.db, created.id, '10.66.0.2');
@@ -2968,7 +2968,7 @@ test('it corrects the row and the host rules of a stopped imp whose namespace al
 
   const plansBefore = ctx.netnsPlans.length;
 
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2990,10 +2990,11 @@ test('it boots a stopped imp on a host tap with the address its lease and the ho
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.startImp);
 
   const imp = await readImpByName(ctx.db, 'dev');
   const leases = await listSlotLeases(ctx.db);
@@ -3022,8 +3023,8 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
   await ctx.createTestImage('ubuntu');
 
   await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -3871,9 +3872,9 @@ test('it frees uses when the committed sleep cannot reread its artifact', async 
 
   const imp = await ctx.imps.createImp({ name: 'scree' });
 
-  const target = { kind: 'name', name: imp.name } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
-  const guest = await ctx.imps.openGuest(target, { mode: 'wake', countAs: 'ssh' });
+  const guest = await ctx.imps.openGuest(ask, { mode: 'wake', countAs: 'ssh' });
 
   onTestFinished(guest.end);
 
@@ -3881,7 +3882,7 @@ test('it frees uses when the committed sleep cannot reread its artifact', async 
 
   onTestFinished(gate.release);
 
-  const sleeping = ctx.imps.sleepImp(target);
+  const sleeping = ctx.imps.sleepImp(ask);
 
   await gate.reached;
 

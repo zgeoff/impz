@@ -5,6 +5,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import { readAskByName } from '../test-utils/core/read-ask-by-name';
 import { listImps } from './rows/list-imps';
 
 // the governor counts each stub VM at 300 MiB
@@ -47,7 +48,9 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
 
   await gate.reached;
 
-  const restoring = ctx.imps.withImp({ kind: 'name', name: 'b' }, async (imp) => {
+  const ask = await readAskByName(ctx.db, 'b');
+
+  const restoring = ctx.imps.withImp(ask, async (imp) => {
     const halted = await ctx.imps.haltImp(imp, 'asked');
 
     return ctx.imps.requireRunningImp(halted);
@@ -135,7 +138,9 @@ test('it stops sleeping imps for a rejected admit once the lock of a victim is t
     unlock.resolve();
   });
 
-  const locking = ctx.imps.withImp({ kind: 'name', name: 'b' }, () => {
+  const ask = await readAskByName(ctx.db, 'b');
+
+  const locking = ctx.imps.withImp(ask, () => {
     locked.resolve();
 
     return unlock.promise;
@@ -227,7 +232,7 @@ test('it shares one queue with ID waits and tries on a live guest', async () => 
     gate.resolve();
   });
 
-  const holder = ctx.imps.withImp({ kind: 'name', name: 'ash' }, async () => {
+  const holder = ctx.imps.withImp({ id: imp.id, by: 'impd' }, async () => {
     entered.resolve();
 
     await gate.promise;
@@ -271,7 +276,7 @@ test('it refuses a wait for a second free guest', async () => {
   const second = await ctx.imps.createImp({ name: 'oak' });
 
   const result = ctx.imps.withImpId(first.id, () =>
-    ctx.imps.withImp({ kind: 'name', name: 'oak' }, (imp) => Promise.resolve(imp.name)),
+    ctx.imps.withImp({ id: second.id, by: 'impd' }, (imp) => Promise.resolve(imp.name)),
   );
 
   await expect(result).rejects.toThrow('nested wait');
@@ -294,7 +299,7 @@ test.each(['wait', 'wake'] as const)(
     const second = await ctx.imps.createImp({ name: 'second' });
 
     const guest = ctx.imps.withImpId(first.id, () =>
-      ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode, countAs: 'exec' }),
+      ctx.imps.openGuest({ id: second.id, by: 'impd' }, { mode, countAs: 'exec' }),
     );
 
     await expect(guest).rejects.toThrow('nested wait');
@@ -315,10 +320,10 @@ test('it refuses one guest wait when an inner open also has to wake the guest', 
   const first = await ctx.imps.createImp({ name: 'jade' });
   const second = await ctx.imps.createImp({ name: 'clay' });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: second.name });
+  await ctx.imps.sleepImp({ id: second.id, by: 'impd' });
 
   const guest = ctx.imps.withImpId(first.id, () =>
-    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'wake', countAs: 'exec' }),
+    ctx.imps.openGuest({ id: second.id, by: 'impd' }, { mode: 'wake', countAs: 'exec' }),
   );
 
   await expect(guest).rejects.toThrow('nested wait');
@@ -339,7 +344,7 @@ test('it allows a nonblocking guest open during another turn', async () => {
   const second = await ctx.imps.createImp({ name: 'clay' });
 
   const guest = await ctx.imps.withImpId(first.id, () =>
-    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'now', countAs: 'exec' }),
+    ctx.imps.openGuest({ id: second.id, by: 'impd' }, { mode: 'now', countAs: 'exec' }),
   );
 
   guest.end();

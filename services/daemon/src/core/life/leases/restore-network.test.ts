@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { withNamedImp } from '../../../test-utils/core/with-named-imp';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { listSlotLeases } from './list-slot-leases';
 import { removeSlotLease } from './remove-slot-lease';
@@ -101,7 +102,7 @@ test('it starts with namespaces off when a running imp lost its VM and its tap c
   ctx.tapFailure.on = true;
 
   const restarted = await ctx.restartImpd();
-  const imp = await restarted.imps.readImp({ kind: 'name', name: 'dev' });
+  const imp = await withNamedImp(ctx.db, 'dev', restarted.imps.readImp);
 
   expect(imp.state).toBe('stopped');
 });

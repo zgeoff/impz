@@ -27,6 +27,7 @@ import { createReachPolicy } from '../../services/network-policy/create-reach-po
 import { buildValueFile } from '../../services/secrets-and-grants/secrets/secret-files';
 import { buildMockSlotLease } from '../../test-utils/core/build-mock-slot-lease';
 import { createStubGuestNetwork } from '../../test-utils/core/create-stub-guest-network';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildMockGuestLink } from '../../test-utils/drivers/build-mock-guest-link';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/features/create-move-hosts';
 import { createTestBrokerCore } from '../../test-utils/features/create-test-broker-core';
@@ -3074,9 +3075,8 @@ test('it installs the broker CA within the first wake of a granted imp', async (
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, 'dev', 'gh');
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   expect(ctx.installs).toHaveLength(1);
 });
@@ -3089,8 +3089,7 @@ test('it wakes the imp, and logs why, when the row of its broker CA cannot be wr
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
 
   await seedGrant(ctx, 'dev', 'gh');
-
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   await runSql(
     ctx.db,
@@ -3100,7 +3099,7 @@ test('it wakes the imp, and logs why, when the row of its broker CA cannot be wr
 
   const lines = captureImpdLogs();
 
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const woken = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   expect(woken.state).toBe('running');
 

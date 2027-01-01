@@ -1,4 +1,4 @@
-import { callerContract } from '@impz/api';
+import { callerContract, formatImpRef } from '@impz/api';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../core/claims/build-claim-token';
@@ -78,10 +78,10 @@ export function buildLeaseDeps(core: LeaseCore): LeaseDeps {
         return started.status === 'fulfilled' ? null : toRefused(started.reason);
       };
 
-      const target = { kind: 'resolved', imp, ...(ask.by !== 'impd' && { by: ask.by }) } as const;
-
       const result = await toSettledResult(
-        core.turns.withImp(target, (held) => work({ start: () => start(held) })),
+        core.turns.withImp({ id: ask.id, by: ask.by, reference: formatImpRef(imp) }, (held) =>
+          work({ start: () => start(held) }),
+        ),
       );
 
       return result.status === 'fulfilled' ? result.value : toRefused(result.reason);

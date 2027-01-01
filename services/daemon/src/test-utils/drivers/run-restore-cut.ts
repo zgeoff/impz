@@ -7,6 +7,7 @@ import invariant from 'tiny-invariant';
 import { readImpById } from '../../core/rows/list-imps';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { buildImpVmPaths } from '../../vm/storage/vm-paths';
+import { withNamedImp } from '../core/with-named-imp';
 import { buildKillPoints } from '../platform/build-kill-points';
 import { seedLegacyZfsImage } from '../vm/seed-legacy-zfs-image';
 import { buildRestoreVmm } from './build-restore-vmm';
@@ -231,7 +232,9 @@ Object.assign(harness.impd.disk, {
 ready.resolve();
 
 if (recovery) {
-  await harness.imps.withImp({ kind: 'name', name: 'pond' }, () => Promise.resolve());
+  await withNamedImp(harness.db, 'pond', (ask) =>
+    harness.imps.withImp(ask, () => Promise.resolve()),
+  );
 } else {
   const image = async () => {
     await harness.createTestImage('ash');
@@ -247,34 +250,34 @@ if (recovery) {
     );
   }
 
-  const target = { kind: 'name', name: 'pond' } as const;
   const pending = variant === 'fail' || variant === 'reset' || variant === 'confirmed';
 
   const imp = await harness.imps.createImp({
-    name: target.name,
+    name: 'pond',
     image: 'ash',
     start: !pending,
     isIdentityResetPending: pending,
   });
 
+  const ask = { id: imp.id, by: 'impd' } as const;
   const disk = storage.resolveImpPaths(imp.id).disk;
 
   await Bun.write(disk, 'springtime');
 
-  const checkpoint = await harness.client.checkpoints.create({ name: target.name, label: 'saved' });
+  const checkpoint = await harness.client.checkpoints.create({ name: 'pond', label: 'saved' });
 
   if (pending) {
-    await harness.imps.startImp(target);
+    await harness.imps.startImp(ask);
   }
 
   await Bun.write(disk, 'winter');
 
   if (variant === 'sleep' || variant === 'lost' || variant === 'cancel-sleep') {
-    await harness.imps.sleepImp(target);
+    await harness.imps.sleepImp(ask);
   }
 
   if (variant === 'stop' || variant === 'cancel-stop') {
-    await harness.client.imps.stop({ name: target.name });
+    await harness.client.imps.stop({ name: 'pond' });
   }
 
   const original = await readImpById(harness.db, imp.id);
@@ -299,7 +302,7 @@ if (recovery) {
 
   points.arm();
 
-  await harness.client.checkpoints.restore({ name: target.name, checkpoint: 'saved' });
+  await harness.client.checkpoints.restore({ name: 'pond', checkpoint: 'saved' });
 }
 
 throw new Error(`missed ${String(cut)} in ${trace.join(', ')}`);

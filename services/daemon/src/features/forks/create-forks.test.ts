@@ -1300,7 +1300,7 @@ test('it forks a checkpoint while the source is busy, and the source notices not
     release.resolve();
   });
 
-  const busy = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const busy = ctx.impd.imps.withImp({ id: ctx.source.id, by: 'impd' }, () => release.promise);
 
   const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', checkpoint: 'v1' });
   const after = await readImpById(ctx.db, ctx.source.id);

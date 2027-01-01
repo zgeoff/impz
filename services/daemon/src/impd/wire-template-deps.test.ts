@@ -21,6 +21,7 @@ import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import type { ImpQueries, ImpTransaction } from '../platform/db/open-database';
 import { BUILDER_IMAGE } from '../services/images/constants';
 import { buildMockNewImp } from '../test-utils/core/build-mock-new-imp';
+import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createImp } from '../test-utils/platform/create-imp';
 import { readImageLastUsed } from '../test-utils/platform/read-image-last-used';
@@ -253,7 +254,7 @@ test('it makes a template of a sleeping imp, and leaves the imp awake', async ()
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.sleepImp);
 
   const before = ctx.events.length;
 
@@ -284,7 +285,7 @@ test('it clones a stopped imp without a freeze', async () => {
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
   const before = ctx.events.length;
 
@@ -447,11 +448,12 @@ test('it boots a template copy without a reset after its first boot', async () =
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
   await ctx.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
+
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([
     { hostname: 'copy', isIdentityReset: false },
@@ -505,7 +507,7 @@ test('it resets a template copy made stopped on its first boot', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'copy', isIdentityReset: true }]);
 });
@@ -619,9 +621,10 @@ test('it removes an unpublished template capture after restart', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
 
-  const captured = await ctx.imps.withImp({ kind: 'name', name: 'birch' }, (imp) =>
+  const birch = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
+
+  const captured = await ctx.imps.withImp({ id: birch.id, by: 'impd' }, (imp) =>
     ctx.impd.copyWork.captureDisk(imp, {
       id: 'unfinished-template',
       kind: 'template',
@@ -1243,13 +1246,14 @@ test('it keeps the reset pending when a boot reports nothing of it', async () =>
   ctx.fake.setIdentityReset('failed');
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
+
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
 
   ctx.fake.setIdentityReset(undefined);
 
   const lines = captureImpdLogs();
 
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
 
   const copy = await readImpByName(ctx.db, 'copy');
 
@@ -1275,11 +1279,12 @@ test('it clears a pending reset once a later boot reports it done', async () => 
   ctx.fake.setIdentityReset('failed');
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
+
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.stopImp);
 
   ctx.fake.setIdentityReset('ok');
 
-  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
+  await withNamedImp(ctx.db, 'copy', ctx.impd.imps.startImp);
 
   const copy = await readImpByName(ctx.db, 'copy');
 
@@ -1372,7 +1377,8 @@ test('it refuses a template of an imp read before its name moved to another imp,
   const moved = { events: 0 };
 
   const onStart: CheckHook = async () => {
-    await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.destroyImp);
+
     await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
     moved.events = ctx.events.length;

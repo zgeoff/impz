@@ -291,13 +291,13 @@ test('it finishes a removal queued with only the slot and VM IDs stored by rc.16
   expect(done.work[0]?.params).toStrictEqual(params);
 });
 
-test('it queues no removal for an imp whose name has another id', async () => {
+test('it queues no removal for an imp whose ID the caller does not expect', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'birch', image: 'base', start: false });
   const other = await ctx.imps.createImp({ name: 'pine', image: 'base', start: false });
 
   await expect(
-    ctx.imps.destroyImp({ kind: 'name', name: 'birch' }, { id: other.id }),
+    ctx.imps.destroyImp({ id: imp.id, by: 'impd' }, { id: other.id }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const queued = await ctx.readRemovals();

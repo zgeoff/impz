@@ -7,6 +7,7 @@ import type { StubVmRunner } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { getStubPid } from '../../../test-utils/core/get-stub-pid';
+import { withNamedImp } from '../../../test-utils/core/with-named-imp';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
@@ -559,12 +560,12 @@ test('it keeps the parent parked behind a failed child write during the launch',
     code: 'NOT_FOUND',
   });
 
-  await expect(ctx.imps.stopImp({ kind: 'name', name: ctx.name })).rejects.toMatchObject({
+  await expect(withNamedImp(ctx.db, ctx.name, ctx.imps.stopImp)).rejects.toMatchObject({
     code: 'PARKED',
     data: { operationID: parent.id },
   });
 
-  await ctx.imps.destroyImp({ kind: 'name', name: ctx.name });
+  await withNamedImp(ctx.db, ctx.name, ctx.imps.destroyImp);
 
   expect(ctx.fake.alive.size).toBe(0);
   expect(runner.listParked()).toBeEmpty();

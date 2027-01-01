@@ -36,6 +36,7 @@ import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { readDatabaseBytes } from '../../platform/db/write-database-copy';
 import { buildCredentialGoneRefusal } from '../../services/access/build-credential-gone-refusal';
 import { buildMockNewImp } from '../../test-utils/core/build-mock-new-imp';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildMockBackupConfig } from '../../test-utils/features/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/features/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/features/build-stub-restic';
@@ -187,9 +188,12 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.createImp({ name: 'idle' });
-  await ctx.imps.stopImp({ kind: 'name', name: 'idle' });
+
+  await withNamedImp(ctx.db, 'idle', ctx.imps.stopImp);
+
   await ctx.imps.createImp({ name: 'napping' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'napping' });
+
+  await withNamedImp(ctx.db, 'napping', ctx.imps.sleepImp);
 
   const run = await backups.runBackup();
 
@@ -452,11 +456,11 @@ test('#runBackup reuses a stopped disk until the imp runs again', async () => {
 
   const reused = await ctx.impd.files.listFiles({ holder, label: source.id });
 
-  await ctx.imps.startImp({ kind: 'name', name: 'maple' });
+  await withNamedImp(ctx.db, 'maple', ctx.imps.startImp);
 
   writeFileSync(disk, 'changed disk');
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+  await withNamedImp(ctx.db, 'maple', ctx.imps.stopImp);
 
   ctx.advance(1);
 
@@ -592,8 +596,10 @@ test('#runBackup keeps one copy of a sleeping imp between runs, and none of an i
   const asleep = await ctx.imps.createImp({ name: 'maple' });
 
   await ctx.imps.createImp({ name: 'cedar' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'maple' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'cedar' });
+
+  await withNamedImp(ctx.db, 'maple', ctx.imps.sleepImp);
+  await withNamedImp(ctx.db, 'cedar', ctx.imps.sleepImp);
+
   await backups.runBackup();
 
   const [first] = await ctx.impd.files.listFiles({
@@ -603,7 +609,7 @@ test('#runBackup keeps one copy of a sleeping imp between runs, and none of an i
 
   invariant(first);
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'cedar' });
+  await withNamedImp(ctx.db, 'cedar', ctx.imps.destroyImp);
 
   ctx.advance(1);
 
@@ -631,7 +637,8 @@ test('#runBackup reuses the kept disk of an unchanged stopped imp after restart'
 
   writeFileSync(ctx.storage.resolveImpPaths(imp.id).disk, 'maple saved bytes');
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+  await withNamedImp(ctx.db, 'maple', ctx.imps.stopImp);
+
   await ctx.restartImpd();
 
   const backups = createBackupService({ ...ctx.createBackupDeps(), backup: config });
@@ -674,7 +681,7 @@ test('#runBackup captures the bytes restored under the same imp ID after restart
 
   const earlyAt = new Date(ctx.now());
 
-  const target = { kind: 'name', name: 'maple' } as const;
+  const ask = { id: imp.id, by: 'impd' } as const;
 
   writeFileSync(disk, 'maple early bytes');
 
@@ -682,13 +689,13 @@ test('#runBackup captures the bytes restored under the same imp ID after restart
 
   ctx.advance(1000);
 
-  await ctx.imps.startImp(target);
+  await ctx.imps.startImp(ask);
 
   writeFileSync(disk, 'maple later bytes');
 
-  await ctx.imps.stopImp(target);
+  await ctx.imps.stopImp(ask);
   await backups.runBackup();
-  await ctx.imps.destroyImp(target);
+  await ctx.imps.destroyImp(ask);
 
   const later = await backups.restoreBackup({ name: 'maple' });
   const laterBytes = await Bun.file(disk).slice(0, 17).text();
@@ -704,7 +711,7 @@ test('#runBackup captures the bytes restored under the same imp ID after restart
 
   expect(kept).toHaveLength(1);
 
-  await ctx.imps.destroyImp(target);
+  await ctx.imps.destroyImp(ask);
 
   const earlier = await backups.restoreBackup({ name: 'maple', at: earlyAt });
   const earlierBytes = await Bun.file(disk).slice(0, 17).text();
@@ -749,11 +756,11 @@ test.each([0, -60_000])(
 
     ctx.setClock(ctx.now() + stepMs);
 
-    await ctx.imps.startImp({ kind: 'name', name: 'maple' });
+    await withNamedImp(ctx.db, 'maple', ctx.imps.startImp);
 
     writeFileSync(disk, 'new disk');
 
-    await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+    await withNamedImp(ctx.db, 'maple', ctx.imps.stopImp);
 
     const run = await backups.runBackup();
 
@@ -919,8 +926,8 @@ test('#runBackup rolls back the kept hold when recording success fails', async (
 
   ctx.advance(1000);
 
-  await ctx.imps.startImp({ kind: 'name', name: 'maple' });
-  await ctx.imps.stopImp({ kind: 'name', name: 'maple' });
+  await withNamedImp(ctx.db, 'maple', ctx.imps.startImp);
+  await withNamedImp(ctx.db, 'maple', ctx.imps.stopImp);
 
   await runSql(
     ctx.db,
@@ -1375,8 +1382,8 @@ test('#restoreBackup restores the disk and checkpoints newest first, each checkp
 
   await ctx.client.checkpoints.pin({ name: dev.id, checkpoint: 'cp-one' });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
   await runArtifactRetention(ctx);
 
   const result = await backups.restoreBackup({ name: 'dev' });
@@ -1448,8 +1455,8 @@ test('#restoreBackup downloads no file that this host still has', async () => {
   writeFileSync(disk, 'now');
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
 
+  await withNamedImp(ctx.db, 'maple', ctx.imps.destroyImp);
   await runArtifactRetention(ctx);
 
   const downloadsBefore = ctx.restic.restores.length;
@@ -1492,7 +1499,9 @@ test('#restoreBackup downloads a checkpoint whose files this host has lost, unde
   const [held] = await listCheckpoints(ctx.db, imp.id);
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+
+  await withNamedImp(ctx.db, 'maple', ctx.imps.destroyImp);
+
   await ctx.storage.removeArtifact(held?.storageKey ?? '');
   await backups.restoreBackup({ name: 'maple' });
 
@@ -1519,7 +1528,8 @@ test('#restoreBackup downloads a checkpoint whose files a cleanup is removing, u
   const saved = await ctx.client.checkpoints.create({ name: imp.id });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+
+  await withNamedImp(ctx.db, 'maple', ctx.imps.destroyImp);
 
   const cleanup = runArtifactRetention({
     db: ctx.db,
@@ -1571,7 +1581,9 @@ test('#restoreBackup downloads a checkpoint whose files go just before it holds 
   });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
+
+  await withNamedImp(ctx.db, 'maple', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'maple' });
 
   const checkpoints = await listCheckpoints(ctx.db, imp.id);
@@ -1641,8 +1653,7 @@ test('#restoreBackup keeps the checkpoints of a copy beside its imp once the ori
 
   invariant(copy);
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'maple' });
-
+  await withNamedImp(ctx.db, 'maple', ctx.imps.destroyImp);
   await runArtifactRetention(ctx);
 
   const checkpoints = await listCheckpoints(ctx.db, copy.id);
@@ -1666,7 +1677,9 @@ test('#restoreBackup keeps the imp’s ID and guest identity when the original i
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -1693,7 +1706,9 @@ test('#restoreBackup keeps the imp’s owner and labels', async () => {
   });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -1716,7 +1731,8 @@ test('#restoreBackup keeps the imp’s CPU limit and weight', async () => {
 
   await ctx.imps.createImp({ name: 'dev', cpuLimit: 0.5, cpuWeight: 20 });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const restored = await backups.restoreBackup({ name: 'dev' });
   const imp = await readImpByName(ctx.db, 'dev');
@@ -1740,7 +1756,8 @@ test('#restoreBackup lowers a CPU limit above the host’s cores to them, and sa
   await runSql(ctx.db, 'UPDATE imps SET cpu_limit = ? WHERE id = ?', [16, dev.id]);
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const restored = await backups.restoreBackup({ name: 'dev', as: 'back' });
   const imp = await readImpByName(ctx.db, 'back');
@@ -1766,7 +1783,8 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
 
   await backups.runBackup();
   await ctx.imps.destroyImpId(web.id);
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const restored = await backups.restoreBackup({ all: true });
   const imps = await listImps(ctx.db);
@@ -1924,7 +1942,7 @@ test('#restoreBackup restores an imp from a manifest with no CPU settings with t
     }),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   const restored = await backups.restoreBackup({ name: 'dev' });
   const imp = await readImpByName(ctx.db, 'dev');
@@ -1968,7 +1986,7 @@ test.each(['085_add_artifact_arrivals', '087_add_session_storage'])(
       database: { file: 'database/impd.sqlite', sizeBytes: statSync(copyPath).size },
     }));
 
-    await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
+    await withNamedImp(ctx.db, 'rowan', ctx.imps.destroyImp);
 
     const restored = await backups.restoreBackup({ all: true });
 
@@ -2019,7 +2037,7 @@ test('#restoreBackup with the preceding reader refuses a newer database copy and
 
   writeLegacySnapshot(join(ctx.repoDir, run.snapshotID));
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'rowan' });
+  await withNamedImp(ctx.db, 'rowan', ctx.imps.destroyImp);
 
   await expect(backups.restoreBackup({ all: true })).rejects.toThrow(
     "the database is at migration 104_drop_unread_data, newer than this impd's last, 088_add_backup_and_watchdog_files",
@@ -2103,7 +2121,9 @@ test('#restoreBackup restores an imp whose image this host holds no copy of, wit
 
   await ctx.images.removeImage('saved');
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -2125,7 +2145,9 @@ test('#restoreBackup gives the restored imp the digest it cloned from', async ()
   await runSql(ctx.db, 'UPDATE imps SET image_digest = ? WHERE id = ?', ['sha256:older', dev.id]);
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -2157,7 +2179,8 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
     }),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -2371,7 +2394,9 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
 
   await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await ctx.createTestImage('evictable');
 
   await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
@@ -2413,7 +2438,9 @@ test('#restoreBackup records its clock as the last use of an image row it writes
 
   await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await ctx.images.removeImage('web-1111111');
 
   await runArtifactRetention(ctx);
@@ -2550,7 +2577,7 @@ test('#restoreBackup restores a project imp from the backup that holds it, not t
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'pr-52', project: 'other' });
   await backups.runBackup();
 
@@ -2576,7 +2603,7 @@ test('#restoreBackup finds a deleted imp by its ID in an older backup', async ()
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'dev' });
   await backups.runBackup();
   await backups.restoreBackup({ name: forge.id });
@@ -2598,7 +2625,7 @@ test('#restoreBackup restores a project imp beside a namesake in another project
   const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'pr-52', project: 'other' });
   await ctx.imps.createImp({ name: 'pr-52' });
   await backups.restoreBackup({ name: 'forge/pr-52' });
@@ -2638,7 +2665,7 @@ test('#restoreBackup rejects a restore of a project imp whose host label an imp 
   const forge = await ctx.imps.createImp({ name: 'web', project: 'forge' });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'web--forge' });
 
   await expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
@@ -2681,7 +2708,7 @@ test('#restoreBackup rejects a manifest that puts an imp in an invalid project, 
 
   writeFileSync(manifestPath, stored.replaceAll(/"project":\s*null/gv, '"project":"Shop"'));
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   await expect(backups.restoreBackup({ name: dev.id })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -2699,14 +2726,12 @@ test('#restoreBackup grants a restored project imp its secrets, and its namesake
 
   const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
 
-  const forgeTarget = { kind: 'resolved', imp: { ...forge, project: 'forge' } } as const;
-
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   await seedGrant(ctx, 'forge/pr-52', 'gh');
 
   await backups.runBackup();
-  await ctx.imps.destroyImp(forgeTarget);
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'pr-52' });
   await backups.restoreBackup({ name: 'forge/pr-52' });
 
@@ -2749,7 +2774,8 @@ test('#restoreBackup leaves the host’s own imps as they are in a merged restor
 
   await ctx.imps.createImp({ name: 'web' });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'web' });
+
+  await withNamedImp(ctx.db, 'web', ctx.imps.destroyImp);
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'work done since');
 
@@ -3024,8 +3050,9 @@ test('#restoreBackup brings back the other imps when it can’t read the image o
   await ctx.imps.createImp({ name: 'broken', image: 'base' });
   await ctx.imps.createImp({ name: 'dev', image: 'tools' });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'broken' });
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'broken', ctx.imps.destroyImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   ctx.advance(1000);
 
@@ -3053,7 +3080,8 @@ test('#runBackup records templates with their source imp and an identity reset s
 
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
+
   await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
   await ctx.client.templates.create({ imp: 'dev', name: 'spare' });
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
@@ -3090,7 +3118,8 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
+
   await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
   await ctx.client.templates.create({ imp: 'dev', name: 'spare' });
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
@@ -3599,7 +3628,7 @@ test('#runBackup leaves out an imp another job holds, without waiting on it', as
     gate.resolve();
   });
 
-  const holding = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => gate.promise);
+  const holding = ctx.imps.withImp({ id: dev.id, by: 'impd' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(dev.id)).toBeTrue();
@@ -3653,7 +3682,8 @@ test('#runBackup leaves out an imp replaced under its name since the run began',
 
   await ctx.imps.createImp({ name: 'a' });
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
   const freezing = Promise.withResolvers<void>();
   const replaced = Promise.withResolvers<void>();
@@ -3672,7 +3702,8 @@ test('#runBackup leaves out an imp replaced under its name since the run began',
   invariant(first === undefined, 'The backup finished before freezing the running imp');
 
   try {
-    await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+    await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
     await ctx.imps.createImp({ name: 'dev' });
   } finally {
     replaced.resolve();
@@ -4265,8 +4296,8 @@ test('#restoreBackup restores one file at a time and leaves none behind', async 
   await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
   await runArtifactRetention(ctx);
 
   const before = ctx.restic.restores.length;
@@ -4714,7 +4745,7 @@ test('#restoreBackup rejects a restore of an imp created with backup off as PREC
 
   const run = await backups.runBackup();
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'chat' });
+  await withNamedImp(ctx.db, 'chat', ctx.imps.destroyImp);
 
   await expect(backups.restoreBackup({ name: 'chat' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -4737,12 +4768,12 @@ test('#restoreBackup refuses a project imp that the newest backup leaves out, no
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: older.id, by: 'impd' });
 
   const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: newer.id, by: 'impd' });
 
   await expect(backups.restoreBackup({ name: 'forge/web' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -4764,7 +4795,8 @@ test('#restoreBackup restores an imp with no project from an older backup when t
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'web' });
+  await withNamedImp(ctx.db, 'web', ctx.imps.destroyImp);
+
   await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
   await backups.runBackup();
   await backups.restoreBackup({ name: 'web' });
@@ -4791,7 +4823,7 @@ test.each(['forge/web', 'web'])(
 
     ctx.advance(60 * 60 * 1000);
 
-    await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+    await ctx.imps.destroyImp({ id: older.id, by: 'impd' });
 
     const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
     const run = await backups.runBackup();
@@ -4801,7 +4833,7 @@ test.each(['forge/web', 'web'])(
       excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
     }));
 
-    await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+    await ctx.imps.destroyImp({ id: newer.id, by: 'impd' });
 
     await expect(backups.restoreBackup({ name: reference })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
@@ -4830,7 +4862,7 @@ test('#restoreBackup restores a project imp that a backup holds beside a namesak
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...studio, project: 'studio' } });
+  await ctx.imps.destroyImp({ id: studio.id, by: 'impd' });
 
   const restored = await backups.restoreBackup({ name: 'studio/cache' });
 
@@ -4858,7 +4890,7 @@ test('#restoreBackup refuses a plain name that a backup leaves out by name alone
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
+  await ctx.imps.destroyImp({ id: plain.id, by: 'impd' });
 
   await expect(backups.restoreBackup({ name: 'cache' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -4884,7 +4916,7 @@ test('#restoreBackup restores a project imp from an older backup when the newest
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
   await ctx.imps.createImp({ name: 'web', isBackedUp: false });
 
   const run = await backups.runBackup();
@@ -4919,7 +4951,7 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: forge.id, by: 'impd' });
 
   const plain = await ctx.imps.createImp({ name: 'web', isBackedUp: false });
   const run = await backups.runBackup();
@@ -4929,7 +4961,7 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
+  await ctx.imps.destroyImp({ id: plain.id, by: 'impd' });
 
   await expect(backups.restoreBackup({ name: 'web' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -4952,7 +4984,7 @@ test('#restoreBackup restores a destroyed imp by its ID when a newer backup leav
 
   ctx.advance(60 * 60 * 1000);
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: older.id, by: 'impd' });
 
   const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
   const run = await backups.runBackup();
@@ -4962,7 +4994,7 @@ test('#restoreBackup restores a destroyed imp by its ID when a newer backup leav
     excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
   }));
 
-  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+  await ctx.imps.destroyImp({ id: newer.id, by: 'impd' });
 
   const restored = await backups.restoreBackup({ name: older.id });
 
@@ -4983,8 +5015,9 @@ test('#restoreBackup lists an imp created with backup off as not restorable, wit
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
   await backups.runBackup();
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
-  await ctx.imps.destroyImp({ kind: 'name', name: 'chat' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+  await withNamedImp(ctx.db, 'chat', ctx.imps.destroyImp);
 
   const restored = await backups.restoreBackup({ all: true });
 
@@ -5231,7 +5264,8 @@ test('#restoreBackup brings a run back on an empty host with its templates, secr
 
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
+
   await ctx.client.templates.create({ imp: 'dev', name: 'tools' });
   await ctx.secrets.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
@@ -5419,7 +5453,7 @@ test('#restoreBackup refuses a backup whose manifest names its database copy out
     database: { file: '../../x/impd.sqlite', sizeBytes: 1 },
   }));
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
   await expect(backups.restoreBackup({ all: true })).rejects.toThrow(
     "the backup's manifest is not valid: database.file is not a path inside the backup",

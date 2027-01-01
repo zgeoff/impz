@@ -215,7 +215,7 @@ test('it leaves optional rows unwritten when idle sleep gives way to a request',
   });
 
   const request = await ctx.imps.openGuest(
-    { kind: 'name', name: imp.name },
+    { id: imp.id, by: 'impd' },
     { countAs: 'proxy', mode: 'wake', isRequest: true },
   );
 

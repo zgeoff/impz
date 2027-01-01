@@ -9,6 +9,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readBrokenInvariants } from '../../test-utils/core/read-broken-invariants';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
@@ -17,7 +18,8 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { buildImpOverBudgetError } from '../host-memory/ram-budget-error';
 import { readImpByName } from '../rows/list-imps';
 import { buildRefused } from '../tables/refused';
-import type { Check } from '../write-imp/ask';
+import type { CallAsk, Check } from '../write-imp/ask';
+import type { Imps } from './create-life';
 import { listSlotLeases } from './leases/list-slot-leases';
 
 async function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
@@ -63,8 +65,8 @@ test('it keeps the imp’s id through a sleep and a wake', async () => {
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.imps.createImp({ name: 'dev' });
-  const slept = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const slept = await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
+  const woken = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
   const record = await readImpByName(ctx.db, 'dev');
 
   expect([slept.state, woken.state]).toStrictEqual(['sleeping', 'running']);
@@ -101,9 +103,9 @@ test('it refuses to wake an imp whose disk came from an image of another archite
     imageArtifactId: foreign.id,
   });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
-  await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
+  await expect(withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp)).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -125,9 +127,9 @@ test('it refuses to start a stopped imp whose disk came from an image of another
     imageArtifactId: foreign.id,
   });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.stopImp);
 
-  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
+  await expect(withNamedImp(ctx.db, 'dev', ctx.imps.startImp)).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -140,7 +142,8 @@ test('it wakes an imp whose image row has since taken a new digest and another a
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const otherArch = host === 'x86_64' ? 'arm64' : 'x86_64';
 
@@ -149,7 +152,7 @@ test('it wakes an imp whose image row has since taken a new digest and another a
   await seedImageName(ctx, { from: 'ubuntu', to: 'ubuntu-old' });
   await seedImageName(ctx, { from: 'newer', to: 'ubuntu' });
 
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const woken = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   expect(woken.state).toBe('running');
 });
@@ -159,11 +162,11 @@ test('it wakes an imp that names no image artifact, with no architecture to chec
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
   await runSql(ctx.db, 'UPDATE imps SET image_artifact_id = NULL WHERE name = ?', ['dev']);
 
-  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  const woken = await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   expect(woken.state).toBe('running');
 });
@@ -207,8 +210,8 @@ test('it keeps the lease of an imp through a sleep and a wake, and writes no sec
 
   const before = await listSlotLeases(ctx.db);
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   const after = await listSlotLeases(ctx.db);
 
@@ -382,9 +385,8 @@ test('#updateImp refuses a caller whose rights end after the turn checked them, 
     return Promise.resolve(answer);
   };
 
-  const updating = ctx.imps.updateImp(
-    { kind: 'name', name: 'dev', by: check },
-    { project: 'shop' },
+  const updating = withNamedImp(ctx.db, 'dev', (ask) =>
+    ctx.imps.updateImp({ ...ask, by: check }, { project: 'shop' }),
   );
 
   await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -414,9 +416,8 @@ test('#updateImp runs its second check in the transaction that writes the settin
     return null;
   };
 
-  const updating = ctx.imps.updateImp(
-    { kind: 'name', name: 'pr-142', by: check },
-    { project: 'shop' },
+  const updating = withNamedImp(ctx.db, 'pr-142', (ask) =>
+    ctx.imps.updateImp({ ...ask, by: check }, { project: 'shop' }),
   );
 
   await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -425,6 +426,47 @@ test('#updateImp runs its second check in the transaction that writes the settin
 
   expect([after, ports]).toStrictEqual([before, []]);
 });
+
+test.each([
+  ['readImp', (imps: Imps, ask: CallAsk) => imps.readImp(ask)],
+  ['startImp', (imps: Imps, ask: CallAsk) => imps.startImp(ask)],
+  ['wakeImp', (imps: Imps, ask: CallAsk) => imps.wakeImp(ask)],
+  ['sleepImp', (imps: Imps, ask: CallAsk) => imps.sleepImp(ask)],
+  ['stopImp', (imps: Imps, ask: CallAsk) => imps.stopImp(ask)],
+  ['updateImp', (imps: Imps, ask: CallAsk) => imps.updateImp(ask, { project: 'shop' })],
+  ['destroyImp', (imps: Imps, ask: CallAsk) => imps.destroyImp(ask)],
+  ['resizeDisk', (imps: Imps, ask: CallAsk) => imps.resizeDisk(ask, 8)],
+  ['withImp', (imps: Imps, ask: CallAsk) => imps.withImp(ask, () => Promise.resolve())],
+  [
+    'openGuest',
+    (imps: Imps, ask: CallAsk) => imps.openGuest(ask, { mode: 'wake', countAs: 'exec' }),
+  ],
+] as const)(
+  'it answers NOT_FOUND to %s for an imp that is gone, and leaves the new imp of its name alone',
+  async (_name, command) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const gone = await ctx.imps.createImp({ name: 'dev' });
+
+    const ask: CallAsk = { id: gone.id, by: 'impd', reference: 'dev' };
+
+    await ctx.imps.destroyImp(ask);
+    await ctx.imps.createImp({ name: 'dev' });
+
+    const before = await readImpByName(ctx.db, 'dev');
+
+    await expect(command(ctx.imps, ask)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      data: { kind: 'imp', name: 'dev' },
+    });
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect(after).toStrictEqual(before);
+  },
+);
 
 test('#createImp keeps one name in two projects at two host labels', async () => {
   const ctx = await setupTest();

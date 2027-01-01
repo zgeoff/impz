@@ -30,7 +30,7 @@ async function setupTest() {
     writeVmIdentity(paths, { ...identity, agentVersion });
 
     const guest = await harness.imps.openGuest(
-      { kind: 'name', name: 'dev' },
+      { id: imp.id, by: 'impd' },
       { countAs: 'ssh', mode: 'wake' },
     );
 

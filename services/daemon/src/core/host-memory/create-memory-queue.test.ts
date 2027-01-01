@@ -170,7 +170,7 @@ test('it admits two competing boots without waiting on a held victim or returnin
     sleep.release();
   });
 
-  const holding = ctx.imps.withImp({ kind: 'name', name: 'willow' }, () => release.promise);
+  const holding = ctx.imps.withImp({ id: busy.id, by: 'impd' }, () => release.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(busy.id)).toBeTrue();
@@ -379,7 +379,7 @@ test('it throws when a beforeStop hook starts another imp under a grant', async 
 
   await createReadyImp(ctx.client, { name: 'oak', memoryMib: 512 });
 
-  wake.run = () => ctx.imps.wakeImp({ kind: 'name', name: 'pine' });
+  wake.run = () => ctx.imps.wakeImp({ id: asleep.id, by: 'impd' });
 
   const started = await ctx.client.imps.startCreate({ name: 'alder', memoryMib: 768 });
 

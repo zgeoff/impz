@@ -33,7 +33,7 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
 
   const created = await createReadyImp(harness.client, { name: 'cedar' });
 
-  const target = { kind: 'name', name: 'cedar' } as const;
+  const ask = { id: toTagged<ImpID>(created.id), by: 'impd' } as const;
 
   const readImp = async () => {
     const [imp] = await harness.impd.tableCore.readViewImps([created.id]);
@@ -73,7 +73,6 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
   // leases and holds reach idle sleep as this one time on the imp
   const setAwakeUntil = async (awakeUntilMs: number | null) => {
     const core = harness.impd.tableCore;
-    const ask = { id: toTagged<ImpID>(created.id), by: 'impd' } as const;
 
     const written = await core.transact((trx) => core.imps.writeImp(trx, ask, { awakeUntilMs }));
 
@@ -88,7 +87,7 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
       return () => setAwakeUntil(null);
     },
     exec: async () => {
-      const guest = await harness.imps.openGuest(target, { countAs: 'exec', mode: 'wake' });
+      const guest = await harness.imps.openGuest(ask, { countAs: 'exec', mode: 'wake' });
 
       return () => {
         guest.end();
@@ -99,8 +98,8 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
   };
 
   const replaceVM = async () => {
-    await harness.imps.sleepImp(target);
-    await harness.imps.wakeImp(target);
+    await harness.imps.sleepImp(ask);
+    await harness.imps.wakeImp(ask);
 
     return readImp();
   };
@@ -108,7 +107,7 @@ async function setupTest(stopParts: readonly StopPart[] = []) {
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, {
     idleSleep,
-    target,
+    ask,
     readImp,
     followAnswer,
     followSilence,
@@ -379,7 +378,7 @@ test('it gives no old reason for a new VM', async () => {
 test('it gives no reason for an imp that is asleep', async () => {
   const ctx = await setupTest();
 
-  await ctx.imps.sleepImp(ctx.target);
+  await ctx.imps.sleepImp(ctx.ask);
 
   const reason = await ctx.explain();
 

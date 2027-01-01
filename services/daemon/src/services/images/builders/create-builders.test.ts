@@ -2006,7 +2006,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
   const helper = await ctx.imps.createImp({ name: 'helper', image: 'base' });
   const token = await ctx.writeBuilderClaim(helper.id, 'rights');
 
-  const target = { kind: 'name', name: helper.name } as const;
+  const ask = { id: helper.id, by: 'impd' } as const;
 
   const shown = await ctx.impd.tableCore.imps.listImps('shown');
   const all = await ctx.impd.tableCore.imps.listImps('all');
@@ -2026,7 +2026,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
     code: 'NOT_FOUND',
   });
 
-  await expect(ctx.imps.openGuest(target, { mode: 'now', countAs: null })).rejects.toMatchObject({
+  await expect(ctx.imps.openGuest(ask, { mode: 'now', countAs: null })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 
@@ -2040,7 +2040,7 @@ test('it hides a claimed helper from callers and requires its token for guest us
     code: 'CLAIM_CHANGED',
   });
 
-  const guest = await ctx.imps.openGuest(target, { mode: 'now', countAs: null, token });
+  const guest = await ctx.imps.openGuest(ask, { mode: 'now', countAs: null, token });
 
   guest.end();
 

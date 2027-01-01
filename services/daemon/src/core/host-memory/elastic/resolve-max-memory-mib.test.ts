@@ -10,6 +10,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { getStubPid } from '../../../test-utils/core/get-stub-pid';
+import { withNamedImp } from '../../../test-utils/core/with-named-imp';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
@@ -482,13 +483,12 @@ test('it keeps memory.max at the plugged size across a sleep and a wake', async 
 
   const before = await readFile(limitPath, 'utf8');
 
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.sleepImp);
 
   invariant(!ctx.fake.alive.has(oldPID));
 
   await writeFile(procsPath, '');
-
-  await ctx.impd.imps.wakeImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.impd.imps.wakeImp);
 
   const woken = await readImpById(ctx.db, created.id);
 
@@ -577,11 +577,11 @@ test.each([
 
     const before = await readFile(limitPath, 'utf8');
 
-    await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.stopImp);
 
     const didRemoveCgroup = !existsSync(group);
 
-    await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+    await withNamedImp(ctx.db, 'dev', ctx.impd.imps.startImp);
 
     const restarted = await readImpById(ctx.db, created.id);
 
@@ -664,7 +664,7 @@ test('it never limits a guest below its plugged memory in a sleep before any tic
 
   const restarted = await ctx.restartImpd();
 
-  await restarted.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', restarted.imps.sleepImp);
 
   const writes = stub.memoryMaxWrites.filter((write) => write.impId === created.id);
 

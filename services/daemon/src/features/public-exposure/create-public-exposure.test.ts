@@ -570,7 +570,7 @@ test('it leaves an imp asleep, and answers 404, when it was taken off during the
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
-  const holding = ctx.impd.imps.withImp({ kind: 'name', name: 'web' }, async () => {
+  const holding = ctx.impd.imps.withImp({ id: imp.id, by: 'impd' }, async () => {
     held.resolve();
 
     await release.promise;
@@ -611,7 +611,7 @@ test('it leaves an imp asleep, and answers 404, when it got another address duri
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
-  const holding = ctx.impd.imps.withImp({ kind: 'name', name: 'web' }, async () => {
+  const holding = ctx.impd.imps.withImp({ id: imp.id, by: 'impd' }, async () => {
     held.resolve();
 
     await release.promise;

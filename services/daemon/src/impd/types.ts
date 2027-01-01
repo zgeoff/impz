@@ -8,7 +8,7 @@ import type { ImpRecord } from '../core/rows/list-imps';
 import type { FilesID } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
 import type { OpenImpGuest } from '../core/uses/create-guest-opener';
-import type { CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk } from '../core/write-imp/ask';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
 import type { Builders } from '../services/images/types';
 import type { ExecBackend } from '../services/programs/types';
@@ -33,7 +33,7 @@ export interface GuestRuntime {
 interface ProgramRuntime extends GuestRuntime {
   // runs the work on the imp's turn
   readonly withImp: <Result>(
-    target: CheckedTarget,
+    ask: CallAsk,
     work: (imp: ImpRecord) => Promise<Result>,
     options: Readonly<{ signal?: AbortSignal }>,
   ) => Promise<Result>;
@@ -45,10 +45,7 @@ export interface CommandDrivers {
 }
 
 export interface PartTurns {
-  readonly withImp: <T>(
-    target: CheckedTarget,
-    work: (held: HeldRecord) => Promise<T>,
-  ) => Promise<T>;
+  readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 

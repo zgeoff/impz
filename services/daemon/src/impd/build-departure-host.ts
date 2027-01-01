@@ -19,7 +19,7 @@ import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx } from '../core/tables/types';
 import type { HeldRecord } from '../core/turns/types';
-import type { Check, CheckedTarget } from '../core/write-imp/ask';
+import type { CallAsk, Check } from '../core/write-imp/ask';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
 import { ImpdError } from '../platform/errors/impd-error';
 import type { PolicyStore } from '../services/network-policy/types';
@@ -36,10 +36,7 @@ export interface DepartureParts {
   readonly db: ImpDatabase;
   readonly guestArch: string;
   readonly imps: {
-    readonly withImp: <T>(
-      target: CheckedTarget,
-      work: (held: HeldRecord) => Promise<T>,
-    ) => Promise<T>;
+    readonly withImp: <T>(ask: CallAsk, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
     readonly haltImp: (
       held: HeldRecord,
       how: 'asked' | 'forced',
@@ -198,9 +195,7 @@ export function buildDepartureHost(
           return refuseGone(id);
         }
 
-        const target = { kind: 'resolved', imp, reference: formatImpRef(imp), by } as const;
-
-        return parts.imps.withImp(target, async (held) => {
+        return parts.imps.withImp({ id, by, reference: formatImpRef(imp) }, async (held) => {
           await parts.imps.requireMovable(held.id);
 
           return work(buildDeparting(held, by));

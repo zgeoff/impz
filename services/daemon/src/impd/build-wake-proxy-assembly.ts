@@ -48,12 +48,7 @@ export function buildWakeProxyAssembly(
     openGuest: async (route, signal) => {
       try {
         return await drivers.openGuest(
-          {
-            kind: 'resolved',
-            imp: { id: route.id, name: route.label, project: null },
-            reference: route.label,
-            ...(route.by !== undefined && { by: route.by }),
-          },
+          { id: route.id, by: route.by ?? 'impd', reference: route.label },
           { mode: 'wake', countAs: 'proxy', isRequest: true, signal },
         );
       } catch (error) {

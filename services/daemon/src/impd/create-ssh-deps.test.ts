@@ -7,6 +7,7 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../core/rows/list-imps';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { ImpID } from '../core/tables/types';
+import { withNamedImp } from '../test-utils/core/with-named-imp';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { buildMockPrincipal } from '../test-utils/services/build-mock-principal';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -57,7 +58,7 @@ test('#openAccept refuses a client of a sleeping imp, and leaves the imp asleep'
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
 
   const answer = await ctx.deps.openAccept(
     { principal: buildMockPrincipal(), ended: new AbortController().signal },
@@ -93,8 +94,8 @@ test('#openAccept refuses a client of a listener from before a sleep and a wake,
   invariant(!isRefused(listener));
   onTestFinished(listener.close);
 
-  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
-  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.sleepImp);
+  await withNamedImp(ctx.db, 'dev', ctx.imps.wakeImp);
 
   const agent = await startStubAgent(vsockPath, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));

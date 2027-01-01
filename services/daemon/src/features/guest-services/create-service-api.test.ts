@@ -1401,7 +1401,8 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
   const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
 
   guest.cutConnections();
 
@@ -1455,7 +1456,8 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
   const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
 
   guest.cutConnections();
 
@@ -1506,7 +1508,8 @@ test('it says the imp stopped when it stops after a step held it running', async
   const stream = await ctx.createReads(imp.id, timers).openFollow('web');
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
 
   guest.cutConnections();
 
@@ -1596,7 +1599,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   invariant(awakeImp);
 
-  const pendingMs = await ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => {
+  const pendingMs = await ctx.impd.imps.withImp({ id: awakeImp.id, by: 'impd' }, () => {
     for (const listener of listeners) {
       listener({ before: null, after: awakeImp });
     }
@@ -1669,7 +1672,8 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   const timers = createFakeClock();
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
   const listing = ctx.createReads(imp.id, timers).listServices();
 
   await waitFor(() => {
@@ -1695,7 +1699,8 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
 
   const timers = createFakeClock();
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
 
   ctx.stack.defer(async () => {
     release.resolve();
@@ -1725,10 +1730,11 @@ test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a
 
   await ctx.createTestImage('base');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const ask = { id: imp.id, by: 'impd' } as const;
+  const held = ctx.impd.imps.withImp(ask, () => release.promise);
 
   ctx.stack.defer(async () => {
     release.resolve();

@@ -449,7 +449,7 @@ test.each([{}, { wake: true }, { wake: false }])(
 
     const imp = await ctx.imps.createImp({ name: 'dev' });
 
-    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+    await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
     await expect(
       ctx.imps.openAttach(imp.name, {
@@ -486,7 +486,7 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
 
     ctx.stack.defer(pause.release);
 
-    const sleeping = ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+    const sleeping = ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
     await pause.reached;
 
@@ -540,7 +540,7 @@ test.each([{ require: ['broker'] }, { wake: false }] as const)(
 
     const line = await asked.promise;
 
-    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+    await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
     // the guest that sleeps drops its lines
     line.destroy();
@@ -587,7 +587,7 @@ test.each([{}, { wake: true }])(
       expect(agent.readSession('main')?.isAttached).toBeFalse();
     });
 
-    await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+    await ctx.imps.sleepImp({ id: imp.id, by: 'impd' });
 
     const attached = await ctx.imps.openAttach(imp.name, {
       session: 'main',
@@ -783,7 +783,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
 
   const restarted = await ctx.restartImpd();
 
-  await restarted.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
+  await restarted.imps.withImp({ id: imp.id, by: 'impd' }, async (locked) => {
     const halted = await restarted.imps.haltImp(locked, 'asked');
 
     await restarted.imps.requireRunningImp(halted);

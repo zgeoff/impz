@@ -1,4 +1,4 @@
-import { callerContract } from '@impz/api';
+import { callerContract, formatImpRef } from '@impz/api';
 import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { toSettledResult, toTagged } from '@zgeoff/std';
 import type { AgentDial } from '../core/drivers/vm/types';
@@ -64,7 +64,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
     dialImp: (imp) => parts.dialImp({ name: imp.name, vmId: imp.vmID }),
     lookAtGuest: async (imp) => {
       const guest = await runtime.openGuest(
-        { kind: 'resolved', imp },
+        { id: imp.id, by: 'impd', reference: formatImpRef(imp) },
         { countAs: null, mode: 'now' },
       );
 
@@ -103,7 +103,7 @@ export function createSessionDeps(core: SessionCore, parts: SessionParts): Sessi
     openGuest: async (call, reference) => {
       const opened = await toSettledResult(
         runtime.openGuest(
-          { kind: 'resolved', imp: call.imp, reference, by: call.by },
+          { id: call.imp.id, by: call.by, reference },
           { countAs: 'exec', mode: 'wake' },
         ),
       );

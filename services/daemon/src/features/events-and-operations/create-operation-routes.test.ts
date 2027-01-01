@@ -583,7 +583,7 @@ test('#operations.cancel lets only a host manager cancel a live backup capture',
   };
 
   const captured = toSettledResult(
-    ctx.imps.withImp({ kind: 'name', name: imp.name }, (held) =>
+    ctx.imps.withImp({ id: imp.id, by: 'impd' }, (held) =>
       ctx.impd.copyWork.captureDisk(held, {
         id: 'bk-ash',
         kind: 'backup',
@@ -703,10 +703,9 @@ test('#operations.list gives the end of a checkpoint to the readers of its imp',
 
 test('#operations.list leaves out the copy of a backup once it has ended', async () => {
   const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
 
-  await createReadyImp(ctx.client, { name: 'ash' });
-
-  await ctx.imps.withImp({ kind: 'name', name: 'ash' }, (held) =>
+  await ctx.imps.withImp({ id: imp.id, by: 'impd' }, (held) =>
     ctx.impd.copyWork.captureDisk(held, {
       id: 'bk-ash',
       kind: 'backup',
@@ -1494,10 +1493,7 @@ test.each(['wake', 'wait', 'now'] as const)(
     const id = await ctx.queueAndRestart(imp.id, 'imp.new');
 
     await expect(
-      ctx.imps.openGuest(
-        { kind: 'resolved', imp: { id: imp.id, name: imp.name, project: null } },
-        { countAs: 'exec', mode },
-      ),
+      ctx.imps.openGuest({ id: imp.id, by: 'impd' }, { countAs: 'exec', mode }),
     ).rejects.toMatchObject({
       code: 'PARKED',
       data: { operationID: id },

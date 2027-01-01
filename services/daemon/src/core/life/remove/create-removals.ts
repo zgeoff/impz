@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import type { ImpTurns } from '../../turns/create-imp-turns';
-import type { CheckedTarget, RequireCheck } from '../../write-imp/ask';
+import type { CallAsk, RequireCheck } from '../../write-imp/ask';
 import { buildWorkCaller } from '../../write-imp/build-work-caller';
 import type { ClaimToken } from '../../write-imp/claim';
 import type { StoredRemovals, createParkedRemovals } from './create-parked-removals';
@@ -19,7 +19,7 @@ interface DestroyOptions {
 }
 
 export interface Removals {
-  readonly destroyImp: (name: CheckedTarget, options?: DestroyOptions) => Promise<void>;
+  readonly destroyImp: (ask: CallAsk, options?: DestroyOptions) => Promise<void>;
 
   // removes an imp for impd's own work, and does nothing when the imp is gone
   readonly destroyImpId: (id: string, token?: ClaimToken) => Promise<void>;
@@ -30,15 +30,15 @@ export function createRemovals(deps: RemovalsDeps): Removals {
   const stored = deps.stored.connect(deps);
 
   return {
-    destroyImp: async (name, options = {}) => {
+    destroyImp: async (ask, options = {}) => {
       await deps.turns.withImp(
-        name,
+        ask,
         async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
             throw buildIDChangedError(formatImpRef(imp), options.id);
           }
 
-          await stored.remove(imp, buildWorkCaller(deps, name, imp));
+          await stored.remove(imp, buildWorkCaller(deps, ask, imp));
         },
         { removal: 'ordinary' },
       );

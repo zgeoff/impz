@@ -127,7 +127,7 @@ test('it refuses with BUSY at once when another caller has the turn of the imp',
     gate.resolve();
   });
 
-  const holding = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => gate.promise);
+  const holding = ctx.imps.withImp({ id: imp.id, by: 'impd' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
@@ -212,7 +212,7 @@ test('it gives way to a request that opens while the sleep waits for a young gue
   });
 
   const request = ctx.imps.openGuest(
-    { kind: 'name', name: 'dev' },
+    { id: imp.id, by: 'impd' },
     { countAs: 'proxy', mode: 'wake', isRequest: true },
   );
 

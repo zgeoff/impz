@@ -36,6 +36,7 @@ import { readSessionLogRange } from '../../drivers/session-logs/read-session-log
 import { openHostDatabase } from '../../impd/open-host-database';
 import { CORE_MIGRATIONS, runMigrations } from '../../platform/db/run-migrations';
 import { buildCredentialGoneRefusal } from '../../services/access/build-credential-gone-refusal';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
@@ -169,7 +170,8 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
 
   stream.close();
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await ctx.sweepLogs();
 
   expect(ctx.readLogFolders()).toStrictEqual([]);
@@ -251,17 +253,18 @@ test.each([
 
     ctx.fake.queue('stop', row.outcome);
 
-    const [result] = await Promise.allSettled([ctx.imps.stopImp({ kind: 'name', name: 'dev' })]);
+    const [result] = await Promise.allSettled([withNamedImp(ctx.db, 'dev', ctx.imps.stopImp)]);
 
     expect(result?.status).toBe(row.status);
 
     await gate.reached;
 
-    const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+    const destroying = withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
 
     // another imp's whole life: a destroy that does not wait has ended long before it does
     await ctx.imps.createImp({ name: 'other' });
-    await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
+
+    await withNamedImp(ctx.db, 'other', ctx.imps.destroyImp);
 
     const whileClosing = {
       destroy: Bun.peek.status(destroying),
@@ -346,7 +349,8 @@ test('it logs a previously removed generation when the imp returns under the sam
   firstStream.close();
   firstAgent.close();
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await withNamedImp(ctx.db, 'dev', ctx.imps.destroyImp);
+
   await ctx.imps.createImp({ name: 'dev', id: first.id });
 
   const secondIdentity = readVmIdentity(paths);

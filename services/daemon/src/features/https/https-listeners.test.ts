@@ -5,6 +5,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpAddress } from '../../core/rows/list-imps';
 import { buildHttpsTools } from '../../impd/build-https-tools';
+import { withNamedImp } from '../../test-utils/core/with-named-imp';
 import { createMockCertificate } from '../../test-utils/features/create-mock-certificate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { startStubHeaderEcho } from '../../test-utils/services/start-stub-header-echo';
@@ -411,7 +412,8 @@ test('it wakes no imp for plain http on the domain', async () => {
   ctx.stack.defer(() => listeners.stop());
 
   await ctx.impd.imps.createImp({ name: 'web' });
-  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
+
+  await withNamedImp(ctx.db, 'web', ctx.impd.imps.sleepImp);
 
   listeners.setAddresses(['127.0.0.1']);
 
