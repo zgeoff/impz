@@ -1,10 +1,9 @@
 import { formatImpRef } from '@impz/api';
 import type { Scope } from '@impz/api';
 import type { Caller, PartAccess } from '../../api/types';
-import { buildRefused } from '../../core/tables/refused';
 import type { Check, HostCheck } from '../../core/write-imp/ask';
-import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { makeCredentialCheck } from './make-credential-check';
+import { pickHiddenRefusal } from './pick-hidden-refusal';
 
 interface CallerCheckDeps {
   readonly readCredential: PartAccess['readCredential'];
@@ -16,7 +15,8 @@ interface Need {
 }
 
 export interface CallerChecks {
-  // NOT_FOUND for an imp that is out of the caller's sight or hidden by its claim
+  // NOT_FOUND for an imp that is out of the caller's sight or hidden by its claim. A move that hides
+  // it says so to a caller who may make the call.
   readonly checkImp: (caller: Caller, need: Need) => Check;
   readonly checkHost: (caller: Caller, scope: 'manage') => HostCheck;
 }
@@ -29,14 +29,8 @@ export function createCallerChecks(deps: CallerCheckDeps): CallerChecks {
     checkImp: (caller, need) => {
       const check = buildCheck(caller, need.scope);
 
-      return (trx, imp) => {
+      return async (trx, imp) => {
         const name = formatImpRef(imp);
-
-        if (imp.claim?.isHidden === true) {
-          const missing = buildNotFoundError('imp', name);
-
-          return Promise.resolve(buildRefused('NOT_FOUND', missing.message, { kind: 'imp', name }));
-        }
 
         const attributes = {
           id: imp.id,
@@ -46,7 +40,11 @@ export function createCallerChecks(deps: CallerCheckDeps): CallerChecks {
           labels: imp.labels,
         };
 
-        return check(trx, { on: 'imps', imps: [attributes], becomes: null }, name);
+        const refused = await check(trx, { on: 'imps', imps: [attributes], becomes: null }, name);
+
+        return imp.claim?.isHidden === true
+          ? pickHiddenRefusal(imp.claim, { scope: need.scope, reference: name, refused })
+          : refused;
       };
     },
     checkHost: (caller, scope) => {

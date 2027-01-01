@@ -2,10 +2,8 @@ import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { toMoveClaim } from '../../platform/db/to-move-claim';
 import {
   buildForbiddenError,
-  buildMovingError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -13,6 +11,7 @@ import { buildImpsTarget } from './build-imps-target';
 import { buildNamedAttributes } from './build-named-attributes';
 import { buildUnknownImp } from './build-unknown-imp';
 import { findField } from './find-field';
+import { isMoveNamed } from './is-move-named';
 import { decide } from './principal/decide';
 import { readBecomes, readPlacement } from './read-placement';
 import type { Placement } from './read-placement';
@@ -34,10 +33,9 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
 
     for (const imp of named) {
       const claim = imp.record?.claim;
-      const isMoveShown = call.isMoveShown === true && toMoveClaim(claim) !== null;
       const isMissing = imp.record === undefined && call.isInputParsed !== false;
 
-      if (isMissing || (claim?.isHidden === true && !isMoveShown)) {
+      if (isMissing || (claim?.isHidden === true && !isMoveNamed(claim, access.scope))) {
         return buildNotFoundError('imp', imp.text);
       }
 
@@ -53,25 +51,25 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       }
     }
 
-    const absent = named.find((imp) => imp.record === undefined);
+    const unseen = named.find(
+      (imp) => imp.record === undefined || imp.record.claim?.isHidden === true,
+    );
 
     for (const target of read.targets) {
       const decision = decide({ principal, scope: access.scope, target, now });
 
       if (!decision.allowed) {
-        return absent === undefined
+        return unseen === undefined
           ? buildForbiddenError(decision.message, decision.reason, decision.closest)
-          : buildNotFoundError('imp', absent.text);
+          : buildNotFoundError('imp', unseen.text);
       }
     }
 
     for (const imp of named) {
       const claim = imp.record?.claim;
 
-      if (claim !== undefined && call.onClaimedImp === 'refused') {
-        return claim.isHidden
-          ? buildMovingError(imp.text)
-          : new ImpdError(claim.refusal.code, claim.refusal);
+      if (claim !== undefined && (claim.isHidden || call.onClaimedImp === 'refused')) {
+        return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }
 

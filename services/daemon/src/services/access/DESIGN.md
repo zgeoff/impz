@@ -35,4 +35,6 @@ Access also owns the host-wide manage requirement for creating an imp on a priva
 source-imp permission for creating from a template. The create route checks both again inside the
 write transaction.
 
-A claimed imp refuses a call whose procedure says so, in the words of the claim.
+A claimed imp refuses a call whose procedure says so, in the words of the claim. An imp that a claim
+hides is missing to every caller, with one exception: when a move hides it, a caller who may use or
+change it gets `MOVED` or `ARRIVING`.

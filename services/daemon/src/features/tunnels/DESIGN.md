@@ -51,9 +51,9 @@ caller who sees the imp but may not run commands gets `FORBIDDEN` before impd lo
 An imp that the caller can't see gives the same `NOT_FOUND` as an absent one. After any wait for the
 imp, impd checks again. A forward reaches only the guest’s loopback interface.
 
-A hidden claim gives the same reply as an absent imp. If a visible claim blocks a forward, reverse
-listen, or accept, impd sends the owner's refusal. Recording a claim leaves established connections
-and listeners open. Stopping the guest ends them.
+A hidden claim gives the same reply as an absent imp. If a visible claim, or a move that hides the
+imp, blocks a forward, reverse listen, or accept, impd sends the owner's refusal. Recording a claim
+leaves established connections and listeners open. Stopping the guest ends them.
 
 To accept a reverse connection, use the principal and credential that opened the listener. With
 permission to run commands but a different identity or credential, you get `NOT_FOUND`.

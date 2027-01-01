@@ -6,6 +6,7 @@ import type { ImpID } from '../core/tables/types';
 import type { Check } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
+import { toMoveClaim } from '../platform/db/to-move-claim';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toAuditedImp } from '../services/access/audit/api-audit';
 import type { ApiAudit, AuditedImp } from '../services/access/audit/api-audit';
@@ -39,8 +40,9 @@ export function createClientAccess(core: ClientCore, parts: ClientParts) {
     readImp: async (ref: Parameters<typeof readImpByRef>[1]) => {
       const imp = await readImpByRef(core.db, ref);
 
-      // The audit row names the imp that this finds, so a hidden one stays the caller's reference.
-      return imp === undefined || imp.claim?.isHidden === true
+      // The audit row names the imp that this finds, so a hidden one stays the caller's reference,
+      // but for one that a move hides: the check of the open decides what its caller hears.
+      return imp === undefined || (imp.claim?.isHidden === true && toMoveClaim(imp.claim) === null)
         ? null
         : { id: toTagged<ImpID>(imp.id), name: imp.name, project: imp.project };
     },

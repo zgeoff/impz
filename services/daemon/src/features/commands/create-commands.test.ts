@@ -19,6 +19,7 @@ import { buildMockPrincipal } from '../../test-utils/identity/build-mock-princip
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
@@ -485,6 +486,35 @@ test.each([
   ]);
 
   expect(JSON.parse(reply)).toStrictEqual({ type: 'error', ...row.refusal });
+});
+
+test('it answers MOVED to an exec in an imp that this host handed over, and NOT_FOUND to a reader', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  await updateImpMove(ctx.db, imp.id, 'moved');
+
+  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read', imps: ['dev'] });
+
+  const replies = [
+    await tryExecSocket(ctx.port, '', 'dev', { authorization: 'Bearer root-token' }),
+    await tryExecSocket(ctx.port, '', 'dev', { authorization: `Bearer ${made.secret}` }),
+  ];
+
+  expect(replies.map((reply): unknown => JSON.parse(reply))).toStrictEqual([
+    { type: 'error', code: 'MOVED', message: expect.toBeString(), data: { name: 'dev' } },
+    {
+      type: 'error',
+      code: 'NOT_FOUND',
+      message: 'imp dev not found',
+      data: { kind: 'imp', name: 'dev' },
+    },
+  ]);
 });
 
 test('it hides a sleeping claimed imp from a token that cannot see it', async () => {

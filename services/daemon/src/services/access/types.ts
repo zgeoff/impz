@@ -107,9 +107,6 @@ export interface CallAccessRequest {
   readonly input: unknown;
   readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
 
-  // a change of an imp that a move hides answers MOVING to a caller who may make it
-  readonly isMoveShown?: boolean;
-
   // false when the call parses its input after this check; it refuses a missing imp itself, so that
   // a wrong input is refused first
   readonly isInputParsed?: boolean;

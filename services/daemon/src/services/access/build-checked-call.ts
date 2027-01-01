@@ -20,9 +20,10 @@ import { buildCallerAccess } from './build-caller-access';
 import { buildImpsTarget } from './build-imps-target';
 import { findField } from './find-field';
 import { makeCredentialCheck } from './make-credential-check';
+import { pickHiddenRefusal } from './pick-hidden-refusal';
 import { requireAllowed } from './principal/require-allowed';
 import { readBecomes } from './read-placement';
-import type { CallAccessRequest, ResolvedImps } from './types';
+import type { CallAccessRequest, ResolvedImps, Target } from './types';
 
 interface AuthorizedCall extends Omit<CallAccessRequest, 'onClaimedImp'> {
   readonly principal: Readonly<Principal>;
@@ -115,11 +116,9 @@ export function buildCheckedCall(
 
   const checkImp =
     (secret?: SecretRef): Check =>
-    (trx, imp) => {
-      if (imp.id !== impID || imp.claim?.isHidden === true) {
-        return Promise.resolve(
-          buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name }),
-        );
+    async (trx, imp) => {
+      if (imp.id !== impID) {
+        return buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name });
       }
 
       const attributes: ImpAttributes = {
@@ -130,19 +129,20 @@ export function buildCheckedCall(
         owner: imp.owner,
       };
 
-      if (secret !== undefined) {
-        return check(trx, { on: 'grant', imps: [attributes], secret }, name);
-      }
+      const target: Target =
+        secret === undefined
+          ? buildImpsTarget(
+              [attributes],
+              access.on === 'imp' && access.isCopied === true,
+              readBecomes(options.procedure, input, [attributes]),
+            )
+          : { on: 'grant', imps: [attributes], secret };
 
-      return check(
-        trx,
-        buildImpsTarget(
-          [attributes],
-          access.on === 'imp' && access.isCopied === true,
-          readBecomes(options.procedure, input, [attributes]),
-        ),
-        name,
-      );
+      const refused = await check(trx, target, name);
+
+      return imp.claim?.isHidden === true
+        ? pickHiddenRefusal(imp.claim, { scope: access.scope, reference: name, refused })
+        : refused;
     };
 
   const by = checkImp();

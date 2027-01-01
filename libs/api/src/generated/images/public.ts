@@ -33,7 +33,9 @@ const REFUSALS = [
 // from the registry path it was given
 const ADD = {
   access: { scope: 'manage', on: 'image' },
-  refusals: REFUSALS,
+
+  // a move can take the imp of a template, and only the calls on an imp get its codes unasked
+  refusals: [...REFUSALS, 'MOVED', 'ARRIVING'],
   answersWithin: { hours: 6 },
   whenCallerLeaves: 'ends',
   canRepeat: true,
@@ -43,6 +45,7 @@ const ADD = {
 const PIN = {
   ...ADD,
   access: { ...ADD.access, held: true },
+  refusals: REFUSALS,
   answersWithin: null,
   whenCallerLeaves: 'goes on',
   onClaimedImp: 'names no imp',
