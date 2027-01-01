@@ -2,7 +2,7 @@
   "name": "@impz/shared",
   "version": "0.0.0",
   "private": true,
-  "description": "Pure helpers that know nothing about imp: byte and duration formats, a newline splitter, byte merging, IP addresses, and the locks, queues and limits of work in one process; and, in src/test-utils, the test run's preload and the test utils every package shares",
+  "description": "Pure helpers that know nothing about imp: byte and duration formats, a newline splitter, byte merging, IP addresses, streams, WebSockets, a cache with a time limit, and the locks, queues and limits of work in one process; and, in src/test-utils, the test run's preload and the test utils every package shares",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -13,12 +13,16 @@
     "./addresses/parse-ipv4": "./src/addresses/parse-ipv4.ts",
     "./addresses/parse-ipv6": "./src/addresses/parse-ipv6.ts",
     "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
+    "./caches/create-ttl-cache": "./src/caches/create-ttl-cache.ts",
     "./limits/*": "./src/limits/*.ts",
+    "./sockets/*": "./src/sockets/*.ts",
+    "./streams/tap-stream": "./src/streams/tap-stream.ts",
     "./test-utils/*": "./src/test-utils/*.ts"
   },
   "dependencies": {
     "@zgeoff/std": "catalog:",
-    "ipaddr.js": "catalog:"
+    "ipaddr.js": "catalog:",
+    "lru-cache": "catalog:"
   },
   "devDependencies": {
     "@bufbuild/protobuf": "catalog:",

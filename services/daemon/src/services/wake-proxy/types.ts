@@ -1,7 +1,27 @@
+import type { UpstreamSocket } from '@impz/shared/sockets/types';
 import type { Server } from 'bun';
+import type { Refused } from '../../core/tables/refused';
 import type { Check } from '../../core/write-imp/ask';
 import type { Imp } from '../../core/write-imp/imp';
-import type { UpstreamSocket } from '../../platform/http/types';
+
+// answers with the call that stops the timer
+export type StartTimer = (fire: () => void, durationMs: number) => () => void;
+
+// takes the dashboard's session out of a cookie header; null when nothing else is in it
+export type StripSessionCookie = (header: string) => string | null;
+
+interface SocketOptions {
+  readonly timeoutMs: number;
+  readonly startTimer: StartTimer;
+  readonly signal: AbortSignal;
+}
+
+export type OpenUpstreamSocket = (
+  target: string,
+  protocols: readonly string[],
+  headers: Readonly<Headers>,
+  options: SocketOptions,
+) => Promise<UpstreamSocket>;
 
 interface RoutedImp {
   readonly id: string;
@@ -75,6 +95,9 @@ export interface ProxyListener {
 export interface ProxyIngress {
   readonly listen: (options: ListenOnPort | ListenOnSocket) => ProxyListener;
   readonly findLabel: (label: string) => Promise<FoundLabel | null>;
+
+  // the page that the proxy itself answers with, for a listener that isn't the proxy's
+  readonly buildErrorPage: (status: number, detail: string) => Response;
 }
 
 export interface OpenedGuest {
@@ -102,11 +125,12 @@ export interface ProxyImps {
   readonly followImps: (which: 'shown', listener: (change: ImpChange) => void) => () => void;
   readonly readImp: (id: string) => Promise<Imp | null>;
 
-  // wakes the imp, and counts the request as a use before any wait
+  // Wakes the imp, and counts the request as a use before any wait. It refuses with NOT_FOUND when
+  // the imp is gone or the route's check says no, and with any other code while work holds the imp.
   readonly openGuest: (
     route: Pick<ImpRoute, 'id' | 'label' | 'by'>,
     signal: AbortSignal,
-  ) => Promise<OpenedGuest>;
+  ) => Promise<OpenedGuest | Refused>;
 }
 
 export interface ForwardOptions {

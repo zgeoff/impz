@@ -15,7 +15,7 @@ import type { HttpsService } from './https-service';
 import type { HttpsConfig } from './read-https-config';
 import { requireHttpsLabel } from './require-https-label';
 import type { ReservedHost } from './require-https-label';
-import type { BuildErrorPage, HttpsInfo, ReadTailnet, StartLoop, WriteFile } from './types';
+import type { HttpsInfo, ReadTailnet, StartLoop, WriteFile } from './types';
 
 interface BuildHttpsOptions {
   readonly config: HttpsConfig;
@@ -29,7 +29,6 @@ interface BuildHttpsOptions {
   readonly fetch: typeof fetch;
   readonly startLoop: StartLoop;
   readonly writeFile: WriteFile;
-  readonly buildErrorPage: BuildErrorPage;
   readonly log: Log;
 }
 
@@ -72,7 +71,6 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsFeature {
     readServePorts: options.readServePorts,
     now: options.clock.now,
     startLoop: options.startLoop,
-    buildErrorPage: options.buildErrorPage,
     log,
   });
 

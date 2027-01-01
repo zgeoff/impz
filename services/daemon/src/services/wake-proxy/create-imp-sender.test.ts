@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { setImmediate } from 'node:timers/promises';
+import { buildRefused } from '../../core/tables/refused';
+import type { Refused } from '../../core/tables/refused';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { buildMockImpRoute } from '../../test-utils/network/build-mock-imp-route';
 import { createConnections } from './create-connections';
@@ -20,7 +22,7 @@ function setupTest() {
 
   const end = mock(() => {});
   const guest = { imp, wokeMs: 10, end };
-  const openGuest = mock<() => Promise<OpenedGuest>>(() => Promise.resolve(guest));
+  const openGuest = mock<() => Promise<OpenedGuest | Refused>>(() => Promise.resolve(guest));
   const waitForPort = mock(() => Promise.resolve(true));
   const readImp = mock(() => Promise.resolve(imp));
   const release = mock(() => {});
@@ -33,7 +35,7 @@ function setupTest() {
     imps: { openGuest, readImp },
     waitForPort,
     addConnection: connections.addConnection,
-    logger: { warning: mock() },
+    log: { info: () => {}, warn: () => {} },
   });
 
   return {
@@ -73,6 +75,87 @@ test('it releases a public request whose wake throws', async () => {
     page: expect.toInclude('This site is not available right now.'),
     releases: 1,
     forwards: 0,
+  });
+});
+
+test.each([
+  [
+    'tailnet',
+    buildRefused('NOT_FOUND', 'it is gone'),
+    { status: 404, retryAfter: null, detail: 'There is no imp named orchard.' },
+  ],
+  [
+    'tailnet',
+    buildRefused('MOVING', 'it moves', { retryAfterS: 4 }),
+    { status: 503, retryAfter: '4', detail: 'orchard could not wake: it moves' },
+  ],
+  [
+    'tailnet',
+    buildRefused('BUSY', 'work holds it'),
+    { status: 503, retryAfter: '30', detail: 'orchard could not wake: work holds it' },
+  ],
+  [
+    'public',
+    buildRefused('NOT_FOUND', 'it is gone'),
+    { status: 404, retryAfter: null, detail: 'No public imp here.' },
+  ],
+  [
+    'public',
+    buildRefused('MOVING', 'it moves', { retryAfterS: 4 }),
+    { status: 503, retryAfter: '4', detail: 'This site is not available right now.' },
+  ],
+] as const)(
+  'it answers a %s request whose wake is refused with %o, and releases it',
+  async (visitor, refusal, answer) => {
+    const ctx = setupTest();
+
+    ctx.openGuest.mockResolvedValueOnce(refusal);
+
+    const response = await ctx.send(ctx.request, { ...ctx.route, visitor }, ctx.forward);
+
+    expect({
+      status: response?.status,
+      retryAfter: response?.headers.get('retry-after'),
+      page: await response?.text(),
+      releases: ctx.release.mock.calls.length,
+      forwards: ctx.forward.mock.calls.length,
+    }).toStrictEqual({
+      status: answer.status,
+      retryAfter: answer.retryAfter,
+      page: expect.toInclude(`<p>${answer.detail}</p>`),
+      releases: 1,
+      forwards: 0,
+    });
+  },
+);
+
+test('it answers a public route that ended before its wake was refused as no imp', async () => {
+  const ctx = setupTest();
+
+  const routeEnd = new AbortController();
+
+  ctx.openGuest.mockImplementationOnce(() => {
+    routeEnd.abort();
+
+    return Promise.resolve(buildRefused('MOVING', 'it moves', { retryAfterS: 4 }));
+  });
+
+  const response = await ctx.send(
+    ctx.request,
+    { ...ctx.route, visitor: 'public', until: routeEnd.signal },
+    ctx.forward,
+  );
+
+  expect({
+    status: response?.status,
+    retryAfter: response?.headers.get('retry-after'),
+    page: await response?.text(),
+    releases: ctx.release.mock.calls.length,
+  }).toStrictEqual({
+    status: 404,
+    retryAfter: null,
+    page: expect.toInclude('<p>No public imp here.</p>'),
+    releases: 1,
   });
 });
 

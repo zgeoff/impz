@@ -906,6 +906,7 @@ test('it warns of a listener that fails to stop, and takes the new addresses', a
         close: () => Promise.reject(new Error('the socket is stuck')),
       }),
       findLabel: () => Promise.resolve(null),
+      buildErrorPage: (status, detail) => new Response(detail, { status }),
     },
     domain: 'imp.test',
     apiHost: 'imp.test',

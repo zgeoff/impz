@@ -1,21 +1,27 @@
 import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
-import type { Logger } from '@logtape/logtape';
-import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import type { UpstreamSocket } from '../../platform/http/types';
-import type { StartTimer } from '../../platform/process/start-timer';
-import { tapStream } from '../../platform/process/tap-stream';
+import type { UpstreamSocket } from '@impz/shared/sockets/types';
+import { tapStream } from '@impz/shared/streams/tap-stream';
+import type { Log } from '../../core/tables/types';
 import { buildRoutePage } from './build-route-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
-import type { ForwardOptions, ProxyServer } from './types';
+import type {
+  ForwardOptions,
+  OpenUpstreamSocket,
+  ProxyServer,
+  StartTimer,
+  StripSessionCookie,
+} from './types';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 
 interface ForwarderDeps {
   readonly peerHeader: string;
   readonly registerPeer: (path: string, address: string) => string | undefined;
-  readonly logger: Pick<Logger, 'warning'>;
+  readonly log: Pick<Log, 'warn'>;
   readonly startTimer: StartTimer;
+  readonly stripSessionCookie: StripSessionCookie;
+  readonly openUpstreamSocket: OpenUpstreamSocket;
   readonly upstreamSocketTimeoutMs?: number;
 }
 
@@ -50,7 +56,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     const client = server.requestIP(request)?.address;
 
     const upstreamHeaders = buildUpstreamHeaders(request, {
-      toApi: route === null,
+      stripSessionCookie: route === null ? null : deps.stripSessionCookie,
       forwardsHost: route?.keepsForwardedHost === true,
       client,
       protocol: url.protocol.slice(0, -1),
@@ -133,7 +139,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
                 release();
 
                 if (end.kind === 'error') {
-                  deps.logger.warning('the upstream closed {method} {path} mid-stream: {reason}', {
+                  deps.log.warn('the upstream closed {method} {path} mid-stream: {reason}', {
                     ...(route !== null && { imp: route.label }),
                     method: request.method,
                     path: url.pathname,
@@ -175,7 +181,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     const pending: (string | ArrayBuffer)[] = [];
 
     try {
-      upstream = await openUpstreamSocket(target, protocols, options.headers, {
+      upstream = await deps.openUpstreamSocket(target, protocols, options.headers, {
         timeoutMs: upstreamSocketTimeoutMs,
         startTimer: deps.startTimer,
         signal,

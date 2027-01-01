@@ -1,20 +1,24 @@
 import { getErrorMessage } from '@impz/shared';
 import { isRecord } from '@zgeoff/std';
-import { ImpClaimError } from '../../core/claims/imp-claim-error';
-import { isImpdError } from '../../platform/errors/impd-error';
+import { isRefused } from '../../core/tables/refused';
 import { buildNotFoundPage, buildRoutePage } from './build-route-page';
 import type { ImpRoute } from './types';
 
+// Takes the refusal of a wake, or the error that it threw.
 export function buildWakeErrorPage(
   route: Pick<ImpRoute, 'label' | 'visitor'>,
-  error: unknown,
+  failure: unknown,
 ): Response {
-  if (isImpdError(error, 'NOT_FOUND')) {
+  const refusal = isRefused(failure) ? failure : null;
+
+  if (refusal?.code === 'NOT_FOUND') {
     return buildNotFoundPage(route);
   }
 
-  return buildRoutePage(route, 503, `${route.label} could not wake: ${getErrorMessage(error)}`, {
-    ...(error instanceof ImpClaimError && { retryAfterS: pickRetryAfterS(error.data) }),
+  const reason = refusal === null ? getErrorMessage(failure) : refusal.message;
+
+  return buildRoutePage(route, 503, `${route.label} could not wake: ${reason}`, {
+    ...(refusal !== null && { retryAfterS: pickRetryAfterS(refusal.data) }),
   });
 }
 

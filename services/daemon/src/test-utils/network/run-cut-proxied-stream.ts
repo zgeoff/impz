@@ -5,7 +5,6 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { createForwardedPeers } from '../../services/wake-proxy/forwarded-peers';
 import { seedProjectImp } from '../platform/seed-project-imp';
@@ -37,7 +36,6 @@ const proxy = startTestWakeProxy({
   imps: {
     openGuest: () => Promise.resolve({ imp, wokeMs: null, available: true, end: () => {} }),
   },
-  logger: getImpdLogger('proxy'),
   peers: createForwardedPeers(Date.now),
   ports: { proxy: 0, slot: () => 0 },
 });

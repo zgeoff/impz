@@ -2,14 +2,11 @@ import { collectHostLabels, formatHostLabel, formatServiceLabel } from '@impz/ap
 import type { ImpAddress } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { createSemaphore } from '@impz/shared/limits/semaphore';
-import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import type { Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
-import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
+import { buildErrorPage } from './build-error-page';
 import { createConnections } from './create-connections';
 import { createImpSender } from './create-imp-sender';
 import { createLabelMap } from './create-label-map';
@@ -26,11 +23,14 @@ import type {
   ImpRoute,
   ListenOnPort,
   ListenOnSocket,
+  OpenUpstreamSocket,
   ProxyImps,
   ProxyIngress,
   ProxyListener,
   ProxyRoute,
   ProxyServer,
+  StartTimer,
+  StripSessionCookie,
 } from './types';
 import { waitForPort } from './wait-for-port';
 
@@ -51,8 +51,10 @@ export interface WakeProxyDeps {
 
   // the name that the tailnet has for this host; null on a host that is on none
   readonly readTailnetHost: (() => Promise<string>) | null;
-  readonly logger?: Pick<Logger, 'warning'> | undefined;
-  readonly startTimer?: StartTimer | undefined;
+  readonly log: Pick<Log, 'info' | 'warn'>;
+  readonly startTimer: StartTimer;
+  readonly stripSessionCookie: StripSessionCookie;
+  readonly openUpstreamSocket: OpenUpstreamSocket;
   readonly serviceStartTimeoutMs?: number | undefined;
   readonly upstreamSocketTimeoutMs?: number | undefined;
   readonly maxUpstreamQueueBytes?: number | undefined;
@@ -67,8 +69,8 @@ interface FreedLease {
 
 export function createWakeProxy(deps: WakeProxyDeps) {
   const settings = deps.settings;
-  const logger = deps.logger ?? getImpdLogger('proxy');
-  const startTimer = deps.startTimer ?? startRealTimer;
+  const log = deps.log;
+  const startTimer = deps.startTimer;
   const labels = createLabelMap();
   const connections = createConnections();
   const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
@@ -87,8 +89,10 @@ export function createWakeProxy(deps: WakeProxyDeps) {
     peerHeader: PEER_HEADER,
     registerPeer: (path, address) =>
       isCallerPath(path) ? deps.peers.register(address) : undefined,
-    logger,
+    log,
     startTimer,
+    stripSessionCookie: deps.stripSessionCookie,
+    openUpstreamSocket: deps.openUpstreamSocket,
     ...(deps.upstreamSocketTimeoutMs !== undefined && {
       upstreamSocketTimeoutMs: deps.upstreamSocketTimeoutMs,
     }),
@@ -105,7 +109,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
         timeoutMs: deps.serviceStartTimeoutMs ?? SERVICE_START_TIMEOUT_MS,
       }),
     addConnection: connections.addConnection,
-    logger,
+    log,
   });
 
   const answerRoute = (
@@ -155,7 +159,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
         try {
           route = await at.route(request);
         } catch (error) {
-          logger.warning('cannot find where a request goes: {error}', {
+          log.warn('cannot find where a request goes: {error}', {
             error: getErrorMessage(error),
           });
 
@@ -169,7 +173,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
   const ports = createPortListeners({
     portOfSlot: settings.portOfSlot,
-    logger,
+    log,
     startServer: (port, owner) =>
       startServer({ port, route: () => buildImpRoute(buildOwnLabel(owner.id, owner.label)) }),
   });
@@ -244,7 +248,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
         try {
           await ports.followImp(id, change.after);
         } catch (error) {
-          logger.warning('cannot change the port of {imp}: {error}', {
+          log.warn('cannot change the port of {imp}: {error}', {
             imp: id,
             error: getErrorMessage(error),
           });
@@ -266,7 +270,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
     state.main = startServer({ port: settings.mainPort, route: readMainRoute });
 
-    getImpdLogger('proxy').info('proxy on :{proxyPort}', {
+    log.info('proxy on :{proxyPort}', {
       proxyPort: String(settings.shownPort),
     });
 
@@ -289,6 +293,7 @@ export function createWakeProxy(deps: WakeProxyDeps) {
 
   const ingress: ProxyIngress = {
     findLabel,
+    buildErrorPage,
     listen: (options): ProxyListener => {
       if (state.stopped !== null) {
         throw new Error('impd is stopping, so it opens no more listeners');

@@ -1,4 +1,4 @@
-import { stripSessionCookie } from '../../platform/http/session-cookie';
+import type { StripSessionCookie } from './types';
 
 // hop-by-hop headers (RFC 9110 7.6.1) stay on their own hop
 export const HOP_HEADERS = [
@@ -14,7 +14,8 @@ export const HOP_HEADERS = [
 ];
 
 interface UpstreamHeaderOptions {
-  readonly toApi: boolean;
+  // null for impd's own API, which reads the session
+  readonly stripSessionCookie: StripSessionCookie | null;
   readonly forwardsHost: boolean;
   readonly client: string | undefined;
   readonly protocol: string;
@@ -24,8 +25,6 @@ export function buildUpstreamHeaders(
   request: Request,
   options: Readonly<UpstreamHeaderOptions>,
 ): Headers {
-  const keepSession = options.toApi;
-
   const headers = new Headers(request.headers);
 
   for (const header of HOP_HEADERS) {
@@ -41,7 +40,8 @@ export function buildUpstreamHeaders(
   // a browser sends the dashboard's session cookie to every port of this
   // host, imps' ports too, and an imp must not get it
   const cookie = headers.get('cookie');
-  const kept = cookie === null || keepSession ? cookie : stripSessionCookie(cookie);
+  const strip = options.stripSessionCookie;
+  const kept = cookie === null || strip === null ? cookie : strip(cookie);
 
   if (kept === null) {
     headers.delete('cookie');

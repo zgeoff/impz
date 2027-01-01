@@ -1,4 +1,4 @@
-import { buildErrorPage } from '../../platform/http/proxy/build-error-page';
+import { buildErrorPage } from './build-error-page';
 import type { ImpRoute } from './types';
 
 // a stranger on the internet learns no more than the status

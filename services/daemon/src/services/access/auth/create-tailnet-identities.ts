@@ -1,8 +1,8 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
+import { createTtlCache } from '@impz/shared/caches/create-ttl-cache';
 import * as z from 'zod';
 import type { Principal } from '../../../api/types';
 import type { CommandRunner } from '../../../platform/process/command-runner';
-import { createTtlCache } from '../../../platform/process/create-ttl-cache';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { toPrincipalId } from '../principal/to-principal-id';
 import type { TailscaleStatus } from './tailscale-status';

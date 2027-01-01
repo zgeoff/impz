@@ -9,6 +9,7 @@ export function buildStubProxyListen() {
     events,
     routes,
     findLabel: () => Promise.resolve(null),
+    buildErrorPage: (status: number, detail: string) => new Response(detail, { status }),
     listen: (options: ListenOnPort | ListenOnSocket) => {
       invariant('port' in options, 'the stub serves no Unix socket');
 

@@ -8,11 +8,11 @@ function setupTest() {
 
   const taken = new Set<number>();
 
-  const warning = mock();
+  const warning = mock(() => {});
 
   const ports = createPortListeners({
     portOfSlot: (slot) => 40_000 + slot,
-    logger: { warning },
+    log: { warn: warning },
     startServer: (port, owner) => {
       if (taken.has(port)) {
         throw new Error('the port is taken');

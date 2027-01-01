@@ -644,16 +644,8 @@
             "services/daemon/src/platform/db/migrations/migration-046-move-grants-to-mcp-auth.test.ts",
             "services/daemon/src/api/public-listener.test.ts"
           ],
-          "daemon-wake-proxy": ["services/daemon/src/services/wake-proxy/**"],
           "daemon-wake-proxy-contract": ["services/daemon/src/services/wake-proxy/types.ts"],
           "daemon-wake-proxy-peers": ["services/daemon/src/services/wake-proxy/forwarded-peers.ts"],
-          "daemon-wake-proxy-inputs": [
-            "services/daemon/src/core/claims/imp-claim-error.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/http/{open-upstream-socket,send-or-close,send-upstream-or-close,session-cookie,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/http/proxy/build-error-page.ts",
-            "services/daemon/src/platform/process/{create-ttl-cache,get-impd-logger,start-real-timer,start-timer,tap-stream}.ts"
-          ],
           "daemon-tailnet-names-config": [
             "services/daemon/src/features/tailnet-names/tailnet-names-config.ts"
           ],
@@ -707,7 +699,7 @@
           "daemon-access-platform": [
             "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
             "services/daemon/src/platform/db/{db,list-imps,list-visible-rows,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
-            "services/daemon/src/platform/process/{command-runner,create-ttl-cache,get-impd-logger}.ts"
+            "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
           ],
           "daemon-standalone-access-tables": [
             "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts"
@@ -789,8 +781,8 @@
             "services/daemon/src/core/life/leases/types.ts",
             "services/daemon/src/platform/db/{list-imps,list-visible-rows,open-database,to-imp-owner,types}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-or-close,send-upstream-or-close,send-with-ca,to-sendable-close-code,types}.ts",
-            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer,tap-stream,ticker}.ts",
+            "services/daemon/src/platform/http/{no-idle-timeout-s,open-upstream-socket,send-with-ca}.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,start-real-timer,start-timer,ticker}.ts",
             "services/daemon/src/vm/agent-client/exec-stream.ts",
             "services/daemon/src/core/drivers/vm/types.ts"
           ],
@@ -1531,7 +1523,7 @@
               "services/daemon/src/services/programs/**",
               "services/daemon/src/services/network-policy/**/*.test.ts",
               "services/daemon/src/services/secrets-and-grants/**/*.test.ts",
-              "services/daemon/src/services/wake-proxy/**"
+              "services/daemon/src/services/wake-proxy/*.test.ts"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts", "daemon-wake-proxy-contract"],
@@ -1632,13 +1624,6 @@
             "to": ["daemon-parts"],
             "allow": ["daemon-session-log-port", "daemon-session-log-test-inputs"],
             "reason": "The driver's tests build the metadata of a log as the tests of sessions do."
-          },
-          {
-            "name": "daemon-wake-proxy-dependencies",
-            "from": ["daemon-wake-proxy"],
-            "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-wake-proxy", "daemon-part-contracts", "daemon-wake-proxy-inputs"],
-            "reason": "The wake proxy is a registered part. It uses the HTTP and process helpers of the platform, and the composition root passes in the calls to imps."
           },
           {
             "name": "daemon-checkpoints-dependencies",

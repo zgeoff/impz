@@ -4,7 +4,11 @@ import type { Refused } from '../tables/refused';
 export class ImpClaimError extends ImpdError {
   override name = 'ImpClaimError';
 
+  readonly refusal: Refused;
+
   constructor(refusal: Refused) {
     super(refusal.code, { message: refusal.message, data: refusal.data });
+
+    this.refusal = refusal;
   }
 }

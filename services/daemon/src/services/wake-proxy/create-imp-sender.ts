@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
-import type { Logger } from '@logtape/logtape';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { isRefused } from '../../core/tables/refused';
+import type { Log } from '../../core/tables/types';
 import { buildNotFoundPage, buildRoutePage } from './build-route-page';
 import { buildWakeErrorPage } from './build-wake-error-page';
 import type { createConnections } from './create-connections';
@@ -12,7 +12,7 @@ interface ImpSenderDeps {
   readonly imps: Pick<ProxyImps, 'openGuest' | 'readImp'>;
   readonly waitForPort: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
   readonly addConnection: ReturnType<typeof createConnections>['addConnection'];
-  readonly logger: Pick<Logger, 'warning'>;
+  readonly log: Pick<Log, 'info' | 'warn'>;
 }
 
 export function createImpSender(deps: Readonly<ImpSenderDeps>) {
@@ -57,13 +57,18 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       release();
     };
 
+    const buildFailedWake = (failure: unknown): Response =>
+      hasEnded() ? buildNotFoundPage(route) : buildWakeErrorPage(route, failure);
+
     const openGuest = async (): Promise<OpenedGuest | Response> => {
       try {
         signal.throwIfAborted();
 
-        return await deps.imps.openGuest(route, signal);
+        const opened = await deps.imps.openGuest(route, signal);
+
+        return isRefused(opened) ? buildFailedWake(opened) : opened;
       } catch (error) {
-        return hasEnded() ? buildNotFoundPage(route) : buildWakeErrorPage(route, error);
+        return buildFailedWake(error);
       }
     };
 
@@ -95,7 +100,12 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       });
 
       if (guest.wokeMs !== null) {
-        logWake(route.label, request, guest.wokeMs);
+        deps.log.info('woke in {wokeMs}ms for {method} {path}', {
+          imp: route.label,
+          wokeMs: String(guest.wokeMs),
+          method: request.method,
+          path: new URL(request.url).pathname,
+        });
       }
 
       const service = route.service;
@@ -118,7 +128,7 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
           readImp: deps.imps.readImp,
           waitForPort: deps.waitForPort,
         }).catch((error: unknown) => {
-          deps.logger.warning('could not check service for {imp}: {reason}', {
+          deps.log.warn('could not check service for {imp}: {reason}', {
             imp: route.label,
             reason: getErrorMessage(error),
           });
@@ -157,14 +167,4 @@ export function createImpSender(deps: Readonly<ImpSenderDeps>) {
       }
     }
   };
-}
-
-function logWake(label: string, request: Request, wokeMs: number): void {
-  getImpdLogger('proxy')
-    .with({ imp: label })
-    .info('woke in {wokeMs}ms for {method} {path}', {
-      wokeMs: String(wokeMs),
-      method: request.method,
-      path: new URL(request.url).pathname,
-    });
 }

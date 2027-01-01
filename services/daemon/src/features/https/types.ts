@@ -18,5 +18,3 @@ export type WriteFile = (path: string, text: string, options: FileOptions) => vo
 interface FileOptions {
   readonly mode: number;
 }
-
-export type BuildErrorPage = (status: number, detail: string) => Response;
