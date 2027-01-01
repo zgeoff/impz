@@ -60,7 +60,12 @@ export function runMoveTrial(input: Readonly<MoveTrialInput>): Promise<MoveTrial
     const retries = { waitMs: 2 };
     const givers: { giveUp: (() => Promise<void>) | null } = { giveUp: null };
     const own = { boundaries: { moves: { pickWaitMs: () => retries.waitMs } } };
-    const killable = { ...own, ...victim.options };
+
+    const killable = {
+      ...victim.options,
+      boundaries: { ...own.boundaries, ...victim.options.boundaries },
+    };
+
     const isSource = input.victim === 'source';
     const sendCall: PeerHook = (request, forward) => victim.sendCall(() => forward(request));
     const answerCall: PeerHook = (request, forward) => victim.answerCall(() => forward(request));

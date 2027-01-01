@@ -187,6 +187,9 @@ export function buildKillPoints(stopAt: StopAt) {
       unwound.reject(new Error('the killed program unwinds'));
     },
     wrapDatabase,
+
+    // a call that is no point itself, yet never goes on once the program is dead
+    runCall: runTracked,
     wrapCall: <T>(method: string, run: (signal: AbortSignal) => Promise<T>) =>
       withBoundary({ kind: 'driver', method }, () => run(controller.signal)),
   };

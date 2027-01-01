@@ -1,10 +1,8 @@
 import { onTestFinished } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
 import invariant from 'tiny-invariant';
 import { signPeerAnswer } from '../../features/moves/peers/sign-peer-answer';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
@@ -94,7 +92,6 @@ export async function createMoveHosts(
       },
       boundaries: {
         ...own.boundaries,
-        runCommand: createStubBindMounts(own.boundaries?.runCommand ?? runCommand),
         moves: {
           fetch: hook === undefined ? send : (request) => hook(request, send),
           readTapMac: readStubTapMac,

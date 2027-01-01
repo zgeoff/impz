@@ -1,7 +1,8 @@
 import { once } from 'node:events';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, stat } from 'node:fs/promises';
 import { runCommand } from '@impz/process-bun';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { createStubBindMounts } from '@impz/testing/stand-in/vm/create-stub-bind-mounts';
 import { ignoreRejection } from '@zgeoff/std';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -41,6 +42,11 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
   const starts = { count: 0, answering: 1 };
   const readLife = (): KillPoints | undefined => lives[starts.count - 1];
 
+  // the life that made each bind mount
+  const binds = new Map<string, KillPoints | undefined>();
+
+  const runBinds = createStubBindMounts(runCommand);
+
   const restart = async (host: Lives<unknown>['host']): Promise<void> => {
     // an impd that died as it started never closed its sockets, so the next takes other ports
     await (starts.count === 1
@@ -71,6 +77,24 @@ export function createKillableHost(stack: Readonly<AsyncDisposableStack>, deaths
       return life === undefined ? storage : wrapWrites(storage, life);
     },
     wrapDatabase: (db) => readLife()?.wrapDatabase(db) ?? db,
+    boundaries: {
+      // A dead impd closes no view of a saved file. If this one did, it would take the folder away
+      // while the next one closes what it finds there.
+      runCommand: (argv, commandOptions) => {
+        const [command, action] = argv;
+        const target = argv.at(-1) ?? '';
+
+        if (command === 'mount' && action === '--bind') {
+          binds.set(target, readLife());
+        }
+
+        const isMount = command === 'mount' || command === 'umount';
+        const life = isMount ? binds.get(target) : undefined;
+        const run = () => runBinds(argv, commandOptions);
+
+        return life === undefined ? run() : life.runCall(run);
+      },
+    },
   } satisfies TestImpdOptions;
 
   return {
@@ -247,11 +271,21 @@ async function runUntilDeath<T>(
 
   if (life.hasStopped()) {
     await life.stopped;
+    await waitForFileSteps();
 
     return null;
   }
 
   return done;
+}
+
+// A dead impd still runs the file steps between two calls that park, such as the few that make the
+// folder of a view before its bind. Each round here takes as long as one such step, so they have all
+// run before the next impd looks at the disk.
+async function waitForFileSteps(): Promise<void> {
+  for (let round = 0; round < 25; round += 1) {
+    await stat(import.meta.path);
+  }
 }
 
 function readDeath(life: KillPoints): string | null {
