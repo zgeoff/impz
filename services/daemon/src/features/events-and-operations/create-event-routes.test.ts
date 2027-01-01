@@ -1015,6 +1015,68 @@ test('it gives every imp in a snapshot, and the end of the log', async () => {
   });
 });
 
+test('it gives an imp the same fields in a snapshot, an event and imps.get', async () => {
+  // the DNS provider never answers, so the record of the public address stays late
+  network.use(
+    http.get('https://acme-v02.api.letsencrypt.org/directory', () => HttpResponse.error()),
+    http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.error()),
+  );
+
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev', project: 'shop' });
+
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: true, restarts: 7 },
+  });
+
+  await ctx.client.sessions.list({ name: 'shop/dev' });
+  await ctx.impd.idle.runCheck();
+  await ctx.client.imps.expose({ name: 'shop/dev', auth: 'none' });
+  await ctx.client.leases.acquire({ name: 'shop/dev', label: 'job', ttlSeconds: 60 });
+
+  const before = await ctx.client.events.snapshot();
+
+  await ctx.client.imps.update({ name: 'shop/dev', labels: { role: 'web' } });
+
+  const page = await ctx.client.events.list(before.position);
+  const snapshot = await ctx.client.events.snapshot();
+  const shown = await ctx.client.imps.get({ name: 'shop/dev' });
+
+  const [changed] = page.events;
+
+  invariant(changed?.ev === 'ImpChanged');
+
+  // imps.get adds only what its caller may do, the caller's own leases and a late DNS record
+  expect({ snapshot: snapshot.imps, event: changed.imp, shown }).toStrictEqual({
+    snapshot: [changed.imp],
+    event: expect.objectContaining({
+      labels: { role: 'web' },
+      leases: { leases: [], otherCount: 1 },
+      public: { auth: 'none' },
+    }),
+    shown: {
+      ...changed.imp,
+      canExec: true,
+      allowedActions: ['use', 'sleep', 'stop', 'update', 'copy', 'remove'],
+      leases: {
+        leases: [expect.objectContaining({ owner: expect.objectContaining({ label: 'job' }) })],
+        otherCount: 0,
+      },
+      public: { auth: 'none', warning: expect.stringContaining('is not written yet') },
+    },
+  });
+});
+
 test('it misses no change around a snapshot', async () => {
   const ctx = await setupTest();
 

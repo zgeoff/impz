@@ -221,8 +221,8 @@ The API server takes this function as `call.showImp`, for every feature whose an
 `buildView` puts the fields of all shares beside the core's, flat, so a client reads `imp.sessions`
 and `imp.leases` alike. `showCore(imp)`, pure code in this feature's `public.ts`, gives the
 [fields that come from the row alone](../contract/api/core-fields.ts). The
-[events](./events-and-operations.md) use it too, so an imp has one form everywhere. The other fields
-come from these:
+[event](./events-and-operations.md#what-an-event-says) for an imp that left its caller's sight has
+only these fields. The other fields come from these:
 
 | Field                            | From                                                                                                                                                                             |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

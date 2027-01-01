@@ -39,16 +39,18 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
 
 ## What an event says
 
-Declare the events in [`imp-event-schema.ts`](../../../libs/api/src/schemas/imp-event-schema.ts) in
-the API package. Keep them out of this feature's folder, because the core and the client use them in
-a build without this feature too. The test
+The API package holds the schema of each event that a client gets, with the reasons and the detail
+of a change, in [`imp-event-schema.ts`](../../../libs/api/src/schemas/imp-event-schema.ts). Keep
+these schemas out of this feature's folder, because the core and the client use them in a build
+without this feature too. The test
 `it creates, sleeps and wakes an imp in a build without Events and operations` in
 `scripts/generate/generate-public-api.test.ts` covers that build.
 
+The types below are the form that those schemas take in v9:
+
 ```ts
-// The imp as it was then: the fields of imps.get that come from its row, with the same names and
-// dates. showCore makes it from a core Imp.
-export type EventImp = CoreFields;
+// the view of imps.get, made for no one caller
+export type EventImp = ImpView;
 
 interface Placed {
   readonly position: EventPosition; // opaque to a client
@@ -122,8 +124,21 @@ The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind
 `disk-made`, `memory-spent`, `disk-measured`, `disk-fitted` and `disk-written` give no event, and no
 client hears of them.
 
-An event has none of the fields that features add to the view of an imp, because those can't be read
-as they were then. A client that shows one asks `imps.get` when an event names the imp.
+An event and a snapshot have the same view of an imp, with the names of `imps.get` and the fields
+that features add. The fields that come from the imp's row are as they were then, and the others,
+such as `sessions` and `ramMib`, are as they are at the read. Nothing needs a view with fewer
+fields, and it would break each client that reads events.
+
+The view is made for no one caller, so it differs from `imps.get` in these fields:
+
+- It has no `canExec` and no `allowedActions`, which say what one caller may do.
+- `leases` counts all leases in `otherCount` and lists none, because `imps.get` lists only the
+  caller's own.
+- `public` has no `warning` that the DNS record is late.
+
+When an imp leaves a caller's sight, its `ImpRemoved` has only the
+[fields that come from the row](../contract/api/core-fields.ts), because that caller may no longer
+read how the imp is now.
 
 ## Reading the log for one caller
 
@@ -135,6 +150,7 @@ export interface EventDeps {
   readonly operations: Pick<Core['operations'], 'list' | 'follow' | 'cancel'>;
   readonly transact: Core['transact'];
   readonly access: Pick<Access, 'canSee' | 'checkImp' | 'checkHost'>;
+  readonly showEventImps: (imps: readonly Imp[]) => Promise<readonly EventImp[]>;
   readonly stopping: Stop;
   readonly after: (ms: number) => Stop; // aborts after that long, for the 60 s and the comments
   readonly nowMs: () => number;
@@ -152,7 +168,7 @@ const readSnapshot = (deps: EventDeps, caller: Caller) =>
 
     const seen = imps.filter((each) => deps.access.canSee(caller, each));
 
-    return { position: end.next, imps: seen.map((each) => showCore(each)) };
+    return { position: end.next, imps: await deps.showEventImps(seen) };
   });
 ```
 
@@ -225,7 +241,8 @@ function pickChange(
 
 ## Constraints
 
-- An event shows the imp as it was then, never as it is at the read.
+- The fields of an event that come from the imp's row are as they were then, never as they are at
+  the read.
 - A caller's position moves past events that it may not see, and never tells what they were.
 - An event of a part, such as `CheckpointAdded`, is judged by the imp in it. One with no imp shows
   only to a caller with `manage` on the host.
@@ -312,19 +329,19 @@ Its only state is the position of each open stream.
 
 ## Behaviour kept and changed
 
-| Behaviour                                            | Here                                                          | Test                                                           |
-| ---------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| a client goes on after a restart                     | kept                                                          | `open-event-stream.test.ts`                                    |
-| a position of another log gives `Reset`              | kept                                                          | `create-event-routes.test.ts`                                  |
-| the words of `reason`, and what `detail` holds       | kept                                                          | `create-event-routes.test.ts`                                  |
-| an event has `ev` and `at`                           | kept                                                          | `create-event-routes.test.ts`                                  |
-| an event has `seq` and `logId`                       | changed: one opaque `position` for the two                    | the builder changes the clients' tests                         |
-| a part's event has its fields beside the envelope    | changed: in `body`, with the imp beside it                    | the builder changes the clients' tests                         |
-| the stream starts with a snapshot                    | changed: a call of its own, so `Reset` has one meaning        | the builder writes "it misses no change around a snapshot"     |
-| an event shows the imp as it is at the read          | changed: as it was then, without the fields that features add | the builder writes "it shows the imp of that moment"           |
-| an imp that leaves a caller's sight just goes silent | changed: `ImpRemoved`                                         | the builder writes "it removes an imp that leaves sight"       |
-| an unreadable event is left out                      | changed: `Unreadable`                                         | `create-event-check.test.ts`                                   |
-| only creates show as operations                      | changed: all work on an imp                                   | the builder writes "it shows a restore to who may see the imp" |
+| Behaviour                                              | Here                                                   | Test                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------- |
+| a client goes on after a restart                       | kept                                                   | `open-event-stream.test.ts`                                    |
+| a position of another log gives `Reset`                | kept                                                   | `create-event-routes.test.ts`                                  |
+| the words of `reason`, and what `detail` holds         | kept                                                   | `create-event-routes.test.ts`                                  |
+| an event has `ev` and `at`                             | kept                                                   | `create-event-routes.test.ts`                                  |
+| an event has `seq` and `logId`                         | changed: one opaque `position` for the two             | the builder changes the clients' tests                         |
+| a part's event has its fields beside the envelope      | changed: in `body`, with the imp beside it             | the builder changes the clients' tests                         |
+| the stream starts with a snapshot                      | changed: a call of its own, so `Reset` has one meaning | the builder writes "it misses no change around a snapshot"     |
+| an event has the view of `imps.get`, for no one caller | kept                                                   | `create-event-routes.test.ts`                                  |
+| an imp that leaves a caller's sight just goes silent   | changed: `ImpRemoved`                                  | the builder writes "it removes an imp that leaves sight"       |
+| an unreadable event is left out                        | changed: `Unreadable`                                  | `create-event-check.test.ts`                                   |
+| only creates show as operations                        | changed: all work on an imp                            | the builder writes "it shows a restore to who may see the imp" |
 
 ## Builder decides
 
@@ -340,7 +357,8 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it ends a dashboard stream at the session’s expiry` and
       `it ends an event stream when its token is removed` in
       `features/events-and-operations/create-event-routes.test.ts`
-- [ ] "it gives an imp the same fields in a snapshot, an event and imps.get" passes
+- [x] "it gives an imp the same fields in a snapshot, an event and imps.get" passes, and names each
+      field that differs, in `features/events-and-operations/create-event-routes.test.ts`
 - [x] "it misses no change around a snapshot" passes: an imp changes between the two reads, in
       `features/events-and-operations/create-event-routes.test.ts`
 - [x] A stream goes on from a position after a restart, with no event twice and none missing:
