@@ -42,8 +42,9 @@ export interface SeenImp extends Omit<Imp, 'coldBoots' | 'isBusy' | 'uses'> {
   readonly kind: ImpKind;
   readonly ip: string;
 
-  // the VM whose memory a sleeping imp has
-  readonly sleepVMID: string | null;
+  // the VM whose memory a sleeping imp has: undefined where only the saved memory can tell, and null
+  // for an event that named none
+  readonly sleepVMID: string | null | undefined;
 }
 
 interface UpdatedImp extends Pick<UpdateResult, 'warning'> {

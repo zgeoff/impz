@@ -60,7 +60,7 @@ export function wireImpViews(
     imageName: record.imageName ?? 'unknown',
     kind: record.kind,
     ip: record.ip,
-    sleepVMID: record.sleepVMID ?? null,
+    sleepVMID: record.sleepVMID,
     awakeMs:
       record.awakeMs +
       (record.awakeSince === null ? 0 : Math.max(0, atMs - record.awakeSince.getTime())),
