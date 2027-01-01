@@ -2,9 +2,7 @@ import { onTestFinished, spyOn } from 'bun:test';
 import type { MutationStatus, QueryClient } from '@tanstack/react-query';
 import invariant from 'tiny-invariant';
 
-// Arm immediately before submission. Let the first attempt run, then hold the next
-// attempt in TanStack's own pause state instead of waiting out its delay.
-export function holdMutationRetry(client: QueryClient) {
+export function pauseMutationRetry(client: QueryClient) {
   const cache = client.getMutationCache();
   const canRun = cache.canRun.bind(cache);
 

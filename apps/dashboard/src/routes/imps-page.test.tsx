@@ -9,8 +9,8 @@ import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { holdMutationRetry } from '../test-utils/hold-mutation-retry';
 import { IMPD_ORIGIN } from '../test-utils/impd-origin';
+import { pauseMutationRetry } from '../test-utils/pause-mutation-retry';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
 
@@ -22,7 +22,6 @@ async function setupTest() {
   const dashboardImpd = await startDashboardImpd(stack);
 
   return {
-    // Let the next handler forward or drop the request exactly as before.
     recordRequests: (path: 'imps/create' | 'events/stream') => {
       const attempts: number[] = [];
 
@@ -35,11 +34,9 @@ async function setupTest() {
       return attempts;
     },
     readCancelledCreate: async (
-      retry: Awaited<ReturnType<typeof holdMutationRetry>>,
+      retry: Awaited<ReturnType<typeof pauseMutationRetry>>,
       attempts: readonly number[],
     ) => {
-      const retried = await toSettledResult(retry.resume());
-
       await waitFor(() => {
         expect(retry.status).not.toBe('pending');
       });
@@ -48,7 +45,6 @@ async function setupTest() {
 
       return {
         delay: retry.delay,
-        retried: retried.status,
         status: retry.status,
         attempts: attempts.length,
         imps,
@@ -384,7 +380,7 @@ test('it sends a create again that never reached impd', async () => {
   await user.type(within(dialog).getByLabelText('Name'), 'box');
 
   const attempts = ctx.recordRequests('imps/create');
-  const paused = holdMutationRetry(rendered.queryClient);
+  const paused = pauseMutationRetry(rendered.queryClient);
 
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
@@ -460,7 +456,7 @@ test('it sends no create again once its dialog is closed', async () => {
   );
 
   const attempts = ctx.recordRequests('imps/create');
-  const paused = holdMutationRetry(rendered.queryClient);
+  const paused = pauseMutationRetry(rendered.queryClient);
 
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
@@ -470,9 +466,10 @@ test('it sends no create again once its dialog is closed', async () => {
 
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
+  const retried = await toSettledResult(retry.resume());
   const cancelled = await ctx.readCancelledCreate(retry, attempts);
 
-  expect(cancelled).toStrictEqual({
+  expect({ ...cancelled, retried: retried.status }).toStrictEqual({
     delay: 2000,
     retried: 'rejected',
     status: 'error',
@@ -505,7 +502,7 @@ test('it sends no create again once the page is left', async () => {
   );
 
   const attempts = ctx.recordRequests('imps/create');
-  const paused = holdMutationRetry(rendered.queryClient);
+  const paused = pauseMutationRetry(rendered.queryClient);
 
   await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
@@ -515,9 +512,10 @@ test('it sends no create again once the page is left', async () => {
 
   await act(() => rendered.router.navigate({ to: '/images' }));
 
+  const retried = await toSettledResult(retry.resume());
   const cancelled = await ctx.readCancelledCreate(retry, attempts);
 
-  expect(cancelled).toStrictEqual({
+  expect({ ...cancelled, retried: retried.status }).toStrictEqual({
     delay: 2000,
     retried: 'rejected',
     status: 'error',
@@ -685,7 +683,6 @@ test('it refetches every query when impd resets its stream', async () => {
 
   await within(row).findByText('sleeping');
 
-  // Include a view outside the active imp and system queries.
   const inactive = ['recent-images'];
 
   rendered.queryClient.setQueryData(inactive, ['base']);
