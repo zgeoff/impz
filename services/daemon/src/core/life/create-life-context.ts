@@ -105,8 +105,7 @@ export interface LifeContext extends LifeContextDeps {
   readonly tracker: UseTracker;
   readonly findPaths: (impId: string) => ImpPaths;
 
-  // the VMs that the startup adoption found, by imp ID: a row that an older impd wrote has no VM ID
-  // until the adoption ends, so its liveness reads the handle here
+  // the VMs that the startup adoption found, by imp ID
   readonly adoptedHandles: Map<string, VmHandle & { readonly hasLiveStrays?: boolean }>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly sightings: VMSightings;

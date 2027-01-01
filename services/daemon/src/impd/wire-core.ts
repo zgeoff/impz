@@ -29,6 +29,7 @@ import {
 } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import { makeImageCall } from './make-image-call';
+import { readImpdErrorCode } from './read-impd-error-code';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 import { wireBootTemplates } from './wire-boot-templates';
 import { wireVmDriver } from './wire-vm-driver';
@@ -118,7 +119,11 @@ export function wireCore(config: Config, deps: Readonly<ImpdDeps>, parts: Readon
   });
 
   const cleanUpOperation = createCleanUpOperation();
-  const backupOperations = createBackupOperations(() => Bun.randomUUIDv7());
+
+  const backupOperations = createBackupOperations({
+    newID: () => Bun.randomUUIDv7(),
+    readErrorCode: readImpdErrorCode,
+  });
 
   const { readInventory, ...readings } = createMemoryReadings({
     db: deps.db,
