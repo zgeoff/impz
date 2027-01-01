@@ -34,28 +34,28 @@ const memory = [
 function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   if (trial.cut === 'after stageDisk') {
     if (trial.variant === 'sleep') {
-      return [3, ...stage, 4, ...memory];
+      return [2, ...stage, 4, ...memory];
     }
 
-    return [1, 'vmState', 'agentReady', 3, ...stage, 3, ...stop, 2, 'before swapDisk'];
+    return [1, 'vmState', 'agentReady', 2, ...stage, 3, ...stop, 2, 'before swapDisk'];
   }
 
   if (trial.cut === 'after launch') {
     // Undo records when the launched VM could last have written to disk.
-    return [8, ...drop, 2];
+    return [7, ...drop, 2];
   }
 
   if (trial.variant === 'cancel-sleep' || trial.variant === 'cancel-stop') {
-    return [4, ...drop, 2];
+    return [3, ...drop, 2];
   }
 
   if (trial.variant === 'cancel') {
-    return [4, ...boot(trial), 1, ...drop, 2];
+    return [3, ...boot(trial), 1, ...drop, 2];
   }
 
   const savedAgain = xfs && trial.cut === 'retired' ? ['retired'] : [];
 
-  return [2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
+  return [1, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
 const launch = ['before bootVM', 3, 'before launch', 'boot', 'after launch'];
