@@ -377,8 +377,11 @@
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex}.ts"
           ],
           // who started a stored operation, and the key they may retry it with, as its row keeps them
-          "daemon-operation-starter": [
-            "services/daemon/src/core/events/{format-operation-principal,format-retry-key,parse-operation-principal,parse-retry-key}.ts"
+          "daemon-operation-starter-format": [
+            "services/daemon/src/core/events/{format-operation-principal,format-retry-key}.ts"
+          ],
+          "daemon-operation-starter-parse": [
+            "services/daemon/src/core/events/{parse-operation-principal,parse-retry-key}.ts"
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
@@ -1034,7 +1037,7 @@
             "from": ["daemon-core-create"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-format",
               "daemon-core-create",
               "daemon-platform",
               "daemon-held-record",
@@ -1184,7 +1187,7 @@
             "from": ["daemon-core-stop"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-format",
               "daemon-core-hooks",
               "daemon-core-stop",
               "daemon-sleep-types",
@@ -1201,7 +1204,7 @@
             "ignore": ["**/*.test.ts"],
             "from": ["daemon-core-remove"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-format",
               "daemon-core-remove",
               "daemon-removal-dependencies",
               "daemon-state-writer",
@@ -1216,7 +1219,7 @@
             "from": ["daemon-core-grow"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-format",
               "daemon-core-grow",
               "daemon-imp-operation-kinds",
               "daemon-disk-contract",
@@ -1445,7 +1448,7 @@
             ],
             "allow": [
               "daemon-imp-change",
-              "daemon-operation-starter",
+              "daemon-operation-starter-format",
               "daemon-imps-dependencies",
               "daemon-access-entries",
               "daemon-disk-contract",
@@ -1656,7 +1659,7 @@
             "from": ["daemon-events-and-operations"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-parse",
               "daemon-events-and-operations",
               "daemon-event-and-operation-contracts",
               "daemon-imp-operation-kinds"
@@ -2039,7 +2042,7 @@
             "from": ["daemon-api"],
             "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-parse",
               "daemon-api",
               "daemon-part-contracts",
               "daemon-platform"
@@ -2055,7 +2058,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
-              "daemon-operation-starter",
+              "daemon-operation-starter-parse",
               "daemon-access-contract",
               "daemon-access-surface-entries",
               "daemon-platform",
