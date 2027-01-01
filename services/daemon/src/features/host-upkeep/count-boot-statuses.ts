@@ -1,8 +1,7 @@
 import type { SystemInfo } from '@impz/api';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { BootStatus } from './types';
+import type { BootStatus, HostImp } from './types';
 
-export async function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
+export async function countBootStatuses<T extends Pick<HostImp, 'state'>>(
   imps: readonly T[],
   read: (imp: T) => Promise<BootStatus>,
 ): Promise<SystemInfo['bootStatus']> {

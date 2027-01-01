@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
+import { parseCpuInfo } from '../../vm/sleep/cpu-identity';
 import { isNestedCpu, readHostInfo } from './read-host-info';
 
 test('it reads the kernel, the CPU, its nesting, the pool and the boot templates', async () => {
@@ -15,6 +16,7 @@ test('it reads the kernel, the CPU, its nesting, the pool and the boot templates
         readHugetlbMib: () => Promise.resolve(0),
       },
     }),
+    parseCpuModel: (cpuInfo) => parseCpuInfo(cpuInfo).cpuModel,
     readBootTemplateCount: () => Promise.resolve(3),
   });
 
@@ -40,6 +42,7 @@ test('it reads no boot templates when impd keeps none, and no pool the host lack
         readHugetlbMib: () => Promise.resolve(0),
       },
     }),
+    parseCpuModel: (cpuInfo) => parseCpuInfo(cpuInfo).cpuModel,
     readBootTemplateCount: null,
   });
 
@@ -67,6 +70,7 @@ test('it reads a host it cannot read the CPU of as not nested', async () => {
         readHugetlbMib: () => Promise.resolve(0),
       },
     }),
+    parseCpuModel: (cpuInfo) => parseCpuInfo(cpuInfo).cpuModel,
     readBootTemplateCount: null,
   });
 
