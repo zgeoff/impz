@@ -386,7 +386,7 @@ test('it refuses a create once making room takes 60 s, tries no other victim, an
   const input = { name: 'dev', memoryMib: 1000 };
   const sleeping = ctx.fake.hold('sleep');
 
-  const created = await ctx.client.imps.create(input);
+  const created = await ctx.client.imps.startCreate(input);
 
   await sleeping.reached;
 
@@ -396,7 +396,7 @@ test('it refuses a create once making room takes 60 s, tries no other victim, an
   const refused = await toSettledResult(waitForOperation(ctx.client, created.id));
   const operation = await ctx.client.operations.get({ id: created.id });
   const left = await listImps(ctx.db);
-  const retried = await ctx.client.imps.create(input);
+  const retried = await ctx.client.imps.startCreate(input);
 
   await waitForOperation(ctx.client, retried.id);
 

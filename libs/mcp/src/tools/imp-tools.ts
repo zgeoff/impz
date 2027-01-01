@@ -9,6 +9,7 @@ import {
   pickServiceAddresses,
 } from '@impz/api';
 import { ORPCError, requireFeatures } from '@impz/client';
+import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { CALL_WAIT_SECONDS } from './constants';
 import { defineTool } from './define-tool';
@@ -136,12 +137,14 @@ export const IMP_TOOLS: readonly Tool[] = [
         context.guard.require(formatImpRef({ project: input.project, name }));
       }
 
-      const operation = await context.client.imps.create({
+      const begun = await context.client.imps.create({
         ...input,
         ...(name !== null && { name }),
       });
 
-      const text = await waitForCreate(context, operation.id);
+      invariant(begun.operationID !== null, 'a create stores its operation');
+
+      const text = await waitForCreate(context, begun.operationID);
 
       return { text };
     },

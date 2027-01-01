@@ -407,6 +407,12 @@ A ticked line names the test that proves it. The others stay open. Each path sta
 - [x] The same two pass for a template: `it answers with its operation before the work ends` and
       `it answers with the image when the work ends within the wait` in
       `impd/create-impd-templates.test.ts`
+- [x] The same two pass for a create and a resize:
+      `#imps.create answers with its operation before the imp is made`,
+      `#imps.create answers with the imp when it is made within the wait`,
+      `#imps.resizeDisk answers with its operation before the disk has grown` and
+      `#imps.resizeDisk answers with the larger imp when the disk grows within the wait` in
+      `features/imps-api/create-imps-api.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.

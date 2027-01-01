@@ -1,6 +1,6 @@
 import type { OperationRunner } from '@impz/durable';
 import { CAPTURE_KIND } from '../core/capture/read-open-captures';
-import { RESTORE_KIND } from '../core/events/constants';
+import { GROW_KIND, RESTORE_KIND } from '../core/events/constants';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../core/life/load/wake-params';
@@ -22,6 +22,13 @@ export const LIFE_KINDS: readonly string[] = [
   TEMPLATE_RESTORE_KIND,
   WAKE_KIND,
 ];
+
+const OWN_ROW_KINDS: ReadonlySet<string> = new Set([
+  GROW_KIND,
+  REMOVE_KIND,
+  RESTORE_KIND,
+  STOP_KIND,
+]);
 
 // The same runner, which stores the life work of an imp in the name of the caller who asked for it,
 // and tells that caller's call of it.
@@ -49,7 +56,7 @@ export function makeCallerRunner(
     },
     run: (id, guard) => {
       // these store their own row, in the transaction that checks their caller again
-      if (guard !== undefined && [STOP_KIND, REMOVE_KIND, RESTORE_KIND].includes(guard.kind)) {
+      if (guard !== undefined && OWN_ROW_KINDS.has(guard.kind)) {
         beginner.noteStored(id);
       }
 

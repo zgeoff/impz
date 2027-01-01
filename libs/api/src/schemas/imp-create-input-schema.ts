@@ -34,7 +34,7 @@ export const ImpCreateInputSchema = z.strictObject({
 
   backup: z.boolean().optional(),
 
-  // A create with a key that names an earlier create of the same caller returns that one's
-  // operation. impd keeps a key for 24 hours after its operation ends.
+  // A create with a key that names an earlier create of the same caller answers as that one does,
+  // and makes no second imp. impd keeps a key for 24 hours after its operation ends.
   retryKey: z.string().min(1).max(128).optional(),
 });

@@ -1452,14 +1452,16 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   const creating = await ctx.client.imps.create({ name: 'plot-7', image: 'base' });
 
-  await waitForOperation(ctx.client, creating.id);
+  const operationID = creating.operationID ?? '';
+
+  await waitForOperation(ctx.client, operationID);
 
   const [keyed] = await ctx.client.tokens
     .list()
     .then((tokens) => tokens.filter((token) => token.name === 'keyed'));
 
   const fingerprint = keyed?.sshKeys[0]?.fingerprint ?? '';
-  const inputs = ctx.buildInputs(creating.id, fingerprint);
+  const inputs = ctx.buildInputs(operationID, fingerprint);
 
   const aboveRead = [...ctx.declared]
     .filter(([, access]) => access.scope !== 'read')

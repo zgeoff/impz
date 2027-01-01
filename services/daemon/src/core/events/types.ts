@@ -4,6 +4,9 @@ import type { Refused } from '../tables/refused';
 export interface Begun<T> {
   // null when the work ended without storing any, such as a stop of a stopped imp
   readonly operationID: string | null;
+
+  // whether a repeated call found its work at the end, so the answer needs no wait
+  readonly isOver?: boolean;
   readonly ended: Promise<T | Refused>;
 }
 

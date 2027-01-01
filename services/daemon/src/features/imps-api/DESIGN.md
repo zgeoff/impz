@@ -25,9 +25,10 @@ view, without what depends on the caller.
 boots, and whether its next boot will be cold. impd reads the answer from the imp's row, its files
 and its own memory, and never from the event log, because impd prunes that log.
 
-A create answers once the imp is recorded, and impd goes on with its disk and its boot. A retry with
-the same key finds the first create. The caller's access is read again for a retry, since the imp
-may have moved out of the caller's sight.
+A create is stored work from the moment the imp is recorded: its answer names the operation, and
+impd goes on with the disk and the boot when the caller's wait is over. A retry with the same key
+follows the first create, so it ends with the same imp or the same failure. The caller's access is
+read again for a retry, since the imp may have moved out of the caller's sight.
 
 The [imps API design](../../../../../docs/design/features/imps-api.md) defines the calls and their
 answers, and lists what is still open.

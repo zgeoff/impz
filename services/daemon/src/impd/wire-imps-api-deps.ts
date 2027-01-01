@@ -50,7 +50,8 @@ export interface ImpsAPIWiring {
   readonly networks: CallerCreateDeps['networks'];
 }
 
-interface ImpsAPICore extends Pick<ImpsAPIDeps, 'readViewImps'> {
+interface ImpsAPICore
+  extends Pick<ImpsAPIDeps, 'readViewImps'>, Pick<CallerCreateDeps, 'stopping'> {
   readonly db: ImpDatabase;
 }
 
@@ -123,9 +124,11 @@ export function wireImpsAPIDeps(
       createImp: makeCallerCreate({
         ...wiring.governed,
         db: core.db,
+        stopping: core.stopping,
         now: clock.now,
         images: wiring.storedImages,
         networks: wiring.networks,
+        toSeenImp: wiring.views.toSeenImp,
       }),
       startImp: (ask) => readSeen(imps.startImp(toTarget(ask))),
       wakeImp: (ask, restartError) => readSeen(imps.wakeImp(toTarget(ask), restartError)),

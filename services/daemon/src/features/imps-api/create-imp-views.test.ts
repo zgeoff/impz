@@ -57,7 +57,7 @@ async function setupTest() {
 
         harness.fake.queue('boot', 'die');
 
-        const creating = await client.imps.create({ name: 'ash', image: 'base' });
+        const creating = await client.imps.startCreate({ name: 'ash', image: 'base' });
 
         await waitForOperation(client, creating.id);
 

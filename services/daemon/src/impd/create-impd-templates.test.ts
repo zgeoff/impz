@@ -396,7 +396,7 @@ test('it makes an imp from a template with one stored create, on its disk and wi
 
   const bootsBefore = ctx.fake.boots.length;
 
-  const started = await ctx.client.imps.create({ name: 'copy', image: 'tools' });
+  const started = await ctx.client.imps.startCreate({ name: 'copy', image: 'tools' });
   const ended = await waitForOperation(ctx.client, started.id);
 
   invariant(started.impId !== null);

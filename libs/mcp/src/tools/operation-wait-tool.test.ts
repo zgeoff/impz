@@ -109,7 +109,7 @@ test.each([
 
   ctx.fake.queue('boot', row.boot);
 
-  const operation = await ctx.client.imps.create({ name: 'prod' });
+  const operation = await ctx.client.imps.startCreate({ name: 'prod' });
 
   const answer = await ctx.callTool(
     'operation_wait',
@@ -127,7 +127,7 @@ test('it hides why a create failed when it cannot look up the imp that the failu
 
   ctx.fake.queue('boot', 'fail');
 
-  const operation = await ctx.client.imps.create({ name: 'prod' });
+  const operation = await ctx.client.imps.startCreate({ name: 'prod' });
 
   const client = createImpClient({ url: ctx.url, token: 'test-token' });
 
@@ -151,7 +151,7 @@ test('it hides why a create failed when it cannot look up the imp that the failu
 
 test('it returns why a create failed', async () => {
   const ctx = await setupTest({ cloneDisk: () => Promise.reject(new Error('the pool is full')) });
-  const operation = await ctx.client.imps.create({ name: 'dev' });
+  const operation = await ctx.client.imps.startCreate({ name: 'dev' });
   const answer = await ctx.callTool('operation_wait', { operation: operation.id });
 
   expect(answer).toMatchObject({

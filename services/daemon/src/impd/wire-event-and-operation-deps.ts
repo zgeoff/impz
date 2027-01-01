@@ -4,6 +4,7 @@ import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
+import { GROW_KIND } from '../core/events/constants';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
 import { startTimerAt } from '../platform/process/start-timer-at';
 import { createCallerChecks } from '../services/access/create-caller-checks';
@@ -94,7 +95,7 @@ export function wireEventAndOperationDeps(
     works: createWorkJournal(core, {
       listImpRecords: wiring.imps.listImpRecords,
       operations: wiring.governed.operations,
-      askedKinds: [wiring.governed.templateOperation.definition.kind],
+      askedKinds: [wiring.governed.templateOperation.definition.kind, GROW_KIND],
       lifeKinds: LIFE_KINDS,
       ...wiring.governed.beginner,
     }),

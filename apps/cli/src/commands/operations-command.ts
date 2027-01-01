@@ -13,7 +13,7 @@ const operationArg = {
 
 const listCommand = defineCommand({
   name: 'list',
-  description: 'List creates, checkpoint restores and parked work, with open operations first',
+  description: 'List the work that calls asked for and parked work, with open operations first',
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {

@@ -44,7 +44,7 @@ test('it sleeps an idle guest to boot another on a full host', async () => {
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, next));
 
-  const ended = await waitForOperation(ctx.client, started.id);
+  const ended = await waitForOperation(ctx.client, started.operationID ?? '');
 
   expect(ended).toMatchObject({ kind: 'imp.create', state: 'succeeded' });
 

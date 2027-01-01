@@ -325,7 +325,7 @@ test('it finds a VM that died right after its boot stopped on the next read', as
 
   ctx.fake.queue('boot', 'die');
 
-  const creating = await ctx.client.imps.create({ name: 'dev' });
+  const creating = await ctx.client.imps.startCreate({ name: 'dev' });
   const created = await waitForOperation(ctx.client, creating.id);
   const before = await readBrokenInvariants(ctx, false);
   const read = await ctx.client.imps.get({ name: 'dev' });
@@ -1040,7 +1040,7 @@ test('it finishes a create on the next impd, with one VM, when impd dies mid-cre
 
   const bootGate = ctx.fake.hold('boot');
 
-  const creating = await ctx.client.imps.create({ name: 'dev' });
+  const creating = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await bootGate.reached;
 

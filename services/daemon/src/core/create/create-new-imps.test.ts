@@ -5,6 +5,7 @@ import { readOperation } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
@@ -55,7 +56,7 @@ test('it returns the operation of a create while the disk is still being copied'
 
   const boot = ctx.fake.hold('boot');
 
-  const operation = await ctx.client.imps.create({ name: 'dev' });
+  const operation = await ctx.client.imps.startCreate({ name: 'dev' });
   const copying = await readImpByName(ctx.db, 'dev');
 
   ctx.advance(100);
@@ -96,13 +97,13 @@ test('it makes one imp for creates that share a retry key at once, and for one t
   const input = { image: 'ubuntu', retryKey: 'orchard-1' };
 
   const [first, second] = await Promise.all([
-    ctx.client.imps.create(input),
-    ctx.client.imps.create(input),
+    ctx.client.imps.startCreate(input),
+    ctx.client.imps.startCreate(input),
   ]);
 
   await waitForOperation(ctx.client, first.id);
 
-  const later = await ctx.client.imps.create(input);
+  const later = await ctx.client.imps.startCreate(input);
   const imps = await listImps(ctx.db);
 
   expect([second.id, later.id, later.state]).toStrictEqual([first.id, first.id, 'succeeded']);
@@ -114,41 +115,67 @@ test('it answers a retry with the first operation after impd restarts', async ()
 
   const input = { name: 'dev', retryKey: 'orchard-1' };
 
-  const first = await ctx.client.imps.create(input);
+  const first = await ctx.client.imps.startCreate(input);
 
   await waitForOperation(ctx.client, first.id);
 
   await ctx.restartImpd();
 
-  const retried = await ctx.client.imps.create(input);
+  const retried = await ctx.client.imps.startCreate(input);
 
   expect(retried).toMatchObject({ id: first.id, impId: first.impId, retryKey: 'orchard-1' });
 });
 
-test('it answers a repeated create after its image was removed', async () => {
+test('it answers a repeated create with the first imp after its image has gone', async () => {
   const ctx = await setupTest();
 
-  await ctx.createTestImage('tools');
+  await ctx.client.images.alias({ alias: 'tools', image: 'ubuntu' });
 
   const input = { name: 'dev', image: 'tools', retryKey: 'orchard-1' };
 
-  const created = await ctx.client.imps.create(input);
-  const ended = await waitForOperation(ctx.client, created.id);
+  const created = await ctx.client.imps.startCreate(input);
 
-  await ctx.client.imps.remove({ name: 'dev' });
-  await ctx.client.images.remove({ name: 'tools' });
+  await waitForOperation(ctx.client, created.id);
+
+  await ctx.client.images.unalias({ alias: 'tools' });
   await ctx.restartImpd();
 
-  const repeated = await ctx.client.imps.create(input);
+  const repeated = await ctx.buildRawClient(TEST_TOKEN).imps.create(input);
 
-  expect(repeated).toStrictEqual(ended);
+  expect(repeated).toStrictEqual({
+    operationID: created.id,
+    state: 'succeeded',
+    result: expect.objectContaining({ id: created.impId, name: 'dev' }),
+    error: null,
+  });
+});
+
+test('it refuses a repeated create whose imp was removed, and makes no other imp', async () => {
+  const ctx = await setupTest();
+
+  const input = { name: 'dev', retryKey: 'orchard-1' };
+
+  const created = await ctx.client.imps.startCreate(input);
+
+  await waitForOperation(ctx.client, created.id);
+
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  await expect(ctx.client.imps.startCreate(input)).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: created.impId },
+  });
+
+  const states = await ctx.listStates();
+
+  expect(states).toBeEmpty();
 });
 
 test('it refuses a retry key with other input and makes no second imp', async () => {
   const ctx = await setupTest();
-  const first = await ctx.client.imps.create({ name: 'dev', retryKey: 'orchard-1' });
+  const first = await ctx.client.imps.startCreate({ name: 'dev', retryKey: 'orchard-1' });
 
-  const conflicting = ctx.client.imps.create({ name: 'other', retryKey: 'orchard-1' });
+  const conflicting = ctx.client.imps.startCreate({ name: 'other', retryKey: 'orchard-1' });
 
   await expect(conflicting).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -168,8 +195,8 @@ test('it keeps the retry keys of two callers apart', async () => {
 
   const input = { image: 'ubuntu', retryKey: 'orchard-1' };
 
-  const mine = await ctx.client.imps.create(input);
-  const theirs = await ctx.buildClient(made.secret).imps.create(input);
+  const mine = await ctx.client.imps.startCreate(input);
+  const theirs = await ctx.buildClient(made.secret).imps.startCreate(input);
 
   await Promise.all([
     waitForOperation(ctx.client, mine.id),
@@ -188,7 +215,7 @@ test('it removes the imp and all it claimed when the disk copy fails, and keeps 
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const result = await ctx.readEnded(created.id);
   const leases = await listSlotLeases(ctx.db);
 
@@ -213,7 +240,7 @@ test('it keeps the imp in error when its boot fails, and gives the same reason',
 
   ctx.fake.queue('boot', 'fail');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const result = await ctx.readEnded(created.id);
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
@@ -267,7 +294,7 @@ test.each([
       },
     });
 
-    const created = await ctx.client.imps.create({ name: 'dev' });
+    const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
     await copying.promise;
 
@@ -338,7 +365,7 @@ test('it keeps the end of a create whose stuck clean-up a removal finishes', asy
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await ctx.readEnded(created.id);
 
@@ -408,7 +435,7 @@ test.each(['disk', 'cgroup'] as const)(
       throw new Error('the guest could not start');
     };
 
-    const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+    const created = await ctx.client.imps.startCreate({ name: 'dev', memoryMib: 512 });
     const pid = await booting.promise;
 
     await ctx.client.operations.cancel({ id: created.id });
@@ -416,7 +443,7 @@ test.each(['disk', 'cgroup'] as const)(
     gate.resolve(undefined);
 
     const cancelled = await ctx.readEnded(created.id);
-    const refused = await ctx.client.imps.create({ name: 'early', memoryMib: 512 });
+    const refused = await ctx.client.imps.startCreate({ name: 'early', memoryMib: 512 });
     const early = await ctx.readEnded(refused.id);
 
     ctx.fake.hooks.onUp = null;
@@ -430,7 +457,7 @@ test.each(['disk', 'cgroup'] as const)(
       expect(ctx.fake.alive.has(pid)).toBeFalse();
     });
 
-    const next = await ctx.client.imps.create({ name: 'next', memoryMib: 512 });
+    const next = await ctx.client.imps.startCreate({ name: 'next', memoryMib: 512 });
     const booted = await ctx.readEnded(next.id);
     const states = await ctx.listStates();
 
@@ -477,7 +504,7 @@ test.each(['oak', 'dev'] as const)(
       },
     });
 
-    const oak = await ctx.client.imps.create({ name: 'oak' });
+    const oak = await ctx.client.imps.startCreate({ name: 'oak' });
 
     await waitForOperation(ctx.client, oak.id);
 
@@ -496,7 +523,7 @@ test.each(['oak', 'dev'] as const)(
       throw new Error('the guest could not start');
     };
 
-    const created = await ctx.client.imps.create({ name: 'dev' });
+    const created = await ctx.client.imps.startCreate({ name: 'dev' });
     const pid = await booting.promise;
 
     await ctx.client.operations.cancel({ id: created.id });
@@ -549,7 +576,7 @@ test('it removes the imp of a failed create once its VM can be stopped', async (
     return Promise.reject(new Error('the guest could not start'));
   };
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const failed = await ctx.readEnded(created.id);
 
   const [pid] = [...ctx.fake.alive];
@@ -598,7 +625,7 @@ test('it stamps a same-size disk when sizing finishes after a boot setup failure
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
+  const created = await ctx.client.imps.startCreate({ name: 'dev', diskMib: 1024 });
 
   await refused.promise;
 
@@ -633,7 +660,7 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
     return Promise.reject(new Error('the guest could not start'));
   };
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 1024 });
+  const created = await ctx.client.imps.startCreate({ name: 'dev', diskMib: 1024 });
 
   await waitFor(
     () => {
@@ -674,7 +701,7 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
 
 test('it removes the imp of a create that the RAM budget refuses', async () => {
   const ctx = await setupTest({ env: { IMP_RAM_BUDGET_MIB: '256' } });
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await ctx.client.imps.startCreate({ name: 'dev', memoryMib: 512 });
   const result = await ctx.readEnded(created.id);
 
   expect(result.operation).toMatchObject({
@@ -697,7 +724,7 @@ test('it removes the imp of a cancelled create once its running step ends', asyn
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
   const cancelled = await ctx.client.operations.cancel({ id: created.id });
 
   gate.resolve(undefined);
@@ -732,7 +759,7 @@ test('it copies the disk again after a restart cut the first copy', async () => 
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   await cut.promise;
 
@@ -768,7 +795,7 @@ test('it removes the imp of a create that reaches its boot while impd stops', as
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const sleeping = ctx.imps.sleepAllImps();
 

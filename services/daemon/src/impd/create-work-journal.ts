@@ -147,8 +147,12 @@ export function createWorkJournal(core: WorkJournalCore, sources: WorkJournalSou
       return toApiOperation(operation, { why: recovery }, kind);
     }
 
-    // a later call can resume a parked removal, which then ends after the work that stored it
-    const hasOwnWork = sources.lifeKinds.includes(operation.kind) && operation.kind !== REMOVE_KIND;
+    // A later call can resume a parked removal, which then ends after the work that stored it. A
+    // growth succeeds once the disk has grown, and its work fails when the guest can't use the room.
+    const hasOwnWork =
+      operation.kind === GROW_KIND ||
+      (sources.lifeKinds.includes(operation.kind) && operation.kind !== REMOVE_KIND);
+
     const work = hasOwnWork ? sources.readWork(operation.id) : null;
 
     return toApiOperation(toWorkedOperation(operation, work), parked, kind);

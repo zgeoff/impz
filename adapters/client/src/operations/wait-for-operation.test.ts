@@ -19,7 +19,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
 
 test('it returns an operation that succeeded, and reports each step once, in order', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const steps: string[] = [];
 
@@ -35,7 +35,7 @@ test('it returns an operation that succeeded, and reports each step once, in ord
 
 test('it throws the code and the reason of an operation that failed', async () => {
   const ctx = await setupTest({ cloneDisk: () => Promise.reject(new Error('the pool is full')) });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const waiting = waitForOperation(ctx.client, created.id);
 
@@ -58,7 +58,7 @@ test('it ends the wait on its signal and leaves the operation running', async ()
     },
   });
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await ctx.client.imps.startCreate({ name: 'dev' });
 
   const stopper = new AbortController();
 

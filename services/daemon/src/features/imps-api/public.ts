@@ -9,7 +9,6 @@ import {
   ImpRefSchema,
   LabelsSchema,
   NoInputSchema,
-  OperationSchema,
   PortSchema,
   ProjectNameSchema,
   VcpusSchema,
@@ -89,7 +88,8 @@ const ExplainedSchema = z.object({
 export const PUBLIC = {
   procedures: {
     imps: {
-      // returns once the imp is recorded, and impd goes on with the disk and the boot
+      // Answers once the imp is recorded, and impd goes on with the disk and the boot. With
+      // `waitSeconds` it waits for the imp to run.
       create: procedure({
         ...READ,
         access: { on: 'create', scope: 'manage' },
@@ -97,8 +97,8 @@ export const PUBLIC = {
         canRepeat: 'with a key',
         onClaimedImp: 'names no imp',
       })
-        .input(ImpCreateInputSchema)
-        .output(OperationSchema),
+        .input(ImpCreateInputSchema.extend(WAITS))
+        .output(ChangedImpSchema),
 
       list: procedure({
         ...READ,
@@ -113,7 +113,7 @@ export const PUBLIC = {
       // why an imp is awake, why it booted cold, and whether its next boot is cold
       explain: procedure(READ).input(ImpRefInputSchema).output(ExplainedSchema),
 
-      // These five answer once their work is stored, and impd goes on with it. With `waitSeconds` they
+      // These six answer once their work is stored, and impd goes on with it. With `waitSeconds` they
       // wait for its end.
       remove: procedure(MANAGE)
         .input(ImpRefInputSchema.extend({ id: ImpIDSchema.optional(), ...WAITS }))
@@ -128,8 +128,8 @@ export const PUBLIC = {
 
       // a bigger disk spends the host's disk budget, as a create does
       resizeDisk: procedure({ ...MANAGE, refusals: [...REFUSALS, 'VM_ALIVE'] })
-        .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
-        .output('imp'),
+        .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024), ...WAITS }))
+        .output(ChangedImpSchema),
 
       url: procedure(READ).input(ImpRefInputSchema).output(AddressListSchema),
 
