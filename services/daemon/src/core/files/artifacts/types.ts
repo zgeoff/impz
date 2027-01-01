@@ -32,7 +32,7 @@ export type ArtifactHolder =
   | `set:${string}`;
 
 export interface Tag {
-  readonly scope: 'images' | 'boot' | { readonly imp: string };
+  readonly scope: 'boot' | { readonly imp: string };
 
   // 'sleep' is reserved: only a sleep artifact can take it
   readonly name: string;
@@ -43,11 +43,7 @@ export interface StoredTag {
   readonly name: string;
 }
 
-export type Hold =
-  | { readonly holder: ArtifactHolder }
-
-  // `detail` is an image name's ref and the time it was first written
-  | { readonly tag: Tag; readonly detail?: TagDetail };
+export type Hold = { readonly holder: ArtifactHolder } | { readonly tag: Tag };
 
 export interface Artifact {
   readonly id: string;
@@ -83,11 +79,6 @@ export type ArtifactRefusal =
   | { readonly code: 'ARTIFACT_TAG_RESERVED'; readonly tag: StoredTag }
   | { readonly code: 'ARTIFACT_HOLDER_INVALID'; readonly holder: string };
 
-export interface TagDetail {
-  readonly ref: string | null;
-  readonly atMs: number;
-}
-
 export type TagWrite =
   | { readonly kind: 'insert' }
   | { readonly kind: 'keep' }
@@ -118,9 +109,6 @@ export interface CreateArtifactRequest {
   readonly createdAtMs?: number;
 
   readonly tag?: Tag;
-
-  // an image's name tag takes this ref
-  readonly tagRef?: string;
   readonly holder?: ArtifactHolder;
 }
 

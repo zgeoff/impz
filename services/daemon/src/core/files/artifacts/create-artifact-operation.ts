@@ -177,7 +177,6 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
           await deps.storage.renameArtifact(toStageKey(ctx.operationId), params.artifactId);
 
           const at = params.createdAtMs ?? deps.now();
-          const tagAt = deps.now();
 
           return {
             write: async (trx) => {
@@ -224,10 +223,7 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
               }
 
               if (params.tag !== null) {
-                const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag), {
-                  ref: params.tag.ref,
-                  atMs: tagAt,
-                });
+                const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag));
 
                 requireHeld(params.artifactId, tagHold);
               }

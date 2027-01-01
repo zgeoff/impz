@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { listImages, readImageArtifact } from '../../../services/images/storage/create-image';
-import { seedImageAlias } from '../../../test-utils/platform/seed-image-alias';
+import { readImageArtifact } from '../../../services/images/storage/create-image';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -111,7 +110,7 @@ test('#createArtifact writes a tar source as an ext4 image that holds its files'
     kind: 'image',
     origin: null,
     source: { kind: 'tar', path },
-    tag: { scope: 'images', name: 'ubuntu' },
+    holder: 'pin:owner',
   });
 
   const created = ctx.requireCreated(createdResult);
@@ -130,7 +129,7 @@ test('#createArtifact keeps the config of a tar source as the file the image rea
     kind: 'image',
     origin: null,
     source: { kind: 'tar', path, config: { Env: ['A=1'] } },
-    tag: { scope: 'images', name: 'ubuntu' },
+    holder: 'pin:owner',
   });
 
   const created = ctx.requireCreated(createdResult);
@@ -150,7 +149,7 @@ test('#createArtifact records the digest of the source it was told', async () =>
     origin: null,
     source: { kind: 'tar', path },
     sourceDigest: 'sha256:aaaa',
-    tag: { scope: 'images', name: 'ubuntu' },
+    holder: 'pin:owner',
   });
 
   const created = ctx.requireCreated(createdResult);
@@ -365,68 +364,6 @@ test.each([{ holder: 'pin:' as const }, { holder: 'imp:' as const }])(
     });
   },
 );
-
-test('#createArtifact moves an image name to the new artifact', async () => {
-  const ctx = await setupTest();
-  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
-
-  const tag = { scope: 'images' as const, name: 'ubuntu' };
-
-  const request = {
-    kind: 'image' as const,
-    origin: null,
-    source: { kind: 'tar' as const, path },
-    tag,
-  };
-
-  await ctx.artifacts.createArtifact(request);
-
-  const newerResult = await ctx.artifacts.createArtifact(request);
-
-  const newer = ctx.requireCreated(newerResult);
-
-  const tagged = await ctx.artifacts.readTagged(tag);
-
-  expect(tagged).toStrictEqual(newer);
-});
-
-test('#createArtifact moves an image name that has an alias, and leaves the other names', async () => {
-  const ctx = await setupTest();
-  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
-
-  const request = {
-    kind: 'image' as const,
-    origin: null,
-    source: { kind: 'tar' as const, path },
-    tag: { scope: 'images' as const, name: 'ubuntu' },
-  };
-
-  const olderResult = await ctx.artifacts.createArtifact(request);
-
-  const older = ctx.requireCreated(olderResult);
-
-  await ctx.artifacts.holdArtifact(older.id, { tag: { scope: 'images', name: 'other' } });
-
-  seedImageAlias(ctx, 'agent', { name: 'ubuntu' });
-
-  const newerResult = await ctx.artifacts.createArtifact(request);
-
-  const newer = ctx.requireCreated(newerResult);
-
-  const images = await listImages(ctx.db);
-  const aliases = await ctx.db.selectFrom('image_aliases').selectAll().execute();
-
-  expect({
-    names: images.map((image) => ({ name: image.name, id: image.id })),
-    aliases,
-  }).toStrictEqual({
-    names: [
-      { name: 'other', id: older.id },
-      { name: 'ubuntu', id: newer.id },
-    ],
-    aliases: [{ alias: 'agent', name: 'ubuntu' }],
-  });
-});
 
 test('#createArtifact moves the sleep tag of an imp to the new sleep artifact', async () => {
   const ctx = await setupTest();
@@ -744,10 +681,10 @@ test('#holdArtifact uses the transaction it is given, as #readTagged and #releas
 
   await ctx.seed.impDisk('imp-a', 'disk of a');
 
-  const tag = { scope: 'images' as const, name: 'ubuntu' };
+  const tag = { scope: 'boot' as const, name: 'default' };
 
   const createdResult = await ctx.artifacts.createArtifact({
-    kind: 'image',
+    kind: 'boot-template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
     holder: 'pin:owner',

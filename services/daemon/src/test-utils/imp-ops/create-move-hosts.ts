@@ -11,6 +11,7 @@ import { readMoveFacts } from '../../impd/read-move-facts';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { buildStubCpuCgroups } from '../vm/build-stub-cpu-cgroups';
+import { createNamedImageArtifact } from '../vm/create-named-image-artifact';
 
 const SOURCE_PEER = '100.100.0.1';
 const TARGET_PEER = '100.100.0.2';
@@ -149,7 +150,7 @@ export async function createUbuntuImage(
 }
 
 export async function createZfsUbuntuImage(
-  host: Readonly<Pick<TestImpd, 'dataDir' | 'storage' | 'artifacts'>>,
+  host: Readonly<Pick<TestImpd, 'db' | 'dataDir' | 'storage' | 'artifacts'>>,
 ): Promise<void> {
   await host.storage.start({
     impIds: new Set(),
@@ -166,15 +167,17 @@ export async function createZfsUbuntuImage(
   writeFileSync(join(stage, 'rootfs.ext4'), 'rootfs');
   writeFileSync(join(stage, 'config.json'), '{}');
 
-  const created = await host.artifacts.createArtifact({
-    kind: 'image',
-    origin: null,
-    source: { kind: 'files', parts: { disk: join(stage, 'rootfs.ext4') } },
-    configPath: join(stage, 'config.json'),
-    meta: { ref: 'ubuntu:latest', source: 'oci', arch: readHostGuestArch() },
-    sourceDigest: 'sha256:ubuntu',
-    tag: { scope: 'images', name: 'ubuntu' },
-    tagRef: 'ubuntu:latest',
+  const created = await createNamedImageArtifact(host, {
+    name: 'ubuntu',
+    ref: 'ubuntu:latest',
+    files: {
+      kind: 'image',
+      origin: null,
+      source: { kind: 'files', parts: { disk: join(stage, 'rootfs.ext4') } },
+      configPath: join(stage, 'config.json'),
+      meta: { ref: 'ubuntu:latest', source: 'oci', arch: readHostGuestArch() },
+      sourceDigest: 'sha256:ubuntu',
+    },
   });
 
   invariant(created.kind !== 'refused', 'the ubuntu image was refused');

@@ -1,4 +1,3 @@
-import { removeImageName } from '../../../platform/db/remove-image-name';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { toStoredTag } from './to-stored-tag';
 import type { Hold } from './types';
@@ -15,12 +14,6 @@ export async function removeHold(trx: ImpTransaction, artifactId: string, by: Ho
   }
 
   const stored = toStoredTag(by.tag);
-
-  if (stored.scope === 'images') {
-    await removeImageName(trx, artifactId, stored.name);
-
-    return;
-  }
 
   await trx
     .deleteFrom('artifact_tags')

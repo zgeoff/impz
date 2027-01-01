@@ -5,8 +5,8 @@ test.each([
   {
     name: 'inserts a tag that names nothing',
     input: {
-      tag: { scope: 'images' as const, name: 'ubuntu' },
-      kind: 'image' as const,
+      tag: { scope: { imp: 'x' }, name: 'before' },
+      kind: 'checkpoint' as const,
       artifactId: 'a',
       namedId: null,
     },
@@ -21,16 +21,6 @@ test.each([
       namedId: 'a',
     },
     write: { kind: 'keep' },
-  },
-  {
-    name: 'moves an image name to a newer artifact',
-    input: {
-      tag: { scope: 'images' as const, name: 'ubuntu' },
-      kind: 'image' as const,
-      artifactId: 'b',
-      namedId: 'a',
-    },
-    write: { kind: 'move' },
   },
   {
     name: 'moves the sleep tag of an imp to a newer sleep artifact',
@@ -104,35 +94,4 @@ test.each([
   },
 ])('#pickTagWrite $name', (row) => {
   expect(pickTagWrite(row.input)).toStrictEqual(row.write);
-});
-
-test('#pickTagWrite refuses to move an image name from a template to an image', () => {
-  const write = pickTagWrite({
-    tag: { scope: 'images', name: 'box' },
-    kind: 'image',
-    artifactId: null,
-    namedId: 'a',
-    namedKind: 'template',
-  });
-
-  expect(write).toStrictEqual({
-    kind: 'refuse',
-    refusal: {
-      code: 'ARTIFACT_TAG_TAKEN',
-      tag: { scope: 'images', name: 'box' },
-      artifactId: 'a',
-    },
-  });
-});
-
-test('#pickTagWrite moves an image name from a template to a newer template', () => {
-  const write = pickTagWrite({
-    tag: { scope: 'images', name: 'box' },
-    kind: 'template',
-    artifactId: 'b',
-    namedId: 'a',
-    namedKind: 'template',
-  });
-
-  expect(write).toStrictEqual({ kind: 'move' });
 });

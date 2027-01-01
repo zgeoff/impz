@@ -13,8 +13,8 @@ import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifact } from './read-artifact';
 import { readArtifactFiles } from './read-artifact-files';
-import { readTagTarget } from './read-tag-target';
 import { readTaggedArtifact } from './read-tagged-artifact';
+import { readTaggedID } from './read-tagged-id';
 import { removeHold } from './remove-hold';
 import { removeOperationHolder } from './remove-operation-holder';
 import { toStoredTag } from './to-stored-tag';
@@ -67,15 +67,13 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
       return null;
     }
 
-    const named = await readTagTarget(deps.db, toStoredTag(request.tag));
+    const namedId = await readTaggedID(deps.db, toStoredTag(request.tag));
 
     const write = pickTagWrite({
       tag: request.tag,
       kind: request.kind,
       artifactId: null,
-      namedId: named?.artifactId ?? null,
-      namedKind: named?.kind ?? null,
-      isAlias: named?.isAlias === true,
+      namedId,
     });
 
     return write.kind === 'refuse' ? write.refusal : null;
@@ -110,10 +108,7 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
       configPath: request.configPath ?? null,
       sourceDigest: request.sourceDigest ?? null,
       createdAtMs: request.createdAtMs ?? null,
-      tag:
-        request.tag === undefined
-          ? null
-          : { ...toStoredTag(request.tag), ref: request.tagRef ?? null },
+      tag: request.tag === undefined ? null : toStoredTag(request.tag),
       holder: request.holder ?? null,
     });
 

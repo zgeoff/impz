@@ -40,7 +40,7 @@ test('it gives an artifact service that makes an image artifact from a tar', asy
     kind: 'image',
     origin: null,
     source: { kind: 'tar', path: ctx.tarPath },
-    tag: { scope: 'images', name: 'web' },
+    holder: 'pin:owner',
   });
 
   invariant(result.kind === 'created');
@@ -57,15 +57,12 @@ test('it gives a retention pass that removes the files of an artifact that nothi
     kind: 'image',
     origin: null,
     source: { kind: 'tar', path: ctx.tarPath },
-    tag: { scope: 'images', name: 'web' },
+    holder: 'pin:owner',
   });
 
   invariant(result.kind === 'created');
 
-  await ctx.deps.findArtifacts().releaseArtifact(result.artifact.id, {
-    tag: { scope: 'images', name: 'web' },
-  });
-
+  await ctx.deps.findArtifacts().releaseArtifact(result.artifact.id, { holder: 'pin:owner' });
   await ctx.deps.readRetention()();
 
   const artifactDir = join(buildArtifactsDir(ctx.dataDir), result.artifact.storageKey);

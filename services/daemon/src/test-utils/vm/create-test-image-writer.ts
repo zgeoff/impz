@@ -3,6 +3,7 @@ import type { ArtifactService } from '../../core/files/artifacts/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { readImageByName } from '../../services/images/storage/create-image';
+import { createNamedImageArtifact } from './create-named-image-artifact';
 
 interface ImageArtifactWriteDeps {
   readonly db: ImpDatabase;
@@ -11,8 +12,7 @@ interface ImageArtifactWriteDeps {
 
 const ConfigSchema = z.json();
 
-// Makes a new artifact of the image's root filesystem tar, and moves the name's tag to it, and the
-// tag of each alias of the name, in the one transaction that commits the artifact.
+// Makes a new artifact of the image's root filesystem tar, and moves the name to it.
 export function createTestImageWriter(deps: ImageArtifactWriteDeps) {
   return async (
     write: Readonly<{
@@ -26,39 +26,48 @@ export function createTestImageWriter(deps: ImageArtifactWriteDeps) {
   ) => {
     const structuredConfig = ConfigSchema.parse(structuredClone(write.config ?? {}));
 
-    const created = await deps.artifacts.createArtifact({
-      kind: 'image',
-      origin: null,
-      source: {
-        kind: 'tar',
-        path: write.tarPath,
-        config: structuredConfig,
+    const created = await createNamedImageArtifact(deps, {
+      name: write.name,
+      ref: write.ref,
+      files: {
+        kind: 'image',
+        origin: null,
+        source: {
+          kind: 'tar',
+          path: write.tarPath,
+          config: structuredConfig,
+        },
+        meta: { ref: write.ref, source: 'oci', arch: write.arch },
+        sourceDigest: write.digest,
       },
-      meta: { ref: write.ref, source: 'oci', arch: write.arch },
-      sourceDigest: write.digest,
-      tag: { scope: 'images', name: write.name },
-      tagRef: write.ref,
+      check: async (trx) => {
+        const current = await readImageByName(trx, write.name);
+
+        if (current?.source === 'imp') {
+          throw buildConflictError(
+            'image',
+            write.name,
+            `image ${write.name} is a template; make it again from an imp, or pick another name`,
+          );
+        }
+
+        const alias = await trx
+          .selectFrom('image_aliases')
+          .select('alias')
+          .where('alias', '=', write.name)
+          .executeTakeFirst();
+
+        if (alias !== undefined) {
+          throw buildConflictError(
+            'image',
+            write.name,
+            `image name ${write.name} is held by an alias; remove the alias first`,
+          );
+        }
+      },
     });
 
     if (created.kind === 'refused') {
-      const held = await readImageByName(deps.db, write.name);
-
-      if (held?.source === 'imp') {
-        throw buildConflictError(
-          'image',
-          write.name,
-          `image ${write.name} is a template; make it again from an imp, or pick another name`,
-        );
-      }
-
-      if (created.refusal.code === 'ARTIFACT_TAG_TAKEN') {
-        throw buildConflictError(
-          'image',
-          write.name,
-          `image name ${write.name} is held by an alias; remove the alias first`,
-        );
-      }
-
       throw new Error(`the image ${write.name} was refused: ${created.refusal.code}`);
     }
 
