@@ -1,39 +1,65 @@
-import type { Changed, Imp, ImpContract, UpdateResult } from '@impz/api';
+import { pickMadeCheckpoint } from '@impz/api';
+import type { Changed, Checkpoint, Imp, ImpContract, Operation, UpdateResult } from '@impz/api';
 import { ORPCError, OperationError, waitForOperation } from '@impz/client';
 import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 
-const CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'remove'] as const;
+const IMP_CHANGES = ['start', 'stop', 'sleep', 'wake', 'update', 'remove'] as const;
+const CHECKPOINT_CHANGES = ['create', 'restore'] as const;
 
 type Client = RouterContractClient<ImpContract>;
 
-type Change = (typeof CHANGES)[number];
+type ImpChange = (typeof IMP_CHANGES)[number];
 
-type SettledCall<Name extends Change, Result> = (
-  input: Omit<Parameters<Client['imps'][Name]>[0], 'waitSeconds'>,
-  options?: Parameters<Client['imps'][Name]>[1],
+type CheckpointChange = (typeof CHECKPOINT_CHANGES)[number];
+
+type SettledCall<Input, Options, Result> = (
+  input: Omit<Input, 'waitSeconds'>,
+  options?: Options,
 ) => Promise<Result>;
 
-type SettledChanges = {
-  readonly [Name in 'start' | 'stop' | 'sleep' | 'wake']: SettledCall<Name, Imp>;
+type SettledImpCall<Name extends ImpChange, Result> = SettledCall<
+  Parameters<Client['imps'][Name]>[0],
+  Parameters<Client['imps'][Name]>[1],
+  Result
+>;
+
+type SettledCheckpointCall<Name extends CheckpointChange, Result> = SettledCall<
+  Parameters<Client['checkpoints'][Name]>[0],
+  Parameters<Client['checkpoints'][Name]>[1],
+  Result
+>;
+
+type SettledImpChanges = {
+  readonly [Name in 'start' | 'stop' | 'sleep' | 'wake']: SettledImpCall<Name, Imp>;
 } & {
-  readonly update: SettledCall<'update', UpdateResult>;
+  readonly update: SettledImpCall<'update', UpdateResult>;
 
   // the answer that impd gives at the end, since a removal leaves no imp to return
-  readonly remove: SettledCall<'remove', Changed<null>>;
+  readonly remove: SettledImpCall<'remove', Changed<null>>;
 };
 
-export type SettledClient = Omit<Client, 'imps'> & {
-  readonly imps: Omit<Client['imps'], Change> & SettledChanges;
+interface SettledCheckpointChanges {
+  readonly create: SettledCheckpointCall<'create', Checkpoint>;
+  readonly restore: SettledCheckpointCall<'restore', Imp>;
+}
+
+type SettledImps = Omit<Client['imps'], ImpChange> & SettledImpChanges;
+
+type SettledCheckpoints = Omit<Client['checkpoints'], CheckpointChange> & SettledCheckpointChanges;
+
+export type SettledClient = Omit<Client, 'imps' | 'checkpoints'> & {
+  readonly imps: SettledImps;
+  readonly checkpoints: SettledCheckpoints;
 };
 
 const WAITS = { waitSeconds: 25 } as const;
 
-// A client whose start, stop, sleep, wake and update return the imp once that is done, and whose
-// remove returns once the imp is gone, for the tests that only need the imp in that state. A change
-// that failed throws its code, its message and its operation's ID, whenever it ended.
+// A client whose changes of an imp and its checkpoints return the imp or the checkpoint once they
+// are done, for the tests that only need the imp in that state. A change that failed throws its
+// code, its message and its operation's ID, whenever it ended.
 export function buildSettledClient(client: Client): SettledClient {
-  const waitForEnd = async (changed: Changed<unknown>) => {
+  const waitForEnd = async (changed: Changed<unknown>): Promise<Operation> => {
     const operationId = changed.operationID;
 
     invariant(operationId !== null, 'work that runs or failed has an operation');
@@ -56,7 +82,10 @@ export function buildSettledClient(client: Client): SettledClient {
     }
   };
 
-  const settle = async (answer: Promise<Changed<UpdateResult>>): Promise<UpdateResult> => {
+  const settle = async <T>(
+    answer: Promise<Changed<T>>,
+    readResult: (impID: string, ended: Operation) => Promise<T>,
+  ): Promise<T> => {
     const changed = await answer;
 
     if (changed.result !== null) {
@@ -67,17 +96,30 @@ export function buildSettledClient(client: Client): SettledClient {
 
     invariant(ended.impId !== null, 'a change of an imp names it');
 
-    return client.imps.get({ name: ended.impId });
+    return readResult(ended.impId, ended);
+  };
+
+  const readImp = (name: string): Promise<UpdateResult> => client.imps.get({ name });
+
+  const readMade = async (name: string, ended: Operation): Promise<Checkpoint> => {
+    const checkpoints = await client.checkpoints.list({ name });
+
+    const made = pickMadeCheckpoint(checkpoints, ended);
+
+    invariant(made, 'a checkpoint that was made is listed');
+
+    return made;
   };
 
   const imps = client.imps;
+  const checkpoints = client.checkpoints;
 
-  const changes: SettledChanges = {
-    start: (input, options) => settle(imps.start({ ...WAITS, ...input }, options)),
-    stop: (input, options) => settle(imps.stop({ ...WAITS, ...input }, options)),
-    sleep: (input, options) => settle(imps.sleep({ ...WAITS, ...input }, options)),
-    wake: (input, options) => settle(imps.wake({ ...WAITS, ...input }, options)),
-    update: (input, options) => settle(imps.update({ ...WAITS, ...input }, options)),
+  const impChanges: SettledImpChanges = {
+    start: (input, options) => settle(imps.start({ ...WAITS, ...input }, options), readImp),
+    stop: (input, options) => settle(imps.stop({ ...WAITS, ...input }, options), readImp),
+    sleep: (input, options) => settle(imps.sleep({ ...WAITS, ...input }, options), readImp),
+    wake: (input, options) => settle(imps.wake({ ...WAITS, ...input }, options), readImp),
+    update: (input, options) => settle(imps.update({ ...WAITS, ...input }, options), readImp),
     remove: async (input, options) => {
       const removed = await imps.remove({ ...WAITS, ...input }, options);
 
@@ -89,8 +131,25 @@ export function buildSettledClient(client: Client): SettledClient {
     },
   };
 
-  // the calls of an oRPC client come from a proxy, so a spread would lose them
-  const settled: object = new Proxy(imps, {
+  const checkpointChanges: SettledCheckpointChanges = {
+    create: (input, options) =>
+      settle(checkpoints.create({ ...WAITS, ...input }, options), readMade),
+    restore: (input, options) =>
+      settle(checkpoints.restore({ ...WAITS, ...input }, options), readImp),
+  };
+
+  const settledImps = buildOverlay(imps, impChanges);
+  const settledCheckpoints = buildOverlay(checkpoints, checkpointChanges);
+
+  invariant(hasSettledImps(settledImps));
+  invariant(hasSettledCheckpoints(settledCheckpoints));
+
+  return { ...client, imps: settledImps, checkpoints: settledCheckpoints };
+}
+
+// the calls of an oRPC client come from a proxy, so a spread would lose them
+function buildOverlay(calls: object, changes: object): object {
+  return new Proxy(calls, {
     get: (target, name) => {
       const source = Object.hasOwn(changes, name) ? changes : target;
       const found: unknown = Reflect.get(source, name);
@@ -98,12 +157,12 @@ export function buildSettledClient(client: Client): SettledClient {
       return found;
     },
   });
-
-  invariant(isSettled(settled));
-
-  return { ...client, imps: settled };
 }
 
-function isSettled(imps: object): imps is SettledClient['imps'] {
-  return CHANGES.every((change) => typeof Reflect.get(imps, change) === 'function');
+function hasSettledImps(calls: object): calls is SettledImps {
+  return IMP_CHANGES.every((change) => typeof Reflect.get(calls, change) === 'function');
+}
+
+function hasSettledCheckpoints(calls: object): calls is SettledCheckpoints {
+  return CHECKPOINT_CHANGES.every((change) => typeof Reflect.get(calls, change) === 'function');
 }

@@ -1,6 +1,10 @@
+import { waitForCheckpoint } from '@impz/client/internal';
 import { nameArg } from '../args/name-arg';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
+import { WAIT_SECONDS } from '../operations/constants';
+import { runImpChange } from '../operations/run-imp-change';
+import { waitWithProgress } from '../operations/wait-with-progress';
 import { formatImp } from '../output/format-imp';
 import { formatCheckpoints } from '../output/format-table';
 
@@ -31,12 +35,19 @@ const createCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const checkpoint = await client.checkpoints.create({
+      const impz = ctx.extensions.impz;
+
+      const changed = await client.checkpoints.create({
         name: ctx.values.name,
         ...(ctx.values.label !== undefined && { label: ctx.values.label }),
+        waitSeconds: WAIT_SECONDS,
       });
 
-      ctx.extensions.impz.print(checkpoint, (one) => formatCheckpoints([one]));
+      const checkpoint = await waitForCheckpoint(client, changed, {
+        waitFor: (id) => waitWithProgress(client, impz.io, { id, host: impz.host }),
+      });
+
+      impz.print(checkpoint, (one) => formatCheckpoints([one]));
     }),
 });
 
@@ -46,12 +57,15 @@ const restoreCommand = defineCommand({
   args: { name: nameArg, checkpoint: checkpointArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.checkpoints.restore({
-        name: ctx.values.name,
-        checkpoint: ctx.values.checkpoint,
+      const impz = ctx.extensions.impz;
+      const input = { name: ctx.values.name, checkpoint: ctx.values.checkpoint };
+
+      const imp = await runImpChange(client, impz.io, {
+        host: impz.host,
+        send: (waits) => client.checkpoints.restore({ ...input, ...waits }),
       });
 
-      ctx.extensions.impz.print(imp, formatImp);
+      impz.print(imp, formatImp);
     }),
 });
 

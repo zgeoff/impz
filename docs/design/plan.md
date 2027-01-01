@@ -213,8 +213,8 @@ Build from [the five restore steps](./core/life.md#a-restore-killed-anywhere),
 [the disk driver](./core/drivers.md#the-disk-driver) and
 [the identity on a disk](./core/files-and-checkpoints.md#whose-identity-a-disk-holds).
 
-Until 17.27, a restore returns an imp. In 8.2c, authorized callers find the `imp.restore` entry for
-their imp in `operations.list` and use its ID to follow or cancel it.
+In 8.2c, authorized callers find the `imp.restore` entry for their imp in `operations.list` and use
+its ID to follow or cancel it.
 
 | Piece                                     | Outcome                                                                                                                                                                                              | Files it owns                                                                                                                                       | Waits for            | Size   | Finished when                                                                                                                                                                                                    |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

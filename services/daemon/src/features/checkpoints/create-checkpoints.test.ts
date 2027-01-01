@@ -11,11 +11,14 @@ import {
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { waitForOperation } from '@impz/client';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -360,6 +363,235 @@ test('it lets a scoped manager see and cancel their checkpoint while its copy is
     thawCalls: 1,
     keys: [],
   });
+});
+
+test('#checkpoints.create answers with its operation before the copy ends, and the checkpoint is made', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const copy = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    copy.resolve();
+  });
+
+  ctx.cloneDisk.mockImplementationOnce(async (source, target) => {
+    await copy.promise;
+    await copyFile(source, target);
+  });
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.checkpoints.create({ name: 'dev', label: 'clean' });
+  const before = await caller.checkpoints.list({ name: 'dev' });
+
+  copy.resolve();
+
+  const ended = await waitForOperation(caller, answer.operationID ?? '');
+  const after = await caller.checkpoints.list({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([ended.kind, ended.state]).toStrictEqual(['files.capture', 'succeeded']);
+  expect([before, after.map((checkpoint) => checkpoint.label)]).toStrictEqual([[], ['clean']]);
+});
+
+test('#checkpoints.create answers with the checkpoint when the copy ends within the wait', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.checkpoints.create({ name: 'dev', label: 'clean', waitSeconds: 25 });
+  const [listed] = await caller.checkpoints.list({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: listed ?? null,
+    error: null,
+  });
+
+  expect(listed?.label).toBe('clean');
+});
+
+test('#checkpoints.create answers that it was cancelled, and leaves no checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  ctx.cloneDisk.mockImplementationOnce(async () => {
+    const [running] = await readOperationsOfKind(ctx.db, 'files.capture');
+
+    await ctx.client.operations.cancel({ id: running?.id ?? '' });
+  });
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.checkpoints.create({ name: 'dev', label: 'clean', waitSeconds: 25 });
+  const listed = await caller.checkpoints.list({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'cancelled',
+    result: null,
+    error: {
+      code: 'CANCELLED',
+      message: 'The copy of the disk was cancelled, and no files are left of it.',
+    },
+  });
+
+  expect(listed).toStrictEqual([]);
+});
+
+test('#checkpoints.restore answers with its operation before the work ends, and the disk goes back', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  writeFileSync(disk, 'before');
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
+
+  writeFileSync(disk, 'after');
+
+  const held = ctx.fake.hold('stop');
+
+  onTestFinished(held.release);
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.checkpoints.restore({ name: 'dev', checkpoint: 'clean' });
+
+  await held.reached;
+
+  held.release();
+
+  const ended = await waitForOperation(caller, answer.operationID ?? '');
+
+  expect(answer).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'running',
+    result: null,
+    error: null,
+  });
+
+  expect([ended.kind, ended.state, readFileSync(disk, 'utf8')]).toStrictEqual([
+    'imp.restore',
+    'succeeded',
+    'before',
+  ]);
+});
+
+test('#checkpoints.restore answers with the imp when the work ends within the wait', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const answer = await caller.checkpoints.restore({
+    name: 'dev',
+    checkpoint: 'clean',
+    waitSeconds: 25,
+  });
+
+  const imp = await caller.imps.get({ name: 'dev' });
+
+  expect(answer).toMatchObject({
+    operationID: expect.any(String),
+    state: 'succeeded',
+    result: { id: imp.id, state: 'running' },
+    error: null,
+  });
+});
+
+test('#checkpoints.restore answers that it was cancelled, and the imp keeps its disk', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  writeFileSync(disk, 'after');
+
+  const held = ctx.fake.hold('stop');
+
+  onTestFinished(held.release);
+
+  const caller = ctx.buildRawClient(TEST_TOKEN);
+
+  const restoring = caller.checkpoints.restore({
+    name: 'dev',
+    checkpoint: 'clean',
+    waitSeconds: 25,
+  });
+
+  await held.reached;
+
+  const [running] = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  await caller.operations.cancel({ id: running?.id ?? '' });
+
+  held.release();
+
+  const answer = await restoring;
+
+  expect(answer).toStrictEqual({
+    operationID: running?.id ?? '',
+    state: 'cancelled',
+    result: null,
+    error: { code: 'CANCELLED', message: expect.any(String) },
+  });
+
+  expect(readFileSync(disk, 'utf8')).toBe('after');
+});
+
+test('#checkpoints.remove is done when it answers, and has no operation', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'clean' });
+
+  const answer = await ctx.client.checkpoints.remove({ name: 'dev', checkpoint: 'clean' });
+  const listed = await ctx.client.checkpoints.list({ name: 'dev' });
+
+  expect(answer).toStrictEqual({
+    operationID: null,
+    state: 'succeeded',
+    result: null,
+    error: null,
+  });
+
+  expect(listed).toStrictEqual([]);
 });
 
 test('it returns FREEZE_LOST when the guest disconnects before the freeze reply', async () => {

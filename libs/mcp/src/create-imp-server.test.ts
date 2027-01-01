@@ -855,7 +855,7 @@ test('it still answers a cancelled restore, so the agent learns the state of the
 
   await createReadyImp(ctx.client, { name: 'agent-src' });
 
-  await ctx.client.checkpoints.create({ name: 'agent-src', label: 'cp' });
+  await ctx.client.checkpoints.create({ name: 'agent-src', label: 'cp', waitSeconds: 25 });
 
   const context = {
     reply: ctx.reply,

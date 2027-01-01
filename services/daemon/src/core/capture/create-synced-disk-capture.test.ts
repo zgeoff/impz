@@ -6,7 +6,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { appendCapturedCheckpoint } from '../../features/checkpoints/append-captured-checkpoint';
@@ -723,6 +723,48 @@ test('it finishes a cut native ZFS rename with one saved disk', async () => {
     isMissing: saved?.isMissing,
     keys: await ctx.storage.readArtifactKeys('saved-'),
   }).toStrictEqual({ copies: 1, disk: 'present', isMissing: false, keys: [checkpoint.storageKey] });
+});
+
+test('it answers that impd is stopping when a stop cuts the capture, which stays open', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'ash' });
+
+  const copying = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+
+  ctx.copyDisk.mockImplementation(async (key, impID) => {
+    copying.resolve();
+
+    await released.promise;
+
+    return ctx.storage.captureArtifactDisk(key, impID);
+  });
+
+  const running = ctx.createStack();
+  const captured = toSettledResult(running.capture('ash', 'clean'));
+
+  await copying.promise;
+
+  const stopped = running.runner.stop();
+
+  released.resolve();
+
+  const outcome = await captured;
+
+  await stopped;
+
+  const [operation] = await readOperationsOfKind(ctx.db, CAPTURE_KIND);
+
+  expect({ outcome, state: operation?.state }).toStrictEqual({
+    outcome: {
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+    },
+    state: 'running',
+  });
 });
 
 test('it never copies a live disk again after restart cuts its capture', async () => {

@@ -252,7 +252,7 @@ The commit of a pin writes its hold and its row, and a foreign key deletes the r
 | ------------------------------------------------------ | ------------------------------------------------ | ---------------------------- |
 | Labels, the budget, the pins and each caller's own pin | kept                                             | `create-checkpoints.test.ts` |
 | Leases stay after a restore                            | kept                                             | new                          |
-| Taking and restoring one answer when done              | changed: with an operation                       | new                          |
+| Taking and restoring one answer when done              | changed: with an operation                       | `create-checkpoints.test.ts` |
 | The label `sleep` is reserved                          | dropped: sleeping memory has a holder of its own | `create-checkpoints.test.ts` |
 | A checkpoint gets a new ID when its imp moves          | changed: it keeps the ID of its files            | new                          |
 

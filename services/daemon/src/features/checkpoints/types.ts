@@ -1,5 +1,6 @@
 import type { ImpState } from '@impz/api';
-import type { Call } from '../../api/types';
+import type { Call, PartCaller } from '../../api/types';
+import type { Begun } from '../../core/events/types';
 import type { Files, Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Log, Trx } from '../../core/tables/types';
@@ -32,9 +33,10 @@ interface CaptureRequest {
 export interface HeldImp {
   readonly imp: HeldFacts;
 
-  // Copies the disk to files under that ID. It wakes a sleeping imp, and leaves it awake.
-  readonly capture: (request: CaptureRequest) => Promise<void>;
-  readonly restore: (checkpoint: CheckpointRecord) => Promise<void>;
+  // Copies the disk to files under that ID. It wakes a sleeping imp, and leaves it awake. Both
+  // refuse with CANCELLED when somebody cancelled the work.
+  readonly capture: (request: CaptureRequest) => Promise<Refused | null>;
+  readonly restore: (checkpoint: CheckpointRecord) => Promise<Refused | null>;
 }
 
 export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
@@ -48,6 +50,12 @@ export interface CheckpointDeps {
   readonly writeImp: ImpWriter['writeImp'];
   readonly files: Pick<Files, 'dropFiles'>;
   readonly pins: CheckpointPins;
+
+  // runs work that a caller asked for, and answers with the first operation that it stores
+  readonly begin: <T>(
+    startedBy: PartCaller['principal']['id'],
+    work: () => Promise<T | Refused>,
+  ) => Promise<Begun<T> | Refused>;
 
   // Waits for the imp's turn, and then checks the caller again. It refuses a claimed imp.
   readonly withImp: <T>(

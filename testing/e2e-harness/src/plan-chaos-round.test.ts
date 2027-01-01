@@ -316,7 +316,7 @@ async function setupTest() {
 test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves no fork behind', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.checkpoints.create({ name: 'dev' });
+  await ctx.client.checkpoints.create({ name: 'dev', waitSeconds: 25 });
 
   const lost = await readLostCheckpoints(ctx.client, ['dev']);
   const imps = await ctx.client.imps.list();
@@ -327,7 +327,12 @@ test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves
 
 test('#readLostCheckpoints reports a listed checkpoint whose files are gone', async () => {
   const ctx = await setupTest();
-  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
+  const made = await ctx.client.checkpoints.create({ name: 'dev', waitSeconds: 25 });
+
+  const checkpoint = made.result;
+
+  invariant(checkpoint);
+
   const stored = await readCheckpointById(ctx.db, checkpoint.id);
 
   invariant(stored);
@@ -353,13 +358,13 @@ test('#runChaosStep checkpoints the imp of a checkpoint step', async () => {
 
 test('#runChaosStep removes the newest checkpoint of a checkpoint-delete step', async () => {
   const ctx = await setupTest();
-  const kept = await ctx.client.checkpoints.create({ name: 'dev', label: 'first' });
 
-  await ctx.client.checkpoints.create({ name: 'dev', label: 'second' });
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'first', waitSeconds: 25 });
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'second', waitSeconds: 25 });
 
   await runChaosStep({ op: 'checkpoint-delete', name: 'dev' }, ctx.target);
 
   const checkpoints = await ctx.client.checkpoints.list({ name: 'dev' });
 
-  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual([kept.id]);
+  expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['first']);
 });

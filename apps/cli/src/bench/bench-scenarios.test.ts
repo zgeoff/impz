@@ -45,7 +45,12 @@ test('it restores the checkpoint that the restore arrange found, with no lookup 
   invariant(arranged);
 
   await ctx.box.client.checkpoints.remove({ name: 'bench-restore', checkpoint: arranged.id });
-  await ctx.box.client.checkpoints.create({ name: 'bench-restore', label: 'bench' });
+
+  await ctx.box.client.checkpoints.create({
+    name: 'bench-restore',
+    label: 'bench',
+    waitSeconds: 25,
+  });
 
   await expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });

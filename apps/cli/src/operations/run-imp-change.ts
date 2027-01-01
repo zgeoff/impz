@@ -15,8 +15,8 @@ interface ImpChange {
   readonly send: (waits: Waits) => Promise<Changed<UpdateResult>>;
 }
 
-// Starts, sleeps, stops or updates an imp, and returns it once that is done. Work that outlasts the
-// call shows its steps on a terminal.
+// Starts, sleeps, stops, updates or restores an imp, and returns it once that is done. Work that
+// outlasts the call shows its steps on a terminal.
 export async function runImpChange(
   client: Pick<ImpClient, 'imps'> & Parameters<typeof waitWithProgress>[0],
   io: CommandIO,

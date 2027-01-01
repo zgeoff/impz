@@ -1,4 +1,5 @@
 import type { Config } from '../config';
+import type { Beginner } from '../core/events/create-beginner';
 import { createStorageGc } from '../core/files/create-storage-gc';
 import { trimImpLogs } from '../core/files/trim-imp-logs';
 import { checkpointCopies } from '../features/checkpoints/checkpoint-copies';
@@ -30,6 +31,7 @@ export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,
   work: Readonly<{
+    beginner: Pick<Beginner, 'begin'>;
     capture: ReturnType<ImpdStorage['createCapture']>;
     templateOperation: ReturnType<typeof createTemplateOperation>;
     creates: Pick<
@@ -89,6 +91,7 @@ export function createImpdServices(
     db,
     now: deps.clock.now,
     files: saved.files,
+    begin: work.beginner.begin,
     withImp: parts.imps.withImp,
     captureDisk: capture.captureDisk,
     startRestore: work.creates.startRestore,

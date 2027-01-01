@@ -472,7 +472,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       context.faults.forgetEnd(imp.id);
 
       if (work.state === 'cancelled') {
-        throw new ImpdError('PRECONDITION_FAILED', {
+        throw new ImpdError('CANCELLED', {
           message: 'The checkpoint restore was cancelled before the disk changed.',
         });
       }

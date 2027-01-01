@@ -7,6 +7,7 @@ import { isSQLiteFull } from '../../platform/db/is-sqlite-full';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { buildArrivalKeys } from '../drivers/disk/build-arrival-keys';
 import type { FileStorage, Files, Holder } from '../files/types';
@@ -445,6 +446,19 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         throw new ImpdError('PARKED', {
           message: `The clean-up of a failed capture is parked: ${parked.why}`,
           data: { operationId: queued.operationId, why: parked.why },
+        });
+      }
+
+      const isOpen = ended?.state === 'queued' || ended?.state === 'running';
+
+      // impd is stopping, and its next start settles the capture
+      if (isOpen && runner.readParked(queued.operationId) === null) {
+        throw buildStoppingError();
+      }
+
+      if (ended?.state === 'cancelled') {
+        throw new ImpdError('CANCELLED', {
+          message: 'The copy of the disk was cancelled, and no files are left of it.',
         });
       }
 

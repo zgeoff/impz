@@ -9,6 +9,7 @@ export function buildStubCheckpointDeps(db: ImpDatabase): CheckpointDeps {
     transact: refuseCall,
     writeImp: refuseCall,
     files: { dropFiles: refuseCall },
+    begin: refuseCall,
     withImp: refuseCall,
     writeLegacy: refuseCall,
     readDiskState: refuseCall,
