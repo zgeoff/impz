@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
+import type { OperationRunner } from '@impz/durable';
 import { createCaptureOperation } from '../core/capture/create-capture-operation';
 import { createHeldCapture } from '../core/capture/create-held-capture';
 import type { HeldCaptureRequest } from '../core/capture/create-held-capture';
@@ -38,11 +38,7 @@ export function createImpdCapture(
 ) {
   const storage = deps.storage;
 
-  return <Params extends JsonValue>(
-    artifactCreate: OperationDefinition<Params, ImpTransaction>,
-    findRunner: () => OperationRunner<ImpTransaction>,
-    findMemory: () => CaptureMemory,
-  ) => {
+  return (findRunner: () => OperationRunner<ImpTransaction>, findMemory: () => CaptureMemory) => {
     const capture = createCaptureOperation({
       db: deps.db,
       transactions: core.transactions,
@@ -62,8 +58,6 @@ export function createImpdCapture(
       onPublished,
       isRoomFailure,
     });
-
-    const definitions = [artifactCreate, capture.definition];
 
     const forImps = (
       imps: CheckpointGuests,
@@ -127,7 +121,7 @@ export function createImpdCapture(
     };
 
     return {
-      definitions,
+      definitions: [capture.definition],
       abandoned: capture.abandoned,
       canUndoStage: capture.canUndoStage,
       forImps,

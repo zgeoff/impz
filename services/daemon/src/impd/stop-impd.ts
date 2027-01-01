@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
-import type { ImpService, Imps } from '../imps/imps/imp-service';
+import type { Imps } from '../core/life/create-life';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { Ticker } from '../platform/process/ticker';
@@ -38,7 +38,7 @@ export interface ImpdStopParts {
   imps?: Pick<
     Imps,
     'stopAdmission' | 'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm'
-  > & { readonly guestNetwork: Pick<ImpService['guestNetwork'], 'waitForReleases'> };
+  > & { readonly guestNetwork: Pick<Imps['guestNetwork'], 'waitForReleases'> };
   operations?: Stoppable;
   background?: Pick<BackgroundWork, 'stop'>;
   storage?: Stoppable;

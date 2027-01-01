@@ -1,29 +1,29 @@
 import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
-import { findImpHandle } from '../../core/drivers/vm/find-imp-handle';
-import { readArtifact } from '../../core/files/artifacts/read-artifact';
-import type { LoadCalls } from '../../core/life/load/types';
-import { TEMPLATE_RESTORE_KIND } from '../../core/life/load/wake-params';
-import { writeMemorySpent } from '../../core/life/load/write-memory-spent';
-import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
-import { findElasticPoolMib, getPoolChargeMib } from '../../core/life/start/get-pool-charge-mib';
-import { readElasticPoolMib } from '../../core/life/start/read-elastic-pool-mib';
-import type { WakeDependencies } from '../../core/life/vms/types';
-import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
-import { hasKernelFault } from '../../core/state/decide-imp-change';
-import type { FoundImpFact } from '../../core/state/types';
-import { commitImpFact } from '../../core/state/write-imp-fact';
-import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import type { ImpContext } from './imp-context';
+import { findImpHandle } from '../drivers/vm/find-imp-handle';
+import { readArtifact } from '../files/artifacts/read-artifact';
+import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../state/constants';
+import { hasKernelFault } from '../state/decide-imp-change';
+import type { FoundImpFact } from '../state/types';
+import { commitImpFact } from '../state/write-imp-fact';
+import type { FilesID } from '../tables/types';
+import type { LifeContext } from './create-life-context';
+import type { LoadCalls } from './load/types';
+import { TEMPLATE_RESTORE_KIND } from './load/wake-params';
+import { writeMemorySpent } from './load/write-memory-spent';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
+import { RESTART_KIND } from './restart/create-restart-operation';
+import { findElasticPoolMib, getPoolChargeMib } from './start/get-pool-charge-mib';
+import { readElasticPoolMib } from './start/read-elastic-pool-mib';
+import type { WakeDependencies } from './vms/types';
 
 // What the steps of a start, a sleep and a capture ask of impd, by imp ID: durable work runs them
 // for a step that this process queued and for one that a restart cut.
-export function createWakeDependencies(context: ImpContext): LoadCalls & WakeDependencies {
+export function createWakeDependencies(context: LifeContext): LoadCalls & WakeDependencies {
   const requireImp = async (impId: string) => {
     const imp = await readImpById(context.db, impId);
 

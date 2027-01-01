@@ -5,13 +5,13 @@ import type { Repeat } from '../api/run-image-op';
 import type { DiskOperations } from '../core/drivers/disk/types';
 import type { Ipv6Plan, NetnsDevices, TapDevices } from '../core/drivers/network/types';
 import type { AgentDial } from '../core/drivers/vm/types';
+import type { LifeContextDeps } from '../core/life/create-life-context';
 import type { StartPart } from '../core/life/hooks/types';
 import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
 import type { LogStore } from '../features/sessions/types';
-import type { ImpServiceDeps } from '../imps/imps/imp-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type { CommandRunner, StreamedRunner } from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
@@ -47,7 +47,7 @@ type EgressBoundaries = Partial<
 
 export type ImpBoundaries = Partial<
   Pick<
-    ImpServiceDeps,
+    LifeContextDeps,
     | 'probeUffdDevice'
     | 'probeTransparentHugePages'
     | 'growFilesystem'

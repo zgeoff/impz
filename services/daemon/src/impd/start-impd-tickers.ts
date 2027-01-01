@@ -3,7 +3,7 @@ import type { DiskUsageCache } from '../core/files/disk-usage-cache';
 import type { MemoryController } from '../core/host-memory/elastic/memory-controller';
 import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
-import type { Imps } from '../imps/imps/imp-service';
+import type { Imps } from '../core/life/create-life';
 import { startTicker } from '../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../platform/process/ticker';
 import type { ImpdServices } from './create-impd-services';

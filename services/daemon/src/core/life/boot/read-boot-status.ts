@@ -1,11 +1,11 @@
 import type { OutdatedPart } from '@impz/api';
-import { collectOutdatedParts } from '../../core/life/boot/collect-outdated-parts';
-import { readColdBootReason } from '../../core/life/boot/read-cold-boot-reason';
-import { readBootIdentity } from '../../core/life/saved-memory/read-boot-identity';
-import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import type { HostIdentity } from '../../vm/sleep/vm-identity';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { HostIdentity } from '../../../vm/sleep/vm-identity';
+import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
+import { readBootIdentity } from '../saved-memory/read-boot-identity';
+import type { SnapshotMeta } from '../saved-memory/snapshot-meta';
+import { collectOutdatedParts } from './collect-outdated-parts';
+import { readColdBootReason } from './read-cold-boot-reason';
 
 export interface BootStatus {
   readonly coldBootReason?: string;

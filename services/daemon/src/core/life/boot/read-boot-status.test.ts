@@ -2,11 +2,11 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BootIdentity } from '../../core/life/saved-memory/boot-identity-schema';
-import type { SnapshotMeta } from '../../core/life/saved-memory/snapshot-meta';
-import { writeVmIdentity } from '../../vm/sleep/vm-identity';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { readBootStatus } from './boot-status';
+import { writeVmIdentity } from '../../../vm/sleep/vm-identity';
+import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
+import type { BootIdentity } from '../saved-memory/boot-identity-schema';
+import type { SnapshotMeta } from '../saved-memory/snapshot-meta';
+import { readBootStatus } from './read-boot-status';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-boot-status-'));

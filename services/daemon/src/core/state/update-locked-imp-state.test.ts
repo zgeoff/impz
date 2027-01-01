@@ -2,8 +2,6 @@ import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { isHeldRecord } from '../../core/turns/is-held-record';
-import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -11,6 +9,8 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
 import { createImp } from '../../test-utils/platform/create-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { isHeldRecord } from '../turns/is-held-record';
+import type { HeldRecord } from '../turns/types';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 async function setupTest() {

@@ -1,12 +1,5 @@
-import { createOperationRunner, createReconcilerRunner, defineReconciler } from '@impz/durable';
-import type {
-  JsonValue,
-  OperationDefinition,
-  OperationIdSource,
-  OperationRunner,
-  ReconcilerDefinition,
-  ReconcilerRunner,
-} from '@impz/durable';
+import { createReconcilerRunner, defineReconciler } from '@impz/durable';
+import type { OperationRunner, ReconcilerDefinition, ReconcilerRunner } from '@impz/durable';
 import type { ArtifactSealer } from '../core/files/artifacts/create-artifact-sealer';
 import { createLeaseReleaser } from '../core/life/leases/create-lease-releaser';
 import type { SlotLeases } from '../core/life/leases/create-slot-leases';
@@ -17,39 +10,15 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 
-interface OperationDeps {
+interface ReconcilerDeps {
   readonly db: ImpDatabase;
   readonly now: () => number;
-}
-
-interface OperationRunnerDeps extends OperationDeps {
-  readonly pause: (delayMs: number) => Promise<void>;
-  readonly ids: OperationIdSource;
-  readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
-  readonly stopping?: AbortSignal;
-}
-
-interface ReconcilerDeps extends OperationDeps {
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
   readonly network: Pick<SlotLeases, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly retention: ReconcilerDefinition<ImpTransaction>;
   readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
   readonly startTimer: StartTimer;
-}
-
-// The one operation runner impd shares: startup recovery and the reconcilers both use it.
-export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner<ImpTransaction> {
-  return createOperationRunner({
-    withTransaction: (run) => commitImpWrites(deps.db, run),
-    definitions: deps.definitions,
-    pause: deps.pause,
-    changes: deps.db.log.changes,
-    now: deps.now,
-    ids: deps.ids,
-    log: getImpdLogger('events'),
-    stopping: deps.stopping,
-  });
 }
 
 // every reconciler impd runs, in one table

@@ -1,35 +1,43 @@
-import { findImpHandle } from '../../core/drivers/vm/find-imp-handle';
-import type { VmHandle } from '../../core/drivers/vm/vm-handle';
-import type { ChildVmOps } from '../../core/life/boot/types';
-import { growGuestDisk } from '../../core/life/grow/grow-guest-disk';
-import { lookAtNewVM } from '../../core/life/match/look-at-running-vms';
-import type { MatchDependencies } from '../../core/life/match/types';
-import { createMemoryDrops } from '../../core/life/saved-memory/create-memory-drops';
-import { createPausedGuests } from '../../core/life/sleep/create-paused-guests';
-import type { PausedGuests } from '../../core/life/sleep/create-paused-guests';
-import { createSleeps } from '../../core/life/sleep/create-sleeps';
-import { readSeenSessions } from '../../core/life/sleep/read-seen-sessions';
-import { createStarts } from '../../core/life/start/create-starts';
-import { holdSurvivorPool } from '../../core/life/start/hold-survivor-pool';
-import type { StartDependencies, Starts } from '../../core/life/start/types';
-import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
-import type { StopOperations } from '../../core/life/stop/build-stop-operations';
-import type { StoredStops } from '../../core/life/stop/create-stored-stops';
-import { createVMStops } from '../../core/life/stop/create-vm-stops';
-import type { VMStops } from '../../core/life/stop/create-vm-stops';
-import type { ReadSnapshotMetadata } from '../../core/life/stop/types';
-import { createWakes } from '../../core/life/wake/create-wakes';
-import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../../core/state/types';
-import type { HeldRecord } from '../../core/turns/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { readImageArtifact } from '../../services/images/storage/create-image';
-import { checkAdoptedMergeFlag, checkMergeFlag } from './check-merge-flag';
-import type { ImpContext } from './imp-context';
-import { updateLockedImpState } from './update-locked-imp-state';
+import { findImpHandle } from '../drivers/vm/find-imp-handle';
+import type { VmHandle } from '../drivers/vm/vm-handle';
+import type { FoundImpFact, ObservedImpFact, WriteWithFact } from '../state/types';
+import { updateLockedImpState } from '../state/update-locked-imp-state';
+import type { HeldRecord } from '../turns/types';
+import type { ChildVmOps } from './boot/types';
+import type { ParkedWork } from './collect-parked-work';
+import type { LifeContext } from './create-life-context';
+import type { LifeOperations } from './create-life-operations';
+import { growGuestDisk } from './grow/grow-guest-disk';
+import { lookAtNewVM } from './match/look-at-running-vms';
+import type { MatchDependencies } from './match/types';
+import { createPausedGuests } from './sleep/create-paused-guests';
+import type { PausedGuests } from './sleep/create-paused-guests';
+import { createSleeps } from './sleep/create-sleeps';
+import { readSeenSessions } from './sleep/read-seen-sessions';
+import { checkAdoptedMergeFlag, checkMergeFlag } from './start/check-merge-flag';
+import { createStarts } from './start/create-starts';
+import { holdSurvivorPool } from './start/hold-survivor-pool';
+import type { StartDependencies, Starts } from './start/types';
+import { buildStopOperations } from './stop/build-stop-operations';
+import type { StopOperations } from './stop/build-stop-operations';
+import type { VMStops } from './stop/create-vm-stops';
+import type { ReadSnapshotMetadata } from './stop/types';
+import { createWakes } from './wake/create-wakes';
+
+export interface ImpVmOpsDeps
+  extends
+    LifeContext,
+    Pick<
+      LifeOperations,
+      'boots' | 'drops' | 'loads' | 'memoryCapture' | 'saves' | 'storedStops' | 'vmStops'
+    >,
+    Pick<StartDependencies, 'readImage' | 'templates'> {
+  readonly listParked: () => readonly ParkedWork[];
+  readonly readPartMetadata: ReadSnapshotMetadata;
+}
 
 export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopOperations {
   readonly observeStop: VMStops['observeStop'];
-  readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (
     imp: HeldRecord,
     change: Readonly<FoundImpFact | ObservedImpFact>,
@@ -49,12 +57,11 @@ export interface ImpVmOps extends ChildVmOps, Pick<Starts, 'startNewImp'>, StopO
   readonly stopVmStarts: () => void;
 }
 
-export function createImpVmOps(
-  context: ImpContext,
-  stored: StoredStops,
-  readSnapshotMetadata?: ReadSnapshotMetadata,
-): ImpVmOps {
+// What an imp's VM does under its imp's turn: a start, a sleep, a wake and a stop
+export function createImpVmOps(context: Readonly<ImpVmOpsDeps>): ImpVmOps {
   let isStopping = false;
+  const drops = context.drops;
+  const stops = context.vmStops;
 
   const updateState = async (
     imp: HeldRecord,
@@ -79,14 +86,6 @@ export function createImpVmOps(
     return updated;
   };
 
-  const drops = createMemoryDrops(context);
-
-  const holdSurvivor = (imp: ImpRecord): void => {
-    holdSurvivorPool(context, imp, findImpHandle(imp));
-  };
-
-  const stops = createVMStops({ ...context, dropMemory: drops.dropMemory, holdSurvivor });
-
   const startMeasuring = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     await lookAtNewVM(context, imp.id, handle);
 
@@ -105,7 +104,7 @@ export function createImpVmOps(
     | 'updateState'
   > = {
     isStopping: () => isStopping,
-    readImage: (filesID) => readImageArtifact(context.db, filesID),
+    readImage: context.readImage,
     dropMemory: (impID, kept) => drops.dropMemory(impID, kept?.artifactId),
     prepareMemoryDrop: (impID) => drops.prepareMemoryDrop(impID),
     holdSurvivor: (imp, vmID, pages) => {
@@ -132,10 +131,10 @@ export function createImpVmOps(
       readSeenSessions(
         context.vms.dialAgent(handle),
         context.now,
-        () => context.readLegacySessions?.(handle.vmId) ?? [],
+        () => context.readLegacySessions(handle.vmId) ?? [],
       ),
     readSnapshotMetadata: (handle: VmHandle) =>
-      readSnapshotMetadata?.(context.vms.dialAgent(handle)) ?? Promise.resolve(undefined),
+      context.readPartMetadata(context.vms.dialAgent(handle)),
   };
 
   const sleeps = createSleeps(sleepDeps);
@@ -155,7 +154,6 @@ export function createImpVmOps(
     haltForRestore: stops.haltForRestore,
     prepareChildBoot: starts.prepareChildBoot,
     finishChildBoot: starts.finishChildBoot,
-    holdSurvivor,
     matchCalls: {
       prepareMemoryDrop: startCalls.prepareMemoryDrop,
       holdSurvivor: (imp, vmID) => {
@@ -168,7 +166,7 @@ export function createImpVmOps(
     updateState,
     startNewImp: starts.startNewImp,
     observeStop: stops.observeStop,
-    ...buildStopOperations(sleeps, stored),
+    ...buildStopOperations(sleeps, context.storedStops),
     pausedGuests: createPausedGuests({ ...sleepDeps, runInSlot: sleeps.runInSlot }),
     requireRunningImp: starts.startImp,
     stopVmStarts: () => {
@@ -186,7 +184,7 @@ function isFoundFact(change: FoundImpFact | ObservedImpFact): change is FoundImp
 }
 
 function readFaultedFact(
-  faults: Pick<ImpContext['faults'], 'readVMEndFact' | 'sampleKernelFault'>,
+  faults: Pick<LifeContext['faults'], 'readVMEndFact' | 'sampleKernelFault'>,
   imp: HeldRecord,
   change: ObservedImpFact,
 ): ObservedImpFact {

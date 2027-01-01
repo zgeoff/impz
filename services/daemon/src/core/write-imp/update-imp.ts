@@ -1,22 +1,22 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult, toTagged } from '@zgeoff/std';
-import { buildImpClashError } from '../../core/create/build-imp-clash-error';
-import { requireFreeName } from '../../core/create/require-free-name';
-import { requireProjectImpName } from '../../core/create/require-project-imp-name';
-import { resolveCpuSettings } from '../../core/create/resolve-cpu-settings';
-import { buildInvalidStateError } from '../../core/state/build-invalid-state-error';
-import type { ImpID } from '../../core/tables/types';
-import type { ImpTurns } from '../../core/turns/create-imp-turns';
-import { toHeldRecord } from '../../core/turns/to-held-record';
-import type { CheckedTarget } from '../../core/write-imp/ask';
-import { resolveImpBecomes } from '../../core/write-imp/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { CpuSettings, ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ImpHost, ImpVms } from './imp-context';
+import { buildImpClashError } from '../create/build-imp-clash-error';
+import { requireFreeName } from '../create/require-free-name';
+import { requireProjectImpName } from '../create/require-project-imp-name';
+import { resolveCpuSettings } from '../create/resolve-cpu-settings';
+import { buildInvalidStateError } from '../state/build-invalid-state-error';
+import type { ImpID } from '../tables/types';
+import type { ImpTurns } from '../turns/create-imp-turns';
+import { toHeldRecord } from '../turns/to-held-record';
+import type { CheckedTarget, RequireCheck } from './ask';
+import { resolveImpBecomes } from './resolve-imp-becomes';
 
 export interface ImpUpdate {
   readonly cpuLimit?: number | null | undefined;
@@ -37,7 +37,15 @@ export interface UpdatedImp {
 }
 
 interface UpdateImpParts {
-  readonly context: ImpHost & Pick<ImpVms, 'cgroups'>;
+  readonly context: {
+    readonly db: ImpDatabase;
+    readonly config: { readonly https: Parameters<typeof requireFreeName>[0] };
+    readonly host: {
+      readonly hostCpus: number;
+      readonly setLimits?: (impID: string, vmID: string, cpu: CpuSettings) => Promise<void>;
+    };
+    readonly requireCheck: RequireCheck;
+  };
   readonly turns: Pick<ImpTurns, 'withImp'>;
 }
 

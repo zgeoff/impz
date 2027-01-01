@@ -39,13 +39,13 @@
         "network/",
         "host-net/",
         "identity/",
-        "surface/"
+        "surface/",
+        "impd/create-impd-imps.ts",
+        "imps/"
       ],
       "oldPaths": {
-        "impd/create-impd-imps.ts": 17,
         "impd/create-impd-services.ts": 17,
-        "impd/start-impd-tickers.ts": 17,
-        "imps/": 17
+        "impd/start-impd-tickers.ts": 17
       }
     }
   },
@@ -283,10 +283,6 @@
             "services/daemon/src/vm/host/**",
             "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts"
           ],
-          // what the imps layer takes from the core's capture and host memory folders
-          "daemon-imps-dependencies": [
-            "services/daemon/src/{core/capture/memory-capture-params,core/host-memory/memory-admission}.ts"
-          ],
           "daemon-database": ["services/daemon/src/platform/db/**"],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           "daemon-platform": ["services/daemon/src/platform/**"],
@@ -338,12 +334,6 @@
             "services/daemon/src/vm/files/write-regular-file.ts",
             "services/daemon/src/vm/sleep/vm-identity.ts",
             "services/daemon/src/vm/storage/{build-imp-paths,build-legacy-sleep-key,build-legacy-template-key,constants,remove-unused-system-drives,storage-backend}.ts"
-          ],
-          // the saved-file store and its rows, which the layers above the core call
-          "daemon-artifacts": ["services/daemon/src/core/files/artifacts/**"],
-          // the saved files outside the store that the layers above the core call
-          "daemon-stored-files": [
-            "services/daemon/src/core/files/{build-sleep-tag,disk-budget,disk-usage-cache,read-saved-file-memory-notes}.ts"
           ],
           "daemon-claim-contract": ["services/daemon/src/core/write-imp/claim.ts"],
           "daemon-claim-checks": [
@@ -545,11 +535,17 @@
             "services/daemon/src/platform/db/{append-imp-event,list-imps,observe-imp-writes,open-database,with-imp-transaction,read-imp-by-target,types}.ts",
             "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts"
           ],
-          "daemon-imps": ["services/daemon/src/imps/**"],
-          "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
-          "daemon-capture-contract": [
-            "services/daemon/src/core/capture/{create-paused-capture,create-synced-disk-capture}.ts"
+          // the files at the top of the core and of its life folder, which build the core from its parts
+          "daemon-core-assembly": [
+            "services/daemon/src/core/*.ts",
+            "services/daemon/src/core/life/*.ts"
           ],
+          // what reads or changes an imp's row under its turn
+          "daemon-held-imp-rows": [
+            "services/daemon/src/core/write-imp/{create-imp-reads,update-imp}.ts",
+            "services/daemon/src/core/state/update-locked-imp-state.ts"
+          ],
+          "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-file-hold-contract": [
             "services/daemon/src/core/files/types.ts",
             "services/daemon/src/core/tables/{create-transactions,refused,types}.ts"
@@ -733,7 +729,7 @@
           ],
           "daemon-copy-part-contract": ["services/daemon/src/core/definition/define-copy-part.ts"],
           "daemon-moves": ["services/daemon/src/features/moves/**"],
-          "daemon-imps-composer": ["services/daemon/src/impd/create-impd-imps.ts"],
+          "daemon-core-wiring": ["services/daemon/src/impd/wire-core.ts"],
           "daemon-move-peer-tests": [
             "services/daemon/src/api/create-app.test.ts",
             "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-move-source,create-stub-peer-host}.ts"
@@ -875,7 +871,7 @@
               "daemon-vm-contract",
               "daemon-disk-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, core, imps"
+            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, core"
           },
           {
             "name": "daemon-vm-no-database",
@@ -1026,9 +1022,28 @@
             "reason": "Keep capture under its imp turn, with disk and guest calls passed in."
           },
           {
+            "name": "daemon-layer-held-imp-rows",
+            "from": ["daemon-held-imp-rows"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-data",
+              "daemon-core-create",
+              "daemon-held-record",
+              "daemon-platform",
+              "daemon-turn-commit",
+              "daemon-turn-entry"
+            ],
+            "reason": "These read or change an imp's row under its turn. Pass other dependencies in."
+          },
+          {
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
-            "ignore": ["**/*.test.ts"],
+            "ignore": [
+              "**/*.test.ts",
+              // these take the imp's turn, by daemon-layer-held-imp-rows
+              "services/daemon/src/core/write-imp/{create-imp-reads,update-imp}.ts",
+              "services/daemon/src/core/state/update-locked-imp-state.ts"
+            ],
             "allow": [
               "daemon-open-removals",
               "daemon-arrival-keys",
@@ -1468,63 +1483,44 @@
             "reason": "Pass in what goes on with each kind of work. The recovery only takes the imp's turn for it."
           },
           {
-            "name": "daemon-layer-imps",
-            "from": ["daemon-imps"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts"
-            ],
+            "name": "daemon-layer-core-assembly",
+            "from": ["daemon-core-assembly"],
+            "ignore": ["**/*.test.ts"],
             "allow": [
-              "daemon-imp-operation-kinds",
-              "daemon-open-captures",
-              "daemon-cold-boots",
-              "daemon-slot-lease",
-              "daemon-imp-change",
-              "daemon-operation-starter-format",
-              "daemon-imps-dependencies",
-              "daemon-disk-contract",
-              "daemon-driver-types",
-              "daemon-network-contract",
-              "daemon-image-record",
-              "daemon-state-input",
-              "daemon-platform",
-              "daemon-artifacts",
-              "daemon-stored-files",
-              "daemon-vm",
-              "daemon-imps",
-              "daemon-core-uses",
-              "daemon-core-usage",
-              "daemon-claim-checks",
-              "daemon-target-check",
-              "daemon-core-create",
-              "daemon-core-stop",
-              "daemon-core-remove",
+              "daemon-core-assembly",
               "daemon-core-boot",
+              "daemon-core-capture",
+              "daemon-core-create",
+              "daemon-core-data",
+              "daemon-core-files",
+              "daemon-core-grow",
               "daemon-core-hooks",
+              "daemon-core-host-memory",
               "daemon-core-leases",
               "daemon-core-load",
               "daemon-core-match",
-              "daemon-core-sleep",
-              "daemon-core-start",
-              "daemon-core-templates",
-              "daemon-core-vms",
-              "daemon-core-wake",
-              "daemon-core-grow",
               "daemon-core-recovery",
+              "daemon-core-remove",
               "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-saved-memory",
-              "daemon-elastic-memory-readings",
-              "daemon-memory-settings",
-              "daemon-capture-contract",
-              "daemon-file-hold-contract",
-              "daemon-turn-commit",
-              "daemon-turn-entry",
-              "daemon-held-record",
+              "daemon-core-sleep",
+              "daemon-core-start",
+              "daemon-core-stop",
+              "daemon-core-templates",
+              "daemon-core-turns",
+              "daemon-core-usage",
+              "daemon-core-uses",
+              "daemon-core-vms",
+              "daemon-core-wake",
+              "daemon-disk-contract",
+              "daemon-driver-types",
+              "daemon-network-contract",
+              "daemon-platform",
+              "daemon-vm",
               "daemon-vm-contract"
             ],
-            "reason": "a daemon layer imports only itself and the layers below it: platform, vm, core, imps"
+            "reason": "Only the core builds its parts, and it never builds a driver or a feature. Pass both in."
           },
           {
             "name": "daemon-part-dependencies",
@@ -1749,7 +1745,7 @@
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/drivers/session-logs/**",
-              "services/daemon/src/impd/create-impd-imps.ts",
+              "services/daemon/src/impd/wire-core.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/impd/impd-deps.ts",
               "services/daemon/src/test-utils/index.ts",
@@ -1812,16 +1808,17 @@
             "reason": "The shared loader composes feature settings in configuration validation order."
           },
           {
-            "name": "daemon-imps-composer-imports",
-            "from": ["daemon-imps-composer"],
+            "name": "daemon-core-wiring-imports",
+            "from": ["daemon-core-wiring"],
             "to": ["daemon-parts"],
             "allow": [
               "daemon-access-entries",
+              "daemon-image-record",
               "daemon-image-tar-writer",
               "daemon-network-policy-entries",
               "daemon-secret-types"
             ],
-            "reason": "The composition root builds the writer of an image's disk. Take any other part from create-parts.ts."
+            "reason": "The composition root hands the core the row of an image's files and the writer of its disk. Take any other part from create-parts.ts."
           },
           {
             "name": "daemon-move-peer-test-imports",
@@ -2259,7 +2256,7 @@
               "daemon-core-uses",
               "daemon-platform",
               "daemon-vm",
-              "daemon-imps",
+              "daemon-core-assembly",
               "daemon-api",
               "daemon-drivers",
               "daemon-driver-contracts",

@@ -3,11 +3,11 @@ import { defineOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
-import type { ImpTransaction } from '../platform/db/with-imp-transaction';
-import { buildSeeder } from '../test-utils/build-seeder';
-import { seedMoveClaim } from '../test-utils/platform/seed-move-claim';
-import { createImpdTables } from './create-impd-tables';
-import { createImpdOperations } from './register-reconcilers';
+import { createImpdTables } from '../../impd/create-impd-tables';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildSeeder } from '../../test-utils/build-seeder';
+import { seedMoveClaim } from '../../test-utils/platform/seed-move-claim';
+import { createImpdOperations } from './create-impd-operations';
 
 async function setupTest() {
   const db = await openMigratedCopy(() => 100);
