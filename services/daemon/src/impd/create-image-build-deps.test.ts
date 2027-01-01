@@ -19,7 +19,6 @@ import { DOCKERFILE_FRONTEND } from '../features/image-builds/dockerfile/dockerf
 import { listImps } from '../platform/db/list-imps';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { PIN_INSPECT_FORMAT } from '../services/images/pull/pick-repo-digest';
-import { listImages } from '../services/images/storage/create-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubImageMkfs } from '../test-utils/imps/create-stub-image-mkfs';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
@@ -27,6 +26,7 @@ import { startTestWakeProxy } from '../test-utils/network/start-test-wake-proxy'
 import { runUploadedBuild } from '../test-utils/surface/run-uploaded-build';
 import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-keys';
 import { buildImageTarsDir, buildUploadsDir } from '../vm/storage/build-imp-paths';
+import { listImages } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

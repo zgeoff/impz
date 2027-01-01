@@ -1,5 +1,5 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
-import type { EvictableImage } from '../types';
+import type { ImpQueries } from '../../platform/db/open-database';
+import type { EvictableImage } from '../../services/images/types';
 
 // With `unused`, it lists that image alone, and only while nobody used it after `lastUsedAt`.
 export async function listEvictableImages(

@@ -19,7 +19,6 @@ import { createDiskBudget } from '../core/files/disk-budget';
 import type { DiskBudget } from '../core/files/disk-budget';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
-import { createImage, listImages, readImageByName } from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
@@ -40,6 +39,7 @@ import { readStoredArtifactKeys } from '../test-utils/vm/read-stored-artifact-ke
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildUploadsDir } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { createImage, listImages, readImageByName } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

@@ -1,4 +1,5 @@
 import { match } from 'ts-pattern';
+import { SYSTEM_AGENT_PATH } from '../../core/drivers/vm/system-agent-path';
 import { toRefused } from '../../core/fits/to-refused';
 import { withRefusal } from '../../core/fits/with-refusal';
 import { listColdBoots } from '../../core/state/list-cold-boots';
@@ -18,6 +19,7 @@ export function buildProgramDrivers(
   findPaths: GuestRuntime['findPaths'],
 ): ProgramDrivers {
   return {
+    systemAgentPath: SYSTEM_AGENT_PATH,
     openStream: (guest, start, signal) =>
       withRefusal(() => {
         const opening = openAgentStream(guest, start, signal);

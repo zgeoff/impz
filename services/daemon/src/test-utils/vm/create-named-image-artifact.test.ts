@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { listImages } from '../../services/images/storage/create-image';
+import { listImages } from '../../impd/images/create-image';
 import { createNamedImageArtifact } from './create-named-image-artifact';
 import { createTestArtifacts } from './create-test-artifacts';
 import { readArtifactHolders } from './read-artifact-holders';

@@ -88,7 +88,6 @@ export { startOtlpExport } from '../features/telemetry/start-otlp-export';
 export { createTemplateOperation } from '../features/templates/create-template-operation';
 export type { TemplateDeps } from '../features/templates/types';
 export type { HeldImp } from '../features/watchdog/types';
-export { writeImageUse } from '../services/images/storage/write-image-use';
 export { createSecretsAndGrants } from '../services/secrets-and-grants/create-secrets-and-grants';
 export type { SecretsAndGrantsDeps } from '../services/secrets-and-grants/create-secrets-and-grants';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';

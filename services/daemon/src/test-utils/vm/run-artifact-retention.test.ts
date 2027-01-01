@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { readImageArtifact } from '../../services/images/storage/create-image';
+import { readImageArtifact } from '../../impd/images/create-image';
 import { runArtifactRetention } from './run-artifact-retention';
 
 test('it removes an image artifact that lost its last name', async () => {

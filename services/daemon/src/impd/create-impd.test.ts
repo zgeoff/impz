@@ -48,7 +48,6 @@ import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-databas
 import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { ImpdError } from '../platform/errors/impd-error';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { createImage } from '../services/images/storage/create-image';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
@@ -98,6 +97,7 @@ import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 import { createImpd } from './create-impd';
 import type { Impd } from './create-impd';
+import { createImage } from './images/create-image';
 import type { ImpdBoundaries } from './impd-deps';
 import { IMPD_STARTUP_STEPS } from './impd-startup-steps';
 import { openHostDatabase } from './open-host-database';

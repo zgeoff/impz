@@ -21,7 +21,6 @@ import { readImpByName } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { BUILDER_IMAGE } from '../services/images/constants';
-import { createImage, readImageByName } from '../services/images/storage/create-image';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
@@ -35,6 +34,7 @@ import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { createTemplateOperation } from './create-parts';
+import { createImage, readImageByName } from './images/create-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

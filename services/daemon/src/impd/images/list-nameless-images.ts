@@ -1,4 +1,4 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { resolveImageArtifactRecord, selectImageArtifacts } from './image-record';
 import type { ImageArtifactRecord } from './image-record';
 

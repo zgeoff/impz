@@ -41,7 +41,7 @@ export { readCheckpointById } from './imp-ops/read-checkpoint-by-id';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';
-export { createImage, readImageByName } from '../services/images/storage/create-image';
+export { createImage, readImageByName } from '../impd/images/create-image';
 export { updateImagePin } from '../services/images/update-image-pin';
 export { buildImageStorage } from '../impd/build-image-storage';
 export { writeApiCall } from '../services/access/storage/list-api-calls';
