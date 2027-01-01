@@ -1,5 +1,5 @@
-import { buildFirecrackerHandle } from '../../../vm/imps-contract/vm-handle';
-import type { VmHandle } from '../../../vm/imps-contract/vm-handle';
+import { buildFirecrackerHandle } from '../../drivers/vm/vm-handle';
+import type { VmHandle } from '../../drivers/vm/vm-handle';
 
 interface SightingReaders {
   readonly now: () => number;
