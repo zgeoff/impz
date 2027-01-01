@@ -8,7 +8,8 @@ import {
   findGuestSlot,
   parseSubnet,
 } from '../../core/drivers/network/derive-slot-address';
-import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
+import type { SlotLease } from '../../core/drivers/network/slot-lease';
+import type { GuestNetwork } from '../../core/life/leases/types';
 import { buildMockSlotLease } from './build-mock-slot-lease';
 
 interface StubGuestNetworkOptions {

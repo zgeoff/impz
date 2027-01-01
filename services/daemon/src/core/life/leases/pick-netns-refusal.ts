@@ -1,4 +1,4 @@
-import type { SlotLease } from './types';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 
 // impd with namespaces off cannot run a guest that holds one: its NIC lives in the namespace.
 export function pickNetnsRefusal(

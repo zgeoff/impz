@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
-import { pickNetnsRefusal } from '../../../host-net/leases/pick-netns-refusal';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { collectWakeLeases } from './collect-wake-leases';
 import type { SlotLeases } from './create-slot-leases';
 import { listSlotLeases } from './list-slot-leases';
+import { pickNetnsRefusal } from './pick-netns-refusal';
 import { resumeSlotLeases } from './resume-slot-leases';
 import type { OpenWake } from './types';
 

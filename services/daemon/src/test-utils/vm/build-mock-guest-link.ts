@@ -1,4 +1,4 @@
-import type { GuestLink } from '../../host-net/leases/types';
+import type { GuestLink } from '../../core/drivers/network/slot-lease';
 
 export function buildMockGuestLink(overrides: Partial<GuestLink> = {}): GuestLink {
   return {

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config';
 import type { Ipv6Plan } from '../core/drivers/network/types';
+import type { GuestNetwork } from '../core/life/leases/types';
 import { createNftRunner } from '../drivers/enforcement/create-nft-writer';
 import { createNftablesDriver } from '../drivers/enforcement/create-nftables-driver';
 import {
@@ -20,7 +21,6 @@ import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
-import type { GuestNetwork } from '../host-net/leases/types';
 import { createReachPolicy } from '../host-net/net/reach-policy';
 import {
   readConnectedPrefixes,

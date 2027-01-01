@@ -1,4 +1,4 @@
-import type { SlotLease } from './types';
+import type { SlotLease } from '../../drivers/network/slot-lease';
 
 // Whether a wake or a cold boot sets its slot up. With namespaces on, impd built every namespace at
 // start, so a wake or a boot sets up only a slot with no lease, and a lease that moves from a host

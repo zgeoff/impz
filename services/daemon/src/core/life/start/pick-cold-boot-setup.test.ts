@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
+import { buildMockGuestLink } from '../../../test-utils/vm/build-mock-guest-link';
 import { pickColdBootSetup } from './pick-cold-boot-setup';
 
 test.each([
