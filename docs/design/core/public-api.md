@@ -359,35 +359,68 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Done when
 
-A ticked line names the test that proves it. The others stay open. Each path starts in
-`services/daemon/src/`, except those in `scripts/`.
+Look beside each tick for the check and beside each struck item for the reason. Unticked items
+remain open. Each path starts in `services/daemon/src/`, except those in `scripts/` and `libs/`.
 
-- [ ] "it has all rules on every procedure" passes, and a procedure without one doesn't compile.
-- [ ] Two owners contribute to one group and two groups have a `list` call. All calls reach the
-      right handler. Removing, adding, duplicating or swapping handlers across owners stops startup.
-- [ ] Generation rejects duplicate paths, codes and fields and an unknown error reference. Startup
-      rejects a missing, extra or misplaced refusal handler, hook code or field reader.
+- [x] "it has all rules on every procedure" passes, and a procedure without one doesn't compile:
+      `it has all rules on every procedure` and `it takes no procedure that leaves out a rule` in
+      `libs/api/src/public/procedure.test.ts`
+- [x] Two owners contribute to one group and two groups have a `list` call. All calls reach the
+      right handler. Removing, adding, duplicating or swapping handlers across owners stops startup:
+      `it pairs each full path with its declaring owner before merging the group`,
+      `it rejects a $title`, `it rejects a duplicate before merging a later registration` and
+      `it rejects two owners that have each other’s handlers` in
+      `api/create-procedure-registry.test.ts`
+- [x] Generation rejects duplicate paths, codes and fields and an unknown error reference:
+      `it rejects %s in the second declaration` in `scripts/generate/generate-public-api.test.ts`.
+      Startup rejects a missing, extra or misplaced refusal handler, hook code or field reader:
+      `it rejects a $title` and `it rejects a reader from a part declaring no fields` in
+      `api/create-procedure-registry.test.ts`
 - [x] A reader that returns another owner's field or a value outside its schema fails the check:
       `it discards the whole share for $issue` in `api/make-imp-field-reader.test.ts` and
       `it discards a presenter’s entire share for $issue` in
       `api/collect-imp-field-presenters.test.ts`
-- [ ] Removing `public.ts` fails discovery. Skipping a service, feature, nested procedure, error or
-      field fails the independent comparison even after regeneration.
-- [ ] Source and generated inputs reject `hold` for acquire and renew and accept it for release.
-      Dropping the refinement or substituting another schema in the output fails CI.
-- [ ] The complete acquire and hold handlers type-check without assertions. Returning a partial imp
-      fails compilation. An undeclared core refusal or invalid error data fails in the test daemon.
-- [ ] A read, a successful ticket and a lease list leave no audit row. A refused ticket leaves one,
-      whether access failed up front or the credential expired in the handler. A lease acquisition
-      leaves one on success and one on refusal.
-- [ ] Editing a sibling schema changes the generated contract.
+- [x] Removing `public.ts` fails discovery: `it refuses a %s folder without a declaration` in
+      `scripts/generate/read-part-folders.test.ts`. Skipping a service, feature, nested procedure,
+      error or field fails the independent comparison even after regeneration:
+      `it leaves no part, procedure, error or imp field of the sources out of the contract` in
+      `scripts/generate/generate-public-api.test.ts`
+- [x] Source and generated inputs reject `hold` for acquire and renew and accept it for release:
+      `it takes the label hold in the %s for a release alone` in `features/leases/public.test.ts`.
+      Dropping the refinement or substituting another schema in the output fails CI:
+      `it reproduces all committed modules from the full daemon in an empty directory` in
+      `scripts/generate/generate-public-api.test.ts`
+- [x] The complete acquire and hold handlers type-check without assertions, which the type check and
+      the lint rule against assertions prove. Returning a partial imp fails compilation:
+      `it binds the parsed input, the access rule and the joined imp answer to each leaf` in
+      `api/types.test.ts`
+- [x] An undeclared core refusal or invalid error data fails: `it fails internally on $title` in
+      `surface/create-implementer.test.ts`
+- ~~The same fails in the test daemon.~~ Struck, because no part of the daemon gives such a refusal.
+  The test above puts a part that does behind the same server code.
+- [x] A read, a successful ticket and a lease list leave no audit row:
+      `it skips audit on success for %j` in `surface/create-implementer.test.ts`,
+      `it audits an exec ticket that it refuses up front, and none that it gives` in
+      `features/commands/create-commands.test.ts` and
+      `it records the imp for a release and leaves the filtered list out of the audit log` in
+      `features/leases/public.test.ts`. A refused ticket leaves one, whether access failed up front
+      or the credential expired in the handler: the same ticket test and
+      `it audits an exec ticket that it refuses because the token went during the call` in
+      `features/commands/create-commands.test.ts`. A lease acquisition leaves one on success and one
+      on refusal:
+      `it leaves one audit row for a lease that it gives and one for a lease that it refuses` in
+      `features/leases/public.test.ts`
+- [x] Editing a sibling schema changes the generated contract:
+      `it changes the generated contract when a sibling schema changes` in
+      `scripts/generate/generate-public-api.test.ts`
 - [x] A missing, extra or hand-edited output fails CI, and two clean runs give the same bytes:
       `it generates flag schemas and client messages twice from empty output and drops both with the owner`,
       `it reports a missing %s without recreating it in check mode`,
       `it leaves stale %s unchanged in check mode` and
       `it reproduces all committed modules from the full daemon in an empty directory` in
       `scripts/generate/generate-public-api.test.ts`
-- [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
+- [x] "it refuses each call on a claimed imp that says so" walks the whole contract:
+      `it refuses each call on a claimed imp that says so` in `surface/create-router.test.ts`
 - [x] A silent call with a limit in hours may answer late, for every such call:
       `it lets a silent call answer late for every hour limit` in `surface/create-app.test.ts`
 - [x] "it answers with the operation before the work ends" and "it answers with the result when the

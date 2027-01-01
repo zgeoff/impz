@@ -10,16 +10,26 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
-import { ProtocolSchemaSchema, procedureOwners, publicParts } from '@impz/api';
+import { basename, dirname, join, relative } from 'node:path';
+import {
+  IMP_ERRORS,
+  ImpSchema,
+  ProtocolSchemaSchema,
+  collectProcedureAccess,
+  impContract,
+  procedureOwners,
+  publicParts,
+} from '@impz/api';
 import type { PublicPart } from '@impz/api/public';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
 import { omitCommandsRegistration } from '../src/test-utils/omit-commands-registration';
 import { omitEventsRegistration } from '../src/test-utils/omit-events-registration';
 import { generatePublicApi } from './generate-public-api';
+import { PublicPartSchema } from './public-part-schema';
 
 function setupTest() {
   const root = mkdtempSync(join(tmpdir(), 'api-parts-'));
@@ -121,7 +131,38 @@ function setupTest() {
       .toSorted()
       .map((path) => ({ file: relative(directory, path), bytes: readFileSync(path, 'utf8') }));
 
+  const listPaths = (node: unknown, path: readonly string[] = []): string[] => {
+    if (!isRecord(node)) {
+      return [];
+    }
+
+    return 'rules' in node
+      ? [path.join('.')]
+      : Object.entries(node).flatMap(([name, child]) => listPaths(child, [...path, name]));
+  };
+
+  // what the daemon's own files declare, read without the generator
+  const readDeclared = async () => {
+    const files = [...new Bun.Glob('{features,services}/*/public.ts').scanSync(daemon)];
+
+    const declarations = await Promise.all(
+      files.map(async (file): Promise<PublicPart> => {
+        const declaration: unknown = await import(join(daemon, file));
+
+        return z.object({ PUBLIC: PublicPartSchema }).parse(declaration).PUBLIC;
+      }),
+    );
+
+    return {
+      parts: files.map((file) => basename(dirname(file))),
+      procedures: declarations.flatMap((part) => listPaths(part.procedures)),
+      errors: declarations.flatMap((part) => Object.keys(part.errors ?? {})),
+      impFields: declarations.flatMap((part) => Object.keys(part.impFields ?? {})),
+    };
+  };
+
   return {
+    readDeclared,
     root,
     source,
     output,
@@ -509,6 +550,59 @@ test('it reproduces all committed modules from the full daemon in an empty direc
   await generatePublicApi(ctx.daemon, ctx.output);
 
   expect(ctx.tree(ctx.output)).toStrictEqual(ctx.tree());
+});
+
+test('it leaves no part, procedure, error or imp field of the sources out of the contract', async () => {
+  const ctx = setupTest();
+
+  const declared = await ctx.readDeclared();
+
+  const bound = collectProcedureAccess(impContract).map((procedure) => procedure.path);
+
+  expect(bound).toIncludeAllMembers(declared.procedures);
+  expect(declared.parts).not.toBeEmpty();
+  expect(Object.keys(publicParts)).toIncludeSameMembers(declared.parts);
+  expect(Object.keys(procedureOwners)).toIncludeSameMembers(declared.procedures);
+  expect(Object.keys(IMP_ERRORS)).toIncludeAllMembers(declared.errors);
+  expect(Object.keys(ImpSchema.shape)).toIncludeAllMembers(declared.impFields);
+});
+
+test('it changes the generated contract when a sibling schema changes', async () => {
+  const ctx = setupTest();
+
+  ctx.install();
+
+  await Bun.write(join(ctx.source, 'features/fruit/DESIGN.md'), '# Fruit\n');
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/public.ts'),
+    `import { Weight } from './schemas';
+export const PUBLIC={impFields:{orchardWeight:Weight.optional()}};
+`,
+  );
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/schemas.ts'),
+    "import * as z from 'zod';export const Weight=z.number();",
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  await Bun.write(
+    join(ctx.source, 'features/fruit/schemas.ts'),
+    "import * as z from 'zod';export const Weight=z.number().positive();",
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+  const legacy = await ctx.readLegacyDeclarations();
+
+  const weight: unknown = checkPublicContract(projection, legacy).ImpSchema.shape['orchardWeight'];
+
+  invariant(weight instanceof z.ZodType);
+
+  expect([weight.safeParse(1).success, weight.safeParse(-1).success]).toStrictEqual([true, false]);
 });
 
 test('it merges two owners in one group and preserves refinements across nested re-exports', async () => {

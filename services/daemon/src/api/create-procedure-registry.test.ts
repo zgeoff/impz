@@ -116,6 +116,17 @@ test('it rejects a handler registered on the wrong owner', () => {
   ).toThrow(/sheds.*list|sheds.*tools/u);
 });
 
+test('it rejects two owners that have each other’s handlers', () => {
+  const ctx = setupTest();
+
+  expect(() =>
+    ctx.register([
+      { ...ctx.sheds, procedures: ctx.orchard.procedures },
+      { ...ctx.orchard, procedures: ctx.sheds.procedures },
+    ]),
+  ).toThrow(/sheds.*list|sheds.*tools/u);
+});
+
 test('it rejects an incorrect generated owner record', () => {
   const ctx = setupTest();
 
@@ -157,6 +168,7 @@ test.each([
     },
     reason: /orchard.*GROWING/u,
   },
+  { title: 'missing hook', patch: { hookCodes: {} }, reason: /orchard.*stop/u },
   {
     title: 'surplus hook',
     patch: { hookCodes: { stop: ['OCCUPIED'], restart: ['OCCUPIED'] } },

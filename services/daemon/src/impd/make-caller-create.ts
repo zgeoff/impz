@@ -6,7 +6,7 @@ import { toCreateAnswer } from '../api/to-create-answer';
 import type { LiveCredential } from '../api/types';
 import { toCreateParams } from '../core/create/to-create-params';
 import { toVisibleCreate } from '../core/create/to-visible-create';
-import type { CheckCreate, ImpCreation } from '../core/create/types';
+import type { CheckCreate, ImpCreation, StartedCreate } from '../core/create/types';
 import { parseOperationPrincipal } from '../core/events/parse-operation-principal';
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
@@ -55,6 +55,12 @@ export interface CallerCreateDeps extends CreateReads {
   readonly toSeenImp: WiredImpViews['toSeenImp'];
 }
 
+type CallerCreateRequest = Parameters<CallerCreateDeps['creates']['startCreate']>[0];
+
+interface FoundImage {
+  image: CallerImage | null;
+}
+
 export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
   // Reads the end from the operation, so a repeated call gets the end that the first one got
   const waitForMade = async (operationID: string) => {
@@ -77,7 +83,10 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
 
     await requireAccess(deps.db, asking, null);
 
-    const started = await deps.creates.startCreate({
+    // the image that the create goes by, once it is found
+    const found: FoundImage = { image: null };
+
+    const request: CallerCreateRequest = {
       params: toCreateParams(params),
       principal: principal.id,
       retryKey: retryKey ?? null,
@@ -85,6 +94,8 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
         // the check and the create share this record, so an alias that moves between them cannot
         // bypass the check
         const image = await deps.images.resolveCallerImage(input.image);
+
+        found.image = image;
 
         await requireAccess(deps.db, asking, image);
 
@@ -107,8 +118,29 @@ export function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
           },
         };
       },
-    });
+    };
 
+    // Runs the create once more when its image was replaced after it was found. An image that went
+    // for good is NOT_FOUND.
+    const startFromCurrentImage = async (): Promise<StartedCreate> => {
+      try {
+        return await deps.creates.startCreate(request);
+      } catch (error) {
+        if (found.image === null) {
+          throw error;
+        }
+
+        const current = await deps.images.resolveCallerImage(input.image);
+
+        if (current.id === found.image.id) {
+          throw error;
+        }
+
+        return deps.creates.startCreate(request);
+      }
+    };
+
+    const started = await startFromCurrentImage();
     const operation = await readCreate(deps.db, started.operationId);
 
     // a retry may come after the caller lost its access, so its imp is read after this check
