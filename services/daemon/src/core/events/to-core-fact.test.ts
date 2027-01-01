@@ -35,7 +35,7 @@ test('it names a change by its reason, with the detail as the body', () => {
     imp,
     was,
     reason: 'woke',
-    detail: { durationMs: 40, trigger: undefined },
+    detail: { durationMs: 40 },
   });
 
   expect(fact).toStrictEqual({

@@ -9,6 +9,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { removeImp } from '../../test-utils/platform/remove-imp';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { writeUnknownBoot } from '../state/list-cold-boots';
 import { openTableCore } from '../tables/open-table-core';
 import { isRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
@@ -230,6 +231,7 @@ test("it logs an imp's life in the core's own words, each fact once", async () =
     ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'rowan' }),
   );
 
+  await writeUnknownBoot(ctx.db, imp.id, 'boot-1', new Date(1_800_000_000_000));
   await removeImp(ctx.db, imp.id);
 
   const page = await ctx.core.events.read(start.next, 10);
@@ -241,14 +243,14 @@ test("it logs an imp's life in the core's own words, each fact once", async () =
       kind: event.kind,
       body: event.body,
       imp: event.imp?.name,
-      was: event.was?.name,
+      was: event.was && [event.was.name, event.was.coldBoots.length],
     })),
   ).toStrictEqual([
-    { kind: 'created', body: {}, imp: 'cedar', was: undefined },
-    { kind: 'stopped', body: {}, imp: 'cedar', was: undefined },
-    { kind: 'held', body: {}, imp: 'cedar', was: undefined },
-    { kind: 'updated', body: {}, imp: 'rowan', was: 'cedar' },
-    { kind: 'removed', body: {}, imp: undefined, was: 'rowan' },
+    { kind: 'created', body: {}, imp: 'cedar', was: null },
+    { kind: 'stopped', body: {}, imp: 'cedar', was: null },
+    { kind: 'held', body: {}, imp: 'cedar', was: null },
+    { kind: 'updated', body: {}, imp: 'rowan', was: ['cedar', 0] },
+    { kind: 'removed', body: {}, imp: undefined, was: ['rowan', 1] },
   ]);
 });
 

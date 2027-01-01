@@ -2,12 +2,11 @@ import { toTagged } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
 import type { ImpLogEntry } from '../../platform/db/imp-log-entry';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { toJsonValue } from '../../platform/db/to-json-value';
 import type { ImpID } from '../tables/types';
-import type { NewEvent } from './events';
+import type { CoreEvent } from './append-core-event';
 
 interface CoreFact {
-  readonly event: NewEvent;
+  readonly event: Omit<CoreEvent, 'imp' | 'was'>;
   readonly imp: ImpRecord | null;
   readonly was: ImpRecord | null;
 }
@@ -31,7 +30,7 @@ export function toCoreFact(entry: Readonly<ImpLogEntry>): CoreFact | null {
       event: {
         kind: changed.reason,
         impID: toTagged<ImpID>(changed.imp.id),
-        body: toJsonValue(changed.detail ?? {}),
+        body: changed.detail ?? {},
       },
       imp: changed.imp,
       was: changed.was ?? null,
@@ -43,7 +42,7 @@ export function toCoreFact(entry: Readonly<ImpLogEntry>): CoreFact | null {
         event: {
           kind: ev,
           impID: impId === null ? null : toTagged<ImpID>(impId),
-          body: toJsonValue(body),
+          body,
         },
         imp: imp ?? null,
         was: null,

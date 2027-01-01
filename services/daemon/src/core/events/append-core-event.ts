@@ -1,10 +1,15 @@
 import { appendEvent } from '@impz/durable';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { toJsonValue } from '../../platform/db/to-json-value';
+import type { ImpID } from '../tables/types';
 import type { Imp } from '../write-imp/imp';
-import type { NewEvent } from './events';
 
-interface CoreEvent extends NewEvent {
+export interface CoreEvent {
+  readonly kind: string;
+  readonly impID: ImpID | null;
+
+  // stored as JSON, which leaves out a field that holds undefined
+  readonly body: unknown;
   readonly imp: Imp | null;
   readonly was: Imp | null;
 }
