@@ -162,7 +162,7 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
 
   const copied = await ctx.client.grants.listNames({ name: 'copy' });
 
-  const skipped = ctx.logs.filter((line) => line.includes('forked without grant'));
+  const skipped = ctx.logs.filter((line) => line.includes('forked without secret'));
 
   // the copy, the fork's own grant and the skip log follow from one serial
   // order (copy first, or the fork's gh-api first; npm before or after), so
@@ -176,13 +176,13 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
 
   expect(outcome).toBeOneOf([
     {
-      copy: { status: 'fulfilled', value: { notCopied: [], error: null } },
+      copy: { status: 'fulfilled', value: [] },
       forkGrant: { status: 'rejected', reason: expect.toContainEntry(['code', 'CONFLICT']) },
       copied: ['gh'],
       skipped: [],
     },
     {
-      copy: { status: 'fulfilled', value: { notCopied: [], error: null } },
+      copy: { status: 'fulfilled', value: [] },
       forkGrant: { status: 'rejected', reason: expect.toContainEntry(['code', 'CONFLICT']) },
       copied: ['gh', 'npm'],
       skipped: [],
@@ -190,23 +190,23 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
     {
       copy: {
         status: 'fulfilled',
-        value: { notCopied: [{ secret: 'gh', reason: 'clash' }], error: null },
+        value: [{ what: 'secret gh', why: 'the fork has another credential for its host' }],
       },
       forkGrant: { status: 'fulfilled', value: {} },
       copied: ['gh-api'],
       skipped: [
-        'INFO impd.imps imp=copy forked without grant gh of dev: it has another credential for that host',
+        'INFO impd.imps imp=copy forked without secret gh of dev: the fork has another credential for its host',
       ],
     },
     {
       copy: {
         status: 'fulfilled',
-        value: { notCopied: [{ secret: 'gh', reason: 'clash' }], error: null },
+        value: [{ what: 'secret gh', why: 'the fork has another credential for its host' }],
       },
       forkGrant: { status: 'fulfilled', value: {} },
       copied: ['gh-api', 'npm'],
       skipped: [
-        'INFO impd.imps imp=copy forked without grant gh of dev: it has another credential for that host',
+        'INFO impd.imps imp=copy forked without secret gh of dev: the fork has another credential for its host',
       ],
     },
   ]);
