@@ -41,7 +41,10 @@ function setupTest() {
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     removeVM: () => Promise.reject(new Error('the step call is not stubbed')),
     buildFailure: () => new Error('the step call is not stubbed'),
-    runForCaller: () => Promise.reject(new Error('the step call is not stubbed')),
+    setupCgroup: () => {},
+    forgetCgroup: () => {},
+    markLive: () => {},
+    forgetLive: () => {},
   };
 
   // the lease that the slot holds now, which the guest's link and tap come from

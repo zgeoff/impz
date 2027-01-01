@@ -5,7 +5,6 @@ import type {
   VMRecords,
   VmBoots,
   VmDriver,
-  VmPlacement,
   VmSleeps,
   VmWakes,
 } from '../../drivers/vm/types';
@@ -112,10 +111,15 @@ export interface VMsDependencies<Part extends 'boots' | 'wakes' = never> {
 
 type LaunchPlan<Launch extends VmBoots['launch'] | VmWakes['launch']> = Parameters<Launch>[0];
 
-type CallerBoot = VmPlacement & { readonly vmId: string; readonly replacedVM?: string };
+// The starts whose caller waits in this process. That caller commits the end of its VM itself, and
+// nobody waits for a start that goes on after a restart.
+export interface LiveStarts {
+  readonly markLive: (vmID: string, replacedVM: string | undefined) => void;
+  readonly forgetLive: (vmID: string) => void;
+}
 
 // The VM of a cold boot, with the memory that its launch is granted and the end that it leaves
-export interface BootVMs extends Omit<VmBoots, 'forgetCgroup' | 'launch' | 'setupCgroup'> {
+export interface BootVMs extends LiveStarts, Omit<VmBoots, 'launch'> {
   // asks for the memory with `admit` when nothing holds a grant for the VM
   readonly launch: (
     plan: LaunchPlan<VmBoots['launch']>,
@@ -125,18 +129,12 @@ export interface BootVMs extends Omit<VmBoots, 'forgetCgroup' | 'launch' | 'setu
   // Stops a VM and drops its record; a VM with no record is a no-op. A stop that fails throws and
   // keeps the record.
   readonly removeVM: (vmID: string) => Promise<void>;
-
-  // runs the boot of a caller that waits for it, and commits its end itself
-  readonly runForCaller: <T>(boot: CallerBoot, run: () => Promise<T>) => Promise<T>;
 }
 
 type PlacedVM = Parameters<VmWakes['applyLimit']>[0];
 
 // The VM of a wake or of a boot template's restore, with the same
-export interface WakeVMs extends Omit<
-  VmWakes,
-  'applyLimit' | 'forgetCgroup' | 'launch' | 'liftLimit'
-> {
+export interface WakeVMs extends LiveStarts, Omit<VmWakes, 'applyLimit' | 'launch' | 'liftLimit'> {
   // Asks for the RAM first when nothing holds a grant for the VM. The CPU and memory limits lift for
   // the load, except for a boot template's.
   readonly launch: (
@@ -161,13 +159,6 @@ export interface WakeVMs extends Omit<
   // gives the limits back that the launch lifted
   readonly applyLimit: (vm: PlacedVM) => Promise<void>;
   readonly removeVM: (vmID: string) => Promise<void>;
-
-  // runs the wake of a caller that waits for it, and commits its end itself
-  readonly runForCaller: <T>(
-    vmID: string,
-    replacedVM: string | undefined,
-    run: () => Promise<T>,
-  ) => Promise<T>;
 }
 
 interface SleepingVM extends PlacedVM {
@@ -192,19 +183,11 @@ interface CopiedBase {
 // The VM of a sleep or a capture
 export interface SleepVMs extends Omit<
   VmSleeps,
-  | 'applyLimit'
-  | 'createMemoryFiles'
-  | 'forgetCgroup'
-  | 'liftLimits'
-  | 'requireProcess'
-  | 'setupCgroup'
-  | 'useMemoryBase'
+  'applyLimit' | 'createMemoryFiles' | 'liftLimits' | 'useMemoryBase'
 > {
-  // Runs the sleep or the capture of a caller that waits for it, and gives it the VM's process.
-  // Throws before the run for a VM that no record names or that has no process.
-  readonly runForCaller: <T>(vm: PlacedVM, run: (pid: number) => Promise<T>) => Promise<T>;
-
-  readonly liftLimits: (vm: SleepingVM) => Promise<void>;
+  // Live is a guest whose sleep or capture a caller waits for: its memory limit already allows what
+  // it holds. For one that a restart cut, the limit is sized again first.
+  readonly liftLimits: (vm: SleepingVM, isLive: boolean) => Promise<void>;
 
   // Makes the files of the snapshot and copies its base into them, while the guest runs. Without a
   // base that the VM can still build on, the snapshot is a full one.
@@ -215,7 +198,7 @@ export interface SleepVMs extends Omit<
   ) => Promise<CopiedBase>;
 
   // gives back the limits that were lifted for the snapshot
-  readonly applyLimit: (vm: SleepingVM) => Promise<void>;
+  readonly applyLimit: (vm: SleepingVM, isLive: boolean) => Promise<void>;
   readonly stop: VMRecords['stop'];
 
   // whether impd itself stopped the VM, as its record says

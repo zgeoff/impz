@@ -65,24 +65,24 @@ export function createMemorySaves(deps: Readonly<MemorySavesDeps>): MemorySaves 
     definitions: [sleep.definition, sleep.forcedDefinition],
     sleepVM: async (handle, plan) => {
       const params = buildSleepParams(handle.vmId, plan);
+      const vms = findVMs();
+      const pid = vms.requireProcess(params.vmId);
 
-      const timings = await findVMs().runForCaller(params, async (pid) => {
-        sleep.markLive(plan.impId);
+      vms.setupCgroup(params);
+      sleep.markLive(plan.impId);
+
+      try {
+        const queued = await queueSleep(params, plan);
 
         try {
-          const queued = await queueSleep(params, plan);
-
-          try {
-            return await runQueued(queued.operationId, params, plan, pid);
-          } finally {
-            sleep.removeRecords(queued.operationId);
-          }
+          return await runQueued(queued.operationId, params, plan, pid);
         } finally {
-          sleep.forgetLive(plan.impId);
+          sleep.removeRecords(queued.operationId);
         }
-      });
-
-      return timings;
+      } finally {
+        sleep.forgetLive(plan.impId);
+        vms.forgetCgroup(params.vmId);
+      }
     },
   };
 }

@@ -1,8 +1,6 @@
 import type { VmPhase } from '../../drivers/vm/types';
-import type { VMsDependencies } from './types';
+import type { LiveStarts, VMsDependencies } from './types';
 
-// what a caller that waits for its start in this process needs to know of the VM's end, which it
-// commits itself; nobody waits for a start that goes on after a restart
 interface WaitingCaller {
   readonly replacedVM: string | undefined;
   isHeld: boolean;
@@ -20,7 +18,7 @@ interface GuardedLaunch<T> {
   readonly launch: () => Promise<T>;
 }
 
-interface LaunchGuard {
+interface LaunchGuard extends LiveStarts {
   readonly launch: <T>(request: GuardedLaunch<T>) => Promise<T>;
 
   // remembers a VM that is gone with no record, whose end the next launch under its ID writes
@@ -32,11 +30,6 @@ interface LaunchGuard {
 
   // the same for a VM that is about to launch again under its ID, which keeps its grant
   readonly removeRemains: (vmID: string) => Promise<void>;
-  readonly runForCaller: <T>(
-    vmID: string,
-    replacedVM: string | undefined,
-    run: () => Promise<T>,
-  ) => Promise<T>;
 }
 
 interface LaunchGuardDependencies extends VMsDependencies {
@@ -205,14 +198,11 @@ export function createLaunchGuard(deps: Readonly<LaunchGuardDependencies>): Laun
     },
     removeVM: (vmID) => endVM(vmID, false),
     removeRemains: (vmID) => endVM(vmID, true),
-    runForCaller: async (vmID, replacedVM, run) => {
+    markLive: (vmID, replacedVM) => {
       callers.set(vmID, { replacedVM, isHeld: false, isTemplate: false, startedAtMs: undefined });
-
-      try {
-        return await run();
-      } finally {
-        callers.delete(vmID);
-      }
+    },
+    forgetLive: (vmID) => {
+      callers.delete(vmID);
     },
   };
 }

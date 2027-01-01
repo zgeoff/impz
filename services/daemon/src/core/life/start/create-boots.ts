@@ -37,8 +37,16 @@ export function createBoots(deps: Readonly<BootsDependencies>): Boots {
       requireLeasePlacement(plan, lease);
 
       const params = buildBootParams(plan, lease);
+      const vms = findVMs();
 
-      const runQueued = async () => {
+      vms.setupCgroup(plan);
+      vms.markLive(plan.vmId, plan.replacedVM);
+
+      if (plan.diskReady !== undefined) {
+        pendingDisks.set(plan.impId, plan.diskReady);
+      }
+
+      try {
         const runner = deps.findRunner();
 
         const queued = await restoreBoot.start(runner, params, plan.parent);
@@ -54,16 +62,10 @@ export function createBoots(deps: Readonly<BootsDependencies>): Boots {
         } finally {
           boot.removeRecords(queued.operationId);
         }
-      };
-
-      if (plan.diskReady !== undefined) {
-        pendingDisks.set(plan.impId, plan.diskReady);
-      }
-
-      try {
-        return await findVMs().runForCaller(plan, runQueued);
       } finally {
         pendingDisks.delete(plan.impId);
+        vms.forgetLive(plan.vmId);
+        vms.forgetCgroup(plan.impId);
       }
     },
   };

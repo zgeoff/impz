@@ -127,12 +127,15 @@ async function runRestoreOrFallback(
 
   const params = buildWakeParams(request, lease);
   const template = request.template ?? null;
+  const vms = context.findVMs();
 
   if (template !== null) {
     context.pendingDisks.set(request.impId, template.diskReady);
   }
 
-  const runForCaller = async (): Promise<WakeOutcome> => {
+  vms.markLive(params.vmId, template?.replacedVM);
+
+  try {
     const runner = context.findRunner();
 
     const queued = await runner.start(pickWakeDefinition(context.operation, request.claim), {
@@ -155,12 +158,10 @@ async function runRestoreOrFallback(
     } finally {
       context.operation.removeRecords(queued.operationId);
     }
-  };
-
-  try {
-    return await context.findVMs().runForCaller(params.vmId, template?.replacedVM, runForCaller);
   } finally {
     context.pendingDisks.delete(request.impId);
+    vms.forgetLive(params.vmId);
+    vms.forgetCgroup(params.vmId);
   }
 }
 

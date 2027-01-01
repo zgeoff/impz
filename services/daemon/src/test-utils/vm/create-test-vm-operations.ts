@@ -1,5 +1,10 @@
 import { onTestFinished } from 'bun:test';
-import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
+import {
+  createChangeSignal,
+  createOperationRunner,
+  readOperation,
+  readOperationsOfKind,
+} from '@impz/durable';
 import type { JsonValue, Operation, OperationDefinition, OperationRunner } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
@@ -19,6 +24,7 @@ export interface TestVmOperations {
     definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[],
   ) => OperationRunner<ImpTransaction>;
   readonly readOperation: (id: string) => Promise<Operation | null>;
+  readonly readOperationsOfKind: (kind: string) => Promise<readonly Operation[]>;
   readonly now: () => number;
 
   // an imp that sleeps, which a wake of that ID commits as running
@@ -99,6 +105,11 @@ export function createTestVmOperations(): TestVmOperations {
       const db = await openDb();
 
       return readOperation(db, id);
+    },
+    readOperationsOfKind: async (kind) => {
+      const db = await openDb();
+
+      return readOperationsOfKind(db, kind);
     },
   };
 }

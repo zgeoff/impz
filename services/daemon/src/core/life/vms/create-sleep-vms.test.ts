@@ -17,12 +17,8 @@ function setupTest() {
 
   const sleeps: VmSleeps = {
     requireProcess: () => 42,
-    setupCgroup: (vm) => {
-      calls.push(`set up ${vm.vmId}`);
-    },
-    forgetCgroup: (vmID) => {
-      calls.push(`forget ${vmID}`);
-    },
+    setupCgroup: () => {},
+    forgetCgroup: () => {},
     checkMemory: () => Promise.reject(new Error('the driver call is not stubbed')),
     inspect: () => Promise.reject(new Error('the driver call is not stubbed')),
     liftLimits: () => {
@@ -144,61 +140,59 @@ test.each(['Full', 'Diff'] as const)(
 test('it sizes the limit to what the guest holds plugged before it lifts the limits of a cut sleep', async () => {
   const ctx = setupTest();
 
-  await ctx.findVMs().liftLimits({
-    vmId: 'v_one',
-    impId: 'imp-1',
-    slot: 1,
-    cpu: { limit: null, weight: 100 },
-    memoryMib: 512,
-    jailUid: null,
-    pluggedMib: 256,
-  });
+  await ctx.findVMs().liftLimits(
+    {
+      vmId: 'v_one',
+      impId: 'imp-1',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 512,
+      jailUid: null,
+      pluggedMib: 256,
+    },
+    false,
+  );
 
   expect(ctx.calls).toStrictEqual(['size imp-1 to 256', 'lift']);
 });
 
-test('it sizes no limit for a sleep whose caller waits, and sizes it again after that sleep', async () => {
+test('it sizes the limit before it gives back the limit of a cut sleep', async () => {
   const ctx = setupTest();
 
-  const vm = {
-    vmId: 'v_one',
-    impId: 'imp-1',
-    slot: 1,
-    cpu: { limit: null, weight: 100 },
-    memoryMib: 512,
-    jailUid: null,
-    pluggedMib: 256,
-  };
+  await ctx.findVMs().applyLimit(
+    {
+      vmId: 'v_one',
+      impId: 'imp-1',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 512,
+      jailUid: null,
+      pluggedMib: 256,
+    },
+    false,
+  );
 
-  await ctx.findVMs().runForCaller(vm, () => ctx.findVMs().liftLimits(vm));
-  await ctx.findVMs().applyLimit(vm);
-
-  expect(ctx.calls).toStrictEqual([
-    'set up v_one',
-    'lift',
-    'forget v_one',
-    'size imp-1 to 256',
-    'apply',
-  ]);
+  expect(ctx.calls).toStrictEqual(['size imp-1 to 256', 'apply']);
 });
 
-test('#runForCaller gives the sleep its process, and forgets the cgroup of one that fails', async () => {
+test.each([
+  { method: 'liftLimits', call: 'lift' },
+  { method: 'applyLimit', call: 'apply' },
+] as const)('it sizes no limit for a sleep whose caller waits, in $method', async (row) => {
   const ctx = setupTest();
 
-  const vm = {
-    vmId: 'v_one',
-    impId: 'imp-1',
-    slot: 1,
-    cpu: { limit: null, weight: 100 },
-    memoryMib: 512,
-    jailUid: null,
-  };
+  await ctx.findVMs()[row.method](
+    {
+      vmId: 'v_one',
+      impId: 'imp-1',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 512,
+      jailUid: null,
+      pluggedMib: 256,
+    },
+    true,
+  );
 
-  const slept = ctx
-    .findVMs()
-    .runForCaller(vm, (pid) => Promise.reject(new Error(`process ${pid} is stuck`)));
-
-  await expect(slept).rejects.toThrow('process 42 is stuck');
-
-  expect(ctx.calls).toStrictEqual(['set up v_one', 'forget v_one']);
+  expect(ctx.calls).toStrictEqual([row.call]);
 });

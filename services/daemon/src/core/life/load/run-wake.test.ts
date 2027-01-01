@@ -32,7 +32,7 @@ import { readHandlerState } from '../../../vm/backends/firecracker/start-uffd-ha
 import { VmSurvivedError } from '../../drivers/vm/vm-survived-error';
 import { LeaseLostError } from '../leases/lease-lost-error';
 import { UnusableMemoryError } from './unusable-memory-error';
-import { WakeParamsSchema } from './wake-params';
+import { WAKE_KIND, WakeParamsSchema } from './wake-params';
 
 function setupTest(options: Parameters<typeof createTestVmRuntime>[0] = {}) {
   return createTestVmRuntime(options);
@@ -72,6 +72,19 @@ test('#wakeVM takes the cgroup that #setupCgroup made, and makes none of its own
     setups: ['setup dev null/100', 'lift dev', 'limit dev'],
     procsPaths: ['/dev/null'],
   });
+});
+
+test('#wakeVM forgets the cgroup of a wake that failed', async () => {
+  const ctx = setupTest({
+    runner: () => ({ launch: () => Promise.reject(new Error('the jail is broken')) }),
+    wake: { hasGrant: () => true },
+  });
+
+  const waking = ctx.runtime.wakeVM(ctx.buildWake({ vmId: 'v_wake' }));
+
+  await expect(waking).rejects.toThrow('the jail is broken');
+
+  expect(ctx.cgroupCalls).toStrictEqual(['forget v_wake']);
 });
 
 test('#wakeVM releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
@@ -453,6 +466,50 @@ test('#wakeVM loads a 2M snapshot on host pages with dirty page tracking when it
     'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"huge_pages":"None","vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
     'PATCH /vm {"state":"Resumed"}',
+  ]);
+});
+
+test('it reports the VM of a failed wake as recovered once the caller of the wake is gone', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const jail = { isBusy: true };
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({
+      apiSocket: paths.apiSocket,
+      logPath: ctx.logPath,
+      failures: ['PATCH /vm'],
+    }),
+  });
+
+  const runtime = ctx.createRuntime(
+    {
+      ...stub.jails,
+      release: (id) =>
+        jail.isBusy ? Promise.reject(new Error('the jail is busy')) : stub.jails.release(id),
+    },
+    {},
+  );
+
+  await Promise.allSettled([runtime.wakeVM(ctx.buildWake({ vmId: 'v_wake' }))]);
+
+  jail.isBusy = false;
+
+  const [wake] = await ctx.operations.readOperationsOfKind(WAKE_KIND);
+
+  invariant(wake);
+
+  await runtime.runOperation(wake.id);
+
+  expect(ctx.ends).toStrictEqual([
+    {
+      impID: 'vm',
+      vmID: 'v_wake',
+      kind: 'wake',
+      how: 'lost',
+      recovered: true,
+      startedAtMs: expect.any(Number),
+    },
   ]);
 });
 

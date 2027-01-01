@@ -7,6 +7,8 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createMemoryCapture } from '../../core/capture/create-memory-capture';
+import type { MemoryCapture } from '../../core/capture/create-memory-capture';
 import type { AdoptedVm, KnownImp, RunningVm, VmDriver } from '../../core/drivers/vm/types';
 import { buildFirecrackerHandle, buildVmId } from '../../core/drivers/vm/vm-handle';
 import type { ReadLease } from '../../core/life/leases/read-step-lease';
@@ -16,6 +18,7 @@ import { createMemorySaves } from '../../core/life/sleep/create-memory-saves';
 import type { MemorySaves } from '../../core/life/sleep/types';
 import { createBoots } from '../../core/life/start/create-boots';
 import type { Boots } from '../../core/life/start/types';
+import { createSleepVMs } from '../../core/life/vms/create-sleep-vms';
 import type { WakeDependencies } from '../../core/life/vms/types';
 import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -60,6 +63,19 @@ interface SetupOptions {
 
   // what the placement's lease differs in from a host-tap lease of imp vm at slot 3
   readonly lease?: Partial<SlotLease>;
+}
+
+interface TestRuntime
+  extends
+    Omit<VmDriver, 'adoptVms'>,
+    Pick<Boots, 'bootVM'>,
+    Pick<MemoryCapture, 'runLive'>,
+    Pick<MemoryLoads, 'wakeVM'>,
+    Pick<MemorySaves, 'sleepVM'> {
+  readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
+
+  // runs an operation with no caller that waits for it, as impd does after a restart
+  readonly runOperation: (id: string) => Promise<unknown>;
 }
 
 export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
@@ -114,6 +130,7 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
   const findPaths = (impId: string) => buildTestVmPaths(dataDir, impId);
   const groups = createGroupIndex(dataDir);
   const limits: string[] = [];
+  const cgroupCalls: string[] = [];
 
   // a cgroup that the stub's spawned VM can write its pid to
   const baseCgroups = options.cgroups ?? buildStubCpuCgroups().cgroups;
@@ -216,14 +233,11 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
     ...options.wake,
   });
 
-  // the runtime with the boots, the loads and the saves that the core runs over it, on one runner
-  const createRuntimeFor = (
-    runner: VmRunner,
-  ): Omit<VmDriver, 'adoptVms'> &
-    Pick<Boots, 'bootVM'> &
-    Pick<MemoryLoads, 'wakeVM'> &
-    Pick<MemorySaves, 'sleepVM'> & { readonly adoptVms: () => Promise<readonly AdoptedVm[]> } => {
-    const operations = options.operations ?? testOperations;
+  const operations = options.operations ?? testOperations;
+
+  // the runtime with the boots, the loads, the saves and the captures that the core runs over it, on
+  // one runner
+  const createRuntimeFor = (runner: VmRunner): TestRuntime => {
     const built: { vms?: VmDriver; runner?: ReturnType<TestVmOperations['createRunner']> } = {};
 
     const findRuntime = () => {
@@ -290,13 +304,20 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
       now: operations.now,
     });
 
+    const capture = createMemoryCapture({
+      findVMs: createSleepVMs({ findRuntime, findCalls: () => wake }),
+      findCalls: () => wake,
+      storage,
+      now: operations.now,
+    });
+
     built.runner = operations.createRunner([
       ...saves.definitions,
       ...boots.definitions,
       ...loads.definitions,
     ]);
 
-    built.vms = createVmRuntime({
+    const vms = createVmRuntime({
       createDriver: (deps) =>
         createVmDriver(deps, () => Promise.reject(new Error('this test builds no template'))),
       clock: systemClock,
@@ -311,6 +332,8 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
       stateWaitMs: 300,
       hasMemoryCapture: false,
     });
+
+    built.vms = recordCgroupCalls(vms, cgroupCalls);
 
     // a wake commits its imp's row, so the imp that it names exists and sleeps
     const wakeVM: MemoryLoads['wakeVM'] = async (request) => {
@@ -331,6 +354,8 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
       bootVM: boots.bootVM,
       wakeVM,
       sleepVM: saves.sleepVM,
+      runLive: capture.runLive,
+      runOperation: (id) => findRunner().run(id),
     };
   };
 
@@ -500,10 +525,47 @@ export function createTestVmRuntime(options: Readonly<SetupOptions> = {}) {
     createImpDir,
     findPaths,
     limits,
+    operations,
+    cgroupCalls,
     groups,
     directoryPath: dataDir,
     logPath: join(dataDir, 'calls.log'),
     placement,
     ownedByImpd: { uid: IMPD_USER.uid, cgroup: null },
+  };
+}
+
+function recordCgroupCalls(vms: VmDriver, calls: string[]): VmDriver {
+  return {
+    ...vms,
+    boots: {
+      ...vms.boots,
+      setupCgroup: (placement) => {
+        calls.push(`set up ${placement.impId}`);
+        vms.boots.setupCgroup(placement);
+      },
+      forgetCgroup: (impID) => {
+        calls.push(`forget ${impID}`);
+        vms.boots.forgetCgroup(impID);
+      },
+    },
+    wakes: {
+      ...vms.wakes,
+      forgetCgroup: (vmID) => {
+        calls.push(`forget ${vmID}`);
+        vms.wakes.forgetCgroup(vmID);
+      },
+    },
+    sleeps: {
+      ...vms.sleeps,
+      setupCgroup: (vm) => {
+        calls.push(`set up ${vm.vmId}`);
+        vms.sleeps.setupCgroup(vm);
+      },
+      forgetCgroup: (vmID) => {
+        calls.push(`forget ${vmID}`);
+        vms.sleeps.forgetCgroup(vmID);
+      },
+    },
   };
 }

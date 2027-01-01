@@ -39,9 +39,7 @@ function setupTest() {
     claimParkedGuest: () => Promise.reject(new Error('the driver call is not stubbed')),
     waitForClaimedGuest: () => Promise.reject(new Error('the driver call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the driver call is not stubbed')),
-    forgetCgroup: (vmID) => {
-      calls.push(`forget ${vmID}`);
-    },
+    forgetCgroup: () => {},
   };
 
   const findVMs = createWakeVMs({
@@ -167,27 +165,20 @@ test('#applyLimit sizes no limit again for a VM that this process launched', asy
   expect(ctx.calls).toStrictEqual(['admit', 'size imp-1', 'launch v_wake', 'apply']);
 });
 
-test('#runForCaller forgets the cgroup and the size of a wake that ended', async () => {
+test('#applyLimit sizes the limit again once the caller of the wake is gone', async () => {
   const ctx = setupTest();
   const params = buildMockWakeParams();
   const memory = { vmstate: '/vmstate', memFile: '/mem' };
 
-  await ctx
-    .findVMs()
-    .runForCaller('v_wake', undefined, () =>
-      ctx.findVMs().launch({ ...params, memory }, ctx.lease, ctx.admit),
-    );
+  ctx.findVMs().markLive('v_wake', undefined);
+
+  await ctx.findVMs().launch({ ...params, memory }, ctx.lease, ctx.admit);
+
+  ctx.findVMs().forgetLive('v_wake');
 
   await ctx.findVMs().applyLimit(params);
 
-  expect(ctx.calls).toStrictEqual([
-    'admit',
-    'size imp-1',
-    'launch v_wake',
-    'forget v_wake',
-    'size imp-1',
-    'apply',
-  ]);
+  expect(ctx.calls).toStrictEqual(['admit', 'size imp-1', 'launch v_wake', 'size imp-1', 'apply']);
 });
 
 test('#applyLimit sizes the limit first for a VM that an earlier process launched', async () => {
