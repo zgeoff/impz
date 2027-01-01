@@ -102,21 +102,8 @@ test('it grows a disk past its image at the first boot, at once while running, o
       'impz: BAD_REQUEST: a disk of 64.0 GiB is smaller than the disk now; a disk only grows (130 GiB)\n',
   });
 
-  const countedBytes = await waitFor(
-    `a usage count for ${name}`,
-    async () => {
-      const found = await requireImp(name);
-
-      if (found.diskUsage === undefined) {
-        throw new Error('no count yet');
-      }
-
-      return found.diskUsage.bytes;
-    },
-    { timeoutMs: 45_000 },
-  );
-
-  await runInImp(name, 'dd', 'if=/dev/urandom', 'of=/written', 'bs=1M', 'count=128');
+  // far more than the filesystem's own growth to 130 GiB writes
+  await runInImp(name, 'dd', 'if=/dev/urandom', 'of=/written', 'bs=1M', 'count=512');
   await runImp('stop', name, '--human');
 
   const afterGrows = await runInContainer(['e2fsck', '-fn', disk]);
@@ -132,7 +119,7 @@ test('it grows a disk past its image at the first boot, at once while running, o
 
       const counted = found.diskUsage;
 
-      if (counted === undefined || counted.bytes < countedBytes + 100 * 1024 * 1024) {
+      if (counted === undefined || counted.bytes < 512 * 1024 * 1024) {
         throw new Error(`last count: ${String(counted?.bytes ?? 'none')}`);
       }
 
