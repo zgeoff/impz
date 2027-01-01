@@ -72,9 +72,11 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
       },
 
       remove: async (input, call) => {
-        await commands.removeImp({ call, reference: input.name }, input.id);
+        const begun = await deps.begin(call.caller.principal.id, () =>
+          commands.removeImp({ call, reference: input.name }, input.id),
+        );
 
-        return {};
+        return call.answer(begun, () => Promise.resolve(null));
       },
 
       start: (input, call) => answerLife(call, input.name, commands.startImp),
@@ -111,12 +113,17 @@ export function createImpsAPI(deps: ImpsAPIDeps) {
       update: async (input, call) => {
         const sight = { caller: call.caller, nowMs: deps.clock.now() };
 
-        const updated = await commands.updateImp({ call, reference: input.name }, input);
-        const shown = await views.readCallerImp(sight, updated.imp, input.name);
+        const begun = await deps.begin(call.caller.principal.id, () =>
+          commands.updateImp({ call, reference: input.name }, input),
+        );
 
-        return isRefused(shown) || updated.warning === undefined
-          ? shown
-          : { ...shown, warning: updated.warning };
+        return call.answer(begun, async (updated) => {
+          const shown = await views.readCallerImp(sight, updated.imp, input.name);
+
+          return isRefused(shown) || updated.warning === undefined
+            ? shown
+            : { ...shown, warning: updated.warning };
+        });
       },
     },
   };

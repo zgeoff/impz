@@ -39,7 +39,6 @@ export { wireGuestServiceDeps } from '../impd/wire-guest-service-deps';
 export { runEventPrune } from './platform/run-event-prune';
 export { buildStubExecReplies } from './vm/build-stub-exec-replies';
 export { readCheckpointById } from '../features/checkpoints/checkpoint-record';
-export { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';

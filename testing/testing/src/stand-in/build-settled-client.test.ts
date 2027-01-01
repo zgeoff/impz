@@ -40,5 +40,26 @@ test('it throws the failure of a change that had begun', async () => {
 
   await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
+    data: { operationId: expect.any(String) },
+  });
+});
+
+test('it throws the same failure for a removal that parks after the call has answered', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  const held = ctx.fake.hold('stop');
+  const removing = ctx.client.imps.remove({ name: 'dev' });
+
+  await held.reached;
+
+  ctx.advance(25_000);
+  held.release();
+
+  await expect(removing).rejects.toMatchObject({
+    code: 'PARKED',
+    message: 'The removal needs recovery before it can finish.',
+    data: { operationId: expect.any(String) },
   });
 });

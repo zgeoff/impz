@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
+import { createCountedLimit } from '@impz/shared/limits/counted-limit';
+import { createTokenBuckets } from '@impz/shared/limits/create-token-buckets';
+import type { BucketSpec } from '@impz/shared/limits/create-token-buckets';
 import * as dnsPacket from 'dns-packet';
 import type { Answer } from 'dns-packet';
 import type { SlotLease } from '../../core/drivers/network/slot-lease';
 import type { GuestNetwork } from '../../core/life/leases/types';
-import { createCountedLimit } from '../../platform/process/counted-limit';
-import { createTokenBuckets } from '../../platform/process/create-token-buckets';
-import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';

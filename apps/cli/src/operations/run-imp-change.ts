@@ -1,11 +1,9 @@
-import type { Changed, Imp } from '@impz/api';
+import type { Changed, UpdateResult } from '@impz/api';
 import { waitForImpChange } from '@impz/client/internal';
 import type { CommandIO } from '../cli/command-io';
 import type { ImpClient } from '../config/create-imp-client';
+import { WAIT_SECONDS } from './constants';
 import { waitWithProgress } from './wait-with-progress';
-
-// the longest that impd keeps one call waiting for the end of its work
-const WAIT_SECONDS = 25;
 
 interface Waits {
   readonly waitSeconds: number;
@@ -14,16 +12,16 @@ interface Waits {
 interface ImpChange {
   // the saved host of the imp, null for the default one
   readonly host: string | null;
-  readonly send: (waits: Waits) => Promise<Changed<Imp>>;
+  readonly send: (waits: Waits) => Promise<Changed<UpdateResult>>;
 }
 
-// Starts, sleeps or stops an imp, and returns it once that is done. Work that outlasts the call
-// shows its steps on a terminal.
+// Starts, sleeps, stops or updates an imp, and returns it once that is done. Work that outlasts the
+// call shows its steps on a terminal.
 export async function runImpChange(
   client: Pick<ImpClient, 'imps'> & Parameters<typeof waitWithProgress>[0],
   io: CommandIO,
   change: ImpChange,
-): Promise<Imp> {
+): Promise<UpdateResult> {
   const changed = await change.send({ waitSeconds: WAIT_SECONDS });
 
   return waitForImpChange(client, changed, {

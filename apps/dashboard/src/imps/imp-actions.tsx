@@ -1,6 +1,6 @@
 import { formatImpRef } from '@impz/client';
 import type { Changed, Imp } from '@impz/client';
-import { waitForImpChange } from '@impz/client/internal';
+import { waitForChangeEnd, waitForImpChange } from '@impz/client/internal';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -110,7 +110,9 @@ export function ImpActions(props: ImpActionsProps) {
         description="Its disk, memory and checkpoints are deleted. This cannot be undone."
         confirmLabel="Destroy"
         onConfirm={async () => {
-          await impd.client.imps.remove({ name: id });
+          const removed = await impd.client.imps.remove({ name: id, ...WAITS });
+
+          await waitForChangeEnd(impd.client, removed);
 
           // away first, so the page does not ask for the imp it just destroyed
           if (props.afterDestroy !== undefined) {

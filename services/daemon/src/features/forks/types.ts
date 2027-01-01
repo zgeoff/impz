@@ -1,32 +1,51 @@
-import type { GrantNotCopied, GuestArch, ImpState, PrincipalId } from '@impz/api';
+import type { EgressPolicy, GrantNotCopied, GuestArch, ImpState, PrincipalId } from '@impz/api';
 import type { Call, PartCaller } from '../../api/types';
-import type { createPausedCapture } from '../../core/capture/create-paused-capture';
-import type { CreateParams } from '../../core/create/types';
-import type { exportTwin } from '../../core/definition/export-twin';
+import type { ImpCopy } from '../../core/definition/types';
 import type { Files, Hold } from '../../core/files/types';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, ImpID, Trx } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
-import type { buildForkInput } from './build-fork-input';
+
+interface CopiedPolicy extends EgressPolicy {
+  readonly networks: readonly string[];
+}
 
 // the source as the fork copies it
 export interface SourceCopy {
-  readonly copy: ReturnType<typeof exportTwin>;
+  readonly copy: ImpCopy<'twin'> & { readonly parts: { readonly 'network-policy': CopiedPolicy } };
   readonly image: { readonly artifactID: string | null; readonly arch: GuestArch };
 }
 
-type PausedCapture = Awaited<ReturnType<ReturnType<typeof createPausedCapture>>>;
+// the link that the guest has in its memory, which each imp that wakes with it needs
+interface GuestLink {
+  readonly ip: string;
+  readonly gateway: string;
+  readonly mac: string;
+  readonly gatewayMac: string;
+  readonly ip6: string | null;
+  readonly gateway6: string | null;
+}
 
 // the saved files that the fork is made from
 interface ForkFiles {
   readonly diskFiles: { readonly id: string; readonly diskBytes: number };
 
   // the memory that goes with the disk, for a fork that starts asleep
-  readonly memoryFiles?: { readonly id: string; readonly link: PausedCapture['link'] };
+  readonly memoryFiles?: { readonly id: string; readonly link: GuestLink };
 }
 
-type ForkInput = ReturnType<typeof buildForkInput>;
+// a fork of the source, all but its files
+export interface ForkInput {
+  readonly source: SourceCopy;
+  readonly given: {
+    readonly name: string;
+    readonly owner: PrincipalId | null;
+    readonly project: string | null;
+    readonly labels: Readonly<Record<string, string>>;
+  };
+  readonly caller: PartCaller['principal'];
+}
 
 export type FilledForkInput = ForkInput & ForkFiles;
 
@@ -53,8 +72,9 @@ export type Caller = Pick<Call, 'impID' | 'imp' | 'by' | 'caller'>;
 
 interface CreateRequest {
   readonly input: FilledForkInput;
-  readonly params: CreateParams;
-  readonly principal: PartCaller['principal'];
+
+  // the call as its caller made it, which the operation of the create keeps
+  readonly asked: Readonly<Record<string, unknown>>;
   readonly source: Pick<Imp, 'id' | 'name'>;
 
   // decides first in the transaction that makes the fork; a refusal means that there is no fork

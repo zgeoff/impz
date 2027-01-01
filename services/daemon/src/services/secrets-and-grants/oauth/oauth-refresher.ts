@@ -1,9 +1,9 @@
 import type { OAuthConfig } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
+import { buildBackoffMs } from '@impz/shared/limits/build-backoff-ms';
+import { buildKeyedMutex } from '@impz/shared/limits/keyed-mutex';
+import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
-import { createSingleFlight } from '../../../platform/process/single-flight';
 import { startTicker } from '../../../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
 import { readAnswer } from '../read-answer';

@@ -1,11 +1,11 @@
 import { statSync } from 'node:fs';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { isImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../../platform/process/semaphore';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../../vm/runtime';
 import { waitForGuestAge } from '../../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';

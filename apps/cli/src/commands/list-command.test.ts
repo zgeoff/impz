@@ -1070,6 +1070,55 @@ test.each([
   expect({ ...result, imps }).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0, imps: [] });
 });
 
+test('#remove waits for a removal that outlasts its call', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const held = box.fake.hold('stop');
+
+  const running = runCLIInProcess({
+    args: ['remove', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  await held.reached;
+
+  box.advance(25_000);
+  held.release();
+
+  const result = await running;
+  const imps = await box.client.imps.list();
+
+  expect({ ...result, imps }).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0, imps: [] });
+});
+
+test('#remove fails with the code and message of a removal that is parked', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  box.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  const result = await runCLIInProcess({
+    args: ['remove', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      '{"error":{"kind":"refused","code":"PARKED","message":"The removal needs recovery before it can finish."}}\n',
+    code: 1,
+  });
+});
+
 test('#remove prints impd’s refusal as one line of JSON and exits 1 for an imp that does not exist', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });

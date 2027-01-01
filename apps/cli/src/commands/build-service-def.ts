@@ -8,6 +8,7 @@ import { defineCommand, defineGroup } from '../cli/define-command';
 import { RefusedError } from '../cli/refused-error';
 import { formatError, runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
+import { runImpChange } from '../operations/run-imp-change';
 import { formatJson } from '../output/format-json';
 import { formatServices } from '../output/format-table';
 
@@ -108,7 +109,10 @@ const addCommand = defineCommand({
       }
 
       try {
-        await client.imps.update({ name, httpPort });
+        await runImpChange(client, ctx.extensions.impz.io, {
+          host: ctx.extensions.impz.host,
+          send: (waits) => client.imps.update({ name, httpPort, ...waits }),
+        });
       } catch (error) {
         throw new RefusedError(
           'HTTP_PORT_NOT_SET',

@@ -97,6 +97,7 @@ function setupTest() {
       auth: rootClient.auth,
       tokens: rootClient.tokens,
       images: rootClient.images,
+      operations: rootClient.operations,
       moves: {
         list: rootClient.moves.list,
         status: rootClient.moves.status,

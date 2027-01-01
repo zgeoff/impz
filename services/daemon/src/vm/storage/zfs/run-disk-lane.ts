@@ -1,4 +1,4 @@
-import type { KeyedMutex } from '../../../platform/process/keyed-mutex';
+import type { KeyedMutex } from '@impz/shared/limits/keyed-mutex';
 import { diskDeadline } from '../disk-deadline';
 
 export function runDiskLane<T>(

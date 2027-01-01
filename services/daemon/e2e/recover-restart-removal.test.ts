@@ -77,7 +77,9 @@ test('it finishes a parked disk removal on restart without another request', asy
   expect(mounted.exitCode, mounted.stderr).toBe(0);
 
   try {
-    await expect(ctx.client.imps.remove({ name })).rejects.toMatchObject({ code: 'PARKED' });
+    const refused = await ctx.client.imps.remove({ name, waitSeconds: 25 });
+
+    expect(refused).toMatchObject({ state: 'parked', error: { code: 'PARKED' } });
 
     const operations = await ctx.client.operations.list({});
 

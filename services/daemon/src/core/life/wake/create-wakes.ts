@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImpById, updateImpActivity } from '../../../platform/db/list-imps';
 import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../../platform/process/semaphore';
 import type { ImpPaths } from '../../../vm/storage/build-imp-paths';
 import type { RunningVm } from '../../drivers/vm/types';
 import { buildVmId } from '../../drivers/vm/vm-handle';

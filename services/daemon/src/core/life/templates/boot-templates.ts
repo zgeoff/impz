@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { createSemaphore } from '@impz/shared/limits/semaphore';
+import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import { withContext } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { createSemaphore } from '../../../platform/process/semaphore';
-import { createSingleFlight } from '../../../platform/process/single-flight';
 import type { CpuCgroups } from '../../../vm/runtime';
 import type { HostIdentity } from '../../../vm/sleep/vm-identity';
 import {

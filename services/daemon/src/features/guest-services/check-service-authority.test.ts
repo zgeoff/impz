@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { isRecord, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 
@@ -22,19 +22,21 @@ async function setupTest(imageUser: string) {
 
   invariant(socket !== null);
 
-  const agent = await startStubServiceAgent(socket, {
-    knowsServices: true,
-    imageUser,
-    stack,
-  });
-
+  const guest = await startTestGuest(socket, { imageUser, stack });
   const token = await harness.client.tokens.create({ name: 'fixture-exec', scope: 'exec' });
 
   return {
     manager: harness.client,
     sleep: () => harness.client.imps.sleep({ name: 'dev' }),
     exec: harness.buildClient(token.secret),
-    agent,
+    guest,
+
+    // the only service of the imp, as its owner sees it
+    readService: async () => {
+      const listed = await harness.client.services.list({ name: 'dev' });
+
+      return listed.services[0];
+    },
     readOutcome: async (mutation: Promise<object>) => {
       const result = await toSettledResult(mutation);
 
@@ -144,9 +146,9 @@ test.each([
 
   await ctx.sleep();
 
-  ctx.agent.requests.length = 0;
+  const prior = await ctx.readService();
 
-  const priorCommand = ctx.agent.services[0]?.def?.argv[0] ?? null;
+  const seen = ctx.guest.requests.length;
 
   const outcome = await ctx.readOutcome(
     ctx.exec.services.add({
@@ -161,20 +163,23 @@ test.each([
     }),
   );
 
-  const ops = ctx.agent.requests
+  const ops = ctx.guest.requests
+    .slice(seen)
     .map((request) => request.op)
     .filter((op) => op.startsWith('services.'));
+
+  const service = await ctx.readService();
 
   expect({
     outcome,
     first: ops[0] ?? null,
     mutation: ops.includes('services.add-checked'),
-    command: ctx.agent.services[0]?.def?.argv[0] ?? null,
+    command: service?.argv,
   }).toStrictEqual({
     outcome: example.expected,
     first: 'port' in example ? null : 'services.list',
     mutation: example.expected !== 'FORBIDDEN',
-    command: example.expected === 'OK' ? 'second' : priorCommand,
+    command: example.expected === 'OK' ? ['second'] : prior?.argv,
   });
 });
 
@@ -238,23 +243,26 @@ test.each([
 
   await ctx.sleep();
 
-  ctx.agent.requests.length = 0;
+  const prior = await ctx.readService();
 
-  const priorPID = ctx.agent.services[0]?.pid;
+  const seen = ctx.guest.requests.length;
 
   const outcome = await ctx.readOutcome(
     ctx.exec.services[example.mutation]({ name: 'dev', service: 'web' }),
   );
 
-  const ops = ctx.agent.requests
+  const ops = ctx.guest.requests
+    .slice(seen)
     .map((request) => request.op)
     .filter((op) => op.startsWith('services.'));
+
+  const service = await ctx.readService();
 
   expect({
     outcome,
     first: ops[0],
     mutation: ops.includes(`services.${example.mutation}-checked`),
-    samePID: ctx.agent.services[0]?.pid === priorPID,
+    samePID: service?.pid === prior?.pid,
   }).toStrictEqual({
     outcome: example.expected,
     first: 'services.list',

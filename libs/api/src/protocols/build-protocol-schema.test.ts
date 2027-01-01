@@ -14,6 +14,11 @@ test('it renders a procedure under its RPC path as JSON Schema', () => {
           "name": {
             "type": "string",
           },
+          "waitSeconds": {
+            "maximum": 25,
+            "minimum": 0,
+            "type": "number",
+          },
         },
         "required": [
           "name",
@@ -22,7 +27,56 @@ test('it renders a procedure under its RPC path as JSON Schema', () => {
       },
       "output": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string",
+                  },
+                  "message": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                ],
+                "type": "object",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "operationID": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "result": {
+            "type": "null",
+          },
+          "state": {
+            "enum": [
+              "running",
+              "parked",
+              "succeeded",
+              "failed",
+              "cancelled",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "operationID",
+          "state",
+          "result",
+          "error",
+        ],
         "type": "object",
       },
       "stream": false,

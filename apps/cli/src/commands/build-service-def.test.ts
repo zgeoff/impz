@@ -9,7 +9,7 @@ import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advanci
 import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { startStubServiceAgent } from '@impz/testing/stand-in/vm/start-stub-service-agent';
+import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { UsageError } from '../cli/usage-error';
@@ -600,7 +600,7 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
     expect(output.stdout).toBe('before\nafter\n');
   });
 
-  await ctx.client.imps.remove({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box', waitSeconds: 25 });
 
   const result = await awaitWhileAdvancing(following, () => {
     ctx.advance(500);
@@ -653,12 +653,12 @@ test('#servicesCommand prints human warnings for unsettled and orphaned service 
 
   invariant(path !== null);
 
-  const agent = await startStubServiceAgent(path, { knowsServices: true, stack: ctx.stack });
+  const guest = await startTestGuest(path, { stack: ctx.stack });
 
   await seedServicePort(ctx.db, imp.id, { service: 'missing', port: 7070 });
 
-  agent.cutNextMutation('after');
-  agent.failing.reconcile.add('web');
+  guest.failOp('services.reconcile', { code: 'INTERNAL', message: 'no definition' });
+  guest.cutNextServiceChange('after');
 
   await expect(
     ctx.client.services.add({
@@ -668,8 +668,7 @@ test('#servicesCommand prints human warnings for unsettled and orphaned service 
     }),
   ).rejects.toThrow();
 
-  agent.cutNextMutation('before');
-  agent.failing.reconcile.add('waiting');
+  guest.cutNextServiceChange('before');
 
   await expect(
     ctx.client.services.add({

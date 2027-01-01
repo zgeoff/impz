@@ -1,13 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import { toTagged } from '@zgeoff/std';
 import type { Handlers } from '../../api/types';
-import { toCreateParams } from '../../core/create/to-create-params';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { FilesID, Trx } from '../../core/tables/types';
-import { buildForkInput } from './build-fork-input';
 import { pickSourceRefusal } from './pick-source-refusal';
-import type { Caller, CreatedFork, FilledForkInput, ForkDeps, SourceCopy } from './types';
+import type {
+  Caller,
+  CreatedFork,
+  FilledForkInput,
+  ForkDeps,
+  ForkInput,
+  SourceCopy,
+} from './types';
 
 type ForkHandler = Handlers<'forks'>['imps']['fork'];
 
@@ -29,8 +34,7 @@ export function createForks(deps: ForkDeps) {
   ): Promise<CreatedFork | Refused> =>
     deps.createImp({
       input: source.input,
-      params: toCreateParams(request),
-      principal: call.caller.principal,
+      asked: request,
       source: call.imp,
       checkSource: async (trx) => {
         const current = await deps.readImp(call.impID, trx);
@@ -54,10 +58,20 @@ export function createForks(deps: ForkDeps) {
       },
     });
 
-  const buildInput = (source: SourceCopy, request: ForkRequest, call: Caller) => {
-    const principal = call.caller.principal;
+  const buildInput = (source: SourceCopy, request: ForkRequest, call: Caller): ForkInput => {
+    const caller = call.caller.principal;
+    const definition = source.copy.definition;
 
-    return buildForkInput(source, request, { principal, owner: deps.toOwner(principal) });
+    return {
+      source,
+      given: {
+        name: request.name,
+        owner: deps.toOwner(caller),
+        project: request.project === undefined ? definition.project : request.project,
+        labels: request.labels ?? definition.labels,
+      },
+      caller,
+    };
   };
 
   const captureSource = (

@@ -302,7 +302,7 @@ test('it reports a grant whose imp is gone as gone', async () => {
 
   const worker = await ctx.impd.client.imps.get({ name: 'worker' });
 
-  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id });
+  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id, waitSeconds: 25 });
 
   const read = await ctx.provider.read(
     'worker/relay-key',

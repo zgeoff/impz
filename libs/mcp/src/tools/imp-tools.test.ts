@@ -4,7 +4,6 @@ import {
   buildStubImpdReleaseFetch,
   readImpByName,
   startStubImpdRelease,
-  startStubServiceAgent,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -13,6 +12,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createStubShell } from '@impz/testing/stand-in/vm/create-stub-shell';
 import { startTestGuest } from '@impz/testing/stand-in/vm/start-test-guest';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -65,6 +65,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
     db,
     dataDir,
     clock: harness.clock,
+    advance: harness.advance,
     fake: harness.fake,
     stack,
     url,
@@ -539,6 +540,99 @@ test('it destroys an imp', async () => {
       result: {
         content: [{ type: 'text', text: 'Destroyed dev.' }],
         isError: false,
+      },
+    },
+  ]);
+});
+
+test('it says that a removal of over 25 seconds is pending, and the removal goes on', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  const held = ctx.fake.hold('stop');
+
+  const receiving = ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_destroy', arguments: { imp: 'dev' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  await held.reached;
+
+  ctx.advance(25_000);
+
+  await receiving;
+
+  held.release();
+
+  await waitFor(async () => {
+    const remaining = await ctx.rootClient.imps.list();
+
+    expect(remaining).toBeEmpty();
+  });
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: 'pending: impd is still destroying dev. Call imp_list to see when it is gone.',
+          },
+        ],
+        isError: false,
+      },
+    },
+  ]);
+});
+
+test('it answers a removal that failed with its code and never says the imp is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_destroy', arguments: { imp: 'dev' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          { type: 'text', text: 'PARKED: The removal needs recovery before it can finish.' },
+        ],
+        isError: true,
       },
     },
   ]);
@@ -1526,10 +1620,7 @@ test('it gives the URL of each service that has a port', async () => {
 
   const imp = await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await startTestGuest(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, { stack: ctx.stack });
 
   await ctx.rootClient.services.add({
     name: 'dev',

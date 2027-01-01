@@ -1,5 +1,6 @@
 import { ORPCError, waitForOperation } from '@impz/client';
 import type { ImpClient } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import { parseHugetlbMib } from '@impz/e2e-harness/build-huge-page-settings';
 import type { CommandResult } from '@impz/e2e-harness/instance';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -260,7 +261,7 @@ async function readAllocatedMib(deps: TouchedPagesDeps, path: string): Promise<n
 // earlier failure stays the run's error.
 async function removeLeftovers(deps: TouchedPagesDeps): Promise<boolean> {
   const copyRemoval = await toSettledResult(deps.runInContainer(['rm', '-f', BASE_COPY]));
-  const impRemoval = await toSettledResult(deps.client.imps.remove({ name: NAME }));
+  const impRemoval = await toSettledResult(removeMeasuredImp(deps.client));
 
   const copyFailure =
     copyRemoval.status === 'rejected'
@@ -281,6 +282,12 @@ async function removeLeftovers(deps: TouchedPagesDeps): Promise<boolean> {
   }
 
   return copyFailure === null && impFailure === null;
+}
+
+async function removeMeasuredImp(client: TouchedPagesClient): Promise<void> {
+  const removed = await client.imps.remove({ name: NAME, waitSeconds: 25 });
+
+  await waitForChangeEnd(client, removed);
 }
 
 function formatReason(error: unknown): string {

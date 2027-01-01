@@ -8,7 +8,6 @@ import {
   PingSchema,
   RequestSchema,
   decodeMessageFrame,
-  encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type {
@@ -35,6 +34,7 @@ import type { GuestSessions } from './create-guest-sessions';
 import { createRelayGuest } from './create-relay-guest';
 import type { RelayGuest } from './create-relay-guest';
 import { GUEST_OPERATIONS } from './guest-operations';
+import { sendOldActivity } from './send-old-activity';
 import { startGuestDial } from './start-guest-dial';
 import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
@@ -44,6 +44,12 @@ export interface TestGuestsOptions {
 
   // answers a request in place of the guest, such as with a fault; false leaves it to the guest
   readonly answerFirst?: (socket: Socket, request: Request) => boolean;
+
+  // sends the guest's answer to a services op but an opened log, such as later or never
+  readonly sendServiceAnswer?: (socket: Socket, request: Request, frame: Uint8Array) => void;
+
+  // the user that the image names
+  readonly imageUser?: string | undefined;
   readonly readInner?: () => MessageInitShape<typeof InnerStatusSchema> | undefined;
 
   // the guest waits in a boot template, and serves once it is claimed
@@ -71,6 +77,10 @@ export interface TestGuests {
   // ends every connection to the imp's guest, as its VM's end does; a guest paused by then sleeps,
   // and any other loses its sessions
   readonly endOnVm: (impId: string, isPaused: boolean) => void;
+
+  // the open connections to the imp's guest, and what ends each of them while the guest runs on
+  readonly countConnections: (impId: string) => number;
+  readonly cutConnections: (impId: string) => void;
   readonly findFile: (impId: string, path: string) => Uint8Array | undefined;
   readonly listSessions: (impId: string) => MessageInitShape<typeof SessionInfoSchema>[];
   readonly readGuest: (impId: string) => TestGuest;
@@ -156,6 +166,8 @@ export function createTestGuests(
         allocatePid,
         reportError,
         clock: options.clock,
+        imageUser: options.imageUser,
+        sendAnswer: options.sendServiceAnswer,
       }),
       relay: createRelayGuest(),
       sessions: createGuestSessions({
@@ -444,6 +456,14 @@ export function createTestGuests(
         endGuest(guest);
       }
     },
+    countConnections: (impId) => guests.get(impId)?.sockets.size ?? 0,
+    cutConnections: (impId) => {
+      const guest = guests.get(impId);
+
+      if (guest !== undefined) {
+        closeConnections(guest);
+      }
+    },
     discardSleep: (impId) => {
       const guest = guests.get(impId);
 
@@ -552,32 +572,4 @@ function claimGuest(guest: Guest, socket: Socket, request: Request): void {
   ];
 
   socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-}
-
-// The schema's encoder always writes the offset fields, so this answer is plain JSON.
-function sendOldActivity(
-  socket: Socket,
-  execSessions: number,
-  sessions: readonly MessageInitShape<typeof SessionInfoSchema>[],
-): void {
-  socket.end(
-    encodeJsonFrame(FRAME_TYPES.response, {
-      tcp_established: 0,
-      exec_sessions: execSessions,
-      load1: 0,
-      sessions: sessions.map((session) => ({
-        name: session.name ?? '',
-        pid: session.pid ?? 0,
-        argv: session.argv ?? [],
-        state: session.state ?? '',
-        attached: session.attached ?? false,
-        cols: session.cols ?? 0,
-        rows: session.rows ?? 0,
-        started_unix_ms: session.startedUnixMs ?? 0,
-        ...(session.exit !== undefined && {
-          exit: { code: session.exit.code ?? 0, signal: session.exit.signal ?? 0 },
-        }),
-      })),
-    }),
-  );
 }

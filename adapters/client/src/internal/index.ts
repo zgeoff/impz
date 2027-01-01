@@ -1,4 +1,5 @@
 export { createRpcClient } from '../connection/create-rpc-client';
 export { checkExecFeatures } from '../exec/check-exec-features';
 export { checkImpdAccess } from '../exec/check-impd-access';
+export { waitForChangeEnd } from '../operations/wait-for-change-end';
 export { waitForImpChange } from '../operations/wait-for-imp-change';
