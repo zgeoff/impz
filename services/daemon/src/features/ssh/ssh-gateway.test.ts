@@ -75,7 +75,7 @@ async function setupTest() {
 
   const createDeps = (keysFile: AuthorizedKeys | null): SshGatewayDeps => {
     const deps = createSshDeps(
-      { db, readViewImps: answerUnexpected },
+      { imps: { readImpByRef: answerUnexpected } },
       { background: createTestBackground(), clock: { now: Date.now, schedule: () => () => {} } },
       {
         clients: {

@@ -63,7 +63,11 @@ async function setupTest() {
     impd: harness.impd,
     now: harness.now,
     listCalls: (principal: Principal) =>
-      readCallAudit(harness.impd, { principal, nowMs: harness.now() }, {}),
+      readCallAudit(
+        { audit: harness.impd.audit, imps: harness.impd.tableCore.imps },
+        { principal, nowMs: harness.now() },
+        {},
+      ),
     buildCaller: (principal: Principal) =>
       createImpClient({
         url: 'http://impd.test',

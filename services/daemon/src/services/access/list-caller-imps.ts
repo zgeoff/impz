@@ -1,7 +1,6 @@
-import type { Imp } from '@impz/api';
+import type { Imp, ImpAttributes } from '@impz/api';
 import type { LiveCredential } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { toImpAttributes } from '../../core/write-imp/to-imp-attributes';
 import { isImpVisible } from './principal/is-imp-visible';
 import type { ImpLists } from './types';
 
@@ -9,20 +8,15 @@ export async function listCallerImps(
   imps: ImpLists,
   sight: Readonly<LiveCredential>,
 ): Promise<Imp[]> {
-  const canRead = (imp: ImpRecord) =>
+  const canRead = (imp: Readonly<ImpAttributes>) =>
     isImpVisible(sight.principal, toImpAttributes(imp), 'read', sight.nowMs);
 
-  const listed = await imps.listImps(canRead);
-  const views = await imps.readViews(listed);
+  const views = await imps.readViews(canRead);
 
-  // read after the views, so an imp that was destroyed since has no record and drops out
-  const records = await imps.listImpRecords();
+  // read after the views, so an imp that was destroyed since drops out
+  const current = await imps.listImps('shown');
 
-  const readable = new Set(
-    records
-      .filter((record) => record.claim?.isHidden !== true && canRead(record))
-      .map((record) => record.id),
-  );
+  const readable = new Set(current.filter((imp) => canRead(imp)).map((imp) => imp.id));
 
   return views.filter((imp) => readable.has(imp.id));
 }

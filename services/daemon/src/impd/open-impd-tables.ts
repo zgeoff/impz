@@ -59,7 +59,11 @@ export async function openImpdTables(db: ImpDatabase, options: Readonly<ImpdTabl
     secretTables,
     policyTables: openPolicyTables(core),
     brokerTables: openBrokerTables(core),
-    accessTables: openAccessTables({ ...core, ...createTokenSecrets(secretTables) }),
+    accessTables: openAccessTables({
+      ...core,
+      listImps: core.imps.listImps,
+      ...createTokenSecrets(secretTables),
+    }),
     exposures: createExposureStore(core),
     writeImageMetadata: (trx: Trx, row: ImageRows['own']['image_file_metadata']) =>
       imageTables.insert(trx, 'image_file_metadata', row),

@@ -1,8 +1,8 @@
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { HostResources, VmRam } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../drivers/vm/vm-handle';
+import { toImpAttributes } from '../write-imp/to-imp-attributes';
 import type { AdmissionRequest } from './memory-admission';
 import type { FoundCharge } from './read-vm-inventory';
 import type { AwakeImp } from './types';

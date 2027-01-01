@@ -31,6 +31,7 @@ import type { CheckpointCore } from './build-checkpoint-deps';
 import { buildForkInput } from './build-fork-input';
 import type { createGrantCopies } from './create-grant-copies';
 import type { ForkDeps } from './create-parts';
+import { makeSourceReader } from './make-source-reader';
 
 type AskedFork = Parameters<ForkDeps['requireCreatable']>[0];
 
@@ -94,7 +95,7 @@ export function buildForkDeps(
       checkCreate: async (queries: ImpQueries) => {
         const live = await requireLiveCredential(queries, asked.caller, host.now());
 
-        await requireCreateAccess(queries, {
+        await requireCreateAccess(makeSourceReader(queries), {
           input: { name: fork.name, project: fork.project, labels: fork.labels },
           image: null,
           live,

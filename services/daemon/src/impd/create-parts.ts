@@ -165,7 +165,7 @@ export function createParts(
   const rights: readonly Registered[] = [
     createAccessProcedures({
       tokens: access.tokens,
-      imps,
+      imps: tables.imps,
       audit,
       applyGrants: secrets.applyGrants,
     }),
@@ -175,7 +175,7 @@ export function createParts(
       storage: tables.brokerTables,
       identity: firewall.broker.identity,
       buildConflictError: (message) => new ImpdError('CONFLICT', { message }),
-      readAuditView: (sight, name) => readAuditView(imps, sight, name),
+      readAuditView: (sight, name) => readAuditView(tables.imps, sight, name),
     }),
   ];
 
@@ -491,7 +491,7 @@ export function createParts(
       revocations: access.revocations,
       audit,
       readCredential: tables.readCredential,
-      readImp: imps.readImpRecordByRef,
+      readImp: tables.imps.readImpByRef,
       readSecretGeneration: async (name) => {
         const generation = await readSecretGeneration(tables.secretTables, name);
 

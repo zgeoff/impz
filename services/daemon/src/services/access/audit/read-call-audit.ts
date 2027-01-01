@@ -1,17 +1,14 @@
 import { parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
 import type { Principal } from '../../../api/types';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ApiAudit } from './api-audit';
 import { readAuditFilter } from './read-audit-filter';
 import { requireAuditImp } from './require-audit-imp';
+import type { AuditImps } from './types';
 
 interface AuditDeps {
   readonly audit: Pick<ApiAudit, 'listCalls'>;
-  readonly imps: {
-    readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;
-    readonly listImpRecords: () => Promise<readonly ImpRecord[]>;
-  };
+  readonly imps: AuditImps;
 }
 
 interface AuditQuery {
@@ -28,15 +25,18 @@ const AUDIT_LIMIT = 100;
 
 export async function readCallAudit(deps: AuditDeps, caller: AuditCaller, query: AuditQuery) {
   const imp = await requireAuditImp(deps.imps, caller, query.name, false);
-  const isVisible = await readAuditFilter(deps, caller, query.name);
+  const isVisible = await readAuditFilter(deps.imps, caller, query.name);
 
   return deps.audit.listCalls(readCallsRef(imp, query.name), query.limit ?? AUDIT_LIMIT, isVisible);
 }
 
 // The rows of the imp the caller was cleared to read, by its ID, so a later imp under the same name
 // shows none of them. A reference to no imp lists the rows that recorded it.
-function readCallsRef(imp: ImpRecord | undefined, name: string | undefined): ImpRef | null {
-  if (imp !== undefined) {
+function readCallsRef(
+  imp: { readonly id: string } | null,
+  name: string | undefined,
+): ImpRef | null {
+  if (imp !== null) {
     return { kind: 'id', id: imp.id };
   }
 

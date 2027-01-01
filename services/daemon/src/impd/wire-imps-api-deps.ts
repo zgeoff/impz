@@ -14,10 +14,10 @@ import { parseOperationPrincipal } from '../core/events/parse-operation-principa
 import { buildRefused, isRefused } from '../core/tables/refused';
 import type { Refused } from '../core/tables/refused';
 import type { CheckedTarget } from '../core/write-imp/ask';
+import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
@@ -31,6 +31,7 @@ import { requireCreateAccess } from '../services/access/require-create-access';
 import type { NetworkService } from '../services/network-policy/network-service';
 import type { ImageService } from './create-image-service';
 import type { ImpsAPIDeps } from './create-parts';
+import { makeSourceReader } from './make-source-reader';
 import { requireAccepted } from './require-accepted';
 import type { Part } from './types';
 import type { WiredImpViews } from './wire-imp-views';
@@ -218,7 +219,8 @@ function makeCallerCreate(deps: CallerCreateDeps): CreateImp {
       queries: ImpQueries,
       live: LiveCredential,
       image: CallerImage | null,
-    ): Promise<void> => requireCreateAccess(queries, { input: params, image, live });
+    ): Promise<void> =>
+      requireCreateAccess(makeSourceReader(queries), { input: params, image, live });
 
     await requireAccess(deps.db, asking, null);
 

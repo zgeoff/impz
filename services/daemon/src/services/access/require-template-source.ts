@@ -1,13 +1,11 @@
 import { formatImpRef } from '@impz/api';
 import type { Principal } from '../../api/types';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpQueries } from '../../platform/db/open-database';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { toImpAttributes } from '../../core/write-imp/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from './principal/decide';
 import { formatPrincipal } from './principal/format-principal';
 import { isImpVisible } from './principal/is-imp-visible';
-import type { CopiedImage } from './types';
+import type { CopiedImage, ReadSourceImp } from './types';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
@@ -19,7 +17,7 @@ interface TemplateCopy {
 // or when nobody knows which imp it was, no grant can speak for it, so the principal needs `manage`
 // on the host.
 export async function requireTemplateSource(
-  queries: ImpQueries,
+  readSourceImp: ReadSourceImp,
   copy: Readonly<TemplateCopy>,
 ): Promise<void> {
   if (copy.image.source !== 'imp') {
@@ -27,13 +25,13 @@ export async function requireTemplateSource(
   }
 
   const sourceID = copy.image.sourceImpID;
-  const source = sourceID === null ? undefined : await readImpById(queries, sourceID);
+  const source = sourceID === null ? null : await readSourceImp(sourceID);
 
   const decision = decide({
     principal: copy.principal,
     scope: 'manage',
     target:
-      source === undefined
+      source === null
         ? { on: 'host' }
         : { on: 'imps', imps: [toImpAttributes(source)], becomes: null },
     now: copy.nowMs,
@@ -41,7 +39,7 @@ export async function requireTemplateSource(
 
   if (!decision.allowed) {
     const isSourceVisible =
-      source !== undefined &&
+      source !== null &&
       source.claim?.isHidden !== true &&
       isImpVisible(copy.principal, toImpAttributes(source), 'read', copy.nowMs);
 

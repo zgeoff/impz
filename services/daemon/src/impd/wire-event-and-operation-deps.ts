@@ -6,12 +6,13 @@ import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
 import { GROW_KIND } from '../core/events/constants';
 import { LIFE_KINDS } from '../core/make-caller-runner';
+import type { Imp as StoredImp } from '../core/write-imp/imp';
 import type { ImpEventLog } from '../platform/db/create-imp-event-log';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { startTimerAt } from '../platform/process/start-timer-at';
 import { createCallerChecks } from '../services/access/create-caller-checks';
 import { listCallerImps } from '../services/access/list-caller-imps';
 import { isOperationVisible } from '../services/access/principal/is-operation-visible';
-import type { ImpLists } from '../services/access/types';
 import { buildImpdLog } from './build-impd-log';
 import type { EventAndOperationDeps } from './create-parts';
 import { createWorkJournal } from './create-work-journal';
@@ -27,7 +28,8 @@ export interface EventAndOperationWiring {
     readonly backupOperations: { readonly interruptions: ReadonlyMap<string, string> };
     readonly beginner: Pick<WorkJournalSources, 'readWork' | 'waitForWork'>;
   };
-  readonly imps: Pick<ImpLists, 'listImps' | 'listImpRecords'> & {
+  readonly imps: {
+    readonly listImps: (include: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
     readonly events: Pick<ImpEventLog, 'changes' | 'readHead' | 'readLogID' | 'readAfter'>;
   };
   readonly views: Pick<WiredImpViews, 'toApi' | 'readViews' | 'readRecordApi'>;
@@ -35,6 +37,9 @@ export interface EventAndOperationWiring {
 
 interface EventAndOperationCore extends WorkJournalCore {
   readonly readCredential: PartAccess['readCredential'];
+  readonly imps: {
+    readonly listImps: (which: 'shown' | 'all') => Promise<readonly StoredImp[]>;
+  };
 }
 
 // An event shows an imp with the fields that every other part adds.
@@ -83,7 +88,14 @@ export function wireEventAndOperationDeps(
     },
     listImps: async (sight) => {
       const listed = await listCallerImps(
-        { ...wiring.imps, readViews: views.readViews },
+        {
+          listImps: core.imps.listImps,
+          readViews: async (include) => {
+            const listing = await wiring.imps.listImps(include);
+
+            return views.readViews(listing);
+          },
+        },
         { principal: sight.caller.principal, nowMs: sight.nowMs },
       );
 
@@ -95,7 +107,7 @@ export function wireEventAndOperationDeps(
         isOperationVisible({ principal: sight.caller.principal, nowMs: sight.nowMs }, work),
     },
     works: createWorkJournal(core, {
-      listImpRecords: wiring.imps.listImpRecords,
+      listImps: core.imps.listImps,
       operations: wiring.governed.operations,
       askedKinds: [wiring.governed.templateOperation.definition.kind, GROW_KIND],
       lifeKinds: LIFE_KINDS,

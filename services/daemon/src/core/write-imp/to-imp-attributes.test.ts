@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { toImpAttributes } from './to-imp-attributes';
 
-test('#toImpAttributes keeps the identity, project, owner and labels of a record', () => {
-  const record = buildMockImpRecord({
+test('#toImpAttributes keeps the identity, project, owner and labels of an imp', () => {
+  const imp = buildMockCoreImp({
     id: 'a1',
     name: 'pr-142',
     project: 'shop',
@@ -11,7 +11,7 @@ test('#toImpAttributes keeps the identity, project, owner and labels of a record
     labels: { env: 'dev' },
   });
 
-  expect(toImpAttributes(record)).toStrictEqual({
+  expect(toImpAttributes(imp)).toStrictEqual({
     id: 'a1',
     name: 'pr-142',
     project: 'shop',
@@ -21,7 +21,7 @@ test('#toImpAttributes keeps the identity, project, owner and labels of a record
 });
 
 test('#toImpAttributes keeps an imp with no project and no owner as null', () => {
-  const record = buildMockImpRecord({ project: null, owner: null, labels: {} });
+  const imp = buildMockCoreImp({ project: null, owner: null, labels: {} });
 
-  expect(toImpAttributes(record)).toMatchObject({ project: null, owner: null, labels: {} });
+  expect(toImpAttributes(imp)).toMatchObject({ project: null, owner: null, labels: {} });
 });

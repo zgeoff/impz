@@ -51,38 +51,38 @@ test.each([
 
 test.each([
   {
-    title: 'the record a reference resolved to',
+    title: 'the imp a reference resolved to',
     reference: 'shop/pr-142',
-    record: { id: 'imp-1', project: 'shop', name: 'pr-142' },
+    found: { id: 'imp-1', project: 'shop', name: 'pr-142' },
     imp: { id: 'imp-1', project: 'shop', name: 'pr-142' },
   },
   {
     title: 'the project and name of a reference to no imp',
     reference: 'shop/pr-142',
-    record: undefined,
+    found: null,
     imp: { id: null, project: 'shop', name: 'pr-142' },
   },
   {
     title: 'the plain name of a reference to no imp',
     reference: 'dev',
-    record: undefined,
+    found: null,
     imp: { id: null, project: null, name: 'dev' },
   },
   {
     title: 'no imp for an ID of no imp',
     reference: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
-    record: undefined,
+    found: null,
     imp: null,
   },
   {
     title: 'the text of a reference that does not parse',
     reference: 'Not An Imp',
-    record: undefined,
+    found: null,
     imp: { id: null, project: null, name: 'Not An Imp' },
   },
-  { title: 'no imp for no reference', reference: null, record: undefined, imp: null },
+  { title: 'no imp for no reference', reference: null, found: null, imp: null },
 ])('#toAuditedImp records $title', (row) => {
-  expect(toAuditedImp(row.reference, row.record)).toStrictEqual(row.imp);
+  expect(toAuditedImp(row.reference, row.found)).toStrictEqual(row.imp);
 });
 
 test('#record writes a call with no failure as ok, with its duration', async () => {

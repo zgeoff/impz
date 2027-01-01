@@ -4,9 +4,8 @@ import type { Selectable } from 'kysely';
 import * as z from 'zod';
 import type { GrantableSecret } from '../../../api/types';
 import type { Trx } from '../../../core/tables/types';
+import { toImpAttributes } from '../../../core/write-imp/to-imp-attributes';
 import type { TokenSshKeys, Tokens } from '../../../platform/db/db';
-import { listImps } from '../../../platform/db/list-imps';
-import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { ImpsSchema } from './imps-schema';
@@ -161,7 +160,7 @@ export function updateTokenRecord(
       return { grantable, imageRefPrefix, dropped: 0, reduced };
     }
 
-    const imps = await listImps(storage.readLegacyQueries(trx));
+    const imps = await storage.listImps('all', trx);
 
     const impIds = pickReachedImpIds(
       reach,

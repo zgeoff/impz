@@ -21,7 +21,7 @@ import type {
   Principal,
   RequestFacts,
 } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
+import type { Imp as StoredImp } from '../../core/write-imp/imp';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { AuditedImp } from './audit/api-audit';
 import type { canGiveSecret } from './principal/can-give-secret';
@@ -80,14 +80,22 @@ export type Decision =
       readonly closest: AccessGrant | null;
     };
 
+// what access reads of an imp that is here
+export interface CheckedImp extends ImpAttributes {
+  readonly claim: StoredImp['claim'];
+}
+
+export type ReadSourceImp = (id: string) => Promise<CheckedImp | null>;
+
 export interface ImpLists {
-  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<ImpRecord[]>;
-  readonly listImpRecords: () => Promise<ImpRecord[]>;
-  readonly readViews: (imps: readonly ImpRecord[]) => Promise<Imp[]>;
+  readonly listImps: (which: 'shown') => Promise<readonly CheckedImp[]>;
+
+  // the views of the shown imps that pass
+  readonly readViews: (include: (imp: Readonly<ImpAttributes>) => boolean) => Promise<Imp[]>;
 }
 
 export interface CallAccessReaders {
-  readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
+  readonly readImp: (ref: Readonly<ImpRef>) => Promise<CheckedImp | null>;
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
   readonly readImage: (name: string) => Promise<{ readonly ref: string } | undefined>;
 }
@@ -106,7 +114,7 @@ export interface CallAccessRequest {
   readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
 }
 
-export type ResolvedImps = Readonly<Record<string, ImpRecord>>;
+export type ResolvedImps = Readonly<Record<string, CheckedImp>>;
 
 export interface DeclaredCall extends Omit<CallAccessRequest, 'access'> {
   readonly meta: Readonly<ProcedureMeta>;

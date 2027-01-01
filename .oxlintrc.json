@@ -354,7 +354,10 @@
             "services/daemon/src/core/tables/refused.ts"
           ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
-          "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
+          "daemon-memory-input": [
+            "services/daemon/src/core/tables/refused.ts",
+            "services/daemon/src/core/write-imp/to-imp-attributes.ts"
+          ],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
           "daemon-elastic-memory": ["services/daemon/src/core/host-memory/elastic/**"],
           // what a sleep and the imps read of each elastic guest
@@ -696,11 +699,12 @@
           ],
           "daemon-access-platform": [
             "services/daemon/src/platform/{errors,http,secrets,ssh}/**",
-            "services/daemon/src/platform/db/{db,list-imps,open-database,read-imp-by-ref,read-imp-by-target,to-imp-attributes,to-imp-claim,to-move-claim,types}.ts",
+            "services/daemon/src/platform/db/{db,open-database,read-imp-by-target,to-imp-claim,to-move-claim,types}.ts",
             "services/daemon/src/platform/process/{command-runner,get-impd-logger}.ts"
           ],
           "daemon-standalone-access-tables": [
-            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts"
+            "services/daemon/src/core/tables/{create-open-tables,create-transactions,open-table-catalog,types}.ts",
+            "services/daemon/src/core/write-imp/read-core-imp.ts"
           ],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
@@ -708,7 +712,7 @@
             "services/daemon/src/core/{files,fits}/types.ts",
             "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
-            "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
+            "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer,to-imp-attributes}.ts",
             "services/daemon/src/core/events/{events,types}.ts",
             "services/daemon/src/core/uses/types.ts",
             "services/daemon/src/services/programs/types.ts"
@@ -2454,7 +2458,7 @@
         // the exceptions, by the part that takes each: delete a name with its move. core/events
         "services/daemon/src/platform/db/{append-imp-change,append-imp-event,create-imp-event-log,imp-log-entry,read-imp-events-after}.ts",
         // the rows of an imp, in the core
-        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-attributes,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
+        "services/daemon/src/platform/db/{build-address-refusal-error,find-address-refusal,imp-clash-error,list-imps,read-address-refusal,read-imp-by-ref,read-imp-by-target,require-free-host-label,service-ports-schema,to-imp-claim,to-imp-clash,to-imp-owner,to-imp-record,to-move-claim,types,update-imp-settings}.ts",
         "services/daemon/src/platform/errors/{address-taken-error,build-not-found-error}.ts",
         // the transaction that reports each imp it writes, in the core
         "services/daemon/src/platform/db/{observe-imp-writes,with-imp-transaction}.ts",

@@ -1,7 +1,9 @@
+import type { ImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { toClaimKey } from '../../platform/db/to-imp-claim';
 import { toImpRecord } from '../../platform/db/to-imp-record';
 import { toImpDefinition } from '../definition/to-imp-definition';
@@ -21,6 +23,16 @@ export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity)
   }
 
   return { imp: await readImpOfRow(db, row, activity), row };
+}
+
+export async function readCoreImpByRef(
+  db: ImpQueries,
+  ref: Readonly<ImpRef>,
+  activity: Activity,
+): Promise<Imp | null> {
+  const row = await readImpByRef(db, ref);
+
+  return row === undefined ? null : readImpOfRow(db, row, activity);
 }
 
 async function readImpOfRow(db: ImpQueries, row: ImpRecord, activity: Activity): Promise<Imp> {
@@ -58,6 +70,11 @@ export async function listCoreImps(db: ImpQueries, which: 'shown' | 'all', activ
         );
 
   return rows.map((row) => buildCoreImp(row, boots.get(row.id) ?? [], activity));
+}
+
+// The imps of a copy of a database, where nothing runs
+export function listCopiedImps(copy: ImpQueries) {
+  return listCoreImps(copy, 'all', { isBusy: () => false, uses: () => ({}) });
 }
 
 export async function readCoreImps(

@@ -13,6 +13,7 @@ import { buildVmId } from '../../core/drivers/vm/vm-handle';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Imp } from '../../core/write-imp/imp';
+import { readImpById } from '../../platform/db/list-imps';
 import { buildMockCoreImp } from '../../test-utils/imps/build-mock-core-imp';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -274,7 +275,7 @@ test('it starts nothing and leaves the imp asleep when an attach has wake disabl
     ctx.imps.openAttach(imp.name, { session: 'main', wake: false }),
   ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
 
-  const record = await ctx.imps.readImpRecord(imp.name);
+  const record = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
 
   expect({
     state: record?.state,
@@ -1038,7 +1039,7 @@ test('it refuses a required program when the VM changes during set-up', async ()
     stack: ctx.stack,
   });
 
-  const original = await ctx.imps.readImpRecord(imp.name);
+  const original = await readImpById(ctx.db, imp.id);
 
   invariant(original);
 

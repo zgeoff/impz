@@ -117,6 +117,7 @@ async function setupTest(options: TestImpdOptions = {}) {
   return Object.assign(ctx, {
     image,
     source,
+    callAudit: { audit: ctx.impd.audit, imps: ctx.impd.tableCore.imps },
 
     // each freeze, clone and thaw, in order
     steps,
@@ -1573,7 +1574,7 @@ test('it records a fork by its own ID, which a grant on its owner reaches, not a
   });
 
   const calls = await waitFor(async () => {
-    const found = await readCallAudit(ctx.impd, { principal: reader, nowMs: ctx.now() }, {});
+    const found = await readCallAudit(ctx.callAudit, { principal: reader, nowMs: ctx.now() }, {});
 
     expect(found).not.toBeEmpty();
 
@@ -1602,7 +1603,7 @@ test('it records a fork by its own ID when the caller does not wait for its end'
   });
 
   const forks = await waitFor(async () => {
-    const calls = await readCallAudit(ctx.impd, { principal: reader, nowMs: ctx.now() }, {});
+    const calls = await readCallAudit(ctx.callAudit, { principal: reader, nowMs: ctx.now() }, {});
 
     const found = calls.filter((each) => each.procedure === 'imps.fork');
 
@@ -1629,7 +1630,7 @@ test('it records a failed fork by its new name in the project of its source, not
   const root = { principal: buildMockPrincipal({ revokedBy: [] }), nowMs: ctx.now() };
 
   const forks = await waitFor(async () => {
-    const calls = await readCallAudit(ctx.impd, root, {});
+    const calls = await readCallAudit(ctx.callAudit, root, {});
 
     const found = calls.filter((each) => each.procedure === 'imps.fork');
 
@@ -1638,7 +1639,7 @@ test('it records a failed fork by its new name in the project of its source, not
     return found;
   });
 
-  const named = await readCallAudit(ctx.impd, root, { name: 'dev' });
+  const named = await readCallAudit(ctx.callAudit, root, { name: 'dev' });
 
   expect({
     forks: forks.map((each) => [each.imp, each.outcome]),

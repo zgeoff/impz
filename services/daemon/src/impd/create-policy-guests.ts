@@ -1,7 +1,7 @@
+import { toImpAttributes } from '../core/write-imp/to-imp-attributes';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { isInventoryBuilder } from '../platform/db/to-imp-claim';
 import type { PolicyGuest, PolicyGuests } from '../services/network-policy/types';
 

@@ -1,3 +1,4 @@
+import type { ImpAttributes } from '@impz/api';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { Trx } from '../../core/tables/types';
@@ -9,6 +10,7 @@ interface AccessTableCore {
   readonly openTables: OpenTables<Rows['own']>;
   readonly transact: <T>(work: (trx: Trx) => Promise<T>) => Promise<T | Refused>;
   readonly readLegacyQueries: (trx: Trx) => ImpQueries;
+  readonly listImps: (which: 'all', trx: Trx) => Promise<readonly ImpAttributes[]>;
   readonly dropGrants: (
     trx: Trx,
     impIds: readonly string[],
@@ -22,6 +24,7 @@ export function openAccessTables(core: AccessTableCore) {
     tables: core.openTables<Rows>(GENERATED_TABLES),
     transact: core.transact,
     readLegacyQueries: core.readLegacyQueries,
+    listImps: core.listImps,
     dropGrants: core.dropGrants,
     readSecretGeneration: core.readSecretGeneration,
   };

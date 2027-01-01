@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm, stat } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
+import { parseImpRef } from '@impz/api';
 import type { GuestArch, ImpContract } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
@@ -841,7 +842,8 @@ export async function startTestImpd(
         ...buildProgramOpens({
           openProgram: (...opening) => impd.openProgram(null, ...opening),
           readImpID: async (name) => {
-            const imp = await impd.imps.readImpRecord(name);
+            const ref = parseImpRef(name);
+            const imp = ref === null ? null : await impd.tableCore.imps.readImpByRef(ref);
 
             return imp?.id;
           },

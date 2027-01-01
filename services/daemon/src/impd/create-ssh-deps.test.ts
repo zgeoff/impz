@@ -24,7 +24,7 @@ async function setupTest() {
   const answerUnexpected = mock(() => Promise.reject(new Error('Unexpected call.')));
 
   const deps = createSshDeps(
-    { db: harness.db, readViewImps: harness.impd.tableCore.readViewImps },
+    harness.impd.tableCore,
     { background: createTestBackground(), clock: { now: Date.now, schedule: () => () => {} } },
     {
       clients: {

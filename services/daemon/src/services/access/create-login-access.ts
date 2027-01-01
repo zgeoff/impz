@@ -59,12 +59,7 @@ export function createLoginAccess(deps: LoginAccessDeps): LoginAccess {
       };
     },
     couldReach: (caller, reference, ref) =>
-      isImpVisible(
-        caller.principal,
-        buildNamedAttributes(reference, ref, undefined),
-        'exec',
-        now(),
-      ),
+      isImpVisible(caller.principal, buildNamedAttributes(reference, ref, null), 'exec', now()),
     decideImp: (caller, imp, need) =>
       buildCallerAccess(caller.principal).decideImp(imp, need.scope, now()),
   };

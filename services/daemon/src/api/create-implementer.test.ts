@@ -13,14 +13,14 @@ import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
 import { openImpdTables } from '../impd/open-impd-tables';
 import { readImpById } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
 import { buildCredentialGoneError } from '../services/access/build-credential-gone-error';
 import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
+import type { CheckedImp } from '../services/access/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { createTestAccess } from '../test-utils/identity/create-test-access';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockCoreImp } from '../test-utils/imps/build-mock-core-imp';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createImp } from '../test-utils/platform/create-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
@@ -60,12 +60,9 @@ async function setupTest(example: Example = {}) {
     reservedLabel: null,
   });
 
-  const original = buildMockImpRecord({ name: 'orchard' });
+  const original = buildMockCoreImp({ name: 'orchard', project: null });
   const audit = mock(() => {});
-
-  const read = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
-    Promise.resolve(original),
-  );
+  const read = mock<(ref: ImpRef) => Promise<CheckedImp | null>>(() => Promise.resolve(original));
 
   const access = {
     on: 'imp',
@@ -238,7 +235,7 @@ test('it hides an out-of-scope imp without running the part', async () => {
 test('it hides a missing target on a part owned by another group', async () => {
   const ctx = await setupTest();
 
-  ctx.read.mockResolvedValue(undefined);
+  ctx.read.mockResolvedValue(null);
 
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
@@ -247,9 +244,10 @@ test('it hides a missing target on a part owned by another group', async () => {
 
 test('it refuses a call on an imp being sent without entering the handler', async () => {
   const ctx = await setupTest();
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
 
-  ctx.read.mockResolvedValue(imp);
+  await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
+
+  ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
 
@@ -351,7 +349,7 @@ test.each([
 test('it audits a refusal when a ticket target is missing even for a wide grant', async () => {
   const ctx = await setupTest({ audit: 'refusals' });
 
-  ctx.read.mockResolvedValue(undefined);
+  ctx.read.mockResolvedValue(null);
 
   await expect(ctx.invoke()).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
@@ -381,7 +379,7 @@ test('it rechecks a credential removed in the handler before writing', async () 
 
   const record = await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
 
-  ctx.read.mockResolvedValue(record);
+  ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
   await expect(
     ctx.invoke(buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] })),
@@ -497,12 +495,9 @@ test.each([
   async (row) => {
     const ctx = await setupTest({ onClaimedImp: row.onClaimedImp });
 
-    const imp = await createImp(
-      ctx.db,
-      buildMockNewImp({ name: 'orchard', moveState: row.moveState }),
-    );
+    await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: row.moveState }));
 
-    ctx.read.mockResolvedValue(imp);
+    ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
     await expect(ctx.invoke()).rejects.toMatchObject({ code: row.code, data: { name: 'orchard' } });
 
@@ -532,9 +527,9 @@ test.each([
       },
     });
 
-    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
+    await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
 
-    ctx.read.mockResolvedValue(imp);
+    ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
     await expect(ctx.invoke()).rejects.toMatchObject(row.expected);
   },
@@ -542,9 +537,10 @@ test.each([
 
 test('it answers NOT_FOUND to a read of an imp that a move hides', async () => {
   const ctx = await setupTest({ scope: 'read', onClaimedImp: 'answers' });
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'moved' }));
 
-  ctx.read.mockResolvedValue(imp);
+  await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'moved' }));
+
+  ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
   await expect(ctx.invoke()).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -556,9 +552,10 @@ test.each(['receiving', 'moved'] as const)(
   'it hides an imp with a %s claim from a caller who may only read it',
   async (moveState) => {
     const ctx = await setupTest();
-    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState }));
 
-    ctx.read.mockResolvedValue(imp);
+    await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState }));
+
+    ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
     const reader = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }], revokedBy: [] });
 
@@ -589,9 +586,10 @@ test('it uses the current token grants when checking access', async () => {
 
 test('it hides a moving imp when the live grant no longer reaches it', async () => {
   const ctx = await setupTest();
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
 
-  ctx.read.mockResolvedValue(imp);
+  await createImp(ctx.db, buildMockNewImp({ name: 'orchard', moveState: 'sending' }));
+
+  ctx.read.mockImplementation(ctx.tableCore.imps.readImpByRef);
 
   const token = buildMockTokenRecord({ imps: ['west'] });
 
@@ -686,9 +684,17 @@ test.each([
       }),
   });
 
-  const record = await createImp(ctx.db, buildMockNewImp({ name: 'closed' }));
+  await createImp(ctx.db, buildMockNewImp({ name: 'closed' }));
 
-  ctx.read.mockResolvedValue({ ...record, name: 'orchard' });
+  const closed = await ctx.tableCore.imps.readImpByRef({
+    kind: 'name',
+    project: null,
+    name: 'closed',
+  });
+
+  invariant(closed);
+
+  ctx.read.mockResolvedValue({ ...closed, name: 'orchard' });
 
   const caller = buildMockPrincipal({ grants: row.grants, revokedBy: [] });
 
@@ -696,7 +702,7 @@ test.each([
 
   expect(ctx.run).toHaveBeenCalledOnce();
 
-  const unchanged = await readImpById(ctx.db, record.id);
+  const unchanged = await readImpById(ctx.db, closed.id);
 
   expect(unchanged?.name).toBe('closed');
 });

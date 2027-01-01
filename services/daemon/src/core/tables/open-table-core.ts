@@ -1,3 +1,4 @@
+import type { ImpRef } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ClaimViewSchema, toClaimKey } from '../../platform/db/to-imp-claim';
@@ -13,7 +14,12 @@ import { createOpenHolds } from '../files/create-open-holds';
 import { createImpFollowers } from '../state/create-imp-followers';
 import type { Claim } from '../write-imp/claim';
 import { createImpWriter } from '../write-imp/create-imp-writer';
-import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
+import {
+  listCoreImps,
+  readCoreImp,
+  readCoreImpByRef,
+  readCoreImps,
+} from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
@@ -124,9 +130,13 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     readViewImps: (ids: readonly string[]) =>
       readCoreImps(transactions.read(), ids, options.activity),
     imps: {
-      listImps: (which: 'shown' | 'all') =>
-        listCoreImps(transactions.read(), which, options.activity),
+      listImps: (which: 'shown' | 'all', trx?: Trx) =>
+        listCoreImps(transactions.read(trx), which, options.activity),
       followImps: followers.followImps,
+
+      // a hidden imp too, with the claim that hides it
+      readImpByRef: (ref: Readonly<ImpRef>, trx?: Trx) =>
+        readCoreImpByRef(transactions.read(trx), ref, options.activity),
       readImp: async (id: ImpID, trx?: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 

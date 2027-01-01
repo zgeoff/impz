@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { buildMockImpRecord } from '../../../test-utils/imps/build-mock-imp-record';
+import { buildMockCoreImp } from '../../../test-utils/imps/build-mock-core-imp';
 import { readAuditedImp } from './read-audited-imp';
 
 test('it names a fork by its new name in the project of its source, with no ID', async () => {
-  const source = buildMockImpRecord({ name: 'pr-142', project: 'shop' });
+  const source = buildMockCoreImp({ name: 'pr-142', project: 'shop' });
 
   const read = await readAuditedImp(
     { procedure: 'imps.fork', access: null, input: { source: source.id, name: 'dev' } },

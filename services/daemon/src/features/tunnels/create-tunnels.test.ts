@@ -842,9 +842,9 @@ test('it refuses an accept when a restore replaces the VM ahead of it', async ()
 
   await ctx.client.checkpoints.create({ name, label: 'before' });
 
-  const original = await ctx.imps.readImpRecord(name);
+  const original = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
 
-  invariant(original !== undefined && original.vmId !== null);
+  invariant(original !== null && original.vmID !== null);
 
   const guest = await ctx.startGuest(name);
   const control = await ctx.openSocket();
@@ -885,20 +885,20 @@ test('it refuses an accept when a restore replaces the VM ahead of it', async ()
       expect(ctx.imps.tracker.count(imp.id, 'tunnel')).toBe(1);
     });
 
-    const waiting = await ctx.imps.readImpRecord(name);
+    const waiting = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
 
-    expect(waiting?.vmId).toBe(original.vmId);
+    expect(waiting?.vmID).toBe(original.vmID);
   } finally {
     stop.release();
   }
 
   await restoring;
 
-  const replacement = await ctx.imps.readImpRecord(name);
+  const replacement = await ctx.impd.tableCore.imps.readImpByRef({ kind: 'id', id: imp.id });
 
-  invariant(replacement !== undefined && replacement.vmId !== null);
+  invariant(replacement !== null && replacement.vmID !== null);
 
-  expect(replacement.vmId).not.toBe(original.vmId);
+  expect(replacement.vmID).not.toBe(original.vmID);
 
   const [reply, closed, client] = await Promise.all([accepted, relay.closed, connected]);
 

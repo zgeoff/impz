@@ -1,7 +1,6 @@
 import { parseImpRef } from '@impz/api';
 import type { CallerAccess, ImpAttributes } from '@impz/api';
 import type { Principal } from '../../api/types';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildForbiddenError,
   buildNotFoundError,
@@ -14,7 +13,13 @@ import { isMoveNamed } from './is-move-named';
 import { decide } from './principal/decide';
 import { readCreateTarget } from './read-create-target';
 import { readBecomes } from './read-placement';
-import type { CallAccessReaders, CallAccessRequest, ResolvedImps, Target } from './types';
+import type {
+  CallAccessReaders,
+  CallAccessRequest,
+  CheckedImp,
+  ResolvedImps,
+  Target,
+} from './types';
 
 // Resolve the targets once so a credential refresh cannot follow a name to a different imp.
 export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessReaders) {
@@ -31,12 +36,9 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
     const named = read.named.filter((imp) => imp.text !== '');
 
     for (const imp of named) {
-      const claim = imp.record?.claim;
+      const claim = imp.found?.claim;
 
-      if (
-        imp.record === undefined ||
-        (claim?.isHidden === true && !isMoveNamed(claim, access.scope))
-      ) {
+      if (imp.found === null || (claim?.isHidden === true && !isMoveNamed(claim, access.scope))) {
         return buildNotFoundError('imp', imp.text);
       }
 
@@ -52,7 +54,7 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
       }
     }
 
-    const hidden = named.find((imp) => imp.record?.claim?.isHidden === true);
+    const hidden = named.find((imp) => imp.found?.claim?.isHidden === true);
 
     for (const target of read.targets) {
       const decision = decide({ principal, scope: access.scope, target, now });
@@ -65,15 +67,15 @@ export async function readAccessCheck(call: CallAccessRequest, deps: CallAccessR
     }
 
     for (const imp of named) {
-      const claim = imp.record?.claim;
+      const claim = imp.found?.claim ?? null;
 
-      if (claim !== undefined && (claim.isHidden || call.onClaimedImp === 'refused')) {
+      if (claim !== null && (claim.isHidden || call.onClaimedImp === 'refused')) {
         return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }
 
     return Object.fromEntries(
-      named.flatMap((imp) => (imp.record === undefined ? [] : [[imp.field, imp.record]])),
+      named.flatMap((imp) => (imp.found === null ? [] : [[imp.field, imp.found]])),
     );
   };
 }
@@ -84,8 +86,8 @@ interface NamedImp {
   readonly text: string;
   readonly attributes: ImpAttributes;
 
-  // undefined when no imp has the reference
-  readonly record: ImpRecord | undefined;
+  // null when no imp has the reference
+  readonly found: CheckedImp | null;
 }
 
 interface CallTargets {
@@ -176,9 +178,9 @@ function readNamedImps(
     fields.map(async (field) => {
       const text = findField(input, field) ?? '';
       const ref = text === '' ? null : parseImpRef(text);
-      const record = ref === null ? undefined : await deps.readImp(ref);
+      const found = ref === null ? null : await deps.readImp(ref);
 
-      return { field, text, attributes: buildNamedAttributes(text, ref, record), record };
+      return { field, text, attributes: buildNamedAttributes(text, ref, found), found };
     }),
   );
 }

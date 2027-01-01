@@ -1,6 +1,8 @@
 import { createOpenTables } from '../../../core/tables/create-open-tables';
 import { createTransactions } from '../../../core/tables/create-transactions';
 import { openTableCatalog } from '../../../core/tables/open-table-catalog';
+import type { Trx } from '../../../core/tables/types';
+import { listCopiedImps } from '../../../core/write-imp/read-core-imp';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { createTokenSecrets } from '../../secrets-and-grants/create-token-secrets';
 import { openSecretTables } from '../../secrets-and-grants/storage/open-secret-tables';
@@ -48,6 +50,7 @@ async function openStandaloneAccessTables(db: ImpDatabase): Promise<AccessTables
     openTables: createOpenTables(catalog, transactions),
     transact: transactions.transact,
     readLegacyQueries: transactions.readLegacyQueries,
+    listImps: (_which: 'all', trx: Trx) => listCopiedImps(transactions.read(trx)),
   };
 
   return openAccessTables({ ...core, ...createTokenSecrets(openSecretTables(core)) });
