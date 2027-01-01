@@ -1,26 +1,19 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import type { FilesID } from '../../core/tables/types';
-import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { writePublishedImage } from './storage/write-published-image';
 import type { ImageHolds, ImageHoldsDeps, ImagesDeps } from './types';
+import { writePublishedImage } from './write-published-image';
 
 export function createImageHolds<Holder extends string>(
   holds: Readonly<ImageHoldsDeps<Holder>>,
-  deps: Pick<ImagesDeps, 'config' | 'db' | 'log'>,
+  deps: Pick<ImagesDeps, 'config' | 'log'>,
 ): ImageHolds<Holder> {
   const newHold = { holder: holds.openHolds('images').buildHolder('new') };
 
   const failed = new Set<FilesID>();
 
-  const dropUnpublished = (trx: ImpTransaction, id?: FilesID) =>
-    withImpSavepoint(trx, (joined) => holds.dropFiles(joined, newHold, id));
-
   const tryReleaseUnpublished = async (id: FilesID): Promise<boolean> => {
-    const cleanup = await toSettledResult(
-      withImpTransaction(deps.db, (trx) => dropUnpublished(trx, id)),
-    );
+    const cleanup = await toSettledResult(holds.transact((store) => store.dropFiles(newHold, id)));
 
     if (cleanup.status === 'rejected') {
       failed.add(id);
@@ -43,14 +36,15 @@ export function createImageHolds<Holder extends string>(
     tryReleaseUnpublished,
     publishImage: async (id, image) => {
       try {
-        const imageRecord = await withImpTransaction(deps.db, async (trx, atMs) => {
-          const published = await writePublishedImage(trx, { id, holder: newHold.holder }, image, {
-            atMs,
-            hostArch: deps.config.guestArch,
-            writeMetadata: holds.writeMetadata,
-          });
+        const imageRecord = await holds.transact(async (store, atMs) => {
+          const published = await writePublishedImage(
+            store,
+            { id, holder: newHold.holder },
+            image,
+            { atMs, hostArch: deps.config.guestArch },
+          );
 
-          await dropUnpublished(trx, id);
+          await store.dropFiles(newHold, id);
 
           return published;
         });
@@ -78,18 +72,13 @@ export function createImageHolds<Holder extends string>(
       return released;
     },
     afterImps: async () => {
-      const pending = await deps.db
-        .selectFrom('file_holds')
-        .select('artifact_id')
-        .where('holder', '=', newHold.holder)
-        .where('label', 'is', null)
-        .executeTakeFirst();
+      const isPending = await holds.probeUnpublished(newHold.holder);
 
-      if (pending === undefined) {
+      if (!isPending) {
         return false;
       }
 
-      await withImpTransaction(deps.db, (trx) => dropUnpublished(trx));
+      await holds.transact((store) => store.dropFiles(newHold));
 
       return true;
     },

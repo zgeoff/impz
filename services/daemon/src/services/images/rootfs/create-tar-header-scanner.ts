@@ -1,4 +1,4 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 import type { ScannedEntry, TarAttribute } from './types';
 
 export interface TarHeaderScanner {
@@ -228,7 +228,7 @@ function* readEntry(
   );
 
   if (retained.bytes > retained.limitBytes) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image's tar holds more than ${String(retained.limitBytes / 1024 ** 2)} MiB of user attributes`,
     });
   }

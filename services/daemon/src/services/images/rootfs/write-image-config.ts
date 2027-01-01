@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runChecked } from '@impz/shared/commands/run-checked';
 import type { CommandRunner } from '@impz/shared/commands/types';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 import type { TarPathKind, TarUsage } from './types';
 
 export interface WriteImageConfigOptions {
@@ -74,7 +74,7 @@ export async function writeImageConfig(
 
 function requireDirectory(kind: TarPathKind, name: string): void {
   if (kind === 'symlink' || kind === 'other') {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image's ${name} is ${kind === 'symlink' ? 'a symlink' : 'not a directory'}; impd writes /etc/imp/image.json there, so it must be a directory`,
     });
   }
@@ -82,7 +82,7 @@ function requireDirectory(kind: TarPathKind, name: string): void {
 
 function requireNotDirectory(kind: TarPathKind): void {
   if (kind === 'directory') {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message:
         "the image's /etc/imp/image.json is a directory; impd writes its config there, so it must be a file or absent",
     });

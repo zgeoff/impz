@@ -1,56 +1,8 @@
-import type { GuestArch, ImageSource } from '@impz/api';
+import type { GuestArch } from '@impz/api';
 import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImageArtifactRecord, ImageRecord } from '../types';
 
-// An image in the API is one name of an `image` or `template` artifact. Two names of one artifact
-// are two images with one id.
-export interface ImageRecord {
-  readonly id: string;
-  readonly name: string;
-  readonly ref: string;
-
-  // the registry's digest or the build hash, which a move carries; never the artifact's identity
-  readonly digest: string;
-  readonly receivedDigest: string | null;
-  readonly source: ImageSource;
-  readonly arch: GuestArch;
-
-  // the ID of the imp a template was made from; null for an image, and for a template whose source
-  // the upgrade could not find
-  readonly sourceImpID: string | null;
-  readonly sizeBytes: number;
-  readonly createdAt: Date;
-  readonly isPinned: boolean;
-
-  // the name the artifact's files go by on the backend
-  readonly storageKey: string;
-}
-
-// An image this host does not hold, which an imp that a move brought with its whole disk still
-// names: the imp records its name and digest, and is checked against its architecture.
-export interface AbsentImage {
-  readonly kind: 'absent';
-  readonly name: string;
-  readonly digest: string;
-  readonly arch: GuestArch;
-}
-
-// The artifact of an image or a template, with no name: an imp holds the artifact it was cloned
-// from after that artifact has lost its name.
-export interface ImageArtifactRecord {
-  readonly id: string;
-  readonly kind: 'image' | 'template';
-  readonly storageKey: string;
-  readonly digest: string;
-  readonly receivedDigest: string | null;
-  readonly ref: string;
-  readonly source: ImageSource;
-  readonly arch: GuestArch;
-  readonly sourceImpID: string | null;
-  readonly sizeBytes: number;
-  readonly createdAt: Date;
-  readonly lastUsedAt: Date;
-  readonly isPinned: boolean;
-}
+export type { AbsentImage, ImageArtifactRecord, ImageRecord } from '../types';
 
 export function selectImageArtifacts(db: ImpQueries) {
   return db

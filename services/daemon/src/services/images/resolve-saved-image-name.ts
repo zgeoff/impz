@@ -1,10 +1,6 @@
 import { NameSchema } from '@impz/api';
-import type { ImpQueries } from '../../platform/db/open-database';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import { buildDigestTag } from '../../vm/storage/build-digest-tag';
-import { readImageByName } from './storage/create-image';
-import { probeImageAlias } from './storage/probe-image-alias';
-import type { SavedImage } from './types';
+import { buildImageConflict } from './build-image-conflict';
+import type { ImageStore, SavedImage } from './types';
 
 interface SavedImageName {
   readonly name: string;
@@ -16,42 +12,42 @@ interface SavedImageName {
 // The name that an image of a backup gets on this host: its own, or its own with the digest's tag
 // when other content has it. A repeat finds the name that the first restore gave.
 export async function resolveSavedImageName(
-  db: ImpQueries,
+  store: Pick<ImageStore, 'probeImageAlias' | 'readImageByName'>,
   image: Pick<SavedImage, 'digest' | 'name'>,
+  buildTag: (digest: string) => string,
 ): Promise<SavedImageName> {
-  const tag = buildDigestTag(image.digest);
+  const tag = buildTag(image.digest);
 
   // an image that had lost its name goes by the ID of its files, which is no name
   const name = NameSchema.safeParse(image.name).success ? image.name : `image-${tag}`;
   const tagged = `${name.slice(0, 22)}-${tag}`;
 
   for (const candidate of [name, tagged]) {
-    const use = await readNameUse(db, candidate, image.digest);
+    const use = await readNameUse(store, candidate, image.digest);
 
     if (use !== 'other') {
       return { name: candidate, isHere: use === 'same' };
     }
   }
 
-  throw buildConflictError(
-    'image',
+  throw buildImageConflict(
     tagged,
     `images ${name} and ${tagged} both exist, or an alias holds one of them; remove one to import this image`,
   );
 }
 
 async function readNameUse(
-  db: ImpQueries,
+  store: Pick<ImageStore, 'probeImageAlias' | 'readImageByName'>,
   name: string,
   digest: string,
 ): Promise<'free' | 'same' | 'other'> {
-  const image = await readImageByName(db, name);
+  const image = await store.readImageByName(name);
 
   if (image !== undefined) {
     return image.digest === digest || image.receivedDigest === digest ? 'same' : 'other';
   }
 
-  const isAlias = await probeImageAlias(db, name);
+  const isAlias = await store.probeImageAlias(name);
 
   return isAlias ? 'other' : 'free';
 }

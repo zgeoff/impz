@@ -1,32 +1,20 @@
 import { getErrorMessage } from '@impz/shared';
 import type { LiveGuard } from '../../api/types';
-import type { ImpQueries } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import {
-  buildConflictError,
-  buildForbiddenError,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
+import { buildImageConflict } from './build-image-conflict';
 import { FALLBACK_DEFAULT_IMAGE } from './constants';
 import { createImageFileCheck } from './create-image-file-check';
 import { createImageHolds } from './create-image-holds';
 import { createImageEviction } from './eviction/create-image-eviction';
+import { ImageError } from './image-error';
 import { requireClientName } from './require-client-name';
 import { requireNewName } from './require-new-name';
-import { countImpsUsingImage } from './storage/count-imps-using-image';
-import { listImages, readImageByName, updateImageUse } from './storage/create-image';
-import type { ImageRecord } from './storage/image-record';
-import { listImageAliases } from './storage/list-image-aliases';
-import { readImageByAlias } from './storage/read-image-by-alias';
-import { removeImageAlias } from './storage/remove-image-alias';
-import { removeImageName } from './storage/remove-image-name';
-import { updateAliasedImageUse } from './storage/update-aliased-image-use';
-import { updateImageAlias } from './storage/update-image-alias';
-import { updateImagePin } from './storage/update-image-pin';
-import type { Images, ImagesDeps } from './types';
+import type { ImageRecord, ImageStore, Images, ImagesDeps } from './types';
+import { updateImageAlias } from './update-image-alias';
+import { updateImagePin } from './update-image-pin';
 
 export function createImages(deps: Readonly<ImagesDeps>): Images {
   const clock = deps.clock;
+  const store = deps.store;
   const eviction = createImageEviction(deps);
 
   const runEviction = async (): Promise<void> => {
@@ -37,38 +25,45 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
     }
   };
 
+  const readImageNamed = async (name: string): Promise<ImageRecord | undefined> => {
+    const image = await store.readImageByName(name);
+
+    return image ?? store.readImageByAlias(name);
+  };
+
   const readDefaultImage = async (): Promise<ImageRecord | undefined> => {
     for (const name of [deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]) {
-      const image = await readImageByName(deps.db, name);
+      const image = await readImageNamed(name);
 
       if (image !== undefined) {
         return image;
-      }
-
-      const aliased = await readImageByAlias(deps.db, name);
-
-      if (aliased !== undefined) {
-        return aliased;
       }
     }
 
     return undefined;
   };
 
+  // records the target's use and reads it in one transaction, so an eviction either sees the use and
+  // keeps the image, or removed it first and the read finds nothing
+  const updateAliasedImageUse = (alias: string): Promise<ImageRecord | undefined> =>
+    store.transact(async (writes) => {
+      const image = await writes.readImageByAlias(alias);
+
+      if (image !== undefined) {
+        await writes.updateImageUse('id', [image.id], clock.now());
+      }
+
+      return image;
+    });
+
   const resolveImageName = async (name: string): Promise<ImageRecord | undefined> => {
     // The use goes in before the read, so an eviction either sees it and keeps the image, or
     // removed the image first and the read finds nothing.
-    await updateImageUse(deps.db, 'name', [name], clock.now());
+    await store.updateImageUse('name', [name], clock.now());
 
-    const image = await readImageByName(deps.db, name);
+    const image = await store.readImageByName(name);
 
-    return image ?? updateAliasedImageUse(deps.db, name, clock.now());
-  };
-
-  const readImageNamed = async (name: string): Promise<ImageRecord | undefined> => {
-    const image = await readImageByName(deps.db, name);
-
-    return image ?? readImageByAlias(deps.db, name);
+    return image ?? updateAliasedImageUse(name);
   };
 
   const resolveImageWith = async (
@@ -85,46 +80,46 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
       }
     }
 
-    throw buildNotFoundError('image', name ?? deps.config.defaultImage);
+    throw buildImageMiss('image', name ?? deps.config.defaultImage);
   };
 
   // The name goes and the artifact stays while an imp, a pin or another name holds it.
   const removeUnusedName = (image: ImageRecord, guard: LiveGuard | undefined): Promise<void> =>
-    withImpTransaction(deps.db, async (trx) => {
-      await guard?.(trx);
+    store.transact(async (writes) => {
+      await guard?.(writes.queries);
 
       // an imp or an alias that appears after the first check fails the check again
-      const current = await readImageByName(trx, image.name);
+      const current = await writes.readImageByName(image.name);
 
       if (current?.id !== image.id) {
-        throw buildConflictError(
-          'image',
+        throw buildImageConflict(
           image.name,
           `image ${image.name} changed during the remove; check it, then retry`,
         );
       }
 
-      await requireUnusedImage(trx, current);
-      await removeImageName(trx, image.id, image.name);
+      await requireUnusedImage(writes, current);
+
+      await writes.removeImageName(image.id, image.name);
     });
 
   return {
-    listImages: () => listImages(deps.db),
-    readImage: (name) => readImageByName(deps.db, name),
-    requireNewName: (name, source) => requireNewName(deps.db, name, source),
+    listImages: store.listImages,
+    readImage: store.readImageByName,
+    requireNewName: (name, source) => requireNewName(store, name, source),
     removeImage: async (name, guard) => {
-      const image = await readImageByName(deps.db, name);
+      const image = await store.readImageByName(name);
 
       if (image === undefined) {
-        throw buildNotFoundError('image', name);
+        throw buildImageMiss('image', name);
       }
 
-      await requireUnusedImage(deps.db, image);
+      await requireUnusedImage(store, image);
       await removeUnusedName(image, guard);
     },
     updateImagePin: async (name, pin, refPrefix, guard) => {
       const image = await updateImagePin(
-        deps.db,
+        store,
         name,
         {
           ...pin,
@@ -137,18 +132,20 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
         return image;
       }
 
-      const held = refPrefix === null ? undefined : await readImageByName(deps.db, name);
+      const held = refPrefix === null ? undefined : await store.readImageByName(name);
 
       if (refPrefix !== null && held !== undefined) {
-        throw buildForbiddenError(`image ${name} has a ref that does not start with ${refPrefix}`);
+        throw new ImageError('FORBIDDEN', {
+          message: `image ${name} has a ref that does not start with ${refPrefix}`,
+        });
       }
 
-      throw buildNotFoundError('image', name);
+      throw buildImageMiss('image', name);
     },
     resolveImage: (name) => resolveImageWith(name, resolveImageName),
     resolveCallerImage: (name) => resolveImageWith(name, readImageNamed),
     updateImageAlias: async (alias, imageName, create, guard) => {
-      const image = await updateImageAlias(deps.db, requireClientName(alias), imageName, {
+      const image = await updateImageAlias(store, requireClientName(alias), imageName, {
         ...(create !== undefined && { create }),
         ...(guard !== undefined && { guard }),
       });
@@ -157,24 +154,26 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
         return image;
       }
 
-      const target = await readImageByName(deps.db, imageName);
+      const target = await store.readImageByName(imageName);
 
       if (target === undefined) {
-        throw buildNotFoundError('image', imageName);
+        throw buildImageMiss('image', imageName);
       }
 
-      throw buildConflictError(
-        'image',
-        alias,
-        `alias ${alias} is the name of an image; pick another alias`,
-      );
+      throw buildImageConflict(alias, `alias ${alias} is the name of an image; pick another alias`);
     },
     removeImageAlias: async (alias, guard) => {
-      if (!(await removeImageAlias(deps.db, alias, guard))) {
-        throw buildNotFoundError('image alias', alias);
+      const isRemoved = await store.transact(async (writes) => {
+        await guard?.(writes.queries);
+
+        return writes.removeImageAlias(alias);
+      });
+
+      if (!isRemoved) {
+        throw buildImageMiss('image alias', alias);
       }
     },
-    listImageAliases: (names) => listImageAliases(deps.db, names),
+    listImageAliases: store.listImageAliases,
     findDefaultImage: readDefaultImage,
     runImageEviction: runEviction,
     ...createImageFileCheck(deps),
@@ -182,9 +181,19 @@ export function createImages(deps: Readonly<ImagesDeps>): Images {
   };
 }
 
-async function requireUnusedImage(db: ImpQueries, image: Readonly<ImageRecord>): Promise<void> {
-  const users = await countImpsUsingImage(db, image.name);
-  const found = await listImageAliases(db, [image.name]);
+function buildImageMiss(kind: 'image' | 'image alias', name: string): ImageError {
+  return new ImageError('NOT_FOUND', {
+    message: `${kind} ${name} not found`,
+    data: { kind, name },
+  });
+}
+
+async function requireUnusedImage(
+  store: Pick<ImageStore, 'countImpsUsingImage' | 'listImageAliases'>,
+  image: Readonly<ImageRecord>,
+): Promise<void> {
+  const users = await store.countImpsUsingImage(image.name);
+  const found = await store.listImageAliases([image.name]);
 
   const aliases = found.get(image.name) ?? [];
   const reasons: string[] = [];
@@ -200,10 +209,6 @@ async function requireUnusedImage(db: ImpQueries, image: Readonly<ImageRecord>):
   }
 
   if (reasons.length > 0) {
-    throw buildConflictError(
-      'image',
-      image.name,
-      `image ${image.name} is ${reasons.join(' and ')}`,
-    );
+    throw buildImageConflict(image.name, `image ${image.name} is ${reasons.join(' and ')}`);
   }
 }

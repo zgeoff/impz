@@ -1,4 +1,4 @@
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 import type { TarListing, TarOwner, TarPathKind } from './types';
 
 const BLOCK_BYTES = 4096;
@@ -24,7 +24,7 @@ export function parseTarListing(line: string): TarListing {
   const groups = ENTRY_LINE.exec(line)?.groups;
 
   if (groups === undefined) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image's tar has an entry that impd cannot read: ${line.slice(0, 200)}`,
     });
   }
@@ -69,7 +69,7 @@ function splitName(type: string, line: string, field: string): NameParts {
   const joint = name?.['joint'];
 
   if (name === undefined || joint !== LINK_JOINTS.get(type)) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image's tar has an entry that impd cannot read: ${line.slice(0, 200)}`,
     });
   }
@@ -114,7 +114,7 @@ const SYMLINK_OVERFLOW_BYTES = 1024;
 
 function requireSafeSymlink(own: string, target: string): void {
   if (target.length > 0 && target.length % SYMLINK_OVERFLOW_BYTES === 0) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image has a symlink ${own.slice(0, 100)} whose target is ${String(target.length)} bytes long, which mke2fs cannot write safely; shorten or remove it`,
     });
   }
@@ -124,7 +124,7 @@ function toEntryPath(name: string): string {
   const parts = name.split('/').filter((part) => part !== '' && part !== '.');
 
   if (parts.includes('..')) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `the image's tar names a path with a ".." in it: ${name.slice(0, 200)}`,
     });
   }

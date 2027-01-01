@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import {
   buildImagePaths,
+  buildImageStorage,
   buildMockNewImage,
   buildStubImageBuilder,
   createFilesTar,
@@ -434,7 +435,11 @@ test('#imagesCommand unpins a pinned image', async () => {
   });
 
   await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
-  await updateImagePin(harness.db, 'ubuntu', { isPinned: true, subject: 'tester' });
+
+  await updateImagePin(buildImageStorage(harness.db), 'ubuntu', {
+    isPinned: true,
+    subject: 'tester',
+  });
 
   const result = await runCLIInProcess({
     args: ['images', 'unpin', 'ubuntu'],

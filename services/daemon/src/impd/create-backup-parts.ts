@@ -13,6 +13,9 @@ import type { AccessTables } from '../services/access/storage/types';
 import { createImagesHostPart } from '../services/images/create-images-host-part';
 import { createSecretsHostPart } from '../services/secrets-and-grants/create-secrets-host-part';
 import type { SecretTables } from '../services/secrets-and-grants/storage/types';
+import { buildDigestTag } from '../vm/storage/build-digest-tag';
+import { buildImageStorage } from './build-image-storage';
+import { buildImageStore } from './build-image-store';
 import { buildImpdLog } from './build-impd-log';
 import type { ImpdStorage } from './create-impd-storage';
 import { openStandaloneSecretTables } from './open-standalone-secret-tables';
@@ -34,10 +37,11 @@ export function createBackupParts(deps: Readonly<BackupPartsDeps>) {
   return {
     hostParts: {
       images: createImagesHostPart({
-        db: deps.db,
-        readQueries: deps.transactions.read,
+        store: buildImageStorage(deps.db),
+        openStore: (trx) => buildImageStore(deps.transactions.read(trx)),
         files: deps.files,
         images: deps.images,
+        buildDigestTag,
         guestArch: deps.guestArch,
         log: buildImpdLog('image'),
       }),

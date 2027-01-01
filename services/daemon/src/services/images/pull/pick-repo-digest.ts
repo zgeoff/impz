@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { ImpdError } from '../../../platform/errors/impd-error';
+import { ImageError } from '../image-error';
 import { formatFamiliarRepository, parseImageReference } from './parse-image-reference';
 
 export const PIN_INSPECT_FORMAT =
@@ -63,7 +63,7 @@ export function requireImagePlatform(
   const imagePlatform = formatPlatform(inspect.Os, inspect.Architecture);
 
   if (imagePlatform !== platform) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `${subject} is for ${imagePlatform}, and the builder builds for ${platform}`,
     });
   }

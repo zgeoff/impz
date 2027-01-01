@@ -5,10 +5,9 @@ import { createSingleFlight } from '@impz/shared/limits/single-flight';
 import type { Clock } from '@zgeoff/std';
 import type { LiveGuard } from '../../../api/types';
 import type { Log } from '../../../core/tables/types';
-import type { ImpDatabase, ImpQueries } from '../../../platform/db/open-database';
-import { ImpdError } from '../../../platform/errors/impd-error';
 import { BUILDER_IMAGE, FALLBACK_DEFAULT_IMAGE } from '../constants';
 import { deriveImageName } from '../derive-image-name';
+import { ImageError } from '../image-error';
 import { checkReferenceRegistry } from '../pull/check-reference-registry';
 import { loadGuestImage } from '../pull/load-guest-image';
 import { parseImageReference } from '../pull/parse-image-reference';
@@ -16,9 +15,7 @@ import { readEnginePlatform } from '../pull/read-engine-platform';
 import { readPlatformManifestDigest } from '../pull/read-platform-manifest-digest';
 import { toEngineRun } from '../pull/to-engine-run';
 import type { ImageWriter } from '../rootfs/create-image-writer';
-import { listImages, readImageByName, updateImageUse } from '../storage/create-image';
-import type { ImageRecord } from '../storage/create-image';
-import type { Builders, Images, RequireImageAdd } from '../types';
+import type { Builders, ImageRecord, ImageStore, Images, RequireImageAdd } from '../types';
 
 // Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
 // a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
@@ -52,7 +49,7 @@ export interface ImageAdds {
 
 interface ImageAddsDeps {
   readonly config: { readonly build: { readonly image: string } };
-  readonly db: ImpDatabase;
+  readonly store: Pick<ImageStore, 'listImages' | 'readImageByName' | 'updateImageUse'>;
   readonly requireNewName: Images['requireNewName'];
   readonly probeImageFiles: Images['probeImageFiles'];
   readonly requireAdd: RequireImageAdd;
@@ -81,12 +78,12 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const builders = deps.readBuilders();
 
     if (builders === null) {
-      throw new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is starting; try again' });
+      throw new ImageError('SERVICE_UNAVAILABLE', { message: 'impd is starting; try again' });
     }
 
     const explicitRef = formatExplicitRef(ref);
 
-    const check = async (queries?: ImpQueries): Promise<void> => {
+    const check = async (...[queries]: Parameters<LiveGuard>): Promise<void> => {
       const live = await options.guard?.(queries);
 
       if (live !== undefined) {
@@ -160,7 +157,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const registryProblem = checkReferenceRegistry(ref);
 
     if (registryProblem !== null) {
-      throw new ImpdError('BAD_REQUEST', { message: `image ${ref}: ${registryProblem}` });
+      throw new ImageError('BAD_REQUEST', { message: `image ${ref}: ${registryProblem}` });
     }
 
     const imageName = await deps.requireNewName(name ?? deriveImageName(ref), 'oci');
@@ -188,7 +185,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
           ? `the fetch did not finish in ${formatPullLimit(pullMs)}`
           : getErrorMessage(error);
 
-      throw new ImpdError('SERVICE_UNAVAILABLE', {
+      throw new ImageError('SERVICE_UNAVAILABLE', {
         message: `impd cannot add its builder image ${ref} (IMP_BUILD_IMAGE) from its registry, so no image add or build can run: ${reason}`,
       });
     }
@@ -199,9 +196,9 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
     // The use goes in before the read, so an eviction either sees it and keeps the image for the
     // builder that boots from it, or took the image first and the read finds nothing.
-    await updateImageUse(deps.db, 'name', [BUILDER_IMAGE], deps.clock.now());
+    await deps.store.updateImageUse('name', [BUILDER_IMAGE], deps.clock.now());
 
-    const image = await readImageByName(deps.db, BUILDER_IMAGE);
+    const image = await deps.store.readImageByName(BUILDER_IMAGE);
 
     if (image?.ref === ref) {
       const hasFiles = await deps.probeImageFiles(image);
@@ -226,7 +223,7 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     ensureBuilderImage: loadBuilderImage,
 
     addDefaultImage: async () => {
-      const images = await listImages(deps.db);
+      const images = await deps.store.listImages();
 
       const seedRef = deps.seedRef === undefined ? SEED_REF : deps.seedRef;
 
@@ -249,7 +246,7 @@ function formatExplicitRef(ref: string): string {
 // checked, not only the API's.
 function assertImageRef(ref: string): void {
   if (!ImageRefSchema.safeParse(ref).success) {
-    throw new ImpdError('BAD_REQUEST', {
+    throw new ImageError('BAD_REQUEST', {
       message: `invalid image reference ${JSON.stringify(ref)}`,
     });
   }

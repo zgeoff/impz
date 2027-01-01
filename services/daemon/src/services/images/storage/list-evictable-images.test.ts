@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test';
 import { writeArtifactHold } from '../../../core/files/artifacts/write-artifact-hold';
+import { buildImageStorage } from '../../../impd/build-image-storage';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
+import { updateImageAlias } from '../update-image-alias';
+import { updateImagePin } from '../update-image-pin';
 import { createImage } from './create-image';
 import { listEvictableImages } from './list-evictable-images';
-import { updateImageAlias } from './update-image-alias';
-import { updateImagePin } from './update-image-pin';
 
 test('it lists an image that nothing holds, with every name it has', async () => {
   const ctx = await createTestDatabase();
@@ -31,7 +32,7 @@ test('it leaves out a pinned image', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1111' }));
-  await updateImagePin(ctx.db, 'web', { isPinned: true, subject: 'cli:owner' });
+  await updateImagePin(buildImageStorage(ctx.db), 'web', { isPinned: true, subject: 'cli:owner' });
 
   const images = await listEvictableImages(ctx.db);
 
@@ -74,7 +75,7 @@ test('it leaves out an image that an alias points at', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:1111' }));
-  await updateImageAlias(ctx.db, 'agent', 'web', {});
+  await updateImageAlias(buildImageStorage(ctx.db), 'agent', 'web', {});
 
   const images = await listEvictableImages(ctx.db);
 

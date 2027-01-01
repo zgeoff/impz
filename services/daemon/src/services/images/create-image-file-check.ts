@@ -1,11 +1,12 @@
-import { ImpdError } from '../../platform/errors/impd-error';
-import { listImages } from './storage/create-image';
-import type { ImageRecord } from './storage/image-record';
-import type { ImageFileCheck, ImagesDeps } from './types';
+import { ImageError } from './image-error';
+import type { ImageFileCheck, ImageRecord, ImageStore, ImagesDeps } from './types';
 
-export function createImageFileCheck(
-  deps: Pick<ImagesDeps, 'db' | 'log' | 'storage'>,
-): ImageFileCheck {
+interface ImageFileCheckDeps extends Pick<ImagesDeps, 'log'> {
+  readonly store: Pick<ImageStore, 'listImages'>;
+  readonly storage: Pick<ImagesDeps['storage'], 'readPartState'>;
+}
+
+export function createImageFileCheck(deps: Readonly<ImageFileCheckDeps>): ImageFileCheck {
   const found: { missing: ReadonlyMap<string, readonly string[]> } = { missing: new Map() };
 
   const probeImageFiles = async (image: Readonly<ImageRecord>): Promise<boolean> => {
@@ -20,13 +21,13 @@ export function createImageFileCheck(
       const hasFiles = await probeImageFiles(image);
 
       if (!hasFiles) {
-        throw new ImpdError('FILES_MISSING', {
+        throw new ImageError('FILES_MISSING', {
           message: `the files of image ${image.name} are missing from this host; make the image again under this name`,
         });
       }
     },
     runFileCheck: async () => {
-      const listed = await listImages(deps.db);
+      const listed = await deps.store.listImages();
 
       const probes = await Promise.all(
         listed.map(async (image) => ({ image, hasFiles: await probeImageFiles(image) })),
@@ -36,7 +37,7 @@ export function createImageFileCheck(
 
       // An image that is removed loses its name before its files, so a second read tells an image
       // that went during the probes from one whose files are gone.
-      const current = suspects.length === 0 ? [] : await listImages(deps.db);
+      const current = suspects.length === 0 ? [] : await deps.store.listImages();
       const missing = collectMissing(suspects, current);
 
       for (const [id, names] of missing) {

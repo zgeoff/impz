@@ -556,7 +556,7 @@
           "daemon-programs": ["services/daemon/src/services/programs/**"],
           "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": [
-            "services/daemon/src/services/images/{constants,saved-images-schema,to-api-image,types}.ts"
+            "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
           ],
           "daemon-image-record": [
             "services/daemon/src/services/images/storage/{create-image,image-record,read-image-in-use}.ts"
@@ -582,14 +582,13 @@
             "services/daemon/src/services/images/rootfs/create-image-writer.ts"
           ],
           "daemon-image-service": [
-            "services/daemon/src/impd/{build-image-rules,create-image-builders,create-image-service}.ts"
+            "services/daemon/src/impd/{build-image-hold-deps,build-image-rules,build-image-storage,build-image-store,build-image-writes,create-image-builders,create-image-service,to-image-failure}.ts"
           ],
-          "daemon-image-inputs": [
+          "daemon-image-storage": ["services/daemon/src/services/images/storage/**"],
+          "daemon-image-storage-inputs": [
             "services/daemon/src/platform/db/{open-database,with-imp-transaction}.ts",
-            "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
-            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
-            "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
-            "services/daemon/src/core/files/disk-budget.ts"
+            "services/daemon/src/platform/arch/read-host-guest-arch.ts",
+            "services/daemon/src/platform/errors/build-not-found-error.ts"
           ],
           "daemon-secret-files": [
             "services/daemon/src/services/secrets-and-grants/secrets/secret-files.ts"
@@ -1553,7 +1552,7 @@
               "services/daemon/src/features/moves/**/*.test.ts",
               "services/daemon/src/services/guest-activity/*.test.ts",
               "services/daemon/src/services/host-identity/*.test.ts",
-              "services/daemon/src/services/images/**",
+              "services/daemon/src/services/images/{storage/**,**/*.test.ts}",
               "services/daemon/src/services/programs/**",
               "services/daemon/src/services/network-policy/**/*.test.ts",
               "services/daemon/src/services/secrets-and-grants/**/*.test.ts",
@@ -1604,16 +1603,11 @@
             "reason": "Programs opens streams through functions it is given. The composition root supplies the guest agent, guest admission, setup and session listeners."
           },
           {
-            "name": "daemon-images-dependencies",
-            "from": ["daemon-images"],
+            "name": "daemon-image-storage-dependencies",
+            "from": ["daemon-image-storage"],
             "ignore": ["**/*.test.ts"],
-            "allow": [
-              "daemon-images",
-              "daemon-part-contracts",
-              "daemon-image-inputs",
-              "daemon-file-hold-contract"
-            ],
-            "reason": "Images reads and names saved files through the platform tables, and writes the disk of an image it pulls. The composition root supplies the file holds, the disk use, the pin check and the tag writer."
+            "allow": ["daemon-images", "daemon-image-storage-inputs"],
+            "reason": "The statements that read and name images run over the platform tables. The composition root builds the store of the images service from them, and older code of imps and backups calls them."
           },
           {
             "name": "daemon-broker-test-imports",
@@ -1710,7 +1704,11 @@
             "name": "daemon-image-name-write-callers",
             "from": ["repository"],
             "to": ["daemon-image-name-write"],
-            "ignore": ["services/daemon/src/{services/images,test-utils}/**", "**/*.test.ts"],
+            "ignore": [
+              "services/daemon/src/{services/images,test-utils}/**",
+              "services/daemon/src/impd/build-image-writes.ts",
+              "**/*.test.ts"
+            ],
             "reason": "Name an image through the images service."
           },
           {
@@ -1758,7 +1756,7 @@
               "services/daemon/src/test-utils/network/{run-cut-broker-stream,send-stub-broker-raw-request.test,start-stub-broker-socket-upstream,start-stub-broker-tls-upstream}.ts",
               "services/daemon/src/test-utils/network/{create-test-broker-core,start-stub-broker-tls-upstream.test}.ts",
               "services/daemon/src/test-utils/platform/build-mock-new-audit-entry.ts",
-              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
+              "services/daemon/src/impd/{assemble-moves,assemble-public-exposure,assemble-tailnet-names,assemble-telemetry,build-image-store,build-image-writes,create-backup-parts,create-impd-tables,create-parts,open-standalone-secret-tables}.ts",
               "services/daemon/src/impd/create-program-access.ts",
               "services/daemon/src/impd/programs/{add-broker-set-up,types,with-program-overrides}.ts",
               "services/daemon/src/drivers/session-logs/**",
@@ -1854,7 +1852,8 @@
               "daemon-access-entries",
               "daemon-images-contract",
               "daemon-images-entry",
-              "daemon-image-service-inputs"
+              "daemon-image-service-inputs",
+              "daemon-image-storage"
             ],
             "reason": "The composition root joins the images service with the builds, until create-parts.ts builds both."
           },

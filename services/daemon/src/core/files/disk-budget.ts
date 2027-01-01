@@ -19,7 +19,7 @@ interface DiskStatus {
   readonly isLow: boolean;
 }
 
-export type WithRoomCredit = <T>(writtenBytes: number, work: () => Promise<T>) => Promise<T>;
+type WithRoomCredit = <T>(writtenBytes: number, work: () => Promise<T>) => Promise<T>;
 
 type GrowRoomTask<T> = (
   grow: (totalBytes: number, writtenBytes: number) => Promise<void>,

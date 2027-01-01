@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test';
-import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
-import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
-import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
-import { requireLiveCredential } from '../../access/auth/require-live-credential';
-import { writeTokenRecord } from '../../access/storage/list-token-records';
-import { createImage } from './create-image';
-import { readImageByAlias } from './read-image-by-alias';
+import { buildImageStorage } from '../../impd/build-image-storage';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { requireLiveCredential } from '../access/auth/require-live-credential';
+import { writeTokenRecord } from '../access/storage/list-token-records';
+import { createImage } from './storage/create-image';
+import { readImageByAlias } from './storage/read-image-by-alias';
 import { updateImageAlias } from './update-image-alias';
 
 test('it refuses a caller whose token row is gone, and sets no alias', async () => {
@@ -17,7 +18,7 @@ test('it refuses a caller whose token row is gone, and sets no alias', async () 
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  const aliasing = updateImageAlias(ctx.db, 'agent', 'base', {
+  const aliasing = updateImageAlias(buildImageStorage(ctx.db), 'agent', 'base', {
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
@@ -40,7 +41,7 @@ test('it reads the caller first in the transaction that writes the alias', async
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
   const log = buildStatementLog(ctx.db);
 
-  await updateImageAlias(ctx.db, 'agent', 'base', {
+  await updateImageAlias(buildImageStorage(ctx.db), 'agent', 'base', {
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 

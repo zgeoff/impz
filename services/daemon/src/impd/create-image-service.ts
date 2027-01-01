@@ -11,13 +11,24 @@ import type { ImageAdds } from '../services/images/adds/create-image-adds';
 import { createImages } from '../services/images/create-images';
 import { createImageWriter } from '../services/images/rootfs/create-image-writer';
 import type { ImageWriter, ImageWriterDeps } from '../services/images/rootfs/create-image-writer';
-import type { Builders, Images } from '../services/images/types';
+import type { Builders, ImageHolds, Images } from '../services/images/types';
+import { buildImageTarsDir } from '../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../vm/storage/storage-backend';
+import { buildImageHoldDeps } from './build-image-hold-deps';
+import type { SavedImageFiles } from './build-image-hold-deps';
+import { buildImageStorage } from './build-image-storage';
 import { buildImpdLog } from './build-impd-log';
+import { makeImageCall } from './make-image-call';
 
 export type { ImageHolds } from '../services/images/types';
 
-export type ImageService = Images & ImageAdds & Pick<ImageWriter, 'writeGuestImage'>;
+// Each call that refuses throws impd's own error, which the older code of impd reads.
+export interface ImageService
+  extends Omit<Images, 'openImageHolds'>, ImageAdds, Pick<ImageWriter, 'writeGuestImage'> {
+  readonly openImageHolds: <Holder extends string>(
+    saved: Readonly<SavedImageFiles<Holder>>,
+  ) => ImageHolds<Holder>;
+}
 
 export interface ImageServiceDeps {
   readonly config: Pick<
@@ -53,20 +64,23 @@ export interface ImageServiceDeps {
 }
 
 export function createImageService(deps: ImageServiceDeps): ImageService {
-  const clock = deps.clock ?? systemClock;
-  const log = buildImpdLog('image');
-  const images = createImages({ ...deps, clock, log, requirePin: requireImagePin });
+  const shared = {
+    ...deps,
+    store: buildImageStorage(deps.db),
+    clock: deps.clock ?? systemClock,
+    log: buildImpdLog('image'),
+  };
+
+  const images = createImages({ ...shared, requirePin: requireImagePin });
 
   const writer = createImageWriter({
-    ...deps,
-    clock,
+    ...shared,
+    tarsDir: buildImageTarsDir(deps.config.dataDir),
   });
 
   const adds = createImageAdds(
     {
-      ...deps,
-      clock,
-      log,
+      ...shared,
       requireNewName: images.requireNewName,
       probeImageFiles: images.probeImageFiles,
       requireAdd: requireImageAdd,
@@ -76,14 +90,28 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
   return {
     ...images,
-    ...adds,
-    addImage: async (...args) => {
+    requireNewName: makeImageCall(images.requireNewName),
+    removeImage: makeImageCall(images.removeImage),
+    resolveImage: makeImageCall(images.resolveImage),
+    resolveCallerImage: makeImageCall(images.resolveCallerImage),
+    updateImageAlias: makeImageCall(images.updateImageAlias),
+    removeImageAlias: makeImageCall(images.removeImageAlias),
+    updateImagePin: makeImageCall(images.updateImagePin),
+    requireImageFiles: makeImageCall(images.requireImageFiles),
+    openImageHolds: (saved) => {
+      const holds = images.openImageHolds(buildImageHoldDeps(deps.db, saved));
+
+      return { ...holds, publishImage: makeImageCall(holds.publishImage) };
+    },
+    addImage: makeImageCall(async (...args) => {
       try {
         return await adds.addImage(...args);
       } finally {
         await images.runImageEviction();
       }
-    },
-    writeGuestImage: writer.writeGuestImage,
+    }),
+    addDefaultImage: makeImageCall(adds.addDefaultImage),
+    ensureBuilderImage: makeImageCall(adds.ensureBuilderImage),
+    writeGuestImage: makeImageCall(writer.writeGuestImage),
   };
 }
