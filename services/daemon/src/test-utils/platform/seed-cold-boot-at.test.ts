@@ -26,5 +26,5 @@ test('it stamps the cold boot at the time', async () => {
 
   const boots = await listColdBoots(ctx.db, imp.id);
 
-  expect(boots).toMatchObject([{ bootId: 'boot-1', at: new Date(5000).toISOString() }]);
+  expect(boots).toMatchObject([{ bootID: 'boot-1', at: new Date(5000).toISOString() }]);
 });

@@ -362,7 +362,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   });
 
   expect(events).toMatchObject([
-    { impId: imp.id, name: 'dev', actor: 'token', tty: true, command: 'sh' },
+    { impID: imp.id, name: 'dev', actor: 'token', tty: true, command: 'sh' },
   ]);
 
   expect(JSON.stringify(events)).not.toContain('secret args');
@@ -383,7 +383,7 @@ test('it publishes an exec in the agent under the plain name of the imp, whateve
   await waitFor(async () => {
     const events = await ctx.listAgentExecs();
 
-    expect(events).toMatchObject([{ impId: imp.id, name: 'pr-52' }]);
+    expect(events).toMatchObject([{ impID: imp.id, name: 'pr-52' }]);
   });
 });
 
