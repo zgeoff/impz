@@ -554,7 +554,6 @@
             "services/daemon/src/core/host-memory/ram-budget-error.ts"
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
-          "daemon-images": ["services/daemon/src/services/images/**"],
           "daemon-images-contract": [
             "services/daemon/src/services/images/{constants,image-error,saved-images-schema,to-api-image,types}.ts"
           ],
@@ -1638,7 +1637,6 @@
               "daemon-program-contract",
               "daemon-secret-files",
               "daemon-secret-types",
-              "daemon-session-log-limits",
               "daemon-session-log-port",
               "daemon-tunnel-rules",
               "daemon-wake-proxy-contract",

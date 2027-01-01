@@ -39,7 +39,6 @@ export type ProgramEvent =
   | { readonly type: 'exit'; readonly code: number; readonly signal: number }
   | { readonly type: 'detached'; readonly reason: string };
 
-// a program of a guest, as the guest's agent streams it
 export interface GuestStream {
   readonly pid: number;
   readonly session: string | null;
@@ -199,7 +198,6 @@ interface CheckedAttach {
 }
 
 export interface ProgramDrivers {
-  // where the guest agent's own tools are in a guest
   readonly systemAgentPath: string;
   readonly openStream: (
     guest: DialedGuest,
