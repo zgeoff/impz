@@ -1,6 +1,13 @@
+import type { Caller } from '../api/types';
 import { IMP_RUN_DIR } from '../core/drivers/vm/imp-run-dir';
+import { toRefused } from '../core/fits/to-refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
+import { createGuestListeners } from '../core/uses/create-guest-listeners';
+import { openCountedStream } from '../core/uses/open-counted-stream';
 import { MAX_RELAYS_PER_FORWARD, runGuestListener } from '../core/uses/run-guest-listener';
-import type { Ask, CheckedTarget } from '../core/write-imp/ask';
+import type { OpenGuest } from '../core/uses/types';
+import type { Ask } from '../core/write-imp/ask';
 import type { Imp } from '../core/write-imp/imp';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
@@ -11,46 +18,14 @@ import { loadOrCreateHostKey } from '../platform/ssh/load-or-create-host-key';
 import type { Revocations } from '../services/access/auth/revocations';
 import type { TokenStore } from '../services/access/auth/token-store';
 import { createLoginAccess } from '../services/access/create-login-access';
-import type { DialStream, DialTarget } from '../vm/agent-client/dial-stream';
+import type { DialStream } from '../vm/agent-client/dial-stream';
 import { formatGuestFailure } from '../vm/agent-client/format-guest-failure';
-import type { GuestListener, ListenSpec } from '../vm/agent-client/open-listener';
+import { buildGuestCalls } from './build-guest-calls';
 import type { SshDeps } from './create-parts';
 import type { ProgramAccess } from './create-program-access';
-
-interface SshUse {
-  readonly countAs: 'ssh' | null;
-  readonly mode: 'wake';
-  readonly signal?: AbortSignal;
-}
-
-// the calls of the imp runtime that SSH makes, each on the imp of a checked target
-export interface SshRuntime {
-  readonly openGuest: (
-    target: Readonly<CheckedTarget>,
-    options: Readonly<SshUse>,
-  ) => Promise<{
-    readonly imp: { readonly vmId: string | null };
-    readonly wokeMs: number | null;
-  }>;
-  readonly openDial: (
-    name: string,
-    target: DialTarget,
-    kind: 'ssh',
-    imp: Readonly<CheckedTarget>,
-  ) => Promise<DialStream>;
-  readonly openListener: (
-    name: string,
-    spec: ListenSpec,
-    kind: null,
-    imp: Readonly<CheckedTarget>,
-  ) => Promise<GuestListener>;
-  readonly openAccept: (
-    imp: Readonly<CheckedTarget>,
-    listener: string,
-    connection: number,
-    kind: 'ssh',
-  ) => Promise<DialStream>;
-}
+import { makeGuestOpener } from './make-guest-opener';
+import { toAgentRefusal } from './to-agent-refusal';
+import type { GuestRuntime } from './types';
 
 interface SshCore {
   readonly db: ImpDatabase;
@@ -71,14 +46,13 @@ interface SshHost extends Pick<SshDeps, 'background'> {
 }
 
 interface SshCalls {
-  readonly clients: Pick<ProgramAccess, 'access' | 'checkStoredImp' | 'settleOpen' | 'openProgram'>;
-  readonly runtime: SshRuntime;
+  readonly clients: Pick<ProgramAccess, 'access' | 'checkStoredImp' | 'openProgram'>;
+  readonly runtime: GuestRuntime;
   readonly keys: SshKeys;
 }
 
 export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): SshDeps {
   const clients = calls.clients;
-  const runtime = calls.runtime;
   const keys = calls.keys;
   const now = host.clock.now;
   const logger = getImpdLogger('ssh');
@@ -90,6 +64,26 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
     revocations: keys.revocations,
     now,
   });
+
+  const openGuest = makeGuestOpener({
+    openGuest: calls.runtime.openGuest,
+    now,
+    toRefusal: (error) => toRefused(toAgentRefusal(error)),
+  });
+
+  const guestCalls = buildGuestCalls(calls.runtime.findPaths);
+  const listeners = createGuestListeners();
+
+  const openStream = async (
+    caller: Caller,
+    ask: Ask,
+    mode: 'wake' | 'wait',
+    open: (guest: OpenGuest) => Promise<DialStream | Refused>,
+  ) => {
+    const guest = await openGuest(caller, ask, { countAs: 'ssh', mode });
+
+    return isRefused(guest) ? guest : openCountedStream(guest, () => open(guest), ask.signal);
+  };
 
   return {
     loadHostKey: loadOrCreateHostKey,
@@ -121,25 +115,37 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
       checkImp: clients.access.checkImp,
       recordCall: clients.access.recordCall,
     },
-    openGuest: (caller, ask, use) =>
-      clients.settleOpen(caller, async () => {
-        const guest = await runtime.openGuest(toTarget(ask), {
-          countAs: use.countAs,
-          mode: 'wake',
-          ...(ask.signal !== undefined && { signal: ask.signal }),
-        });
-
-        return { vmID: guest.imp.vmId, wokeMs: guest.wokeMs };
-      }),
+    openGuest: (caller, ask, use) => openGuest(caller, ask, { countAs: use.countAs, mode: 'wake' }),
     openProgram: clients.openProgram,
     openDial: (caller, ask, target) =>
-      clients.settleOpen(caller, () => runtime.openDial(ask.id, target, 'ssh', toTarget(ask))),
-    openListener: (caller, ask, spec) =>
-      clients.settleOpen(caller, () => runtime.openListener(ask.id, spec, null, toTarget(ask))),
+      openStream(caller, ask, 'wake', (guest) => guestCalls.dial(guest, target)),
+    openListener: async (caller, ask, spec) => {
+      const guest = await openGuest(caller, ask, { countAs: null, mode: 'wake' });
+
+      if (isRefused(guest)) {
+        return guest;
+      }
+
+      const listener = await openCountedStream(
+        guest,
+        () => guestCalls.listen(guest, spec),
+        ask.signal,
+      );
+
+      return isRefused(listener) ? listener : listeners.register(guest, listener);
+    },
+
+    // "wait" never wakes, because a sleep ends the listener with every client that waits on it
     openAccept: (caller, ask, client) =>
-      clients.settleOpen(caller, () =>
-        runtime.openAccept(toTarget(ask), client.listenerID, client.id, 'ssh'),
-      ),
+      openStream(caller, ask, 'wait', (guest) => {
+        const listenerID = listeners.findListenerID(guest, client.listenerID);
+
+        return listenerID === null
+          ? Promise.resolve(
+              buildRefused('NOT_FOUND', 'the listener is gone from this guest; listen again'),
+            )
+          : guestCalls.accept(guest, listenerID, client.id);
+      }),
     channels: {
       runGuestListener,
       maxRelays: MAX_RELAYS_PER_FORWARD,
@@ -148,14 +154,5 @@ export function createSshDeps(core: SshCore, host: SshHost, calls: SshCalls): Ss
       findSignalNumber,
       getSignalName,
     },
-  };
-}
-
-function toTarget(ask: Ask): CheckedTarget {
-  return {
-    kind: 'resolved',
-    imp: { id: ask.id, name: ask.id, project: null },
-    ...(ask.by !== 'impd' && { by: ask.by }),
-    ...(ask.signal !== undefined && { signal: ask.signal }),
   };
 }

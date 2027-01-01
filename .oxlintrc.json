@@ -340,6 +340,10 @@
           ],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
+          "daemon-use-dependencies": [
+            "services/daemon/src/core/state/list-cold-boots.ts",
+            "services/daemon/src/core/tables/refused.ts"
+          ],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
           "daemon-memory-input": ["services/daemon/src/core/tables/refused.ts"],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
@@ -450,6 +454,8 @@
           "daemon-sleep-types": ["services/daemon/src/core/life/sleep/types.ts"],
           "daemon-sleep-dependencies": [
             "services/daemon/src/core/capture/memory-capture-params.ts",
+            "services/daemon/src/core/host-memory/memory-admission.ts",
+            "services/daemon/src/core/turns/create-imp-turns.ts",
             "services/daemon/src/vm/agent-client/{is-agent-error,seen-session,send-agent-request}.ts",
             "services/daemon/src/vm/host/host-resources.ts",
             "services/daemon/src/vm/runtime/{find-survivor,index}.ts",
@@ -556,11 +562,12 @@
           "daemon-image-inputs": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
             "services/daemon/src/core/create/{to-create-params,types}.ts",
+            "services/daemon/src/core/uses/{create-guest-opener,open-counted-stream}.ts",
             "services/daemon/src/platform/db/{list-imps,open-database,to-imp-claim,types,with-imp-transaction}.ts",
             "services/daemon/src/platform/arch/{read-host-guest-arch,require-guest-arch}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{build-exit-error,command-runner,get-impd-logger,run-checked,single-flight,start-real-timer,start-timer,types}.ts",
-            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream}.ts",
+            "services/daemon/src/vm/agent-client/{agent-wait-error,exec-stream,with-connect-failure}.ts",
             "services/daemon/src/vm/storage/{build-digest-tag,build-imp-paths}.ts",
             "services/daemon/src/core/files/disk-budget.ts"
           ],
@@ -1119,9 +1126,18 @@
           {
             "name": "daemon-layer-core-uses",
             "from": ["daemon-core-uses"],
-            "ignore": ["services/daemon/src/core/uses/run-guest-listener.test.ts"],
-            "allow": ["daemon-core-uses", "daemon-driver-types"],
-            "reason": "The owner of a use receives guest access and clock writes from the runtime."
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-uses",
+              "daemon-driver-types",
+              "daemon-claim-checks",
+              "daemon-core-turns",
+              "daemon-target-check",
+              "daemon-turn-reads",
+              "daemon-use-dependencies",
+              "daemon-vm-contract"
+            ],
+            "reason": "A use opens the guest under the imp's turn. Pass the start of the imp and the VM driver in."
           },
           {
             "name": "daemon-layer-core-repair",
@@ -1138,6 +1154,7 @@
               "daemon-turn-reads",
               "daemon-core-repair",
               "daemon-claim-checks",
+              "daemon-memory-input",
               "daemon-target-check"
             ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."

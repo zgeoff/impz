@@ -42,14 +42,14 @@ import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import { createVMUsage } from '../../core/usage/create-vm-usage';
 import type { VMUsageReader } from '../../core/usage/create-vm-usage';
+import { createUseTracker } from '../../core/uses/create-use-tracker';
+import type { UseTracker } from '../../core/uses/create-use-tracker';
 import type { RequireCheck } from '../../core/write-imp/ask';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ClaimToken } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { startRealTimer } from '../../platform/process/start-real-timer';
-import type { StartTimer } from '../../platform/process/start-timer';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { KernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
 import type { UsageStarts } from '../../vm/host/create-usage-starts';
@@ -61,8 +61,6 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
 import type { ImpsConfig } from '../imps-config';
-import { buildActivityTracker } from './activity-tracker';
-import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
 
@@ -150,8 +148,6 @@ export interface ImpServiceDeps {
 
   readonly sleepTiming: SleepTiming;
 
-  readonly execStartTimer?: StartTimer;
-
   readonly diskBudget?: DiskBudget;
 
   readonly growFilesystem: (disk: string) => Promise<boolean>;
@@ -193,11 +189,10 @@ export interface ImpClock {
   readonly now: () => number;
   readonly sleep: (durationMs: number) => Promise<void>;
   readonly sleepTiming: SleepTiming;
-  readonly execStartTimer: StartTimer;
 }
 
 export interface ImpVms {
-  readonly tracker: ActivityTracker;
+  readonly tracker: UseTracker;
   readonly guestNetwork: SlotLeases;
   readonly startHooks: Pick<StartHookCalls, 'requireStart' | 'runAfterStart'>;
   readonly boots: Boots;
@@ -243,7 +238,7 @@ export interface ImpMemory {
   readonly memoryWarm: MemoryWarm | null;
 }
 
-export interface ImpGuest {
+interface ImpGuest {
   readonly readLegacySessions: ImpServiceDeps['readLegacySessions'];
   readonly inners: ImpServiceDeps['inners'];
 }
@@ -335,7 +330,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     now,
     sleep: deps.sleep,
     sleepTiming: deps.sleepTiming,
-    execStartTimer: deps.execStartTimer ?? startRealTimer,
   };
 
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
@@ -348,7 +342,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const vms: ImpVms = {
     disk: deps.disk,
-    tracker: buildActivityTracker(),
+    tracker: createUseTracker(),
     guestNetwork: deps.guestNetwork,
     startHooks: deps.startHooks,
     boots: deps.boots,

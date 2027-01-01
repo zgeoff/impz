@@ -81,7 +81,6 @@ import { createProgramAccess } from './create-program-access';
 import { createSessionDeps } from './create-session-deps';
 import type { SessionsAssembly } from './create-sessions-link';
 import { createSshDeps } from './create-ssh-deps';
-import type { SshRuntime } from './create-ssh-deps';
 import { createTunnelDeps } from './create-tunnel-deps';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -205,8 +204,7 @@ interface RuntimeWiring extends Pick<ImpsAPIWiring, 'storedImages' | 'networks'>
     readonly tokens: TokenStore;
     readonly revocations: Pick<Revocations, 'readSignal'>;
   };
-  readonly imps: SshRuntime &
-    EventAndOperationWiring['imps'] &
+  readonly imps: EventAndOperationWiring['imps'] &
     ImpsAPIWiring['imps'] &
     Parameters<typeof createAccessProcedures>[0]['imps'];
   readonly views: WiredImpViews;
@@ -472,7 +470,7 @@ export function createParts(
       createSsh({
         ...createSshDeps(core, host, {
           clients: programAccess,
-          runtime: wiring.imps,
+          runtime: core.programRuntime,
           keys: {
             ...wiring.access,
             authorizedKeys: config.sshAuthorizedKeys ? wiring.access.authorizedKeys : null,

@@ -9,6 +9,10 @@ import { createMatching } from '../../core/life/match/create-matching';
 import { lookAtRunningVMs } from '../../core/life/match/look-at-running-vms';
 import { readOpenWakes } from '../../core/life/match/read-open-wakes';
 import type { Matching } from '../../core/life/match/types';
+import { createShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
+import type { ShutdownSleeps } from '../../core/life/sleep/create-shutdown-sleeps';
+import { createSleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
+import type { SleepAttempts } from '../../core/life/sleep/create-sleep-attempts';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type {
   MoveOmission,
@@ -16,10 +20,16 @@ import type {
   StopNotice,
   StopPart,
 } from '../../core/life/stop/types';
+import type { BootTemplates } from '../../core/life/templates/boot-templates';
 import type { WakeDependencies } from '../../core/life/vms/types';
 import { isRefused } from '../../core/tables/refused';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import type { VMUsageReader } from '../../core/usage/create-vm-usage';
+import { createGuestOpener } from '../../core/uses/create-guest-opener';
+import type { OpenImpGuest } from '../../core/uses/create-guest-opener';
+import type { UseTracker } from '../../core/uses/create-use-tracker';
+import { dialImpAgent } from '../../core/uses/dial-imp-agent';
 import type { WorkCaller } from '../../core/write-imp/ask';
 import type { Claim, ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
@@ -28,12 +38,12 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpClaimColumns } from '../../platform/db/to-imp-claim';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { TryResult } from '../../platform/process/keyed-mutex';
+import type { MemoryWarm } from '../../vm/runtime';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
 import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
-import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
 import {
   buildCreateCalls,
@@ -44,8 +54,6 @@ import {
 } from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpVms, ImpServiceDeps as ServiceDeps } from './imp-context';
-import { createImpRuntime } from './imp-runtime';
-import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 
@@ -101,31 +109,48 @@ interface ImpCheckpointHooks {
   readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;
 }
 
-export type ImpService = ImpCommands &
-  Pick<ImpRuntime, 'openBuilderExec' | 'openDial' | 'openListener' | 'openAccept'> & {
-    readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
-    readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
+interface ImpRuntime extends Omit<SleepAttempts, 'sleepForShutdown'>, ShutdownSleeps {
+  readonly openGuest: OpenImpGuest;
+  readonly observeGuest: ImpTurns['observeActivity'];
 
-    readonly guestNetwork: ImpVms['guestNetwork'];
+  // impd restarts in place on SIGHUP and leaves VMs running, so a wake or boot
+  // under way must finish first, or its Firecracker has no record.
+  readonly waitForLifecycle: ImpTurns['waitForAll'];
 
-    readonly isUnmergeable: (id: string) => boolean;
+  readonly isImpBusy: (id: string) => boolean;
+  readonly findParked: ImpTurns['findParked'];
+  readonly readParked: ImpTurns['readParked'];
+  readonly countTurnQueue: ImpTurns['countQueued'];
+  readonly tryWhileRunning: ImpTurns['tryWhileRunning'];
+  readonly tracker: UseTracker;
+  readonly bootTemplates: BootTemplates | null;
+  readonly memoryWarm: MemoryWarm | null;
+}
 
-    readonly events: ImpEventLog;
+export type ImpService = ImpCommands & {
+  readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+  readonly readBootStatus: (imp: Pick<ImpRecord, 'id' | 'state'>) => Promise<BootStatus>;
 
-    readonly lookAtVMs: () => Promise<void>;
-    readonly readUsage: VMUsageReader['readUsage'];
-    readonly readMemory: VMUsageReader['readMemory'];
+  readonly guestNetwork: ImpVms['guestNetwork'];
 
-    // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
-    readonly readPluggedMib: (id: string) => number | undefined;
-    readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
+  readonly isUnmergeable: (id: string) => boolean;
 
-    readonly readRebootReason: () => string | null;
+  readonly events: ImpEventLog;
 
-    // what the steps of a start, a sleep and a capture ask of impd, which the core's loads and the
-    // VM runtime take when they are built
-    readonly wakeDependencies: LoadCalls & WakeDependencies;
-  };
+  readonly lookAtVMs: () => Promise<void>;
+  readonly readUsage: VMUsageReader['readUsage'];
+  readonly readMemory: VMUsageReader['readMemory'];
+
+  // the memory that impd plugged into the imp's VM; undefined for an imp that it gave none
+  readonly readPluggedMib: (id: string) => number | undefined;
+  readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
+
+  readonly readRebootReason: () => string | null;
+
+  // what the steps of a start, a sleep and a capture ask of impd, which the core's loads and the
+  // VM runtime take when they are built
+  readonly wakeDependencies: LoadCalls & WakeDependencies;
+};
 
 export type Imps = ImpService &
   ImpRuntime &
@@ -192,17 +217,41 @@ export function createImpService(
 
   const matching = createMatching({ ...context, ...turns, ...ops.matchCalls });
 
-  const runtime = createImpRuntime({
-    context,
+  const attempts = createSleepAttempts({
+    db: context.db,
+    now: context.now,
+    tryWithImp: turns.tryWithImp,
+    countUses: (id) => context.tracker.count(id),
+    sleepImp: ops.sleepImpVm,
+  });
+
+  const shutdown = createShutdownSleeps({
+    db: context.db,
+    admission: context.admission,
     turns,
-    ops,
-    isWaitingForRAM: matching.isWaitingForRAM,
+    sleepForShutdown: attempts.sleepForShutdown,
+    stopVMStarts: ops.stopVmStarts,
   });
 
   return {
     ...commands,
-    ...runtime,
+    ...shutdown,
     ...matching,
+    openGuest: createGuestOpener({ ...context, turns, startImp: ops.requireRunningImp }),
+    observeGuest: turns.observeActivity,
+    trySleep: attempts.trySleep,
+    isWaitingForYoungGuest: attempts.isWaitingForYoungGuest,
+    readDiskFullError: attempts.readDiskFullError,
+    waitForLifecycle: turns.waitForAll,
+    isImpBusy: (id) =>
+      matching.isWaitingForRAM(id) || turns.isTaken(id) || turns.findParked(id) !== null,
+    findParked: turns.findParked,
+    readParked: turns.readParked,
+    countTurnQueue: turns.countQueued,
+    tryWhileRunning: turns.tryWhileRunning,
+    tracker: context.tracker,
+    bootTemplates: context.templates,
+    memoryWarm: context.memoryWarm,
     restoreNetwork: () => restoreNetwork({ ...context, readOpenWakes }),
     readSleptServices: async (imp) => {
       const meta = await context.sleepMemory.readMeta(imp.id);

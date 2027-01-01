@@ -45,6 +45,7 @@ import { createTarStarter } from '../rootfs/create-tar-starter';
 import { writeGuestTar } from '../rootfs/write-guest-tar';
 import type { BuildersDeps } from './create-builders';
 import { createBuilders } from './create-builders';
+import { makeBuilderExec } from './make-builder-exec';
 
 async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
@@ -85,7 +86,12 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     await recovery.recover(imp, `builder/${id}`);
   };
 
-  return Object.assign(ctx, { writeBuilderClaim, recoverBuilder });
+  const openBuilderExec = makeBuilderExec({
+    openGuest: ctx.imps.openGuest,
+    startTimer: startRealTimer,
+  });
+
+  return Object.assign(ctx, { writeBuilderClaim, recoverBuilder, openBuilderExec });
 }
 
 test('it gives a build a public builder of the build size', async () => {
@@ -1102,7 +1108,7 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1199,7 +1205,7 @@ test('it ends the helper when the client leaves while its disk is copied', async
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1324,7 +1330,7 @@ test('it ends the helper when the client leaves too late to cancel its create', 
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1415,7 +1421,7 @@ test('it gives the caller the whole refusal of a builder that finds no memory, a
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1458,7 +1464,7 @@ test('it says why a builder whose create could not end is parked', async () => {
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1520,7 +1526,7 @@ test.each([
       images: ctx.impd.images,
       creates: ctx.impd.governed.creates,
       stopping: ctx.impd.stopping,
-      imps: ctx.impd.imps,
+      imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
       ensureImage: async () => {
         await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
       },
@@ -1588,7 +1594,7 @@ test('it removes the builder of a failed boot once its VM can be stopped', async
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
     stopping: ctx.impd.stopping,
-    imps: ctx.impd.imps,
+    imps: { ...ctx.impd.imps, openBuilderExec: ctx.openBuilderExec },
     ensureImage: async () => {
       await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: ctx.config.build.image });
     },
@@ -1908,7 +1914,7 @@ test('it queues no retry when shutdown begins during a failing removal retry', a
     db: ctx.db,
     images: ctx.impd.images,
     creates: ctx.impd.governed.creates,
-    imps: { ...ctx.impd.imps, destroyImpId },
+    imps: { destroyImpId, openBuilderExec: ctx.openBuilderExec },
     ensureImage: () => Promise.resolve(),
     startTimer: timers.schedule,
     stopping: stopping.signal,

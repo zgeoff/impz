@@ -11,7 +11,7 @@ import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
 import type { BrokerDeps } from '../features/credential-broker/broker-service';
 import type { LogStore } from '../features/sessions/types';
-import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
+import type { ImpServiceDeps } from '../imps/imps/imp-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type { CommandRunner, StreamedRunner } from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
@@ -20,6 +20,7 @@ import type { SpawnProcess, SpawnProcessSync } from '../platform/process/types';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
 import type { TailnetPeer } from '../services/access/auth/create-tailnet-identities';
 import type { TailscaleStatus } from '../services/access/auth/tailscale-status';
+import type { BuilderExecBackend } from '../services/images/types';
 import type { ReachBoundaries } from '../services/network-policy/create-reach-policy';
 import type { EgressDeps } from '../services/network-policy/egress-service';
 import type { ExecBackend } from '../services/programs/types';
@@ -52,7 +53,6 @@ export type ImpBoundaries = Partial<
     | 'growFilesystem'
     | 'sleep'
     | 'sleepTiming'
-    | 'execStartTimer'
     | 'kernelOops'
     | 'readNetBytes'
   > &
@@ -123,7 +123,7 @@ export interface ImpdDeps {
   readonly imps?: ImpBoundaries;
   readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
   readonly moves?: MoveBoundaries;
-  readonly agent?: Partial<ExecBackend & Pick<ImpService, 'openBuilderExec'>>;
+  readonly agent?: Partial<ExecBackend & BuilderExecBackend>;
   readonly freezer?: {
     readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;
     readonly thaw: (dial: AgentDial) => Promise<void>;

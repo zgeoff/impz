@@ -61,7 +61,7 @@ export function wireGuestServiceDeps(
     readLegacyServices: drivers.readLegacyServices,
     clock: drivers.clock,
     guest: buildGuestServiceCalls(now, runtime.findPaths),
-    openGuest: makeGuestOpener({ runtime, now, toRefusal: toOpenRefusal }),
+    openGuest: makeGuestOpener({ openGuest: runtime.openGuest, now, toRefusal: toOpenRefusal }),
     access: createCallerChecks({ readCredential: core.readCredential, now }),
     encodeSnapshotServices,
     inOrder: createTurnQueue().runExclusive,

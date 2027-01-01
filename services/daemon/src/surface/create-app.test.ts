@@ -25,7 +25,7 @@ import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
 import { readPeerResponse } from '../features/moves/peers/read-peer-response';
 import { signPeerRequest } from '../features/moves/peers/sign-peer-request';
-import type { ImpService } from '../imps/imps/imp-service';
+import type { ImpdDeps } from '../impd/impd-deps';
 import { readImpByName } from '../platform/db/list-imps';
 import { ImpdError } from '../platform/errors/impd-error';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
@@ -60,7 +60,7 @@ interface SetupOptions {
   readonly host?: Partial<HostResources>;
   readonly beforeVmState?: () => Promise<void>;
   readonly createStorage?: (dataDir: string) => StorageBackend;
-  readonly openBuilderExec?: ImpService['openBuilderExec'];
+  readonly openBuilderExec?: NonNullable<ImpdDeps['agent']>['openBuilderExec'];
 
   // a listener for peer calls, on an address that impd takes them from
   readonly listener?: PeerListener;
