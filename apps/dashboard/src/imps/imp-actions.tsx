@@ -6,6 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
+import { WAITS } from '../impd/constants';
 import type { Impd } from '../impd/impd';
 import { useImpd } from '../impd/impd';
 import { useRefresh } from '../impd/use-refresh';
@@ -34,9 +35,6 @@ const START_BY_STATE: Readonly<Record<Imp['state'], LifecycleAction>> = {
   stopped: 'start',
   error: 'restart',
 };
-
-// the longest that impd keeps one call waiting for the end of its work
-const WAITS = { waitSeconds: 25 } as const;
 
 const RUN_ACTION: Readonly<
   Record<LifecycleAction, (client: Impd['client'], id: string) => Promise<Changed<Imp>>>

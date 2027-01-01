@@ -144,7 +144,16 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
 
   await createReadyImp(host.client, { name: 'e2e-x-dev' });
 
-  const checkpoint = await host.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
+  const made = await host.client.checkpoints.create({
+    name: 'e2e-x-dev',
+    label: 'cp1',
+    waitSeconds: 25,
+  });
+
+  const checkpoint = made.result;
+
+  invariant(checkpoint);
+
   const stored = await readCheckpointById(host.db, checkpoint.id);
 
   invariant(stored);

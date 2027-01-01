@@ -395,6 +395,15 @@ A ticked line names the test that proves it. The others stay open. Each path sta
       `it answers a $action with its operation before the work ends` and
       `it answers a $action with the imp when the work ends within the wait` in
       `features/imps-api/create-imps-api.test.ts`
+- [x] The same two pass for a removal, a checkpoint and a restore:
+      `#imps.remove answers with its operation before the work ends, and the imp goes` and
+      `#imps.remove answers once the imp is gone when the work ends within the wait` in
+      `features/imps-api/create-imps-api.test.ts`, and
+      `#checkpoints.create answers with its operation before the copy ends, and the checkpoint is made`,
+      `#checkpoints.create answers with the checkpoint when the copy ends within the wait`,
+      `#checkpoints.restore answers with its operation before the work ends, and the disk goes back`
+      and `#checkpoints.restore answers with the imp when the work ends within the wait` in
+      `features/checkpoints/create-checkpoints.test.ts`
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
       work ends within the wait" pass for each call in the first row that stores work, but for a
       fork.

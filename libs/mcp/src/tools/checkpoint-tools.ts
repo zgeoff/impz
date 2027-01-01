@@ -1,9 +1,12 @@
 import { CheckpointLabelSchema } from '@impz/api';
+import { waitForCheckpoint, waitForImpChange } from '@impz/client/internal';
 import * as z from 'zod';
+import { CALL_WAIT_SECONDS } from './constants';
 import { defineTool } from './define-tool';
 import type { Tool } from './define-tool';
 import { PageInput, formatPage } from './format-page';
 import { ImpNameInput } from './imp-tools';
+import { waitInTime } from './wait-in-time';
 
 const CheckpointRefInput = z
   .string()
@@ -15,7 +18,7 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     name: 'imp_checkpoint',
     scope: 'manage',
     description:
-      'Saves an imp’s disk and returns a checkpoint reference. Use it before a risky change. Restore files with imp_restore or try a copy with imp_fork. Running processes are not saved.',
+      'Saves an imp’s disk and returns a checkpoint reference. Use it before a risky change. Restore files with imp_restore or try a copy with imp_fork. Running processes are not saved. A save that takes over 50 seconds returns pending and goes on, so check it with imp_list_checkpoints.',
     input: z.strictObject({
       imp: ImpNameInput,
       label: CheckpointLabelSchema.optional().describe(
@@ -31,10 +34,21 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const checkpoint = await context.client.checkpoints.create({
+      const changed = await context.client.checkpoints.create({
         name: input.imp,
         ...(input.label !== undefined && { label: input.label }),
+        waitSeconds: CALL_WAIT_SECONDS,
       });
+
+      const checkpoint = await waitInTime(context, changed, (signal) =>
+        waitForCheckpoint(context.client, changed, { signal }),
+      );
+
+      if (checkpoint === null) {
+        return {
+          text: `pending: impd is still saving the disk of ${input.imp}. Call imp_list_checkpoints to see when the checkpoint is there.`,
+        };
+      }
 
       return { text: `Saved ${checkpoint.label ?? checkpoint.id} on ${input.imp}.` };
     },
@@ -69,7 +83,7 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Restores a saved disk and returns the imp’s state. Use it to discard later writes and memory. To keep the current computer use imp_fork instead. An awake imp boots fresh. Cancellation does not stop a restore.',
+      'Restores a saved disk and returns the imp’s state. Use it to discard later writes and memory. To keep the current computer use imp_fork instead. An awake imp boots fresh. Cancellation does not stop a restore. A restore that takes over 50 seconds returns pending and goes on, so check it with imp_inspect.',
     input: z.strictObject({ imp: ImpNameInput, checkpoint: CheckpointRefInput }),
     annotations: {
       title: 'Restore a checkpoint',
@@ -80,10 +94,21 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      const imp = await context.client.checkpoints.restore({
+      const changed = await context.client.checkpoints.restore({
         name: input.imp,
         checkpoint: input.checkpoint,
+        waitSeconds: CALL_WAIT_SECONDS,
       });
+
+      const imp = await waitInTime(context, changed, (signal) =>
+        waitForImpChange(context.client, changed, { signal }),
+      );
+
+      if (imp === null) {
+        return {
+          text: `pending: impd is still restoring ${input.imp}. Call imp_inspect to see its state.`,
+        };
+      }
 
       return { text: `Restored ${input.imp} from ${input.checkpoint} (${imp.state}).` };
     },

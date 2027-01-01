@@ -1,8 +1,7 @@
+import { waitForImpChange } from '@impz/client/internal';
+import { CALL_WAIT_SECONDS } from './constants';
 import type { ToolContext } from './define-tool';
 import { waitInTime } from './wait-in-time';
-
-// how long the sleep's own call waits for its end
-const CALL_WAIT_SECONDS = 25;
 
 type SleepContext = Readonly<Pick<ToolContext, 'client' | 'after' | 'waitSignal'>>;
 
@@ -14,8 +13,8 @@ export async function runSleep(context: SleepContext, reference: string): Promis
     waitSeconds: CALL_WAIT_SECONDS,
   });
 
-  const imp = await waitInTime(context, changed, (impID, signal) =>
-    context.client.imps.get({ name: impID }, { signal }),
+  const imp = await waitInTime(context, changed, (signal) =>
+    waitForImpChange(context.client, changed, { signal }),
   );
 
   return imp === null

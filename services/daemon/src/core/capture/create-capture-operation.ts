@@ -448,6 +448,12 @@ export function createCaptureOperation(deps: Readonly<CaptureDeps>) {
         });
       }
 
+      if (ended?.state === 'cancelled') {
+        throw new ImpdError('CANCELLED', {
+          message: 'The copy of the disk was cancelled, and no files are left of it.',
+        });
+      }
+
       if (ended?.state !== 'succeeded') {
         throw (
           active.failure ??

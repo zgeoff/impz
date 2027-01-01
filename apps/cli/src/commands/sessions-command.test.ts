@@ -864,8 +864,8 @@ test('it reads a log from before a restore of its imp', async () => {
     expect(logs.map((log) => log.state)).toStrictEqual(['ended']);
   });
 
-  await ctx.client.checkpoints.create({ name: 'box', label: 'before' });
-  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before' });
+  await ctx.client.checkpoints.create({ name: 'box', label: 'before', waitSeconds: 25 });
+  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['sessions', 'read-log', 'box', 'out'],

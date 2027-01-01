@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/client';
 import type { Checkpoint, Imp } from '@impz/client';
+import { waitForChangeEnd } from '@impz/client/internal';
 import { formatBytes } from '@impz/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -7,6 +8,7 @@ import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import { readText } from '../forms/read-text';
 import { formatRelativeTime } from '../imp-details/format-relative-time';
+import { WAITS } from '../impd/constants';
 import { useImpd } from '../impd/impd';
 import { SLOW } from '../impd/live';
 import { useRefresh } from '../impd/use-refresh';
@@ -39,8 +41,15 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
   });
 
   const create = useMutation({
-    mutationFn: (label: string | undefined) =>
-      impd.client.checkpoints.create({ name: props.imp.id, ...(label !== undefined && { label }) }),
+    mutationFn: async (label: string | undefined) => {
+      const made = await impd.client.checkpoints.create({
+        name: props.imp.id,
+        ...(label !== undefined && { label }),
+        ...WAITS,
+      });
+
+      await waitForChangeEnd(impd.client, made);
+    },
     onSettled: refresh,
   });
 
@@ -136,11 +145,13 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
           description={`The disk goes back to ${formatCheckpoint(pending.checkpoint)}; what changed since is lost.`}
           confirmLabel="Restore"
           onConfirm={async () => {
-            await impd.client.checkpoints.restore({
+            const restored = await impd.client.checkpoints.restore({
               name: props.imp.id,
               checkpoint: pending.checkpoint.id,
+              ...WAITS,
             });
 
+            await waitForChangeEnd(impd.client, restored);
             await refresh();
           }}
         />

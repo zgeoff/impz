@@ -1,9 +1,11 @@
 import type { Imp, ImpChangeReason, Operation } from '@impz/api';
 import { waitForOperation } from '@impz/client';
+import { waitForCheckpoint, waitForImpChange } from '@impz/client/internal';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { ImpClient } from '../config/create-imp-client';
+import { WAIT_SECONDS } from '../operations/constants';
 import { changeImp } from './change-imp';
 import { pickCreatedName } from './pick-created-name';
 import { readImp } from './read-imp';
@@ -96,7 +98,7 @@ export const BENCH_SCENARIOS: readonly BenchScenario[] = [
 
       const checkpoint = await ensureBenchCheckpoint(subject);
 
-      return () => subject.client.checkpoints.restore({ name: subject.name, checkpoint });
+      return () => restoreImp(subject, checkpoint);
     },
   },
   {
@@ -244,10 +246,23 @@ async function ensureBenchCheckpoint(subject: BenchSubject): Promise<string> {
     return found.id;
   }
 
-  const made = await subject.client.checkpoints.create({
+  const changed = await subject.client.checkpoints.create({
     name: subject.name,
     label: CHECKPOINT_LABEL,
+    waitSeconds: WAIT_SECONDS,
   });
 
+  const made = await waitForCheckpoint(subject.client, changed);
+
   return made.id;
+}
+
+async function restoreImp(subject: BenchSubject, checkpoint: string): Promise<Imp> {
+  const changed = await subject.client.checkpoints.restore({
+    name: subject.name,
+    checkpoint,
+    waitSeconds: WAIT_SECONDS,
+  });
+
+  return waitForImpChange(subject.client, changed);
 }

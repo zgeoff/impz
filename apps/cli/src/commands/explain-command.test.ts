@@ -9,6 +9,7 @@ import {
   createImage,
 } from '@impz/daemon/test-utils';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import invariant from 'tiny-invariant';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -217,10 +218,16 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
 
   await createReadyImp(ctx.box.client, { name: 'web' });
 
-  const kept = await ctx.box.client.checkpoints.create({ name: 'web', label: 'good' });
-  const dropped = await ctx.box.client.checkpoints.create({ name: 'web', label: 'scratch' });
+  for (const label of ['good', 'scratch']) {
+    await ctx.box.client.checkpoints.create({ name: 'web', label, waitSeconds: 25 });
+  }
 
-  await ctx.box.client.checkpoints.pin({ name: 'web', checkpoint: kept.id });
+  await ctx.box.client.checkpoints.pin({ name: 'web', checkpoint: 'good' });
+
+  const [dropped, kept] = await ctx.box.client.checkpoints.list({ name: 'web' });
+
+  invariant(dropped);
+  invariant(kept);
 
   const shown = await runCLIInProcess({
     args: ['explain', 'web', '--human'],
@@ -274,9 +281,13 @@ test('it explains the imp in the project, not the imp of that name with no proje
 
   await ctx.box.client.imps.sleep({ name: 'pr-142', waitSeconds: 25 });
   await ctx.box.client.imps.wake({ name: 'pr-142', waitSeconds: 25 });
-  await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare' });
+  await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare', waitSeconds: 25 });
 
-  const kept = await ctx.box.client.checkpoints.create({ name: 'shop/pr-142', label: 'in-shop' });
+  const kept = await ctx.box.client.checkpoints.create({
+    name: 'shop/pr-142',
+    label: 'in-shop',
+    waitSeconds: 25,
+  });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'shop/pr-142'],
@@ -286,7 +297,7 @@ test('it explains the imp in the project, not the imp of that name with no proje
   expect(JSON.parse(shown.stdout)).toMatchObject({
     name: 'pr-142',
     project: 'shop',
-    checkpoints: [{ id: kept.id, label: 'in-shop' }],
+    checkpoints: [{ id: kept.result?.id, label: 'in-shop' }],
   });
 });
 

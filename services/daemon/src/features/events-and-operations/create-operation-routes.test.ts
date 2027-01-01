@@ -1111,7 +1111,7 @@ test('#operations.cancel checks manage on the restore target and accepts a repea
 
   finish.resolve();
 
-  await expect(restoring).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(restoring).rejects.toMatchObject({ code: 'CANCELLED' });
 
   const ended = await reader.operations.wait({ id });
 
@@ -1141,7 +1141,7 @@ test('#operations.wait and the next wake explain a failed undo without publishin
 
   await expect(
     ctx.client.checkpoints.restore({ name: 'sedge', checkpoint: 'older' }),
-  ).rejects.toMatchObject({ code: 'PARKED', data: { why } });
+  ).rejects.toMatchObject({ code: 'PARKED', message: expect.stringContaining(why) });
 
   const operations = await ctx.client.operations.list();
 
@@ -1172,13 +1172,24 @@ test('#operations.wait explains a parked swap without publishing the disk path',
   await ctx.client.checkpoints.create({ name: 'beech', label: 'dawn' });
 
   const why = 'The disk swap could not finish. Recovery must establish which disk is in place.';
-  const parked = { code: 'PARKED', data: { why } };
 
-  await expect(
-    ctx.client.checkpoints.restore({ name: 'beech', checkpoint: 'dawn' }),
-  ).rejects.toMatchObject(parked);
+  const restored = await ctx.buildRawClient('test-token').checkpoints.restore({
+    name: 'beech',
+    checkpoint: 'dawn',
+    waitSeconds: 25,
+  });
 
-  await expect(ctx.client.imps.wake({ name: 'beech' })).rejects.toMatchObject(parked);
+  expect(restored).toStrictEqual({
+    operationID: expect.any(String),
+    state: 'parked',
+    result: null,
+    error: { code: 'PARKED', message: expect.stringContaining(why) },
+  });
+
+  await expect(ctx.client.imps.wake({ name: 'beech' })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { why },
+  });
 
   const operations = await ctx.client.operations.list();
 

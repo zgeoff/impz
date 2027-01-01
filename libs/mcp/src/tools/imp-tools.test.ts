@@ -780,7 +780,7 @@ test('it forks a sleeping imp from a checkpoint', async () => {
 
   await createReadyImp(ctx.rootClient, { name: 'asleep' });
 
-  await ctx.rootClient.checkpoints.create({ name: 'asleep', label: 'before' });
+  await ctx.rootClient.checkpoints.create({ name: 'asleep', label: 'before', waitSeconds: 25 });
   await ctx.rootClient.imps.sleep({ name: 'asleep', waitSeconds: 25 });
 
   await ctx.mcp.receive(

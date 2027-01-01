@@ -100,7 +100,7 @@ test.each([
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
+  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1', waitSeconds: 25 });
 
   for (const transition of transitions) {
     await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
@@ -152,7 +152,7 @@ test.each([
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
+  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1', waitSeconds: 25 });
 
   for (const transition of transitions) {
     await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });
@@ -202,7 +202,7 @@ test.each([
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
-  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
+  await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1', waitSeconds: 25 });
 
   for (const transition of transitions) {
     await ctx.rootClient.imps[transition]({ name: 'dev', waitSeconds: 25 });

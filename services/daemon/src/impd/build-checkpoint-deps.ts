@@ -3,9 +3,12 @@ import type { createSyncedDiskCapture } from '../core/capture/create-synced-disk
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import type { DiskBudget } from '../core/files/disk-budget';
 import type { openTableCore } from '../core/tables/open-table-core';
+import { buildRefused } from '../core/tables/refused';
+import type { Refused } from '../core/tables/refused';
 import type { HeldRecord } from '../core/turns/types';
 import type { CheckedTarget } from '../core/write-imp/ask';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { isImpdError } from '../platform/errors/impd-error';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { buildTargetCaller } from '../services/access/build-target-caller';
 import type { StorageBackend } from '../vm/storage/storage-backend';
@@ -27,6 +30,7 @@ interface CheckpointHost {
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly files: CheckpointDeps['files'];
+  readonly begin: CheckpointDeps['begin'];
   readonly withImp: <T>(
     target: CheckedTarget,
     work: (held: HeldRecord) => Promise<T>,
@@ -61,6 +65,7 @@ export function buildCheckpointDeps(
       }),
     writeImp: core.imps.writeImp,
     files: host.files,
+    begin: host.begin,
     withImp: (call, work) => {
       const principal = call.caller.principal;
 
@@ -74,17 +79,16 @@ export function buildCheckpointDeps(
       return host.withImp(target, (held) =>
         work({
           imp: { ...held, vmID: held.vmId },
-          capture: async (request) => {
-            await host.captureDisk(held, {
-              id: request.id,
-              kind: 'checkpoint',
-              holds: [{ holder: request.hold.holder, label: request.hold.label ?? null }],
-              principal: formatOperationPrincipal(principal.id),
-            });
-          },
-          restore: async (checkpoint) => {
-            await host.startRestore(held, checkpoint, target);
-          },
+          capture: (request) =>
+            refuseCancelled(
+              host.captureDisk(held, {
+                id: request.id,
+                kind: 'checkpoint',
+                holds: [{ holder: request.hold.holder, label: request.hold.label ?? null }],
+                principal: formatOperationPrincipal(principal.id),
+              }),
+            ),
+          restore: (checkpoint) => refuseCancelled(host.startRestore(held, checkpoint, target)),
         }),
       );
     },
@@ -112,4 +116,18 @@ export function buildCheckpointDeps(
       };
     },
   };
+}
+
+async function refuseCancelled(work: Promise<unknown>): Promise<Refused | null> {
+  try {
+    await work;
+
+    return null;
+  } catch (error) {
+    if (isImpdError(error, 'CANCELLED')) {
+      return buildRefused(error.code, error.message);
+    }
+
+    throw error;
+  }
 }

@@ -8,9 +8,12 @@ import {
   ImpRefSchema,
   KeptCheckpointSchema,
   NoInputSchema,
+  WaitSecondsSchema,
+  buildChangedSchema,
   procedure,
 } from '@impz/api/public';
 import type { PublicPart } from '@impz/api/public';
+import { ImpSchema } from '@impz/api/public/imp-schema';
 import * as z from 'zod';
 
 const LIST = {
@@ -50,17 +53,27 @@ export const PUBLIC = {
         may: ['start'],
         canRepeat: false,
       })
-        .input(z.strictObject({ name: ImpRefSchema, label: CheckpointLabelSchema.optional() }))
-        .output(CheckpointSchema),
+        .input(
+          z.strictObject({
+            name: ImpRefSchema,
+            label: CheckpointLabelSchema.optional(),
+            waitSeconds: WaitSecondsSchema,
+          }),
+        )
+        .output(buildChangedSchema(CheckpointSchema)),
       list: procedure(LIST).input(ImpRefInputSchema).output(z.array(CheckpointSchema)),
+
+      // both answer once their work is stored, or at its end with `waitSeconds`
       restore: procedure({
         ...CHANGE,
         refusals: ['DISK_FULL', 'FILES_MISSING', 'INVALID_STATE', 'VM_ALIVE'],
         canRepeat: false,
       })
-        .input(NAMED)
-        .output('imp'),
-      remove: procedure(CHANGE).input(NAMED).output(EmptySchema),
+        .input(NAMED.extend({ waitSeconds: WaitSecondsSchema }))
+        .output(buildChangedSchema(ImpSchema)),
+
+      // done when it answers, so it has no operation
+      remove: procedure(CHANGE).input(NAMED).output(buildChangedSchema(z.null())),
 
       // A pin keeps a checkpoint after its imp is removed. A caller who doesn't manage the host
       // drops only its own pin.

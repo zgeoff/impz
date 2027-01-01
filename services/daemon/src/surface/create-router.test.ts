@@ -1572,7 +1572,11 @@ test('#checkpoints.unpinKept refuses a credential that was removed after the acc
 
   await createReadyImp(ctx.client, { name: 'plot-7' });
 
-  const checkpoint = await ctx.client.checkpoints.create({ name: 'plot-7' });
+  const made = await ctx.client.checkpoints.create({ name: 'plot-7', waitSeconds: 25 });
+
+  const checkpoint = made.result;
+
+  invariant(checkpoint);
 
   await ctx.client.checkpoints.pin({ name: 'plot-7', checkpoint: checkpoint.id });
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'plot-7' });

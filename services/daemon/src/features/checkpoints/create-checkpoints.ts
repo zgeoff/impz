@@ -68,10 +68,9 @@ export function createCheckpoints(deps: CheckpointDeps) {
       return refused ?? {};
     });
 
-  const createCheckpoint: Procedures['create'] = (input, call) =>
+  const takeCheckpoint = (call: Caller, label: string | undefined) =>
     deps.withImp(call, async (held) => {
       const imp = held.imp;
-      const label = input.label;
 
       // in the turn, so two creates never both pass at the limit
       const existing = await listCheckpoints(deps.db, call.impID);
@@ -88,10 +87,14 @@ export function createCheckpoints(deps: CheckpointDeps) {
 
       const started = performance.now();
 
-      await held.capture({
+      const cancelled = await held.capture({
         id,
         hold: { holder: buildImpHolder(call.impID), ...(label !== undefined && { label }) },
       });
+
+      if (cancelled !== null) {
+        return cancelled;
+      }
 
       const checkpoint = await readCheckpointById(deps.db, id);
 
@@ -105,8 +108,16 @@ export function createCheckpoints(deps: CheckpointDeps) {
       return toApiCheckpoint(checkpoint);
     });
 
-  const restoreCheckpoint: Procedures['restore'] = (input, call) =>
-    withCheckpoint(call, input.checkpoint, async (checkpoint, held) => {
+  const createCheckpoint: Procedures['create'] = async (input, call) => {
+    const begun = await deps.begin(call.caller.principal.id, () =>
+      takeCheckpoint(call, input.label),
+    );
+
+    return call.answer(begun, (checkpoint) => Promise.resolve(checkpoint));
+  };
+
+  const goBack = (call: Caller, ref: string) =>
+    withCheckpoint(call, ref, async (checkpoint, held) => {
       const refusal = pickRestoreRefusal(held.imp);
 
       if (refusal !== null) {
@@ -129,11 +140,15 @@ export function createCheckpoints(deps: CheckpointDeps) {
       }
 
       await deps.requireRoom();
-      await held.restore(checkpoint);
 
-      // still in the turn, so it shows the imp as the restore left it
-      return call.showImp(call.impID);
+      return held.restore(checkpoint);
     });
+
+  const restoreCheckpoint: Procedures['restore'] = async (input, call) => {
+    const begun = await deps.begin(call.caller.principal.id, () => goBack(call, input.checkpoint));
+
+    return call.answer(begun, () => call.showImp(call.impID));
+  };
 
   const removeCheckpoint: Procedures['remove'] = async (input, call) => {
     // The turn keeps a restore from losing the files that it reads.
@@ -151,11 +166,13 @@ export function createCheckpoints(deps: CheckpointDeps) {
       }),
     );
 
-    if (!isRefused(removed)) {
-      await runRetention(call.imp.name);
+    if (isRefused(removed)) {
+      return removed;
     }
 
-    return removed;
+    await runRetention(call.imp.name);
+
+    return { operationID: null, state: 'succeeded', result: null, error: null };
   };
 
   const pinCheckpoint: Procedures['pin'] = (input, call) =>

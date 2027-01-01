@@ -99,7 +99,15 @@ test('it reuses a stopped disk and uploads a changed running disk and checkpoint
   await holdImp(source);
   await writeGuestFile(source, marker, 'v1');
 
-  const originalCheckpoint = await ctx.client.checkpoints.create({ name: source, label: 'cp1' });
+  const made = await ctx.client.checkpoints.create({
+    name: source,
+    label: 'cp1',
+    waitSeconds: 25,
+  });
+
+  const originalCheckpoint = made.result;
+
+  invariant(originalCheckpoint, 'The checkpoint outlasted the wait');
 
   await writeGuestFile(source, marker, 'v2');
   await runImp('create', idle, '--image', image, '--memory', '256', '--human');

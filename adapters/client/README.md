@@ -44,8 +44,8 @@ Call any procedure of impd's API, such as `imps`, `checkpoints`, `events` or `sy
 ```ts
 const operation = await imp.imps.create({ name: 'dev', memoryMib: 2048 }); // returns at once
 await waitForOperation(imp, operation.id); // returns once the imp runs, and throws if it fails
-const checkpoint = await imp.checkpoints.create({ name: 'dev', label: 'clean' });
-await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id }); // from the checkpoint's disk
+await imp.checkpoints.create({ name: 'dev', label: 'clean', waitSeconds: 25 }); // waits up to 25 s for its end
+await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: 'clean' }); // from the checkpoint's disk
 const slept = await imp.imps.sleep({ name: 'dev' }); // returns once the work is stored
 if (slept.operationID !== null) await waitForOperation(imp, slept.operationID);
 // slept.result is the imp when the work ends within the wait, and null when it still runs

@@ -89,7 +89,7 @@ test('it prints the checkpoints of an imp as a table with --human', async () => 
 
   await createReadyImp(box.client, { name: 'dev' });
 
-  await box.client.checkpoints.create({ name: 'dev', label: 'before' });
+  await box.client.checkpoints.create({ name: 'dev', label: 'before', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['checkpoints', 'list', 'dev', '--human'],
@@ -113,7 +113,7 @@ test('it prints {} for a pin, which has nothing to say', async () => {
 
   await createReadyImp(box.client, { name: 'dev' });
 
-  await box.client.checkpoints.create({ name: 'dev', label: 'before' });
+  await box.client.checkpoints.create({ name: 'dev', label: 'before', waitSeconds: 25 });
 
   const result = await runCLIInProcess({
     args: ['checkpoints', 'pin', 'dev', 'before'],

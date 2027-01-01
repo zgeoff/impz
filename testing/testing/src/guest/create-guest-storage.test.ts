@@ -33,10 +33,10 @@ test('it restarts only the services defined when the checkpoint was taken', asyn
   const ctx = await setupTest();
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.checkpoints.create({ name: 'box', label: 'before' });
+  await ctx.client.checkpoints.create({ name: 'box', label: 'before', waitSeconds: 25 });
   await ctx.client.services.remove({ name: 'box', service: 'web' });
   await ctx.client.services.add({ name: 'box', service: { name: 'jobs', argv: ['work'] } });
-  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before' });
+  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before', waitSeconds: 25 });
 
   expect(ctx.runs.map((run) => [run.argv, run.closed.aborted])).toStrictEqual([
     [['serve'], true],
@@ -49,9 +49,9 @@ test('it discards log writes made after the restored checkpoint', async () => {
   const ctx = await setupTest();
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.checkpoints.create({ name: 'box', label: 'before' });
+  await ctx.client.checkpoints.create({ name: 'box', label: 'before', waitSeconds: 25 });
   await ctx.client.services.restart({ name: 'box', service: 'web' });
-  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before' });
+  await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before', waitSeconds: 25 });
 
   const logs = await ctx.client.services.logs({ name: 'box', service: 'web', lines: 10 });
   const events = await Array.fromAsync(logs);
@@ -77,7 +77,7 @@ test('it starts a checkpoint fork with the services removed since capture', asyn
   const ctx = await setupTest();
 
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['serve'] } });
-  await ctx.client.checkpoints.create({ name: 'box', label: 'before' });
+  await ctx.client.checkpoints.create({ name: 'box', label: 'before', waitSeconds: 25 });
   await ctx.client.services.remove({ name: 'box', service: 'web' });
   await ctx.client.imps.fork({ source: 'box', name: 'copy', checkpoint: 'before' });
 

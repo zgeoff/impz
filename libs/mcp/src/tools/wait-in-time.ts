@@ -1,29 +1,18 @@
 import type { Changed } from '@impz/api';
-import { ORPCError, OperationError, waitForOperation } from '@impz/client';
+import { OperationError } from '@impz/client';
 import type { ToolContext } from './define-tool';
 
 // with the 25 s of the call before it, this stays under the minute after which many MCP clients
 // give up on a call
 const LATE_WAIT_MS = 25_000;
 
-// Returns what a change made. Follows one that still runs, and returns null when it has not ended
-// once the wait is over: after 25 s more, a cancel, or when the server stops. Throws when the
-// change failed.
-export async function waitInTime<T>(
-  context: Readonly<Pick<ToolContext, 'client' | 'after' | 'waitSignal'>>,
+// Follows a change that impd answered, and returns null when it still runs once the wait is over:
+// after 25 s more, a cancel, or when the server stops. A change that failed throws.
+export async function waitInTime<T, R>(
+  context: Readonly<Pick<ToolContext, 'after' | 'waitSignal'>>,
   changed: Changed<T>,
-  readResult: (impID: string, signal: AbortSignal) => Promise<T>,
-): Promise<T | null> {
-  if (changed.result !== null) {
-    return changed.result;
-  }
-
-  if (changed.state !== 'running' || changed.operationID === null) {
-    throw new ORPCError(changed.error?.code ?? changed.state, {
-      message: changed.error?.message ?? `the change ended ${changed.state}`,
-    });
-  }
-
+  follow: (signal: AbortSignal) => Promise<R>,
+): Promise<R | null> {
   const timeout = new AbortController();
 
   const cancel = context.after(LATE_WAIT_MS, () => {
@@ -33,15 +22,9 @@ export async function waitInTime<T>(
   const ends = AbortSignal.any([context.waitSignal, timeout.signal]);
 
   try {
-    const ended = await waitForOperation(context.client, changed.operationID, { signal: ends });
-
-    if (ended.impId === null) {
-      throw new Error('impd did not say which imp it changed');
-    }
-
-    return await readResult(ended.impId, ends);
+    return await follow(ends);
   } catch (error) {
-    if (ends.aborted && !(error instanceof OperationError)) {
+    if (changed.state === 'running' && ends.aborted && !(error instanceof OperationError)) {
       return null;
     }
 

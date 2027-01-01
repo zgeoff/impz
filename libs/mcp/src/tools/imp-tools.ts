@@ -10,6 +10,7 @@ import {
 } from '@impz/api';
 import { ORPCError, requireFeatures } from '@impz/client';
 import * as z from 'zod';
+import { CALL_WAIT_SECONDS } from './constants';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
 import { PageInput, formatPage } from './format-page';
@@ -22,9 +23,6 @@ export const ImpNameInput = ImpRefSchema.describe(
 
 const Detail = z.enum(['resources', 'network', 'configuration']);
 const NameOnly = z.strictObject({ imp: ImpNameInput });
-
-// the longest that impd keeps one call waiting
-const REMOVE_WAIT_SECONDS = 25;
 
 const CreateProject = ProjectNameSchema.optional().describe(
   "The project the imp sits in: 3 to 30 lowercase letters, digits or hyphens, with no leading, trailing or doubled hyphen, such as 'shop'. The imp's name must then be 3 or more characters with no '--'. Omit for an imp in no project.",
@@ -164,7 +162,7 @@ export const IMP_TOOLS: readonly Tool[] = [
 
       const removed = await context.client.imps.remove({
         name: input.imp,
-        waitSeconds: REMOVE_WAIT_SECONDS,
+        waitSeconds: CALL_WAIT_SECONDS,
       });
 
       if (removed.state === 'running') {

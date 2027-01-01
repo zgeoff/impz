@@ -1,4 +1,6 @@
 import type { OperationRunner } from '@impz/durable';
+import { CAPTURE_KIND } from '../core/capture/read-open-captures';
+import { RESTORE_KIND } from '../core/events/constants';
 import type { Beginner } from '../core/events/create-beginner';
 import { formatOperationPrincipal } from '../core/events/format-operation-principal';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from '../core/life/load/wake-params';
@@ -33,23 +35,21 @@ export function makeCallerRunner(
       const isLife = LIFE_KINDS.includes(definition.kind) && input.parentId === null;
       const starter = isLife ? beginner.readStarter() : null;
 
-      if (starter === null) {
-        return runner.start(definition, input, check);
+      const named =
+        starter === null ? input : { ...input, principal: formatOperationPrincipal(starter) };
+
+      const queued = await runner.start(definition, named, check);
+
+      // a capture already has the name of whoever asked for it
+      if (starter !== null || definition.kind === CAPTURE_KIND) {
+        beginner.noteStored(queued.operationId);
       }
-
-      const queued = await runner.start(
-        definition,
-        { ...input, principal: formatOperationPrincipal(starter) },
-        check,
-      );
-
-      beginner.noteStored(queued.operationId);
 
       return queued;
     },
     run: (id, guard) => {
-      // a stop and a removal store their own row, in the transaction that checks their caller again
-      if (guard?.kind === STOP_KIND || guard?.kind === REMOVE_KIND) {
+      // these store their own row, in the transaction that checks their caller again
+      if (guard !== undefined && [STOP_KIND, REMOVE_KIND, RESTORE_KIND].includes(guard.kind)) {
         beginner.noteStored(id);
       }
 
