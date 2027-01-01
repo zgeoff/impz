@@ -1,7 +1,6 @@
 import type { UpstreamSocket } from '@impz/shared/sockets/types';
 import type { Server } from 'bun';
-import type { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
+import type { OpenUpstreamSocket } from '../types';
 import { buildGuestGoneAnswer } from './build-guest-gone-answer';
 import { planUpgrade } from './plan-upgrade';
 import type { UpgradeDeps, UpgradePlan } from './plan-upgrade';
@@ -10,7 +9,7 @@ import type { LiveConnections } from './terminators';
 
 export interface RelayDeps extends UpgradeDeps {
   readonly connections: LiveConnections;
-  readonly openUpstreamSocket: typeof openUpstreamSocket;
+  readonly openUpstreamSocket: OpenUpstreamSocket;
   readonly maxQueueBytes?: number;
 }
 
@@ -73,7 +72,6 @@ export async function relayWebSocket(
   try {
     upstream = await deps.openUpstreamSocket(plan.url, plan.protocols, plan.headers, {
       timeoutMs: OPEN_TIMEOUT_MS,
-      startTimer: startRealTimer,
       ...(plan.ca !== null && { ca: plan.ca }),
     });
   } catch {

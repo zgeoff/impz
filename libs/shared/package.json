@@ -15,6 +15,7 @@
     "./addresses/parse-source-address": "./src/addresses/parse-source-address.ts",
     "./caches/create-ttl-cache": "./src/caches/create-ttl-cache.ts",
     "./limits/*": "./src/limits/*.ts",
+    "./records/list-visible-rows": "./src/records/list-visible-rows.ts",
     "./sockets/*": "./src/sockets/*.ts",
     "./streams/tap-stream": "./src/streams/tap-stream.ts",
     "./test-utils/*": "./src/test-utils/*.ts"

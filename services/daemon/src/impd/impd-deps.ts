@@ -9,7 +9,6 @@ import type { StopPart } from '../core/life/stop/types';
 import type { ExtraTablePart } from '../core/tables/open-table-core';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { NftablesDeps } from '../drivers/enforcement/create-nftables-driver';
-import type { BrokerDeps } from '../features/credential-broker/broker-service';
 import type { LogStore } from '../features/sessions/types';
 import type { ImpServiceDeps } from '../imps/imps/imp-service';
 import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
@@ -32,12 +31,13 @@ import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImageServiceDeps } from './create-image-service';
+import type { ImpdBrokerDeps } from './create-impd-broker';
 import type { SecretsAndGrantsDeps } from './create-parts';
 import type { ImpdStartupStep } from './impd-startup-steps';
 import type { ImpdShutdown } from './types';
 
 type BrokerBoundaries = Partial<
-  Pick<BrokerDeps, 'installBundle' | 'fetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'> &
+  Pick<ImpdBrokerDeps, 'installBundle' | 'fetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'> &
     Pick<SecretsAndGrantsDeps, 'oauthFetch'>
 >;
 

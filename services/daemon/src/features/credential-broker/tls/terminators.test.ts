@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { loadOrCreateBrokerCa } from './broker-ca';
 import type { LeafCertificate } from './broker-ca';
@@ -30,6 +31,7 @@ test('it serves the handler for its pair over TLS on the socket it opens', async
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: (key) => () => Promise.resolve(new Response(`${key.impId} ${key.host}`)),
@@ -61,6 +63,7 @@ test('it removes the sockets an earlier run left', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -76,6 +79,7 @@ test('it makes the socket directory owner-only', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -93,6 +97,7 @@ test('it starts one server for a pair opened twice at once', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -122,6 +127,7 @@ test('it starts a server for each pair', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -154,6 +160,7 @@ test('it starts a server again for a pair whose start failed', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -184,6 +191,7 @@ test('it rejects an open whose server cannot start', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: () => Promise.reject(new Error('no key')),
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -205,6 +213,7 @@ test('it stops the server of a pair the prune does not keep', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -235,6 +244,7 @@ test('it serves the next lease of an imp from a server of its own, and a prune o
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -269,6 +279,7 @@ test('it waits for a request in flight on a dropped pair before the prune return
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => async () => {
@@ -327,6 +338,7 @@ test('it keeps the server of a pair the prune keeps', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -358,6 +370,7 @@ test('it issues a new leaf for a kept pair whose leaf is due', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: async (host) => {
       const leaf = await ctx.ca.issueLeaf(host);
 
@@ -395,6 +408,7 @@ test('it removes the socket directory when it stops', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => () => Promise.resolve(new Response('ok')),
@@ -422,6 +436,7 @@ test('it closes the live connections of a pair the prune does not keep', async (
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler,
@@ -457,6 +472,7 @@ test('it leaves the live connections of a kept pair open when its leaf is renewe
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => true,
     createHandler,
@@ -494,6 +510,7 @@ test('it closes a connection on a server a new leaf replaced once the prune drop
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => isDue.value,
     createHandler,
@@ -533,6 +550,7 @@ test('it leaves a connection that ended out of the prune', async () => {
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler,
@@ -568,6 +586,7 @@ test('it warns of a replaced server whose socket it cannot delete, and still cut
 
   const terminators = createTerminators({
     socketDir: join(ctx.directoryPath, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => true,
     createHandler: () => () => {

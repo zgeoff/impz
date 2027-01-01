@@ -1,9 +1,9 @@
 import { formatImpRef } from '@impz/api';
 import type { ApiActor, ApiCall, ImpRef } from '@impz/api';
+import { listVisibleRows } from '@impz/shared/records/list-visible-rows';
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpID } from '../../../core/tables/types';
-import { listVisibleRows } from '../../../platform/db/list-visible-rows';
 import type { AuditedImpRef } from '../audit/types';
 import type { Rows } from '../generated-tables';
 import { resolveAccessTables } from './resolve-access-tables';

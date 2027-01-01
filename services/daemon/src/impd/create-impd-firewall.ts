@@ -19,7 +19,6 @@ import {
   resolveIpv6Plan,
 } from '../drivers/network/resolve-ipv6-plan';
 import type { BrokerTables } from '../features/credential-broker/audit/types';
-import { createBroker } from '../features/credential-broker/broker-service';
 import type { BrokerDeps, BrokerService } from '../features/credential-broker/broker-service';
 import { createUpstreamResolver } from '../features/credential-broker/create-upstream-resolver';
 import { resolvePublicUpstream } from '../features/credential-broker/tls/resolve-public-upstream';
@@ -50,6 +49,7 @@ import type { SecretFiles } from '../services/secrets-and-grants/secrets/secret-
 import type { SecretsAndGrants } from '../services/secrets-and-grants/types';
 import { buildImpdLog } from './build-impd-log';
 import { buildSecretTools } from './build-secret-tools';
+import { createImpdBroker } from './create-impd-broker';
 import { createNewPolicyWriter } from './create-new-policy-writer';
 import type { NewPolicyCore } from './create-new-policy-writer';
 import { createSecretsAndGrants } from './create-parts';
@@ -132,7 +132,7 @@ export async function createImpdFirewall(
   const resolveUpstream =
     config.brokerTestUpstreams === null
       ? resolvePublicUpstream
-      : createUpstreamResolver(config.brokerTestUpstreams);
+      : createUpstreamResolver(config.brokerTestUpstreams, buildImpdLog('broker'));
 
   const sendWithCA = createSendWithCA(deps.fetch);
   const brokerNow = deps.broker?.now ?? deps.clock.now;
@@ -166,7 +166,7 @@ export async function createImpdFirewall(
     log: buildImpdLog('egress'),
   };
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     config,
     db: deps.db,
     storage: core.brokerTables,

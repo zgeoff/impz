@@ -1,8 +1,14 @@
 import type { AuditRefusal } from '@impz/api';
-import type { AuditedImpRef } from '../../../services/access/audit/types';
+import type { AuditedImpFields } from '../types';
 import type { openBrokerTables } from './open-broker-tables';
 
 export type BrokerTables = ReturnType<typeof openBrokerTables>;
+
+// the imp of a row, as the row records it
+interface AuditedImpRef extends AuditedImpFields {
+  readonly id: string | null;
+  readonly name: string | null;
+}
 
 export interface AuditQuery {
   // null for the rows of every imp

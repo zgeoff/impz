@@ -20,6 +20,7 @@ import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../core/drivers/network/derive-guest-ip6';
 import { listColdBoots } from '../../core/state/list-cold-boots';
 import type { ImpID } from '../../core/tables/types';
+import { createImpdBroker } from '../../impd/create-impd-broker';
 import { readImpByName } from '../../platform/db/list-imps';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { createReachPolicy } from '../../services/network-policy/create-reach-policy';
@@ -48,7 +49,6 @@ import { revokeGrant } from '../../test-utils/secrets/revoke-grant';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { GrantHost } from '../../test-utils/secrets/types';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
-import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
 async function setupTest(
@@ -993,7 +993,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
 
   invariant(typeof imp?.vmId === 'string');
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2038,7 +2038,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
 
   guests.replaceLease(0, imp.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2098,7 +2098,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
 
   guests.replaceLease(0, imp.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2160,7 +2160,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
 
   guests.replaceLease(0, imp.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2215,7 +2215,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
 
   guests.replaceLease(0, imp.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2318,7 +2318,7 @@ test('it sends nothing for a guest whose address passed to another imp during a 
 
   guests.replaceLease(0, dev.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2405,7 +2405,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const nowMs = Date.now();
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2486,7 +2486,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
   guests.retireLease(0);
   guests.replaceLease(0, other.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2550,7 +2550,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   guests.retireLease(0);
   guests.replaceLease(0, dev.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2632,7 +2632,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, dev.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2731,7 +2731,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
   // the broker counts refusals per second, so a request that crosses into the next one has no count
   const startedAt = Date.now();
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2816,7 +2816,7 @@ test('it counts no refusal for a lease that retired while its request was under 
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, dev.id);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2908,7 +2908,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 
   const secrets = await createTestSecrets(ctx);
 
-  const broker = await createBroker({
+  const broker = await createImpdBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     readPolicy: ctx.impd.policies.readPolicy,
@@ -2986,7 +2986,7 @@ test.each([
 
     const secrets = await createTestSecrets(ctx);
 
-    const broker = await createBroker({
+    const broker = await createImpdBroker({
       readRouteDevice: () => Promise.resolve('eth0'),
       sendWithCA: createSendWithCA(fetch),
       readPolicy: ctx.impd.policies.readPolicy,

@@ -13,6 +13,7 @@ import { listSlotLeases } from '../../core/life/leases/list-slot-leases';
 import { readSlotLease } from '../../core/life/leases/read-slot-lease';
 import { removeSlotLease } from '../../core/life/leases/remove-slot-lease';
 import { writeSlotLease } from '../../core/life/leases/write-slot-lease';
+import { buildRefused } from '../../core/tables/refused';
 import { resolveIpv6Plan } from '../../drivers/network/resolve-ipv6-plan';
 import type { ImpdDeps } from '../../impd/impd-deps';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -28,7 +29,6 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { updateImpMove } from '../../test-utils/platform/seed-move-claim';
 import { seedGrant } from '../../test-utils/secrets/seed-grant';
 import type { EgressDeps } from './egress-service';
-import { TunnelRefusedError } from './resolve-tunnel-target';
 
 interface SetupOptions {
   readonly wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];
@@ -1041,7 +1041,7 @@ test('it ends the plain tunnels of an imp that becomes public, but for those to 
     broker: {
       resolveTunnelTarget: (host, mode) =>
         mode === 'public' && host === '10.0.0.5'
-          ? Promise.reject(new TunnelRefusedError('a public imp may not reach 10.0.0.5'))
+          ? Promise.resolve(buildRefused('FORBIDDEN', 'a public imp may not reach 10.0.0.5'))
           : Promise.resolve(addresses.get(host) ?? host),
       dialTunnel,
     },

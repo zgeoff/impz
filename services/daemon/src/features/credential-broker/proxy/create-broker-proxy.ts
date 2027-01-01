@@ -1,25 +1,11 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
-import { EGRESS_MODE_TRAITS } from '@impz/api';
-import type { EgressMode, EgressPolicy } from '@impz/api';
+import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toTagged } from '@zgeoff/std';
-import type { GuestNetwork } from '../../../core/life/leases/types';
 import type { Refused } from '../../../core/tables/refused';
-import type { ImpID } from '../../../core/tables/types';
+import type { ImpID, Log } from '../../../core/tables/types';
 import type { Imp } from '../../../core/write-imp/imp';
-import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { ReachPolicy } from '../../../services/network-policy/create-reach-policy';
-import {
-  requireUplinkRoute,
-  resolveTunnelTarget,
-} from '../../../services/network-policy/resolve-tunnel-target';
-import type {
-  Completed,
-  OutgoingRequest,
-} from '../../../services/secrets-and-grants/credentials/types';
-import type { SecretsAndGrants } from '../../../services/secrets-and-grants/types';
 import type { BrokerTables, NewAuditEntry } from '../audit/types';
 import { writeAuditEntry } from '../audit/write-audit-entry';
 import type { BrokerConfig } from '../broker-config';
@@ -31,6 +17,14 @@ import { isWebSocketUpgrade } from '../tls/is-websocket-upgrade';
 import { relayWebSocket } from '../tls/relay-websocket';
 import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
+import type {
+  BrokerSecrets,
+  Completed,
+  FindLease,
+  OpenUpstreamSocket,
+  OutgoingRequest,
+  TunnelRules,
+} from '../types';
 import { startBrokerFront } from './broker-front';
 import type { AuditedLease, BrokerFront } from './broker-front';
 import { createRefusalBudget } from './refusal-budget';
@@ -56,22 +50,22 @@ interface BrokerProxy {
 
 interface BrokerProxyDeps {
   readonly config: BrokerConfig;
+  readonly log: Pick<Log, 'warn'>;
   readonly readImp: (id: ImpID) => Promise<Imp | null>;
   readonly storage: BrokerTables;
-  readonly secrets: Pick<SecretsAndGrants, 'isGranted' | 'readCredential' | 'rejectCredential'>;
+  readonly secrets: Pick<BrokerSecrets, 'isGranted' | 'readCredential' | 'rejectCredential'>;
   readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
   readonly now: () => number;
   readonly ca: BrokerCa;
   readonly resolveUpstream: ResolveUpstream;
   readonly fetch: UpstreamFetch;
-  readonly resolveTunnelTarget?: ((host: string, mode: EgressMode) => Promise<string>) | undefined;
+  readonly openUpstreamSocket: OpenUpstreamSocket;
+  readonly tunnels: TunnelRules;
   readonly dialTunnel?: ((address: string, port: number) => Socket) | undefined;
-  readonly reach: ReachPolicy;
-  readonly readRouteDevice: (address: string) => Promise<string>;
   readonly identity: Identity | null;
 
   // each connection and each audit row belongs to the open lease of its source
-  readonly findLease: GuestNetwork['findLease'];
+  readonly findLease: FindLease;
 }
 
 const REFUSED_AUDITS_PER_SECOND = 20;
@@ -80,24 +74,6 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   const config = deps.config;
   const now = deps.now;
   const ca = deps.ca;
-  const reach = deps.reach;
-
-  const resolveTarget = async (host: string, mode: EgressMode): Promise<string> => {
-    const isPublic = EGRESS_MODE_TRAITS[mode].isPublic;
-
-    const hostReach = await reach.readCached(isPublic);
-
-    const address = await resolveTunnelTarget(host, {
-      isRefused: (target) => hostReach.isRefused(target, isPublic),
-      hasIPv6: reach.hasIPv6,
-    });
-
-    if (isPublic) {
-      await requireUplinkRoute(host, address, hostReach.uplinks, deps.readRouteDevice);
-    }
-
-    return address;
-  };
 
   // a lease that is no longer open holds no grant, so a slot's next lease never reads the last one's
   const readCredential = async (
@@ -123,9 +99,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     try {
       await writeAuditEntry(deps.storage, entry, imp);
     } catch (error) {
-      getImpdLogger('broker').warning('audit write failed: {error}', {
-        error: getErrorMessage(error),
-      });
+      deps.log.warn('audit write failed: {error}', { error: getErrorMessage(error) });
     }
   };
 
@@ -146,6 +120,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     socketDir: join(config.dataDir, 'broker', 'run'),
     issueLeaf: ca.issueLeaf,
     isLeafDue: (leaf) => ca.isDue(leaf, now()),
+    log: deps.log,
     createHandler: (key, connections) => {
       const readLeaseCredential = (
         _impId: string,
@@ -179,7 +154,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
         if (isWebSocketUpgrade(request.headers)) {
           return relayWebSocket(
-            { ...requestDeps, connections, openUpstreamSocket },
+            { ...requestDeps, connections, openUpstreamSocket: deps.openUpstreamSocket },
             request,
             server,
           );
@@ -188,6 +163,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         const forward = createForwarder({
           ...requestDeps,
           fetch: deps.fetch,
+          log: deps.log,
           rejectCredential: deps.secrets.rejectCredential,
         });
 
@@ -238,7 +214,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         },
         isGranted: probeLeaseGranted,
         openTerminator: terminators.open,
-        resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
+        ...deps.tunnels,
+        log: deps.log,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),
         recordAudit: writeBudgetedAudit,
         now,

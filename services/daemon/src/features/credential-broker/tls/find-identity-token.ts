@@ -1,4 +1,4 @@
-import type { Completed } from '../../../services/secrets-and-grants/credentials/types';
+import type { Completed } from '../types';
 
 interface IdentityTokenDeps {
   readonly host: string;

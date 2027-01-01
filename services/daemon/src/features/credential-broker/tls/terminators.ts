@@ -1,10 +1,10 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { NO_IDLE_TIMEOUT_S } from '@impz/shared/sockets/no-idle-timeout-s';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Server } from 'bun';
-import { NO_IDLE_TIMEOUT_S } from '../../../platform/http/no-idle-timeout-s';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { Log } from '../../../core/tables/types';
 import type { LeafCertificate } from './broker-ca';
 import { RELAY_SOCKET_HANDLER } from './relay-socket-handler';
 import type { RelayData } from './relay-socket-handler';
@@ -38,6 +38,7 @@ export interface TerminatorDeps {
   readonly socketDir: string;
   readonly issueLeaf: (host: string) => Promise<LeafCertificate>;
   readonly isLeafDue: (leaf: LeafCertificate) => boolean;
+  readonly log: Pick<Log, 'warn'>;
   readonly createHandler: (
     key: TerminatorKey,
     connections: LiveConnections,
@@ -112,7 +113,7 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
     try {
       await retire(entry);
     } catch (error) {
-      getImpdLogger('broker').warning('could not retire the listener for {host}: {error}', {
+      deps.log.warn('could not retire the listener for {host}: {error}', {
         host: entry.key.host,
         error: getErrorMessage(error),
       });

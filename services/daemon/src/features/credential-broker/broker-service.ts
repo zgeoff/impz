@@ -1,36 +1,32 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
-import type { EgressMode, EgressPolicy } from '@impz/api';
-import { deriveSlotAddress } from '../../core/drivers/network/derive-slot-address';
-import type { SlotLease } from '../../core/drivers/network/slot-lease';
-import type { AgentDial } from '../../core/drivers/vm/types';
-import type { GuestNetwork } from '../../core/life/leases/types';
+import type { EgressPolicy } from '@impz/api';
 import { buildRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
-import type { ImpID } from '../../core/tables/types';
+import type { ImpID, Log } from '../../core/tables/types';
 import type { Imp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import type { SendWithCA } from '../../platform/http/send-with-ca';
-import type { TickerTimer } from '../../platform/process/ticker';
-import type { ReachPolicy } from '../../services/network-policy/create-reach-policy';
 import type { GuestSetUp } from '../../services/programs/types';
-import type { SecretsAndGrants } from '../../services/secrets-and-grants/types';
 import type { BrokerTables } from './audit/types';
 import type { BrokerConfig } from './broker-config';
 import { createCertificateRows } from './guest/create-certificate-rows';
-import {
-  buildBrokerEnv,
-  buildInstallInput,
-  createGuestTrust,
-  runBundleInstall,
-} from './guest/guest-trust';
+import { buildBrokerEnv, buildInstallInput, createGuestTrust } from './guest/guest-trust';
 import type { InstallBundle, TrustedImp } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
 import { loadOrCreateBrokerCa } from './tls/broker-ca';
 import type { ResolveUpstream, UpstreamFetch } from './tls/create-forwarder';
+import type {
+  BrokerSecrets,
+  FindLease,
+  GuestDial,
+  GuestLease,
+  GuestLog,
+  OpenUpstreamSocket,
+  StartLabelledTimer,
+  TunnelRules,
+} from './types';
 
 interface PreparedImp extends Omit<TrustedImp, 'vmId'> {
   readonly vmId: string | null;
@@ -42,21 +38,21 @@ export interface BrokerService {
   // null for an imp with no grant.
   readonly prepareGuest: (
     imp: PreparedImp,
-    dial: AgentDial,
+    dial: GuestDial,
     signal?: AbortSignal,
   ) => Promise<GuestSetUp | Refused | null>;
 
   // Puts this host's certificate in a guest that just started, for programs that already run in it.
   // An imp with no grant needs none. A failure is an event, and never fails the start. The signal
   // keeps an install from starting; one that runs already ends at a limit of its own.
-  readonly setUpGuest: (guest: TrustedImp, dial: AgentDial, signal: AbortSignal) => Promise<void>;
+  readonly setUpGuest: (guest: TrustedImp, dial: GuestDial, signal: AbortSignal) => Promise<void>;
 
   // Closes every connection that the imp's guest has open, in this call.
   readonly closeGuest: (impID: string) => void;
 
   // Ends what the broker keeps for a lease, before its slot goes to another imp: the connections from
   // its address, the ones that wait to be accepted too, and its servers; idempotent.
-  readonly endLease: (lease: Pick<SlotLease, 'leaseId' | 'impId' | 'outsideIp'>) => Promise<void>;
+  readonly endLease: (lease: GuestLease) => Promise<void>;
 
   // whether the lease has refused requests counted against its budget this second
   readonly hasRefusalCount: (leaseId: string) => boolean;
@@ -75,10 +71,20 @@ interface ImpNews {
   readonly after: Imp | null;
 }
 
+interface SetupFailure {
+  readonly impID: string;
+  readonly name: string;
+  readonly reason: string;
+}
+
 export interface BrokerDeps {
   readonly config: BrokerConfig;
-  readonly db: ImpDatabase;
+  readonly log: Log;
   readonly storage: BrokerTables;
+
+  // what it did in a guest, beside the other log lines of that imp
+  readonly guestLog: GuestLog;
+  readonly recordSetupFailure: (failure: SetupFailure) => Promise<void>;
 
   readonly imps: {
     readonly followImps: (which: 'all', listener: (news: ImpNews) => void) => () => void;
@@ -86,37 +92,27 @@ export interface BrokerDeps {
     readonly writeImp: ImpWriter['writeImp'];
   };
 
-  // the owner of every secret, which answers each request with a finished credential
-  readonly secrets: Pick<
-    SecretsAndGrants,
-    | 'followGrants'
-    | 'isGranted'
-    | 'listGrantedHosts'
-    | 'listVariables'
-    | 'readCredential'
-    | 'rejectCredential'
-  >;
+  readonly secrets: BrokerSecrets;
 
   // what an imp may reach now, which a plain tunnel through the broker keeps to
   readonly readPolicy: (impID: string) => Promise<EgressPolicy>;
 
-  readonly installBundle?: InstallBundle;
-  readonly sendWithCA: SendWithCA;
-  readonly fetch?: UpstreamFetch;
+  readonly installBundle: InstallBundle;
+  readonly fetch: UpstreamFetch;
+  readonly openUpstreamSocket: OpenUpstreamSocket;
   readonly now: () => number;
-  readonly timer?: TickerTimer | undefined;
+  readonly timer?: StartLabelledTimer | undefined;
 
-  readonly resolveTunnelTarget?: (host: string, mode: EgressMode) => Promise<string>;
+  readonly tunnels: TunnelRules;
   readonly dialTunnel?: (address: string, port: number) => Socket;
-
-  readonly reach: ReachPolicy;
-  readonly readRouteDevice: (address: string) => Promise<string>;
   readonly resolveUpstream: ResolveUpstream;
 
   // The broker front refuses a guest with no open lease, and reads its lease again after each
-  // CONNECT head. The gateway address that a slot's guest knows comes from the slot's lease; with
-  // namespaces on it is the inside link's, which the namespace maps to the broker.
-  readonly findLease: GuestNetwork['findLease'];
+  // CONNECT head.
+  readonly findLease: FindLease;
+
+  // the address at which the guest of a slot reaches the broker
+  readonly readGateway: (slot: number) => string;
 }
 
 // what a guest's program finds in the variable of a secret, because the value stays on the host
@@ -124,7 +120,6 @@ const PLACEHOLDER = 'imp-broker-placeholder';
 
 export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
-  const db = deps.db;
   const now = deps.now;
   const secrets = deps.secrets;
 
@@ -138,6 +133,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           issuer: config.identityIssuer,
           now,
           timer: deps.timer,
+          log: deps.log,
         });
 
   const certificateRows = createCertificateRows({
@@ -148,12 +144,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   const trust = createGuestTrust({
     input: buildInstallInput(ca.certPem),
-    install: deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
+    install: deps.installBundle,
     rows: certificateRows,
+    log: deps.guestLog,
   });
 
   const proxy = createBrokerProxy({
     config,
+    log: deps.log,
     readImp: deps.imps.readImp,
     storage: deps.storage,
     secrets,
@@ -161,11 +159,10 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     now,
     ca,
     resolveUpstream: deps.resolveUpstream,
-    fetch: deps.fetch ?? deps.sendWithCA,
-    resolveTunnelTarget: deps.resolveTunnelTarget,
+    fetch: deps.fetch,
+    openUpstreamSocket: deps.openUpstreamSocket,
+    tunnels: deps.tunnels,
     dialTunnel: deps.dialTunnel,
-    reach: deps.reach,
-    readRouteDevice: deps.readRouteDevice,
     identity,
     findLease: deps.findLease,
   });
@@ -223,12 +220,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         );
       }
 
-      const gateway =
-        deps.findLease({ slot: imp.slot })?.link.gateway ??
-        deriveSlotAddress(imp.slot, { subnet: config.subnet, portBase: config.portBase }).hostIp;
-
       const env = buildBrokerEnv({
-        proxyUrl: `http://${gateway}:${String(proxy.getPort())}`,
+        proxyUrl: `http://${deps.readGateway(imp.slot)}:${String(proxy.getPort())}`,
         placeholders: variables,
         placeholder: PLACEHOLDER,
       });
@@ -254,15 +247,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       const outcome = await trust.ensure(guest, dial);
 
       if (!outcome.installed) {
-        await db.log.write(
-          {
-            ev: 'broker.setup-failed',
-            impId: guest.id,
-            name: guest.name,
-            reason: outcome.detail,
-          },
-          now(),
-        );
+        await deps.recordSetupFailure({
+          impID: guest.id,
+          name: guest.name,
+          reason: outcome.detail,
+        });
       }
     },
 

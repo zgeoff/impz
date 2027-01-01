@@ -11,6 +11,7 @@ import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { buildMockBackupConfig } from '../../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubRestic } from '../../../test-utils/imp-ops/build-stub-restic';
@@ -36,6 +37,7 @@ async function setupTest() {
     loadOrCreateIdentity({
       directory,
       issuer: 'imp-host-a',
+      log: buildImpdLog('broker'),
       now: () => {
         const readMs = clock.nowMs;
 
@@ -547,12 +549,14 @@ test('it tells an imp and its restored copy on another host apart by issuer, and
     directory: join(hostA.dataDir, 'broker', 'identity'),
     issuer: 'imp-host-a',
     now: hostA.now,
+    log: buildImpdLog('broker'),
   });
 
   const identityB = loadOrCreateIdentity({
     directory: join(hostB.dataDir, 'broker', 'identity'),
     issuer: 'imp-host-b',
     now: hostB.now,
+    log: buildImpdLog('broker'),
   });
 
   const audience = 'tasks.imp.internal';

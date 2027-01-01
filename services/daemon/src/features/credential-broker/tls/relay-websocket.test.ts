@@ -3,9 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
+import { buildImpdLog } from '../../../impd/build-impd-log';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { startStubStalledSocketApp } from '../../../test-utils/network/start-stub-stalled-socket-app';
+import type { OpenUpstreamSocket } from '../types';
 import { loadOrCreateBrokerCa } from './broker-ca';
 import { relayWebSocket } from './relay-websocket';
 import { createTerminators } from './terminators';
@@ -30,6 +33,7 @@ test('it closes a guest that gets further ahead of the service than the limit', 
 
   const terminators = createTerminators({
     socketDir: join(ctx.directory, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: (_key, connections) => (request, server) =>
@@ -43,7 +47,11 @@ test('it closes a guest that gets further ahead of the service than the limit', 
           resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
           recordAudit: () => {},
           connections,
-          openUpstreamSocket,
+          openUpstreamSocket: (target, protocols, headers, options) =>
+            openUpstreamSocket(target, protocols, headers, {
+              ...options,
+              startTimer: startRealTimer,
+            }),
           maxQueueBytes: 65_536,
         },
         request,
@@ -91,11 +99,12 @@ test('it closes a guest that gets further ahead of the service than the limit', 
 test('it opens no connection to the service when the grant goes while its credential is read', async () => {
   const ctx = await setupTest();
 
-  const openUpstream = mock<typeof openUpstreamSocket>(openUpstreamSocket);
+  const openUpstream = mock<OpenUpstreamSocket>(() => Promise.reject(new Error('not expected')));
   const statuses: number[] = [];
 
   const terminators = createTerminators({
     socketDir: join(ctx.directory, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: () => (request, server) =>
@@ -149,7 +158,7 @@ test('it opens no connection to the service when the grant goes while its creden
 test('it opens no connection to the service for a guest that left while its credential was read', async () => {
   const ctx = await setupTest();
 
-  const openUpstream = mock<typeof openUpstreamSocket>(openUpstreamSocket);
+  const openUpstream = mock<OpenUpstreamSocket>(() => Promise.reject(new Error('not expected')));
   const recordAudit = mock(() => {});
   const reading = Promise.withResolvers<AbortSignal>();
   const credential = Promise.withResolvers<ReturnType<typeof buildMockCredential>>();
@@ -157,6 +166,7 @@ test('it opens no connection to the service for a guest that left while its cred
 
   const terminators = createTerminators({
     socketDir: join(ctx.directory, 'run'),
+    log: buildImpdLog('broker'),
     issueLeaf: ctx.ca.issueLeaf,
     isLeafDue: () => false,
     createHandler: (_key, connections) => async (request, server) => {

@@ -13,8 +13,8 @@ import type { IdentityTrustDocument } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { TickerTimer } from '../../../platform/process/ticker';
+import type { Log } from '../../../core/tables/types';
+import type { StartLabelledTimer } from '../types';
 import { buildIdentityToken } from './build-identity-token';
 import type { IdentityImp } from './build-identity-token';
 import { buildIdentityKey } from './identity-key';
@@ -43,7 +43,8 @@ export interface IdentityDeps {
   readonly directory: string;
   readonly issuer: string;
   readonly now: () => number;
-  readonly timer?: TickerTimer | undefined;
+  readonly timer?: StartLabelledTimer | undefined;
+  readonly log: Pick<Log, 'warn' | 'error'>;
 }
 
 interface StagedKey {
@@ -93,10 +94,9 @@ export function loadOrCreateIdentity(deps: Readonly<IdentityDeps>): Identity {
     try {
       rmSync(paths.nextTime, { force: true });
     } catch (error) {
-      getImpdLogger('broker').warning(
-        'could not delete the time of a finished key switch: {error}',
-        { error: getErrorMessage(error) },
-      );
+      deps.log.warn('could not delete the time of a finished key switch: {error}', {
+        error: getErrorMessage(error),
+      });
     }
   };
 
@@ -118,7 +118,7 @@ export function loadOrCreateIdentity(deps: Readonly<IdentityDeps>): Identity {
           applyDueSwitch(readNowSeconds());
           scheduleSwitch();
         } catch (error) {
-          getImpdLogger('broker').error('could not switch the identity key: {error}', {
+          deps.log.error('could not switch the identity key: {error}', {
             error: getErrorMessage(error),
           });
         }

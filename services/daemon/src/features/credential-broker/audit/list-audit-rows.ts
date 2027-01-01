@@ -1,8 +1,7 @@
 import { LabelsSchema } from '@impz/api';
+import { listVisibleRows } from '@impz/shared/records/list-visible-rows';
 import { toTagged } from '@zgeoff/std';
 import type { ImpID } from '../../../core/tables/types';
-import { listVisibleRows } from '../../../platform/db/list-visible-rows';
-import { toImpOwner } from '../../../platform/db/to-imp-owner';
 import type { Rows } from '../generated-tables';
 import type { AuditQuery, BrokerTables } from './types';
 
@@ -24,7 +23,10 @@ export function listAuditRows(
             id: row.impID,
             name: row.imp_name,
             project: row.imp_project,
-            owner: toImpOwner(row.imp_owner_iss, row.imp_owner_sub),
+            owner:
+              row.imp_owner_iss === null || row.imp_owner_sub === null
+                ? null
+                : { iss: row.imp_owner_iss, sub: row.imp_owner_sub },
 
             // parsed only when read, because a scan passes up to 100,000 rows and most are of live imps
             get labels() {

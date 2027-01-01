@@ -2,15 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
 import { tapStream } from '@impz/shared/streams/tap-stream';
 import type { StreamEnd } from '@impz/shared/streams/tap-stream';
-import type { Logger } from '@logtape/logtape';
 import { ignoreRejection } from '@zgeoff/std';
 import { isRefused } from '../../../core/tables/refused';
-import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type {
-  Completed,
-  Credentials,
-} from '../../../services/secrets-and-grants/credentials/types';
+import type { Log } from '../../../core/tables/types';
 import type { NewAuditEntry } from '../audit/types';
+import type { BrokerSecrets, Completed } from '../types';
 import { admitRequest, isTokenRefusal, refuseToken } from './admit-request';
 import type { AdmitDeps } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
@@ -50,13 +46,12 @@ export interface ForwardDeps {
 
   // null: impd has no issuer, so the rule gets no token
   readonly mintIdentityToken?: (audience: string) => string | null;
-  readonly logger?: Pick<Logger, 'warning'>;
-  readonly rejectCredential: Credentials['rejectCredential'];
+  readonly log: Pick<Log, 'warn'>;
+  readonly rejectCredential: BrokerSecrets['rejectCredential'];
 }
 
 export function createForwarder(deps: ForwardDeps): (request: Request) => Promise<Response> {
   const fetchUpstream = deps.fetch;
-  const logger = deps.logger ?? getImpdLogger('broker');
 
   return async (request) => {
     const started = performance.now();
@@ -132,7 +127,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
               sendAudit(response.status);
 
               if (end.kind === 'error') {
-                logger.warning('the upstream closed {method} {host}{path} mid-stream: {reason}', {
+                deps.log.warn('the upstream closed {method} {host}{path} mid-stream: {reason}', {
                   imp: deps.impName,
                   method: request.method,
                   host: deps.host,
